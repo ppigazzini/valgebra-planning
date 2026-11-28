@@ -47,7 +47,9 @@ jobs:
       - run: uv run --no-sync ty check
       - run: uv run --no-sync python tools/docs_lint.py
       - run: uv run --no-sync python tools/docs_lint.py --commits
-      - run: uv run --no-sync python -X warn_default_encoding -m pytest
+      # The package's branch coverage, held to `[tool.coverage.report]`'s floor: measured on the
+      # one interpreter this job runs, as the other jobs run the suite unmeasured.
+      - run: uv run --no-sync python -X warn_default_encoding -m pytest --cov
       # Every published count is one this code still produces.
       - run: uv run --no-sync python tools/case.py examples/parcels --check docs/studies/parcels.json
       - run: uv run --no-sync python tools/case.py examples/robot-skills --check docs/studies/robot-skills.json

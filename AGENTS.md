@@ -48,7 +48,7 @@ uv run --no-sync ruff format --check
 uv run --no-sync ty check
 uv run --no-sync python tools/docs_lint.py
 uv run --no-sync python tools/docs_lint.py --commits
-uv run --no-sync python -X warn_default_encoding -m pytest
+uv run --no-sync python -X warn_default_encoding -m pytest --cov
 uv run --no-sync python tools/case.py examples/parcels --check docs/studies/parcels.json
 uv run --no-sync python tools/case.py examples/robot-skills --check docs/studies/robot-skills.json
 uv run --no-sync python tools/bench.py --check docs/studies/bench.json
