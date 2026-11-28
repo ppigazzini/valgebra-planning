@@ -891,3 +891,17 @@ def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
     assert remedy is not None
     assert remedy.startswith("this path reaches a bad state of the policy")
     assert critic._remedy(read, {}) == 'test `if "a" in c1:` and read `c1.a` in that branch'
+
+
+def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test() -> None:
+    # The walk writes a held value's claim over a reference the program wrote, which Python
+    # reads; a claim only ending alike may name none, as an undecided policy's named to end so.
+    # The guard keeps such a claim from raising out of the remedy: it offers no key test, and
+    # the policy's claim takes the policy's remedy.
+    unparsed = Link("", "a b is a value the program holds", "undecided", ())
+    named = Link("", "policy never twice is a value the program holds", "undecided", ())
+    assert critic._keyed(unparsed) is None
+    assert critic._keyed(named) is None
+    remedy = critic._remedy(named, {})
+    assert remedy is not None
+    assert remedy.startswith("this path reaches a bad state of the policy")

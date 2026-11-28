@@ -428,3 +428,16 @@ def test_a_reference_is_followed_as_the_companion_resolves_it(output: dict[str, 
     # References were followed as JSON pointers into the root alone: one by anchor, by an
     # encoded pointer or by a resource's URI named no place, and the string under it no note.
     assert _noted(output) == ["read.label"]
+
+
+def test_a_reference_the_companion_does_not_resolve_names_no_place_below_its_holder() -> None:
+    # `resolve` reads a reference from the document's root, where `#/$defs/x`, written in a
+    # resource of its own `$id`, names nothing, though the companion's whole read resolves it in
+    # that resource. The guard keeps the refusal from raising out of the note: `a` is read by
+    # its own set, a string, and no place below it is followed.
+    inner = {"$id": "https://example.com/a", "$defs": {"x": _S}, "$ref": "#/$defs/x"}
+    output = {"type": "object", "properties": {"a": inner}}
+    assert _noted(output) == ["read.a"]
+    listing = {"name": "read", "inputSchema": {"type": "object"}, "outputSchema": output}
+    read = meaning._Read(read_contract(listing).result(), {})
+    assert read.target("#/$defs/x") is None

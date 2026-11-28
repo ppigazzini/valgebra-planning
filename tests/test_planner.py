@@ -23,9 +23,9 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
-from valgebra_planning.planner import plan, predicates
+from valgebra_planning.planner import Uncovered, plan, predicates
 from valgebra_planning.policy import read_policy
-from valgebra_planning.program import Branch, Ref, Return, render, steps
+from valgebra_planning.program import Block, Branch, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
 
@@ -1970,3 +1970,114 @@ def test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it() 
         checked = verify(found.program, tools, task)
         assert checked.verified
         assert found.strong is (tools is said) is checked.proven
+
+
+#: A program holding a loop, which the search never writes: a test in its body, calls after it.
+LOOPING = (
+    "c1 = f()\n"
+    "for x in c1.rs:\n"
+    "    c2 = g(v=x)\n"
+    "    c3 = h(v=c2)\n"
+    "    if x in (1,):\n"
+    "        c4 = p(v=c3)\n"
+    "    else:\n"
+    "        pass\n"
+    "c5 = k(t=t)\n"
+    "c6 = m()\n"
+    "c7 = n()\n"
+    "if c5 in (1,):\n"
+    "    return c6\n"
+    "else:\n"
+    "    stop(c5)"
+)
+#: Where a loop's body and what follows it stand.
+BODY, AFTER = ("body", 0), ("after", 0)
+
+
+def test_a_loop_s_body_and_what_follows_it_are_read_for_the_variables_they_read() -> None:
+    # The search writes no loop, so no plan reaches the loop's arm of the tidy's helpers: each
+    # reads a body and what follows it as it reads a branch's sides, or a call a loop reads
+    # would be dropped as read by nothing. `x` is read in the body alone, `t` after it alone.
+    program = read_program(LOOPING)
+    assert render(program) == LOOPING
+    assert planner._reads(program) == {"c1", "x", "c2", "c3", "t", "c5", "c6"}
+
+
+def test_a_constant_s_literal_is_written_in_a_loop_s_body_and_after_it() -> None:
+    # The search writes no loop, so no plan reaches this: a reference a constant is held under
+    # is written as its literal inside a loop as outside one, or the program would read a name
+    # it never binds.
+    written = planner._literal(read_program(LOOPING), {Ref("x"): 3, Ref("t"): "a"})
+    assert render(written) == LOOPING.replace("g(v=x)", "g(v=3)").replace("k(t=t)", "k(t='a')")
+
+
+def test_a_call_nothing_reads_is_found_and_left_out_in_a_loop_s_body_and_after_it() -> None:
+    # The search writes no loop, so no plan reaches this: a call no later step reads is found
+    # by its address inside a loop's body or after it, and that one call alone is left out.
+    program = read_program(LOOPING)
+    unread = planner._unread(program)
+    assert unread == [(BODY, ("then", 0), ("call", 0)), (AFTER, ("call", 2))]
+    assert render(planner._without(program, unread[0])) == LOOPING.replace(
+        "        c4 = p(v=c3)\n", "        pass\n"
+    )
+    assert render(planner._without(program, unread[1])) == LOOPING.replace("c7 = n()\n", "")
+
+
+def test_a_call_one_branch_alone_reads_may_sink_into_it_in_a_loop_s_body_and_after_it() -> None:
+    # The search writes no loop, so no plan reaches this: a call before a test inside a loop's
+    # body or after it may move into the branch reading it, as one outside a loop may, and the
+    # move changes that block alone.
+    program = read_program(LOOPING)
+    assert planner._sinkable(program) == [
+        ((BODY, ("call", 1)), "then"),
+        ((AFTER, ("call", 1)), "then"),
+        ((AFTER, ("call", 2)), "then"),
+        ((AFTER, ("call", 2)), "else"),
+    ]
+    sunk = planner._changed(program, (BODY, ("call", 1)), planner._sunk("then"))
+    assert render(sunk) == LOOPING.replace(
+        "    c3 = h(v=c2)\n    if x in (1,):\n", "    if x in (1,):\n        c3 = h(v=c2)\n"
+    )
+    sunk = planner._changed(program, (AFTER, ("call", 1)), planner._sunk("then"))
+    assert render(sunk) == LOOPING.replace("c6 = m()\n", "").replace(
+        "    return c6", "    c6 = m()\n    return c6"
+    )
+
+
+def test_a_call_in_a_block_ending_in_no_test_is_not_moved() -> None:
+    # `_sinkable` names only a call before a test, so the tidy moves no other: the guard keeps
+    # a block with no branch to move a call into from losing the call.
+    looping, returning = read_program(LOOPING), read_program("c1 = f()\nreturn c1")
+    assert planner._sunk("then")(looping, 0) is looping
+    assert planner._sunk("else")(returning, 0) is returning
+
+
+def test_an_address_naming_no_part_of_a_block_changes_nothing() -> None:
+    # `_unread` and `_sinkable` give the address of a call a block holds, so the tidy reaches no
+    # other: an address naming a branch's side, a loop's body or an error block the block lacks
+    # leaves out no call and keeps every part as it is.
+    returning = read_program("c1 = f()\nreturn c1")
+    for side in ("then", "body", "error"):
+        assert planner._without(returning, ((side, 0), ("call", 0))) == returning
+
+
+def test_a_key_test_on_a_value_no_call_made_stops_with_no_record_lacking_the_key() -> None:
+    # The search tests a key only of a call's result, so no plan reaches this: a key test on a
+    # value no call made has no contract to show a value without the key, and its stop names
+    # the key with no example, where one on a call's result shows the record lacking it.
+    count = {"type": "integer"}
+    tools = {"f": _reading("f", {"type": "object", "properties": {"a": count}})}
+    task = read_task("an a", {}, count, stops={"f": {}})
+    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    keyed = Branch(
+        Ref("c1"),
+        "",
+        "",
+        Block((), Return(Ref("c1", ("a",)))),
+        Block((), Stop(Ref("c1"))),
+        key="a",
+    )
+    assert planner._lacking(keyed, search, {"c1": "f"}, "else") == Uncovered(
+        "else", "c1", ({},), 0, lacks="a"
+    )
+    assert planner._lacking(keyed, search, {}, "else") == Uncovered("else", "c1", (), 0, lacks="a")

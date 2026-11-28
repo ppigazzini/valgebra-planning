@@ -30,6 +30,7 @@ from valgebra_planning.contracts import (
     Failure,
     Slot,
     Stream,
+    _properties,
     apart,
     contract_names,
     failed,
@@ -1160,3 +1161,27 @@ def test_an_input_object_is_read_through_as_many_references_as_the_companion_fol
             read_contract(listing)
         return
     assert [slot.name for slot in read_contract(listing).arguments] == ["t.a"]
+
+
+def test_a_node_whose_properties_or_required_is_malformed_lists_no_property() -> None:
+    # Every caller compiles the node first, and the companion refuses a `properties` that is no
+    # object and a `required` that is no list, so no listing reaches this: the guard keeps such a
+    # node from naming a property declared or an input required.
+    assert _properties({"properties": ["a"], "required": ["a"]}) == ({}, frozenset())
+    assert _properties({"properties": {"a": {}}, "required": "a"}) == ({}, frozenset())
+    assert _properties({"properties": {"a": {}}, "required": ["a", 1]}) == (
+        {"a": {}},
+        frozenset({"a"}),
+    )
+
+
+def test_a_tool_whose_input_object_the_walk_cannot_find_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The companion's `read_tool` refuses an input schema naming no object through the bare
+    # references the walk follows too, so no listing reaches this while the two agree: the
+    # refusal keeps a tool whose arguments cannot be listed from being read as taking none.
+    monkeypatch.setattr("valgebra_planning.contracts._object_node", lambda *_: None)
+    said = "tool 'find_order' has an inputSchema whose properties cannot be listed"
+    with pytest.raises(Unsupported, match=f"^{said}$"):
+        read_contract(LOOKUP)

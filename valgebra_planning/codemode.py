@@ -92,8 +92,9 @@ def _literal(slot: Slot) -> str | None:
             if value.is_integer():
                 continue
             return None
-        if not any(type(value) is type(held) and value == held for held in kept):
-            kept.append(value)
+        # The companion lists each member once by its kind and JSON value (`finite`), which for a
+        # text, an integer, a boolean and null is its value: none is listed twice.
+        kept.append(value)
     named = {(type(value), value) for value in kept}
     if named == {(bool, True), (bool, False)}:
         return "bool"

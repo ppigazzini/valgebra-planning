@@ -30,6 +30,7 @@ from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import (
     Gate,
     _checked,
+    _made,
     http_app,
     proxy,
     read_proxy,
@@ -1413,6 +1414,27 @@ def test_answers_resume_a_request_only_for_the_principal_it_was_forwarded_to() -
     assert gate_states == ["u1"]
 
 
+def test_a_round_answered_with_no_result_the_proxy_reads_is_an_internal_error() -> None:
+    # mcp's `ClientSession.call_tool` answers a round with a result or a request for input, so
+    # no upstream reaches this: the refusal keeps any other object from being read as an answer.
+    gate = Gate(ROBOT_TOOLS, [], [], forwards_elicitation=frozenset({QUESTION[0]}))
+
+    class Session:
+        async def call_tool(self, *_: Any, **__: Any) -> Any:
+            return types.ListToolsResult(tools=[])
+
+    class Upstream:
+        session = Session()
+
+    params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
+    with pytest.raises(MCPError) as refused:
+        asyncio.run(_made(gate, cast("Any", Upstream()), params, None))
+    assert (refused.value.error.code, refused.value.error.message) == (
+        -32603,
+        "confirm_with_user answered a result of no kind the proxy reads",
+    )
+
+
 #: A robot measuring a distance per object and walking, read-only where it says so.
 MEASURING = [
     {
@@ -2044,6 +2066,23 @@ def test_another_principal_s_stop_steps_no_order_of_a_principal_s_walk() -> None
         (supervisor,) = gate.watching()
     # The walk answered with an error may not have moved the robot, and no stop parked it.
     assert agent.held() == {"idle", "moving"}
+    assert supervisor.held() == {"parked"}
+
+
+def test_a_call_s_outcome_read_under_another_principal_leaves_its_instance_as_it_was() -> None:
+    # The proxy reads a call's outcome in the request that made it, under its principal, so no
+    # session reaches this: the agent's walk erring, read under the supervisor, closes the walk's
+    # window, and the supervisor's instance, which read no call in flight and holds no states
+    # from before it, is left as it was, where its own last call's error would have joined them.
+    gate, _ = _stopping(*STOP_PARKS, scope="principal")
+    with _as("supervisor"):
+        assert gate.before("stop", {}) is None
+        assert gate.after("stop", {"stopped": True}, {}) is None
+    with _as("agent"):
+        assert gate.before("walk_to", {}) is None
+    with _as("supervisor"):
+        gate.errored("walk_to")
+        (supervisor,) = gate.watching()
     assert supervisor.held() == {"parked"}
 
 

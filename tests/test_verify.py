@@ -11,7 +11,14 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra_planning import verify as verifier
-from valgebra_planning._valgebra import Sampler, Unsupported, Validator, compile_schema
+from valgebra_planning._valgebra import (
+    Sampler,
+    Unsupported,
+    Validator,
+    anything,
+    compile_schema,
+    nothing,
+)
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import inside, read_contract, read_postcondition, read_task, sides
 from valgebra_planning.critic import read_program
@@ -1740,3 +1747,32 @@ def test_an_argument_the_task_fixes_bound_to_no_value_held_is_refuted_once() -> 
     )
     verdicts = {link.claim: link.verdict for link in verify(held, TOOLS, fixed).links}
     assert verdicts["refund.status is the task's 'shipped'"] == "refuted"
+
+
+def _walk() -> verifier._Walk:
+    """Return a walk over no tools, of a task taking any value."""
+    return verifier._Walk({}, ANY_VALUE, {}, errors=False, policies=(), flows=())
+
+
+def test_a_key_is_never_apart_from_itself() -> None:
+    # A policy's instances ask a key apart only from the other keys an instance holds, so no
+    # program reaches this: one key holds one value on every run, even a key bound in no value,
+    # which is apart from every other.
+    walk = _walk()
+    empty, held = (1, ("id",)), (2, ("id",))
+    walk.key_sets.update({empty: nothing, held: anything})
+    assert walk.apart(empty, held)
+    assert not walk.apart(empty, empty)
+
+
+def test_a_variable_whose_root_the_walk_does_not_hold_is_undecided_and_holds_no_value() -> None:
+    # The walk asks only of a variable an input, a call or a loop bound, so no program reaches
+    # this: a variable whose root is not held, though a field below it is, is undecided against
+    # any set, whatever its own set answered, and is shown holding no value.
+    field = verifier._Held(anything, _reading({"type": "object"})["g"].result())
+    env = {Ref("c1", ("a",)): field}
+    walk = _walk()
+    assert walk.asked(env, "c1", anything, None) == "undecided"
+    assert walk.asked(env, "c1", anything, "subset") == "undecided"
+    assert not walk.member(env, "c1", [((), {"a": 1})])
+    assert not walk.member(env, "c1", [(("a",), 1)])
