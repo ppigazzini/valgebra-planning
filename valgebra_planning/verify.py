@@ -122,6 +122,13 @@ class Verification:
     #: Where each return some execution reaches stands: one under a test valgebra proves no
     #: value meets is left out.
     returns: tuple[str, ...] = ()
+    #: For a link reading a field where its presence is not shown, by its place in ``links``,
+    #: the path to the first key the record there may lack, that key last: the record above it
+    #: is the one a key test reads.
+    lacking: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
+    #: The links refuting a binding where valgebra proves no value the reference may hold lies
+    #: in the argument, by their place in ``links``: no test of the value narrows it in.
+    apart: frozenset[int] = frozenset()
 
     @property
     def proven(self) -> bool:
@@ -207,6 +214,10 @@ class _Walk:
     policies: tuple[Policy, ...]
     flows: tuple[Flow, ...]
     links: list[Link] = field(default_factory=list)
+    #: `Verification.lacking` and `Verification.apart`, by the place of each link, as the walk
+    #: finds them.
+    missing: dict[int, tuple[str, ...]] | None = None
+    disjoint: set[int] | None = None
     #: The policy states and instances each iteration of the loop being walked ends in.
     ends: list[tuple[_States, _Instanced]] | None = None
     #: The origins tested on each path that ends the run inside the loop being walked.
@@ -1359,6 +1370,11 @@ class _Walk:
         assumed = self.assumption(held)
         if rested := self.resting(env, ref):
             assumed = tuple(dict.fromkeys((*assumed, *rested)))
+        # A remedy testing the value into the argument needs some value to pass the test.
+        if verdict == "refuted" and apart(held.values, target):
+            if self.disjoint is None:
+                self.disjoint = set()
+            self.disjoint.add(len(self.links))
         self.links.append(Link(where, claim, verdict, found, assumed))
 
     def assumption(self, held: _Held) -> tuple[str, ...]:
@@ -1766,6 +1782,10 @@ class _Walk:
         lacking = self.lacking(env, ref, read)
         refuted = bool(lacking) or read.answer in ("unbound", "not_subset")
         verdict: Verdict = "refuted" if refuted else "undecided"
+        if read.record is not None:
+            if self.missing is None:
+                self.missing = {}
+            self.missing[len(self.links)] = ref.path[: read.at + 1]
         self.links.append(Link(where, claim, verdict, _own(lacking)))
         return None
 
@@ -2238,4 +2258,10 @@ def verify(
         for slot in slots
     }
     walk.block(program, env, "", _Path(walk.initial(), instances=walk.initial_instances()))
-    return Verification(tuple(walk.links), tuple(walk.gaps), tuple(walk.returns))
+    return Verification(
+        tuple(walk.links),
+        tuple(walk.gaps),
+        tuple(walk.returns),
+        walk.missing or {},
+        frozenset(walk.disjoint or ()),
+    )

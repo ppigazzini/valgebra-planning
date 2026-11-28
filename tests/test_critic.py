@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -647,3 +648,54 @@ def test_what_follows_each_side_that_runs_on_is_read_once(
     steps = 11
     read_program("".join(step.format(i=i) for i in range(steps)) + "return x\n")
     assert len(read) <= 2 * steps + 1
+
+
+def _spec(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
+        "outputSchema": output,
+    }
+
+
+def test_a_remedy_tests_the_first_key_a_record_may_lack() -> None:
+    # `llr` is required inside `sprt`, which the run may lack: the key to test is `sprt`, and a
+    # test of `llr` inside it is refuted again.
+    sprt = {"type": "object", "properties": {"llr": {"type": "number"}}, "required": ["llr"]}
+    run = {"type": "object", "properties": {"sprt": sprt}}
+    tools = {"get_run": read_contract(_spec("get_run", {}, run))}
+    found = critique(
+        "r = get_run()\nreturn r.sprt.llr\n", tools, read_task("llr", {}, {"type": "number"})
+    )
+    assert any('test `if "sprt" in r:` and read `r.sprt.llr`' in note for note in found.notes)
+
+
+def test_a_remedy_offers_no_test_no_value_can_pass() -> None:
+    # Every value of `arches` is an array and `arch` takes a string: no test narrows the array
+    # into the argument, and its items may fill it.
+    arches = {"type": "array", "items": {"enum": ["x86", "arm"]}}
+    run = {"type": "object", "properties": {"arches": arches}, "required": ["arches"]}
+    runs = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    tools = {
+        "get_run": read_contract(_spec("get_run", {}, run)),
+        "runs_on": read_contract(_spec("runs_on", {"arch": {"enum": ["x86", "arm"]}}, runs)),
+    }
+    source = "r = get_run()\nc = runs_on(arch=r.arches)\nreturn c.n\n"
+    found = critique(source, tools, read_task("n", {}, {"type": "integer"}))
+    remedy = (
+        "no value r.arches may hold lies in runs_on.arch: pass another value, or pass an item, "
+        "`for item in r.arches:`"
+    )
+    assert any(remedy in note for note in found.notes)
+    assert not any("test `if r.arches in runs_on.arch:`" in note for note in found.notes)
+
+
+def test_a_retry_of_a_tool_refusing_what_it_admits_is_told_to_handle_the_error() -> None:
+    # A read-only tool refusing some arguments its contract admits refuses a retry again.
+    spec = {**_spec("get_elo", {"id": {"type": "string"}}, {"type": "number"})}
+    spec["annotations"] = {"readOnlyHint": True}
+    tools = {"get_elo": replace(read_contract(spec), refuses=True)}
+    task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"})
+    found = critique("e = retry(get_elo(id=id))\nreturn e\n", tools, task)
+    assert any("get_elo refuses some arguments its contract admits" in note for note in found.notes)
+    assert not any("retry only a read-only" in note for note in found.notes)

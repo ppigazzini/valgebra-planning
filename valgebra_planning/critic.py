@@ -659,18 +659,24 @@ class Critique:
         return self.verification.weak
 
 
-def _guard(claim: str, written: Mapping[str, str]) -> str | None:
+def _guard(link: Link, written: Mapping[str, str], *, apart: bool = False) -> str | None:
     """Return the test that narrows a binding's value into its argument, if the claim is one.
 
     ``written`` holds how a program names each argument, by the name a claim does: a claim
-    writes ``g1.grasp.width``, and a test of it ``g1_grasp.width``.
+    writes ``g1.grasp.width``, and a test of it ``g1_grasp.width``. Where valgebra proves no
+    value the reference may hold lies in the argument, no test narrows it in: the remedy says
+    so, and offers a loop where the value found is an array, whose items the argument may take.
     """
-    subject, _, named = claim.partition(" <= ")
+    subject, _, named = link.claim.partition(" <= ")
     if not named or subject.startswith("return ") or "." not in named:
         return None
     argument = written.get(named, named)
     if subject[0] in "'\"-0123456789[{" or subject in ("True", "False", "None"):
         return f"write a constant {argument} admits"
+    if apart:
+        found = link.counterexample[0] if link.counterexample else None
+        loop = f", or pass an item, `for item in {subject}:`" if isinstance(found, list) else ""
+        return f"no value {subject} may hold lies in {argument}: pass another value{loop}"
     return f"test `if {subject} in {argument}:` and make the call in that branch"
 
 
@@ -706,7 +712,7 @@ _ENDINGS = {
 }
 
 
-def _keyed(link: Link) -> str | None:
+def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
     """Return the key test that holds a field a link reads untested, if the link is one.
 
     A record found lacking the key, or one whose key valgebra leaves undecided, holds the field
@@ -721,8 +727,10 @@ def _keyed(link: Link) -> str | None:
         return None
     if not ref.path:
         return None
-    record = Ref(ref.variable, ref.path[:-1])
-    return f"test `if {json.dumps(ref.path[-1])} in {record}:` and read `{ref}` in that branch"
+    # The key the record may lack is the first the read could not show present, not the last.
+    lacking = lacking or ref.path
+    record = Ref(ref.variable, lacking[:-1])
+    return f"test `if {json.dumps(lacking[-1])} in {record}:` and read `{ref}` in that branch"
 
 
 #: A fresh rule's claim on a source's value, and a keyed rule's: the source, the calls, the sink.
@@ -753,10 +761,33 @@ def _reread(claim: str) -> str | None:
     return None
 
 
-def _remedy(link: Link, written: Mapping[str, str]) -> str | None:
-    """Return what a program's author can change to prove a link, if the claim is one."""
+#: What the walk adds to a link a remedy reads: the path to the key a record may lack, and
+#: whether no value of the reference lies in the argument. Most links carry neither.
+_Hint = tuple[tuple[str, ...], bool]
+_NO_HINT: _Hint = ((), False)
+
+
+def _remedy(
+    link: Link,
+    written: Mapping[str, str],
+    contracts: Mapping[str, Contract] | None = None,
+    hint: _Hint = _NO_HINT,
+) -> str | None:
+    """Return what a program's author can change to prove a link, if the claim is one.
+
+    A tool whose contract refuses some arguments it admits answers a retry of one with the same
+    refusal, read-only or not, so its retry's remedy is to call it once and handle the error.
+    """
     claim = link.claim
-    keyed = _keyed(link)
+    retried = contracts is not None and claim.endswith(" may be retried")
+    refusing = contracts.get(claim.removesuffix(" may be retried")) if retried else None
+    if refusing is not None and refusing.refuses:
+        return (
+            f"{refusing.name} refuses some arguments its contract admits, and refuses a retry of "
+            "one again: call it once, inside a `try:`/`except ToolError:` block"
+        )
+    lacking, apart = hint
+    keyed = _keyed(link, lacking)
     if keyed is not None:
         return keyed
     if claim.startswith("policy "):
@@ -768,7 +799,7 @@ def _remedy(link: Link, written: Mapping[str, str]) -> str | None:
     if claim.startswith("flow "):
         return _EXPLICIT
     ended = next((done for end, done in _ENDINGS.items() if claim.endswith(end)), None)
-    return ended or _guard(claim, written)
+    return ended or _guard(link, written, apart=apart)
 
 
 def _crossing(
@@ -855,7 +886,9 @@ def critique(
     )
     notes = []
     written: dict[str, str] = {}
-    for link in checked.links:
+    lacking, apart = checked.lacking, checked.apart
+    hinted = bool(lacking or apart)
+    for place, link in enumerate(checked.links):
         if link.verdict == "proven":
             continue
         written = written or {
@@ -867,7 +900,8 @@ def critique(
         note = f"{link.verdict}: {link.claim}{where}"
         if link.counterexample:
             note += f"; {link.counterexample[0]!r} lies outside"
-        remedy = _remedy(link, written)
+        hint = (lacking.get(place, ()), place in apart) if hinted else _NO_HINT
+        remedy = _remedy(link, written, contracts, hint)
         if remedy is not None:
             note += f"; {remedy}"
         notes.append(note)

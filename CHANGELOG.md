@@ -28,6 +28,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- Three of the critic's remedies name a step the program can take. A field read below a key the
+  record may lack is tested at that key, `if "sprt" in run:`, where the remedy named the key at
+  the read's end, `if "llr" in run.sprt:`, and the program following it was refuted again. A
+  binding whose value valgebra proves lies in none of the argument's set is told no value passes
+  there, and offered a loop where the value found is an array, where the remedy suggested a test
+  no value passes, which left the call on a branch no run reaches. A retry of a tool refusing some
+  arguments its contract admits is told to call it once and handle the error, where it was told
+  to retry only a read-only tool, which it was. `Verification` gains `lacking`, the path to the
+  key each such record may lack by the link's place, and `apart`, the bindings no test narrows in.
+
 - A stop on the side of a key test a result's key is missing from names the key and a value of the
   result without it, in `Uncovered.lacks` and `Uncovered.examples` and in the command line's
   `uncovered at else: c1 lacking 'name', [...]`. It named the result and no value, `c1, []`,
