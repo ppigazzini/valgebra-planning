@@ -58,6 +58,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A proxy refusing a tool it does not hold names the list that named it: `stop is called after
+  a violation`, `camera is sent past the order a policy holds`, or `is named for its answers`.
+  Each tool called after a violation is also sent past the order, and the two were read as one
+  list first, so an `afterViolation` or a `preempts` tool the proxy lacks was refused as one
+  named for its answers.
 - A result's field resolving only inside the resource its record names, a `$ref` under the root's
   `$id` or a record's own, is read by the verifier and the planner as any value where read apart
   from it. Showing the values a key test of it meets compiled the field alone, and `verify` and

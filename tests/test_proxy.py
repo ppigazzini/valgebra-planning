@@ -997,7 +997,7 @@ EVERY_DESTRUCTIVE = read_policy(
     [
         ("approve_freight", [GRANTED], "freight booked after a granted approval reads it"),
         ("notify", [EVERY_DESTRUCTIVE], "every destructive call counted reads it"),
-        ("stop", [], "the proxy holds no such tool"),
+        ("stop", [], "^stop is called after a violation, and the proxy holds no such tool$"),
     ],
     ids=["by-name", "by-an-unset-hint", "no-such-tool"],
 )
@@ -1089,12 +1089,17 @@ def test_a_tool_declaring_no_output_schema_is_answered_as_written() -> None:
 
 
 @pytest.mark.parametrize(
-    "named",
-    [{"non_text_blocks": {"camera": frozenset({"image"})}}, {"error_texts": {"camera": None}}],
-    ids=["blocks", "error-texts"],
+    ("named", "why"),
+    [
+        ({"non_text_blocks": {"camera": frozenset({"image"})}}, "is named for its answers"),
+        ({"error_texts": {"camera": None}}, "is named for its answers"),
+        ({"preempts": frozenset({"camera"})}, "is sent past the order a policy holds"),
+    ],
+    ids=["blocks", "error-texts", "preempts"],
 )
-def test_a_tool_the_proxy_does_not_hold_is_not_named_for_its_answers(named: Any) -> None:
-    with pytest.raises(ValueError, match="the proxy holds no such tool"):
+def test_a_tool_the_proxy_does_not_hold_is_not_named_for_its_answers(named: Any, why: str) -> None:
+    # Each list names its own refusal, a stop sent past the order not read as an answer.
+    with pytest.raises(ValueError, match=f"^camera {why}, and the proxy holds no such tool$"):
         Gate(TOOLS, [], [], **named)
 
 

@@ -275,15 +275,19 @@ class Gate:
             for name in sorted({n for n in names if names.count(n) > 1}):
                 msg = f"two {kinds} are named {name!r}: a name is one rule's"
                 raise ValueError(msg)
-        self.preempts |= self.after_violation
         named = self.non_text_blocks.keys() | self.error_texts.keys() | self.forwards_elicitation
-        for tool in sorted((named | self.preempts) - self.contracts.keys()):
-            msg = f"{tool} is named for its answers, and the proxy holds no such tool"
-            raise ValueError(msg)
-        for tool in sorted(self.after_violation):
-            if tool not in self.contracts:
-                msg = f"{tool} is called after a violation, and the proxy holds no such tool"
+        # Each list is read for a tool the proxy lacks before a stop is taken among the
+        # preempted, so the refusal names the list that named it.
+        for tools, why in (
+            (self.after_violation, "is called after a violation"),
+            (self.preempts, "is sent past the order a policy holds"),
+            (named, "is named for its answers"),
+        ):
+            for tool in sorted(tools - self.contracts.keys()):
+                msg = f"{tool} {why}, and the proxy holds no such tool"
                 raise ValueError(msg)
+        self.preempts |= self.after_violation
+        for tool in sorted(self.after_violation):
             hints = self.contracts[tool].hints
             for monitor in self.monitors:
                 if any(t.reads(tool, hints) for t in monitor.policy.transitions):
