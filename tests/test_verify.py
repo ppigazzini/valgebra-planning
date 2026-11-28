@@ -1714,3 +1714,29 @@ def test_a_field_resolving_only_in_its_own_resource_is_walked_and_planned(output
     found = plan(tools, task)
     assert found.program is not None
     assert verify(found.program, tools, task).proven
+
+
+def test_an_argument_the_task_fixes_bound_to_no_value_held_is_refuted_once() -> None:
+    # The binding is linked as a value held where the call is bound, and the constant's link
+    # asked it again: the same refutation was added twice, each with a witness of its own.
+    fixed = read_task(
+        "refund an order",
+        {"order_id": ORDER_ID},
+        {"type": "string", "pattern": "^re_"},
+        constants={"refund.status": "shipped"},
+    )
+    program = read_program(
+        "c1 = find_order(order_id=order_id)\n"
+        "c2 = refund(order_id=order_id, status=c1.note)\n"
+        "return c2.refund_id\n"
+    )
+    claims = [link.claim for link in verify(program, TOOLS, fixed).links]
+    assert claims.count("c1.note is a value the program holds") == 1
+    # A value held is still held to the task's constant.
+    held = read_program(
+        "c1 = find_order(order_id=order_id)\n"
+        "c2 = refund(order_id=order_id, status=c1.order.status)\n"
+        "return c2.refund_id\n"
+    )
+    verdicts = {link.claim: link.verdict for link in verify(held, TOOLS, fixed).links}
+    assert verdicts["refund.status is the task's 'shipped'"] == "refuted"

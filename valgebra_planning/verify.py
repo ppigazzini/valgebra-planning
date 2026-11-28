@@ -1808,7 +1808,8 @@ class _Walk:
                 found = () if same else (ref.value,)
                 self.links.append(Link(where, claim, "proven" if same else "refuted", found))
                 continue
-            held = self.held(env, ref, where)
+            # `bind` linked the reference as a value held: one it refuted there is refuted once.
+            held = env.get(ref) or self.resolve(env, ref).held
             if held is not None:
                 self.inclusion(where, claim, ref, held, listed([value]), env)
 

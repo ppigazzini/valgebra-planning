@@ -58,6 +58,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- An argument the task fixes, bound to a reference the program does not hold, is refuted once
+  as no value held, where the link holding it to the task's constant added the refutation a
+  second time, with a witness of its own.
 - A proxy refusing a tool it does not hold names the list that named it: `stop is called after
   a violation`, `camera is sent past the order a policy holds`, or `is named for its answers`.
   Each tool called after a violation is also sent past the order, and the two were read as one
