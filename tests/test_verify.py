@@ -1669,3 +1669,48 @@ def test_an_iteration_ended_outside_a_loop_is_refuted() -> None:
     looped = Block((), For(Ref("xs"), "x", Block((), Next()), Block((), Stop(Ref("xs")))))
     claims = [link.claim for link in verify(looped, TOOLS, listed).links]
     assert "next ends an iteration of a loop" not in claims
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {
+            "$id": "https://example.com/out",
+            "type": "object",
+            "$defs": {"leaf": {"type": "integer"}},
+            "properties": {"a": {"$ref": "#/$defs/leaf"}, "n": {"type": "integer"}},
+            "required": ["n"],
+        },
+        {
+            "$ref": "#/$defs/R",
+            "$defs": {
+                "R": {
+                    "$id": "https://example.com/r",
+                    "type": "object",
+                    "$defs": {"U": {"type": "integer"}},
+                    "properties": {"a": {"$ref": "#/$defs/U"}, "n": {"type": "integer"}},
+                    "required": ["n"],
+                }
+            },
+        },
+    ],
+    ids=["under-the-root-s-id", "under-a-record-s-own-id"],
+)
+def test_a_field_resolving_only_in_its_own_resource_is_walked_and_planned(output: Any) -> None:
+    # The field `a` resolves only inside the resource its record names, which the companion
+    # refuses read apart from it: showing the values a key test meets asked it so, and raised.
+    tools = {
+        "g": read_contract(
+            {
+                "name": "g",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": output,
+            }
+        )
+    }
+    task = read_task("a", {}, {"type": "integer"})
+    tested = read_program('r = g()\nif "a" in r:\n    return r.a\nelse:\n    stop(r)\n')
+    assert [link.claim for link in verify(tested, tools, task).links] == ["return r.a <= goal"]
+    found = plan(tools, task)
+    assert found.program is not None
+    assert verify(found.program, tools, task).proven

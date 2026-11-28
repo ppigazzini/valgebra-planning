@@ -288,8 +288,20 @@ class Contract:
         if isinstance(found, dict):
             whole = self.results[0]
             for key in whole.declared():
-                if key not in found and (known := whole.below(key).members()):
+                if key not in found and (known := _members_of(whole, key)):
                     yield {**found, key: known[0]}
+
+
+def _members_of(record: Slot, key: str) -> Sequence[Any]:
+    """Return the members a record's field lists, none where the companion cannot read it.
+
+    A field resolving only inside its own embedded resource is refused read apart from it, and
+    the walk reads it as any value (`valgebra_planning.verify._Walk.field`): no member is known.
+    """
+    try:
+        return record.below(key).members()
+    except Unsupported:
+        return ()
 
 
 @dataclass(frozen=True, slots=True)

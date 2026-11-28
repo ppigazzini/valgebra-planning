@@ -56,6 +56,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A result's field resolving only inside the resource its record names, a `$ref` under the root's
+  `$id` or a record's own, is read by the verifier and the planner as any value where read apart
+  from it. Showing the values a key test of it meets compiled the field alone, and `verify` and
+  `plan` raised `Unsupported` on a contract `read_contract` accepted.
 - A program ending an iteration outside any loop is refuted there: `next ends an iteration of a
   loop`. The reader refuses `continue` outside a loop, but a program built of `Block` and `Next`
   ended a path that neither returns nor stops, and `Verification.proven` read true of a program
