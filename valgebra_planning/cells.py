@@ -40,6 +40,7 @@ from valgebra_planning._valgebra import (
     complement,
     finite,
     intersection,
+    length,
     nothing,
 )
 from valgebra_planning.contracts import EDGES, apart
@@ -217,7 +218,10 @@ def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
 
     An open record meets another wherever a value carries both their keys, which no draw from
     one schema does, so the objects drawn are also merged: every pair, and seeded subsets of
-    up to every one. Membership alone judges each candidate.
+    up to every one. A string one character past each bound a schema sets on a string's length
+    lies where no draw from that schema goes, the strings longer than every bound the
+    predicates name, which a predicate with no bound holds. Membership alone judges each
+    candidate.
     """
     pool = list(EDGES)
     objects: list[list[dict[str, Any]]] = []
@@ -225,6 +229,9 @@ def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
         listed = finite(predicate.schema, predicate.root)
         if listed:
             pool.extend(listed)
+        bound = length(predicate.schema)
+        if bound is not None and bound.kind == "string" and bound.most is not None:
+            pool.append("a" * (bound.most + 1))
         try:
             drawn = Sampler(predicate.root, rng).draw(predicate.schema, DRAWS)
         except (Unsupported, RecursionError):

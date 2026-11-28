@@ -206,6 +206,21 @@ def test_a_name_two_predicates_bear_stands_for_the_first() -> None:
         named.index("d")
 
 
+def test_a_string_past_every_length_bound_is_a_candidate() -> None:
+    # A name holds strings of any length, a subject up to 200 characters: the names longer than
+    # every subject and no email lie where no draw goes, and valgebra leaves that cell
+    # undecided; the candidate one character past the subject's bound shows it inhabited.
+    schemas: dict[str, object] = {
+        "name": {"type": "string", "minLength": 1},
+        "subject": {"type": "string", "minLength": 1, "maxLength": 200},
+        "email": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$"},
+    }
+    cut = abstract(gather((name, compile_schema(s), s, s) for name, s in schemas.items()))
+    assert [cell for cell in cut.cells if cell.status == "undecided"] == []
+    long = next(cell for cell in cut.cells if cell.values.is_valid("a" * 201))
+    assert long.status == "inhabited"
+
+
 def test_a_cell_s_witness_is_the_first_candidate_in_it() -> None:
     pool = _pool(_predicates(), random.Random(0))
     for cell in ABSTRACTION.cells:

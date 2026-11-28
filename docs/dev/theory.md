@@ -40,7 +40,7 @@ a member of is kept as undecided, which can cost a plan and never admits a wrong
 
 IMPLEMENTED-BY: cells.py
 
-HELD-BY: test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each
+HELD-BY: test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each, test_a_string_past_every_length_bound_is_a_candidate
 
 ## Strong programs
 

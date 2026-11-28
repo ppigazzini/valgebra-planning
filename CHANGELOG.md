@@ -8,6 +8,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A string one character past each bound a schema sets on a string's length is a candidate the
+  cells are read against, so the strings longer than every bound, which a predicate with no
+  bound holds, are a cell shown inhabited. A name of at least one character beside a subject of
+  at most 200 and an email pattern left that cell undecided, and so did the cut of every
+  helpdesk task reading a customer's `name`, valplan's planners study counting one undecided
+  cell on `ticket` and on `escalate`.
+
 - An input the task requires read is written into the optional argument whose set holds it, the
   narrowest first, before one whose set only meets it, whatever order the tool lists its
   arguments in. The planner took the first argument in the listed order whose set met the input's,
