@@ -112,7 +112,8 @@ def _planned(
         "proven": checked.proven,
         "links": _links(checked),
         "uncovered": [
-            {"where": u.where, "ref": u.ref, "examples": list(u.examples)} for u in found.uncovered
+            {"where": u.where, "ref": u.ref, "examples": list(u.examples), "lacks": u.lacks}
+            for u in found.uncovered
         ],
         "assumed": list(found.assumed),
     } | ({"preferred": list(found.preferred)} if problem.task.preferred else {}) | (
@@ -133,7 +134,10 @@ def _text(row: dict[str, Any]) -> str:
         if link["verdict"] != "proven"
     ]
     lines += [
-        f"uncovered at {u['where'] or 'top'}: {u['ref']}, {u['examples']}" for u in row["uncovered"]
+        f"uncovered at {u['where'] or 'top'}: {u['ref']}"
+        + (f" lacking {u['lacks']!r}" if u.get("lacks") else "")
+        + f", {u['examples']}"
+        for u in row["uncovered"]
     ]
     lines += [f"assumed from the observed calls: {binding}" for binding in row["assumed"]]
     lines += [f"assumed of the run's timing: {reached}" for reached in row.get("timing", ())]

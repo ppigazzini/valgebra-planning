@@ -162,13 +162,16 @@ class Uncovered:
     """A stop of a weak program: where, the reference, and the values it leaves uncovered.
 
     ``examples`` holds a member of each uncovered cell that has one; ``undecided`` counts
-    the uncovered cells that may be empty.
+    the uncovered cells that may be empty. Where the side of a key test lacking the key stops,
+    ``lacks`` names the key, and ``examples`` holds a value of the result without it, which no
+    cell tells apart from one holding it.
     """
 
     where: str
     ref: str
     examples: tuple[Any, ...]
     undecided: int
+    lacks: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1942,32 +1945,61 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[s
     return tuple(tied)
 
 
-def _uncovered(block: Block, search: _Search, where: str = "") -> list[Uncovered]:
+def _uncovered(
+    block: Block, search: _Search, where: str = "", made: Mapping[str, str] | None = None
+) -> list[Uncovered]:
     """Return every stop of a program with the values it leaves uncovered."""
-    found = [
-        gap
-        for call in block.calls
-        if call.on_error is not None
-        for gap in _uncovered(
-            call.on_error,
-            search,
-            f"{where}.error:{call.tool}" if where else f"error:{call.tool}",
-        )
-    ]
-    return found + _ending_uncovered(block, search, where)
+    made = dict(made or {})
+    found = []
+    for call in block.calls:
+        if call.on_error is not None:
+            at = f"{where}.error:{call.tool}" if where else f"error:{call.tool}"
+            found += _uncovered(call.on_error, search, at, made)
+        made[call.result] = call.tool
+    return found + _ending_uncovered(block, search, where, made)
 
 
-def _ending_uncovered(block: Block, search: _Search, where: str) -> list[Uncovered]:
+def _ending_uncovered(
+    block: Block, search: _Search, where: str, made: Mapping[str, str]
+) -> list[Uncovered]:
     end = block.end
     if isinstance(end, Branch):
         then = f"{where}.then" if where else "then"
         otherwise = f"{where}.else" if where else "else"
-        return _uncovered(end.then, search, then) + _uncovered(end.otherwise, search, otherwise)
+        lacking = _lacking(end, search, made, otherwise)
+        rest = [lacking] if lacking else _uncovered(end.otherwise, search, otherwise, made)
+        return _uncovered(end.then, search, then, made) + rest
     if not isinstance(end, Stop):
         return []
     cells = search.stops.get(id(end), frozenset())
     examples = tuple(v for i in sorted(cells) for v in search.abstraction.members(i))
     return [Uncovered(where, str(end.ref), examples, search.abstraction.undecided(cells))]
+
+
+def _lacking(end: Branch, search: _Search, made: Mapping[str, str], where: str) -> Uncovered | None:
+    """Return the stop of a key test's side lacking the key, named by the key, or None.
+
+    The stop names the result whole, which no cell holds apart from one carrying the key, so
+    its example is a value of the result without the key: the record of the guaranteed fields
+    the contract shows.
+    """
+    side = end.otherwise
+    if not end.key or side.calls or not isinstance(side.end, Stop) or side.end.ref != end.ref:
+        return None
+    contract = search.contracts.get(made.get(end.ref.variable, ""))
+    shown = None
+    if contract is not None:
+        root = contract.result()
+        shown = next(
+            (
+                value
+                for value in contract.shown()
+                if isinstance(value, dict) and end.key not in value and root.values.is_valid(value)
+            ),
+            None,
+        )
+    examples = () if shown is None else (shown,)
+    return Uncovered(where, str(side.end.ref), examples, 0, lacks=end.key)
 
 
 def _key_of(schema: object) -> str | None:

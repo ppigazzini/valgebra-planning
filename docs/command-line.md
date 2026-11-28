@@ -48,7 +48,10 @@ uv run valgebra-planning plan examples/parcels --task "return a parcel"
 
 prints the program for each task (every task when no `--task` is given; `--task` repeats), whether
 it is strong or weak, how many of its links valgebra proves, each link not proven, each value a
-weak program's stops leave uncovered, and each binding resting on a mined type. With `--json` it
+weak program's stops leave uncovered, and each binding resting on a mined type. A stop on the side
+of a key test a result's key is missing from names the key and a value of the result without it,
+`uncovered at else: c1 lacking 'name', [{'customer_id': 'cus_8jtgev49', 'tier': 'free'}]`, and
+the row's `lacks` gives the key. With `--json` it
 prints one JSON document, a list holding a row per task. The exit status is 1 when a task gets no
 program, and the row says why: the depth bound cut a path short of the goal, and whether a deeper
 search finds one is not known, or no path reached it; and each argument no tool returns a value

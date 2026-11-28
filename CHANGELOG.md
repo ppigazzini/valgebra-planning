@@ -8,6 +8,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A stop on the side of a key test a result's key is missing from names the key and a value of the
+  result without it, in `Uncovered.lacks` and `Uncovered.examples` and in the command line's
+  `uncovered at else: c1 lacking 'name', [...]`. It named the result and no value, `c1, []`,
+  though every customer lacking a `name` reaches it: the result is held there under no cell.
+
 - A string one character past each bound a schema sets on a string's length is a candidate the
   cells are read against, so the strings longer than every bound, which a predicate with no
   bound holds, are a cell shown inhabited. A name of at least one character beside a subject of

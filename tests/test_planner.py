@@ -316,6 +316,11 @@ def test_a_key_of_a_result_is_tested_into_the_goal() -> None:
     assert run(found.program, optional, task, {}, {"f": lambda: {"a": 3}}).value == 3
     lacking = run(found.program, optional, task, {}, {"f": dict})
     assert (lacking.stopped, lacking.value) == ("c1", {})
+    # The stop names the key the result lacks and a value of it without the key, which no cell
+    # tells apart from one holding it.
+    assert [(u.where, u.ref, u.lacks, u.examples) for u in found.uncovered] == [
+        ("else", "c1", "a", ({},))
+    ]
 
 
 def test_a_reason_names_a_field_meeting_the_goal_that_no_record_guarantees() -> None:
