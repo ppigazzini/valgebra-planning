@@ -69,7 +69,7 @@ from valgebra_planning.policy import Policy
 from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
 from valgebra_planning.run import annotated, retry_assumptions
 
-__all__ = ["Gap", "Link", "Verdict", "Verification", "verify"]
+__all__ = ["Gap", "Link", "Tie", "Verdict", "Verification", "verify"]
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
@@ -82,6 +82,8 @@ _BUILT = 4
 _NONE: Any = object()
 #: How many references a walk reads values under are kept (`_ref`).
 _REFS = 1024
+#: How deep a field is read for a tie at a return (`_Walk.tied`): a root and two levels of it.
+_TIED_DEPTH = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +115,17 @@ class Gap:
     tolerated: bool = False
 
 
+class Tie(NamedTuple):
+    """A return and the other values the program holds there that lie in the goal too."""
+
+    #: Where the return stands, as a link names it.
+    where: str
+    #: The value returned, as the program writes it.
+    returned: str
+    #: Each other value held there inside the goal, in the order the walk reads them.
+    others: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Verification:
     """The links of a program and the gaps it leaves."""
@@ -129,6 +142,9 @@ class Verification:
     #: The links refuting a binding where valgebra proves no value the reference may hold lies
     #: in the argument, by their place in ``links``: no test of the value narrows it in.
     apart: frozenset[int] = frozenset()
+    #: Where asked, each return at which another value the program holds lies in the goal: the
+    #: goal does not tell that value from the one returned (`_Walk.tied`).
+    tied: tuple[Tie, ...] = ()
 
     @property
     def proven(self) -> bool:
@@ -233,6 +249,8 @@ class _Walk:
     rng: Stream | None = None
     seed: int = 0
     postconditions: tuple[Postcondition, ...] = ()
+    #: Each return's `Tie`, where the walk is asked for them; None where it is not.
+    ties: list[Tie] | None = None
     #: The arguments each call was given, by its result's version, each a literal or the
     #: version and path of the value it read, which a flow rule's ``key`` reads of a source call.
     given: dict[int, tuple[tuple[str, _Key], ...]] = field(default_factory=dict)
@@ -496,6 +514,8 @@ class _Walk:
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
             if self.reaches(env):
                 self.returns.append(where)
+            if self.ties is not None and (others := self.tied(end, env)):
+                self.ties.append(Tie(where, str(end.ref), others))
         if self.task.reads:
             root = env.get(_ref(end.ref.variable))
             read = set() if root is None else self.lineage(root.returned)
@@ -1398,6 +1418,33 @@ class _Walk:
             named.append(f"the output of {contract.name} read closed")
         return tuple(named)
 
+    def tied(self, end: Return, env: dict[Ref, _Held]) -> tuple[str, ...]:
+        """Return each other value the program holds at ``end`` that lies in the goal too.
+
+        A planner returns the first value it holds inside the goal, an order no set makes, so a
+        value the goal does not tell from the one returned names a choice the plan made. The
+        values are each root the walk holds, read from every input the task requires read as
+        the return is, and each field of one to `_TIED_DEPTH` that `resolve` proves present on
+        every value it may hold, a field at a time (Castagna 2023, §3.2.2); each lies in the
+        goal where valgebra proves it a subset (Castagna and Frisch 2005, §2.5).
+        """
+        found: list[str] = []
+        for ref, held in list(env.items()):
+            if ref.path or not self.task.reads <= self.lineage(held.returned):
+                continue
+            reached = [(ref, held)]
+            for at, value in reached:
+                if at != end.ref and inside(value.values, self.task.goal) == "subset":
+                    found.append(str(at))
+                if len(at.path) >= _TIED_DEPTH:
+                    continue
+                for key in value.origin.declared():
+                    below = _ref(at.variable, (*at.path, key))
+                    read = self.resolve(env, below)
+                    if read.held is not None:
+                        reached.append((below, read.held))
+        return tuple(found)
+
     def resolve(self, env: dict[Ref, _Held], ref: Ref) -> _Read:
         """Read ``ref`` from the nearest value the program holds above it, a field at a time.
 
@@ -2230,6 +2277,7 @@ def verify(
     policies: Sequence[Policy] = (),
     flows: Sequence[Flow] = (),
     postconditions: Sequence[Postcondition] = (),
+    ties: bool = False,
 ) -> Verification:
     """Ask every link of ``program`` of valgebra, for ``task`` over ``contracts``.
 
@@ -2246,12 +2294,14 @@ def verify(
     for every value from one of its sources bound to its sink, and, where implicit flows are
     read, for every call to the sink under a test on such a value. A read a postcondition
     covers is read in the set it declares the read shows, and each link over it names it
-    (`_Walk.shown`). Raises `ValueError` for a task naming an input as a tool, whose source no
-    name could tell apart.
+    (`_Walk.shown`). With ``ties``, each return names the other values the program holds there
+    inside the goal, in `Verification.tied`. Raises `ValueError` for a task naming an input as
+    a tool, whose source no name could tell apart.
     """
     unclashed(task, contracts)
     walk = _Walk(contracts, task, examples or {}, errors, tuple(policies), tuple(flows))
     walk.seed, walk.postconditions = seed, tuple(postconditions)
+    walk.ties = [] if ties else None
     # Each input is a value of its own, returned by no call: its version is its own.
     versions = {var: walk.version() for var in task.held}
     walk.inputs = {version: var for var, version in versions.items()}
@@ -2269,4 +2319,5 @@ def verify(
         tuple(walk.returns),
         walk.missing or {},
         frozenset(walk.disjoint or ()),
+        tuple(walk.ties or ()),
     )

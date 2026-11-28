@@ -106,7 +106,11 @@ def _planned(
         policies=problem.policies,
         flows=problem.flows,
         postconditions=problem.postconditions,
+        ties=True,
     )
+    tied = [
+        {"where": t.where, "returned": t.returned, "others": list(t.others)} for t in checked.tied
+    ]
     return row | {
         "program": render(found.program),
         "strong": found.strong,
@@ -119,7 +123,7 @@ def _planned(
         "assumed": list(found.assumed),
     } | ({"preferred": list(found.preferred)} if problem.task.preferred else {}) | (
         {"timing": list(found.timing)} if found.timing else {}
-    ), found
+    ) | ({"ties": tied} if tied else {}), found
 
 
 def _text(row: dict[str, Any]) -> str:
@@ -142,6 +146,12 @@ def _text(row: dict[str, Any]) -> str:
     ]
     lines += [f"assumed from the observed calls: {binding}" for binding in row["assumed"]]
     lines += [f"assumed of the run's timing: {reached}" for reached in row.get("timing", ())]
+    lines += [
+        f"tied at {tie['where'] or 'top'}: return {tie['returned']}, and "
+        + ", ".join(tie["others"])
+        + " lie in the goal too"
+        for tie in row.get("ties", ())
+    ]
     return "\n".join(lines)
 
 

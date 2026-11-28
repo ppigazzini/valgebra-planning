@@ -159,9 +159,10 @@ valgebra does not read, as one whose schema names a document the listing does no
 out of the proxy's listing and named in a warning with the reason, and a call to it is refused as
 one to no tool the proxy holds. The error names the
 path of the value's first three failures, at most, each with the JSON Schema keyword that
-refuses the value there, as `run_id: pattern`, or valgebra's code where no keyword is found, and
-never the value: a key the tool's schemas do not declare is written `*`, so no part of a refused
-result reaches the agent through the error.
+refuses the value there, as `run_id: pattern`, or valgebra's code where no keyword is found, each
+line once, and never the value: a key the tool's schemas do not declare is written `*`, so no part
+of a refused result reaches the agent through the error. `contracts.failed` gives each failure
+apart, its path, keyword, the keyword's location and valgebra's code, for a caller writing its own.
 A policy's lapses are read by the process's monotonic clock at each call, so a yes held for two
 minutes admits no call after them, and a proxy started again holds none of it.
 A policy's refusal names the calls that admit the refused one, a result by the test a program

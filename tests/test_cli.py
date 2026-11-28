@@ -485,3 +485,31 @@ def test_a_library_names_a_refusal_text_only_for_a_tool_it_lists_refusing(tmp_pa
     tools.write_text(json.dumps({"tools": [], "refusalTexts": ["x"]}), encoding="utf-8")
     with pytest.raises(TypeError, match="'refusalTexts' maps a tool's name to a JSON Schema"):
         refusal_texts(tmp_path)
+
+
+def test_a_plan_names_the_values_its_return_ties_with(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    flags = {"approved": {"type": "boolean"}, "finished": {"type": "boolean"}}
+    tool = {
+        "name": "get_run",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_id": {"type": "string"}},
+            "required": ["run_id"],
+        },
+        "outputSchema": {"type": "object", "properties": flags, "required": [*flags]},
+    }
+    task = {
+        "name": "deleted",
+        "inputs": {"run_id": {"type": "string"}},
+        "goal": {"type": "boolean"},
+    }
+    (tmp_path / "tools.json").write_text(json.dumps({"tools": [tool]}), encoding="utf-8")
+    (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    assert main(["plan", str(tmp_path)]) == 0
+    said = "tied at top: return c1.approved, and c1.finished lie in the goal too"
+    assert said in capsys.readouterr().out.splitlines()
+    assert main(["plan", str(tmp_path), "--json"]) == 0
+    row = json.loads(capsys.readouterr().out)[0]
+    assert row["ties"] == [{"where": "", "returned": "c1.approved", "others": ["c1.finished"]}]

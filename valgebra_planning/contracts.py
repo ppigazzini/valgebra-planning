@@ -16,7 +16,7 @@ import json
 import random
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -41,10 +41,12 @@ from valgebra_planning._valgebra import (
 
 __all__ = [
     "Contract",
+    "Failure",
     "Postcondition",
     "Slot",
     "Task",
     "contract_names",
+    "failed",
     "failures",
     "read_contract",
     "read_postcondition",
@@ -1113,6 +1115,58 @@ def contract_names(contract: Contract) -> frozenset[str]:
     return declared(*roots.values())
 
 
+class Failure(NamedTuple):
+    """Where a value lies outside a set, as a refusal may name it to whoever made the call."""
+
+    #: The path to the value refused, each key ``names`` does not hold written ``*``.
+    path: tuple[str | int, ...]
+    #: The keyword of the schema that refuses the value there, where one is found.
+    keyword: str | None
+    #: The keyword's location in the schema, as a fragment, `#/properties/run_id/type`, where
+    #: one is found.
+    location: str | None
+    #: Valgebra's code for the failure.
+    code: str
+
+
+def failed(
+    values: Validator[Any],
+    value: object,
+    names: frozenset[str],
+    schema: object = None,
+    *,
+    asserted: bool = False,
+) -> Iterator[Failure]:
+    """Yield where ``value`` lies outside ``values``: its first failures, at most three.
+
+    The failures are the first valgebra's full report holds, in its order, and the walk stops
+    there: how many follow is not counted, so a value failing a thousand times costs its
+    refusal no more than one failing three. Each is named by the keyword of ``schema``, the
+    document ``values`` is compiled from, an older draft read upgraded as `compile_schema`
+    reads it, that refuses the value at its path, and that keyword's location, as JSON
+    Schema's output names an error (draft 2020-12, section 12.3) and valgebra-jsonschema's
+    ``located`` finds it, ``asserted`` reading ``format`` as ``values`` does; and by valgebra's
+    code, the only name where none is found or no ``schema`` is given. An integer's bound fails
+    in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The
+    value is never given, nor a key ``names`` does not hold, which is written ``*``: a refusal
+    reaches whoever made the call, and a value outside its contract, or a key it chose, would
+    reach them through it.
+    """
+    try:
+        values.validate(value, limit=_FAILURES_SHOWN)
+    except ValidationError as error:
+        compiler = None if schema is None else Compiler(_root(schema), assert_format=asserted)
+        for failure in error.errors:
+            found = {} if compiler is None else compiler.located(failure, value)
+            keyword, location = found.get("keyword"), found.get("keywordLocation")
+            yield Failure(
+                _named(failure["path"], names),
+                keyword if isinstance(keyword, str) else None,
+                location if isinstance(location, str) else None,
+                str(failure["code"]),
+            )
+
+
 def failures(
     values: Validator[Any],
     value: object,
@@ -1121,40 +1175,31 @@ def failures(
     *,
     asserted: bool = False,
 ) -> str:
-    """Return where ``value`` lies outside ``values``: its first failures' paths and keywords.
+    """Return where ``value`` lies outside ``values``, each of `failed`'s lines once.
 
-    At most three are listed, the first valgebra's full report holds, in its order, and the
-    walk stops there: how many follow is not counted, so a value failing a thousand times
-    costs its refusal no more than one failing three. Each is named by the keyword of
-    ``schema``, the document ``values`` is compiled from, an older draft read upgraded as
-    `compile_schema` reads it, that refuses the value at its path,
-    as JSON Schema's output names an error (draft 2020-12, section 12.3) and
-    valgebra-jsonschema's ``located`` finds it, ``asserted`` reading ``format`` as ``values``
-    does; by valgebra's code where none is found or no ``schema`` is given. An integer's bound
-    fails in valgebra as a union of two kinds, which its code names and ``minimum`` does not.
-    The value is never written, nor a key ``names`` does not hold, which is written ``*``: a
-    refusal reaches whoever made the call, and a value outside its contract, or a key it
-    chose, would reach them through it.
+    A line is a failure's path, ``$or[0].*``, and its keyword, or valgebra's code where none is
+    found; two failures that read alike, as two keys the contract does not name, are one line.
     """
-    try:
-        values.validate(value, limit=_FAILURES_SHOWN)
-    except ValidationError as error:
-        compiler = None if schema is None else Compiler(_root(schema), assert_format=asserted)
-        named = []
-        for failure in error.errors:
-            found = None if compiler is None else compiler.located(failure, value).get("keyword")
-            named.append(f"{_where(failure['path'], names)}{found or failure['code']}")
-        return "; ".join(named)
-    return "no failure valgebra names"
+    found = failed(values, value, names, schema, asserted=asserted)
+    lines = (f"{_where(one.path)}{one.keyword or one.code}" for one in found)
+    return "; ".join(dict.fromkeys(lines)) or "no failure valgebra names"
 
 
-def _where(path: object, names: frozenset[str]) -> str:
-    """Return a failure's ``path`` written for a refusal, a colon after it where it is not empty."""
+def _named(path: object, names: frozenset[str]) -> tuple[str | int, ...]:
+    """Return a failure's ``path``, each key ``names`` does not hold written ``*``."""
+    steps = path if isinstance(path, tuple) else ()
+    return tuple(
+        step if isinstance(step, int) or (isinstance(step, str) and step in names) else "*"
+        for step in steps
+    )
+
+
+def _where(path: tuple[str | int, ...]) -> str:
+    """Return a failure's path written for a refusal, a colon after it where it is not empty."""
     written = ""
-    for step in path if isinstance(path, tuple) else ():
+    for step in path:
         if isinstance(step, int):
             written += f"[{step}]"
         else:
-            key = step if isinstance(step, str) and step in names else "*"
-            written = f"{written}.{key}" if written else key
+            written = f"{written}.{step}" if written else step
     return f"{written}: " if written else ""

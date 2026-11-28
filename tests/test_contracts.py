@@ -26,9 +26,11 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
+    Failure,
     Stream,
     apart,
     contract_names,
+    failed,
     failures,
     field_slot,
     inside,
@@ -998,3 +1000,24 @@ def test_a_test_s_sides_and_an_inclusion_are_those_asked_afresh() -> None:
         assert inside(values, target) == values.relation_to(target)
         assert meet(values, target) == intersection(values, target).relation_to(nothing)
         assert apart(values, target) == (meet(values, target) == "subset")
+
+
+def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() -> None:
+    # Two keys the contract does not name read alike, so the refusal names them once; `failed`
+    # gives each failure, its path, keyword, location and code, and never the keys themselves.
+    schema = {
+        "type": "object",
+        "properties": {"run_id": {"type": "string"}},
+        "additionalProperties": False,
+    }
+    values = compile_schema(schema)
+    value = {"x": 1, "y": 2, "run_id": 3}
+    named = frozenset({"run_id"})
+    assert failures(values, value, named, schema) == "run_id: type; *: additionalProperties"
+    extra = Failure(("*",), "additionalProperties", "#/additionalProperties", "extra_forbidden")
+    assert list(failed(values, value, named, schema)) == [
+        Failure(("run_id",), "type", "#/properties/run_id/type", "string_type"),
+        extra,
+        extra,
+    ]
+    assert [one.keyword for one in failed(values, value, named)] == [None, None, None]

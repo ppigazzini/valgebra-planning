@@ -44,9 +44,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
   retry assumes was named. Over fishtest, a retry of `get_spsa` on a run that is no tune took 8
   calls and 11.31 s of waits. A refusal text names only a tool whose contract `refuses`, else
   a `ValueError`: the walk proves a bare retry of any other.
+- `verify(..., ties=True)` names, in `Verification.tied`, each return at which another value the
+  program holds lies in the goal, as `Tie(where, returned, others)`, and `plan` on the command
+  line prints each: a return is the first value inside the goal by the order the values were
+  read, which no set makes. A field is counted where it is shown present on every value. Over
+  fishtest's `get_run`, the task for its optional `deleted` returns `c1.approved`, and
+  `c1.finished` ties.
+- `contracts.failed` yields each failure of a value outside a set, its path, keyword, the
+  keyword's location and valgebra's code, as `Failure`, for a caller writing its own refusal;
+  a key the contract does not name is `*` there as in `failures`.
 
 ### Fixed
 
+- `failures` names each line once: two keys a contract does not name read
+  `*: additionalProperties; *: additionalProperties`, and read `*: additionalProperties` now.
 - A retry of a tool refusing some arguments its contract admits is accepted inside a `try`,
   whose block takes the error the attempts leave, where the walk refuted every retry of it. A
   retry inside a `try` rests on the tool's annotations alone, a refusing tool's or any other's:
@@ -112,8 +123,9 @@ valgebra 0.0.37.
 - The planner tests a key of a call's result into the goal, for every task: a field the result
   declares and does not guarantee, whose set meets the goal, is held on the side of the test
   showing it, as `if "sprt" in c1: return c1.sprt`, and the other side takes a strong program or
-  stops. A goal only such a field meets had no program; all 18 optional fields of fishtest's
-  `get_run` plan, and the critic verifies each.
+  stops. A goal only such a field meets had no program; four of the 18 optional fields of
+  fishtest's `get_run` plan a read of the field, and the critic verifies each. The other 14
+  planned before, and plan a return of another value their goal does not tell from the field.
 - `run.paced` and the run rule `pause`: the seconds a run waits before making a call again, by
   the attempt. `paced`, the default, waits 0.1 s doubling to 5 s; `pause` replaces it, zero for
   no wait.

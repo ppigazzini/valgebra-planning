@@ -15,9 +15,10 @@ from valgebra_planning._valgebra import Sampler, Validator, compile_schema
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import inside, read_contract, read_task, sides
 from valgebra_planning.critic import read_program
+from valgebra_planning.planner import plan
 from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
-from valgebra_planning.verify import Link, _smaller, verify
+from valgebra_planning.verify import Link, Tie, _smaller, verify
 
 ORDER_ID = {"type": "string", "pattern": "^ord_[0-9]+$"}
 SPECS: list[dict[str, object]] = [
@@ -965,3 +966,39 @@ def test_a_value_drawn_for_an_object_is_no_witness_where_a_test_inside_it_refuse
     held, narrower = goal({"enum": [3, 9]}), goal({"const": 3})
     assert (held.verdict, held.counterexample) == ("proven", ())
     assert (narrower.verdict, narrower.counterexample) == ("refuted", ({"total": 9},))
+
+
+#: A run's flags: two booleans held on every run, one that may be null, one a run may lack.
+RUN_FLAGS = read_contract(
+    {
+        "name": "get_run",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_id": {"type": "string"}},
+            "required": ["run_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "approved": {"type": "boolean"},
+                "finished": {"type": "boolean"},
+                "maybe": {"type": ["boolean", "null"]},
+                "deleted": {"type": "boolean"},
+            },
+            "required": ["approved", "finished", "maybe"],
+        },
+    }
+)
+
+
+def test_a_return_names_each_other_value_held_inside_the_goal_where_asked() -> None:
+    # The goal does not tell `finished` from `approved`, the one the plan returns; `maybe` only
+    # meets the goal, and `deleted` is never shown present, so neither ties.
+    tools = {"get_run": RUN_FLAGS}
+    task = read_task("deleted", {"run_id": {"type": "string"}}, {"type": "boolean"})
+    found = plan(tools, task)
+    assert found.program is not None
+    assert render(found.program).splitlines()[-1] == "return c1.approved"
+    checked = verify(found.program, tools, task, ties=True)
+    assert checked.tied == (Tie("", "c1.approved", ("c1.finished",)),)
+    assert verify(found.program, tools, task).tied == ()

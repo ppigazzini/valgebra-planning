@@ -69,11 +69,11 @@ extra.
 
 | module | names | needs |
 |---|---|---|
-| `valgebra_planning.contracts` | `Contract`, `Postcondition`, `Slot`, `Task`, `contract_names`, `failures`, `read_contract`, `read_postcondition`, `read_task` | |
+| `valgebra_planning.contracts` | `Contract`, `Failure`, `Postcondition`, `Slot`, `Task`, `contract_names`, `failed`, `failures`, `read_contract`, `read_postcondition`, `read_task` | |
 | `valgebra_planning.program` | `Block`, `Branch`, `Call`, `Const`, `For`, `Next`, `Ref`, `Return`, `Stop`, `alias`, `render`, `steps` | |
 | `valgebra_planning.planner` | `DEPTH`, `Plan`, `Uncovered`, `plan`, `predicates` | |
 | `valgebra_planning.cells` | `Abstraction`, `Cell`, `Predicate`, `Status`, `abstract`, `gather` | |
-| `valgebra_planning.verify` | `Gap`, `Link`, `Verdict`, `Verification`, `verify` | |
+| `valgebra_planning.verify` | `Gap`, `Link`, `Tie`, `Verdict`, `Verification`, `verify` | |
 | `valgebra_planning.critic` | `Critique`, `ProgramError`, `critique`, `read_program` | |
 | `valgebra_planning.codemode` | `Repair`, `feedback`, `repair`, `stub`, `stubs` | |
 | `valgebra_planning.run` | `CanceledRunError`, `Outcome`, `Refusal`, `RefusedResultError`, `Run`, `RunRules`, `ToolError`, `UnansweredError`, `arun`, `blame`, `paced`, `run` | |

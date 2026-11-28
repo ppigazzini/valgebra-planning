@@ -177,7 +177,10 @@ gets the same program; a weak program is searched for each tool the start may ca
 program each reaches, the one whose stops leave the fewest cells uncovered is returned, a tie
 going to the earlier name. A strong program is the first the names' order reaches, and the plan
 names in `ties` each other tool a strong program within the same bound calls first, tried until
-`RANKING` expansions are spent, so a caller sees the choice the order made. A task may name its
+`RANKING` expansions are spent, so a caller sees the choice the order made. A return is the first
+value held inside the goal, by the order the values were read, so `verify(..., ties=True)` names
+in `Verification.tied` each other value held there that valgebra proves inside the goal, a field
+counted only where it is shown present, and the command line's `plan` prints each such tie. A task may name its
 `goals` in the order it
 prefers them, as "grasp, else say why not": its goal is their union, which every return is
 verified in, and the planner searches a strong program for the first, else a weak one whose
