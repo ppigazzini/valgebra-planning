@@ -2119,3 +2119,33 @@ def test_two_states_reading_the_required_inputs_apart_are_searched_apart() -> No
         "return c3.token"
     )
     assert verify(found.program, {"ask": ask}, task).proven
+
+
+def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
+    # Read without its result, the guard's transition is taken possibly, and a test of it needs
+    # a result on each side: where every answer is a yes, no program acted after the ask.
+    done = {"type": "string", "pattern": "^done_[0-9]+$"}
+    asking = _required("ask", {}, {"answer": {"const": "yes"}}, {"readOnlyHint": True})
+    tools = {"ask": asking, "act": _required("act", {}, {"done_id": done})}
+    answered = read_policy(
+        {
+            "name": "the user answers before an action",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"answer": {"const": "yes"}}},
+                    "to": "agreed",
+                },
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    task = read_task("act", {}, done)
+    found = plan(tools, task, policies=[answered])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
+    assert verify(found.program, tools, task, policies=[answered]).proven

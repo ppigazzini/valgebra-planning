@@ -58,6 +58,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A guard a policy reads off a call's result is taken surely where every value its field may
+  hold meets it, and no test is written: read without the result, its transition was taken only
+  possibly, and a test needed a result on each side, so where a tool's answer is always a yes,
+  no program acted after the ask, though the verifier proves `ask()` then `act()`.
 - A task requiring inputs read is searched by which of them each value was read from: the
   failure memo keyed a state by its cells and the inputs read so far, and two states holding the
   same cells read from the inputs apart were one, so a chain of three calls, each reading one
