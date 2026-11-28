@@ -445,10 +445,15 @@ def _root(schema: object) -> object:
     return upgrade(schema, draft) if draft is not None else schema
 
 
+#: How many bare references a root is followed through to its object, as valgebra-jsonschema's
+#: `read_tool` follows a tool's: the node past the last is read as the object.
+_BARE_REFS = 8
+
+
 def _object_node(compiler: Compiler, schema: object) -> dict[str, Any] | None:
     """Return the object schema a root names, following bare references, or None."""
     here = schema
-    for _ in range(8):
+    for _ in range(_BARE_REFS + 1):
         if not isinstance(here, dict):
             return None
         if "$ref" in here and not set(here) - ANNOTATIONS - _HOLDERS - {"$ref"}:

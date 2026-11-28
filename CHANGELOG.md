@@ -58,6 +58,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A tool's arguments are read through as many bare references as valgebra-jsonschema reads its
+  `inputSchema` through, eight: one reaching its object through exactly eight passed the
+  companion's read and was refused as an `inputSchema` whose properties cannot be listed.
 - An argument the task fixes, bound to a reference the program does not hold, is refuted once
   as no value held, where the link holding it to the task's constant added the refutation a
   second time, with a witness of its own.

@@ -1135,3 +1135,28 @@ def test_an_inputs_object_no_schema_may_be_is_refused_as_a_tool_s_inputs_are(
         read_task("t", inputs, {"type": "string"})
     with pytest.raises(Unsupported, match=said):
         read_contract({"name": "t", "inputSchema": inputs})
+
+
+def _referenced(count: int) -> dict[str, Any]:
+    """Return an object schema a root reaches through ``count`` bare references."""
+    defs: dict[str, Any] = {f"r{i}": {"$ref": f"#/$defs/r{i + 1}"} for i in range(count - 1)}
+    defs[f"r{count - 1}"] = {
+        "type": "object",
+        "properties": {"a": {"type": "string"}},
+        "required": ["a"],
+    }
+    return {"$ref": "#/$defs/r0", "$defs": defs}
+
+
+@pytest.mark.parametrize("count", [7, 8, 9])
+def test_an_input_object_is_read_through_as_many_references_as_the_companion_follows(
+    count: int,
+) -> None:
+    # The companion reads a tool through eight bare references, and the arguments were listed
+    # through seven: one eight deep passed its read and was refused as listing no properties.
+    listing = {"name": "t", "inputSchema": _referenced(count)}
+    if count > 8:
+        with pytest.raises(Unsupported, match="names no object"):
+            read_contract(listing)
+        return
+    assert [slot.name for slot in read_contract(listing).arguments] == ["t.a"]
