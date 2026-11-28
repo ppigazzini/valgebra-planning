@@ -501,6 +501,9 @@ class _Walk:
         elif isinstance(end, Next):
             if self.ends is not None:
                 self.ends.append((path.states, path.instances))
+            else:
+                # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
+                self.links.append(Link(where, "next ends an iteration of a loop", "refuted"))
         elif isinstance(end, For):
             self.loop(end, env, where, path)
         else:

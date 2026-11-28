@@ -56,6 +56,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A program ending an iteration outside any loop is refuted there: `next ends an iteration of a
+  loop`. The reader refuses `continue` outside a loop, but a program built of `Block` and `Next`
+  ended a path that neither returns nor stops, and `Verification.proven` read true of a program
+  every run of which breaks, as the runner reads it.
 - A plan is strong only of a program each path of which returns a value inside a goal. The record
   a key test shows lacking its key is held under no cells, and an empty set of cells lies inside
   every set, so a search filling the stop there from a task's next goal returned the record: a

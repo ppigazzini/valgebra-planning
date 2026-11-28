@@ -18,7 +18,18 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
-from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
+from valgebra_planning.program import (
+    Block,
+    Branch,
+    Call,
+    For,
+    Next,
+    Ref,
+    Return,
+    Stop,
+    render,
+    steps,
+)
 from valgebra_planning.run import run
 from valgebra_planning.verify import Link, Tie, _smaller, verify
 
@@ -1642,3 +1653,19 @@ def test_a_value_the_sampler_refuses_to_draw_leaves_a_link_valgebra_s_verdict_al
         ("c1.v <= take.v", "refuted", ()),
         ("c1.w <= take.v", "refuted", ()),
     ]
+
+
+def test_an_iteration_ended_outside_a_loop_is_refuted() -> None:
+    # The reader refuses `continue` outside a loop, but a program built of `Block` and `Next`
+    # holds one, and a run breaks there: such a path neither returns nor stops, and was proven.
+    checked = verify(Block((FIND,), Next()), TOOLS, TASK)
+    assert not checked.proven
+    assert (checked.links[-1].claim, checked.links[-1].verdict) == (
+        "next ends an iteration of a loop",
+        "refuted",
+    )
+    # Inside a loop the same end is the iteration's.
+    listed = read_task("t", {"xs": {"type": "array", "items": {"type": "string"}}}, True)
+    looped = Block((), For(Ref("xs"), "x", Block((), Next()), Block((), Stop(Ref("xs")))))
+    claims = [link.claim for link in verify(looped, TOOLS, listed).links]
+    assert "next ends an iteration of a loop" not in claims
