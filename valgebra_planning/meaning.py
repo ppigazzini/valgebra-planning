@@ -82,8 +82,9 @@ def _open_strings(contract: Contract) -> dict[tuple[str, ...], Certainty]:
     property names: each subschema of ``properties``, ``patternProperties``,
     ``additionalProperties``, ``items`` and ``prefixItems``, through ``allOf``, whose branches
     constrain one value together, ``anyOf`` and ``oneOf``, whose branches are alternatives, and
-    ``$ref``, each reference followed once. A place the companion will not compile apart is
-    left out, as the planner's slots leave it.
+    ``$ref``, each reference followed once, resolved as the companion resolves it from the
+    document's root. A place the companion will not compile apart is left out, as the
+    planner's slots leave it.
     """
     whole = next((slot for slot in contract.results if not slot.path), None)
     if whole is None:
@@ -117,9 +118,24 @@ class _Read:
         known = self.compiled.get(id(schema)) if isinstance(schema, dict) else None
         if known is not None:
             return known
+        return self.compiling().compile(schema)
+
+    def compiling(self) -> Compiler:
+        """Return what compiles and resolves the result's places, made at the first."""
         if self.compiler is None:
             self.compiler = Compiler(self.whole.root, assert_format=self.whole.asserted)
-        return self.compiler.compile(schema)
+        return self.compiler
+
+    def target(self, reference: str) -> object:
+        """Return the subschema ``reference`` names, as valgebra-jsonschema resolves it, or None.
+
+        A pointer, an anchor and a resource's absolute URI each resolve from the document's root,
+        as the companion's `Compiler.resolve` reads them; one it refuses names no place.
+        """
+        try:
+            return self.compiling().resolve(reference)
+        except Unsupported:
+            return None
 
 
 def _places(read: _Read, schema: object, followed: frozenset[str]) -> _Places:
@@ -130,7 +146,7 @@ def _places(read: _Read, schema: object, followed: frozenset[str]) -> _Places:
     _meet(found, _own(read, schema, followed))
     reference = schema.get("$ref")
     if isinstance(reference, str) and reference not in followed:
-        target = _pointed(read.whole.root, reference)
+        target = read.target(reference)
         if target is not None:
             _meet(found, _places(read, target, followed | {reference}))
     for branch in schema.get("allOf") or []:
@@ -176,22 +192,6 @@ def _either(branches: list[_Places]) -> _Places:
         for path, values in places.items():
             joined.setdefault(path, []).append(values)
     return {path: sets[0] if len(sets) == 1 else union(*sets) for path, sets in joined.items()}
-
-
-def _pointed(root: object, reference: str) -> object:
-    """Return the subschema a reference into ``root`` names, or None for any other."""
-    if not reference.startswith("#"):
-        return None
-    here = root
-    for part in [p for p in reference[1:].split("/") if p]:
-        step = part.replace("~1", "/").replace("~0", "~")
-        if isinstance(here, dict) and step in here:
-            here = here[step]
-        elif isinstance(here, list) and step.isdigit() and int(step) < len(here):
-            here = here[int(step)]
-        else:
-            return None
-    return here
 
 
 def _open_sides(slot: Slot) -> list[str]:

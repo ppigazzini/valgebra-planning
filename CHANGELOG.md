@@ -58,6 +58,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- The note naming a result's place that may hold any string follows a reference as
+  valgebra-jsonschema resolves it: by anchor, by a percent-encoded pointer, or by an embedded
+  resource's absolute URI. It followed JSON pointers into the root alone, and a string under any
+  other reference was noted nowhere.
 - A tool's arguments are read through as many bare references as valgebra-jsonschema reads its
   `inputSchema` through, eight: one reaching its object through exactly eight passed the
   companion's read and was refused as an `inputSchema` whose properties cannot be listed.

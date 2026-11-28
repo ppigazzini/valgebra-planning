@@ -406,3 +406,25 @@ def test_a_result_the_companion_cannot_close_is_not_asked_of_its_undeclared_keys
     use = _tool("use", {"record": record}, {}, READ_ONLY)
     finding = "tool look: its result meets use.record only through keys its output schema does not"
     assert any(f.startswith(finding) for f in _found([look, use])) is found
+
+
+_LABELED = {"type": "object", "properties": {"label": {"type": "string"}}}
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"$defs": {"node": {"$anchor": "node", **_LABELED}}, "$ref": "#node"},
+        {"$defs": {"a node": _LABELED}, "$ref": "#/$defs/a%20node"},
+        {
+            "$id": "https://example.com/r",
+            "$defs": {"n": {"$id": "https://example.com/n", **_LABELED}},
+            "$ref": "https://example.com/n",
+        },
+    ],
+    ids=["an-anchor", "a-percent-encoded-pointer", "a-resource-s-absolute-uri"],
+)
+def test_a_reference_is_followed_as_the_companion_resolves_it(output: dict[str, Any]) -> None:
+    # References were followed as JSON pointers into the root alone: one by anchor, by an
+    # encoded pointer or by a resource's URI named no place, and the string under it no note.
+    assert _noted(output) == ["read.label"]
