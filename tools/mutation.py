@@ -28,11 +28,20 @@ from code_changes import PACKAGE, ROOT, functions
 FORMAT = 1
 #: The release the baseline is read against: another one numbers and writes its mutants apart.
 TOOL = "mutmut 3.9.0"
-#: What runs mutmut. mcp's stdio client sends a server's stderr to the stream `sys.stderr` held
-#: when it was imported, and mutmut swaps the streams as it collects and runs the suite: imported
-#: there, mcp held a stream closed by the time a test started a server, and every mutant was left
+#: What runs mutmut. A call of a mutated function passes through two frames of mutmut's
+#: trampoline, its wrapper and its dispatch, above the original's, so a recursion the suite
+#: runs within the interpreter's limit takes three times its frames in the sweep, and a test of
+#: a depth bound meets `RecursionError` before the bound it tests: the limit is raised three
+#: times, here and in every mutant's run, which mutmut forks from this process.
+#: mcp's stdio client sends a server's stderr to the stream `sys.stderr` held when it was
+#: imported, and mutmut swaps the streams as it collects and runs the suite: imported there,
+#: mcp held a stream closed by the time a test started a server, and every mutant was left
 #: unjudged. Imported first, it holds this process's stderr, as a command run by hand does.
 _SWEEP = """
+import sys
+
+sys.setrecursionlimit(3 * sys.getrecursionlimit())
+
 import mcp.client.stdio
 from mutmut.__main__ import cli
 
