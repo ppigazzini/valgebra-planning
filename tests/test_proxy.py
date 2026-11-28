@@ -2352,3 +2352,26 @@ def test_a_proxy_served_over_http_serves_the_app_http_app_builds(
     bare = asyncio.run(session())
     assert bare.status_code == 401
     assert f'resource_metadata="{METADATA}"' in bare.headers["www-authenticate"]
+
+
+def _formatted(format_name: str) -> types.Tool:
+    """Return a tool whose one argument is a string of ``format_name`` with a ``pattern``."""
+    argument = {"type": "string", "format": format_name, "pattern": "^a"}
+    schema = {"type": "object", "properties": {"e": argument}}
+    return types.Tool.model_validate({"name": "t", "inputSchema": schema})
+
+
+def test_a_tool_is_spelled_out_with_its_format_asserted_on_both_sides_it_reads() -> None:
+    # Asserted, `email` narrows the strings on each side the proof reads alike, so the two are
+    # equal and the tool is spelled out; read on one side only, the sets differ and it is not.
+    spelled = spelled_out(_formatted("email"), assert_format=True)
+    assert spelled is not None
+    assert "^a" in spelled.input_schema["properties"]["e"]["description"]
+
+
+def test_a_format_is_an_annotation_unless_the_caller_asks_it_asserted() -> None:
+    # A format valgebra-jsonschema does not assert is read as an annotation by default, and
+    # refused where the caller asks it asserted.
+    assert spelled_out(_formatted("made-up")) is not None
+    with pytest.raises(Unsupported, match="'made-up', which is not asserted here"):
+        spelled_out(_formatted("made-up"), assert_format=True)

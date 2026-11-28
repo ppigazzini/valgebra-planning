@@ -1,6 +1,13 @@
 {
   "_comment": "Mutation survivors accepted as a baseline for the package's sweep. The nightly ratchet fails when a survivor appears outside this set, and when an entry is no longer a survivor; a push fails on a survivor of a function it touches outside it. Regenerate with `python tools/mutation_gate.py --report <the night's reports> --update` after a sweep, and only ever let this set shrink. Entries are the survivor's file, function and change, without a line, so they survive unrelated code motion, with its place among the alike mutants of one function, `#2`, where there are several; each carries its argument under `_accepted`.",
+  "_accepted": {
+    "valgebra_planning/proxy.py: valgebra_planning.proxy.x_spelled_out: published = tool.model_dump(by_alias=True, exclude_none=True, mode=\"json\") -> published = tool.model_dump(by_alias=True, exclude_none=False, mode=\"json\")": "Equivalent: `exclude_none` writes the tool as its server sends it, as `servers.py` reads one, and drops only the tool's own fields pydantic holds as None, `outputSchema`, `title`, `annotations` and the like; it keeps every None inside the input schema. `read_tool`, which alone reads the dump, reads a None `outputSchema` as none and no other of those fields, so no tool tells the two dumps apart.",
+    "valgebra_planning/proxy.py: valgebra_planning.proxy.x_spelled_out: published = tool.model_dump(by_alias=True, exclude_none=True, mode=\"json\") -> published = tool.model_dump(by_alias=True, mode=\"json\")": "Equivalent: `exclude_none` writes the tool as its server sends it, as `servers.py` reads one, and drops only the tool's own fields pydantic holds as None, `outputSchema`, `title`, `annotations` and the like; it keeps every None inside the input schema. `read_tool`, which alone reads the dump, reads a None `outputSchema` as none and no other of those fields, so no tool tells the two dumps apart."
+  },
   "format": 1,
   "tool": "mutmut 3.9.0",
-  "survivors": []
+  "survivors": [
+    "valgebra_planning/proxy.py: valgebra_planning.proxy.x_spelled_out: published = tool.model_dump(by_alias=True, exclude_none=True, mode=\"json\") -> published = tool.model_dump(by_alias=True, exclude_none=False, mode=\"json\")",
+    "valgebra_planning/proxy.py: valgebra_planning.proxy.x_spelled_out: published = tool.model_dump(by_alias=True, exclude_none=True, mode=\"json\") -> published = tool.model_dump(by_alias=True, mode=\"json\")"
+  ]
 }
