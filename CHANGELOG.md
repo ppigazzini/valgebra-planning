@@ -58,6 +58,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A program binding a tool's name is refused where Python reads the name as the tool, a bare
+  call `f(x=1)` or the tool of `if v in f.x:`, at that line. A call `tools.f(x=1)` is read off
+  the module, which no binding changes, and was refused; a refusal was placed at the first
+  attribute named like the tool, a field read `c2.f` among them. A claim that only ends as a
+  held value's does, as a policy's named so, takes its own remedy, not a key test.
 - The note naming a result's place that may hold any string follows a reference as
   valgebra-jsonschema resolves it: by anchor, by a percent-encoded pointer, or by an embedded
   resource's absolute URI. It followed JSON pointers into the root alone, and a string under any

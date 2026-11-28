@@ -26,6 +26,7 @@ from valgebra_planning.mining import mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, For, Ref, Return, Stop, render
+from valgebra_planning.verify import Link
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
 TOOLS = {
@@ -640,6 +641,10 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 2: f is a name the program binds, so Python calls the value it holds",
         ),
         (
+            "f = h()\nc2 = f(x=1)\nc3 = f(x=2)\nreturn c3.n\n",
+            "line 2: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
             "def plan(x):\n    stop = f(x=x)\n    stop(stop)\n",
             "line 3: stop is a name the program binds, so Python calls the value it holds",
         ),
@@ -836,3 +841,53 @@ def test_a_retry_of_a_refusing_tool_following_its_remedy_is_accepted_weak() -> N
     # Every link is proven, and the one stop is on the error, which the task tolerates.
     assert found.verified, found.notes
     assert found.weak
+
+
+def _flag_tools() -> dict[str, Any]:
+    def tool(name: str, args: dict[str, Any], out: dict[str, Any]) -> Any:
+        listing = {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": args, "required": [*args]},
+            "outputSchema": {"type": "object", "properties": out, "required": [*out]},
+        }
+        return read_contract(listing)
+
+    return {
+        "f": tool("f", {"x": {"type": "integer"}}, {"f": {"type": "integer"}}),
+        "h": tool("h", {}, {"k": {"type": "integer"}}),
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("f = h()\nc2 = tools.f(x=1)\nreturn c2.f\n", None),
+        ("f = h()\nc2 = f(x=1)\nreturn c2.f\n", 2),
+        ("c1 = tools.f(x=1)\nf = h()\nc3 = f(x=2)\nreturn c3.f\n", 3),
+        ("f = h()\nif f.k in f.x:\n    return f.k\nelse:\n    stop(f)\n", 2),
+    ],
+    ids=["the-module-s-attribute", "a-bare-call", "after-a-module-call", "a-tested-argument"],
+)
+def test_a_name_the_program_binds_is_refused_where_python_reads_it_as_the_tool(
+    source: str, line: int | None
+) -> None:
+    # `tools.f` is read off the module, which no binding changes, so binding `f` refused nothing
+    # Python would run otherwise; a refusal was placed at the first attribute named `f`.
+    task = read_task("t", {}, {"type": "integer"})
+    if line is None:
+        assert critique(source, _flag_tools(), task).accepted
+        return
+    said = f"line {line}: f is a name the program binds, so Python calls the value it holds"
+    with pytest.raises(ProgramError, match=f"^{said}$"):
+        critique(source, _flag_tools(), task)
+
+
+def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
+    # A policy may be named anything: its claim ending as a held value's names no reference the
+    # program reads, and takes the policy's remedy, where it took a key test of `policy`.
+    named = Link("", "policy .a is a value the program holds", "undecided", ())
+    read = Link("", "c1.a is a value the program holds", "undecided", ())
+    remedy = critic._remedy(named, {})
+    assert remedy is not None
+    assert remedy.startswith("this path reaches a bad state of the policy")
+    assert critic._remedy(read, {}) == 'test `if "a" in c1:` and read `c1.a` in that branch'

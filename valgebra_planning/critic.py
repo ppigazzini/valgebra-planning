@@ -516,14 +516,39 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
         _names(end.after, seen, names)
 
 
-def _named_at(module: ast.Module, name: str) -> ast.AST:
-    """Return the first place the program's text reads ``name``, as a name or an attribute."""
+def _spelled(module: ast.Module) -> dict[str, ast.expr]:
+    """Return each name Python reads as a callable or a tested argument's tool, at its first place.
+
+    A bare name called, as `f(x=1)` or `retry(...)`, and the tool of `if v in f.x:` are read
+    off the name, so a value the program binds under it is what Python reads there; the tools
+    module's attribute, as `tools.f(x=1)`, is read off the module, which no binding changes.
+    """
+    found: dict[str, ast.expr] = {}
     for node in ast.walk(module):
-        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load):
-            return node
-        if isinstance(node, ast.Attribute) and node.attr == name:
-            return node
-    return module
+        places: list[tuple[str, ast.expr]] = []
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            places.append((node.func.id, node))
+        elif isinstance(node, ast.Compare) and any(isinstance(op, ast.In) for op in node.ops):
+            places += [
+                (side.value.id, side)
+                for side in node.comparators
+                if isinstance(side, ast.Attribute) and isinstance(side.value, ast.Name)
+            ]
+        for name, place in places:
+            first = found.get(name)
+            if first is None or (place.lineno, place.col_offset) < (first.lineno, first.col_offset):
+                found[name] = place
+    return found
+
+
+def _named_at(module: ast.Module, name: str) -> ast.AST:
+    """Return the first place the program's text reads ``name`` as a name, else the module."""
+    loads = (
+        node
+        for node in ast.walk(module)
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)
+    )
+    return min(loads, key=lambda node: (node.lineno, node.col_offset), default=module)
 
 
 def _as_python(
@@ -556,9 +581,12 @@ def _as_python(
             raise _fail(function, what)
         parameters = [*signature.posonlyargs, *signature.args, *signature.kwonlyargs]
         bound.update(parameter.arg for parameter in parameters)
-    for name in sorted(called & bound):
+    # Most programs call no name they bind, so the places Python reads one are walked for none.
+    clashing = called & bound
+    spelled = _spelled(module) if clashing else {}
+    for name in sorted(clashing & spelled.keys()):
         what = f"{name} is a name the program binds, so Python calls the value it holds"
-        raise _fail(_named_at(module, name), what)
+        raise _fail(spelled[name], what)
     if function is None or inputs is None:
         return
     for parameter in parameters:
@@ -725,7 +753,8 @@ def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
         ref = _ref(ast.parse(subject, mode="eval").body)
     except (SyntaxError, ProgramError):
         return None
-    if not ref.path:
+    # A claim the walk writes names the reference as the program does; another only ends alike.
+    if not ref.path or str(ref) != subject:
         return None
     # The key the record may lack is the first the read could not show present, not the last.
     lacking = lacking or ref.path
