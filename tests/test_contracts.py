@@ -1115,3 +1115,23 @@ def test_a_value_no_json_text_holds_is_refused_as_its_enum_is(value: object) -> 
     with pytest.raises(Unsupported) as read:
         listed([value])
     assert str(read.value) == str(direct.value)
+
+
+@pytest.mark.parametrize(
+    ("keyword", "value", "said"),
+    [
+        ("required", "a", "keyword 'required' holds 'a'"),
+        ("minProperties", "x", "minProperties 'x' is not a non-negative integer"),
+    ],
+)
+def test_an_inputs_object_no_schema_may_be_is_refused_as_a_tool_s_inputs_are(
+    keyword: str, value: str, said: str
+) -> None:
+    # Its properties were listed and the object never compiled: a `required` that is no list
+    # read as no input required, and the task as holding none.
+    inputs = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
+    inputs[keyword] = value
+    with pytest.raises(Unsupported, match=said):
+        read_task("t", inputs, {"type": "string"})
+    with pytest.raises(Unsupported, match=said):
+        read_contract({"name": "t", "inputSchema": inputs})

@@ -766,11 +766,16 @@ def read_task(
     both fixed and fresh is a `ValueError`, since a constant is read at no time. ``reads`` names
     the inputs a program must read before it returns, as the run whose events the task asks;
     one that is no input is a `ValueError`. With
-    ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it.
+    ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it. Raises
+    `Unsupported` for a schema valgebra-jsonschema refuses to read, the inputs' object among
+    them.
     """
     held = {}
     optional: frozenset[str] = frozenset()
     if inputs.get("type") == "object":
+        # The object is compiled whole first, as a tool's `inputSchema` is: a keyword no schema
+        # may hold, as a `required` that is no list, is refused, not read as no input.
+        compile_schema(inputs, assert_format=assert_format)
         root = _root(inputs)
         compiler = Compiler(root, assert_format=assert_format)
         node = _object_node(compiler, root)

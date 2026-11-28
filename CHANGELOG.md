@@ -32,7 +32,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   property `{"$ref": "#/$defs/email"}` resolves, and each it declares and does not require is
   named in `Task.optional` and not held. Read one by one, the reference was refused as naming
   nothing in the document, and a caller unpacking the object dropped its optional inputs
-  unnamed. A task reading an optional input is a `ValueError` naming it so.
+  unnamed. A task reading an optional input is a `ValueError` naming it so, and an object no
+  schema may be, as one whose `required` is no list, is refused as `Unsupported`, as a tool's
+  `inputSchema` is.
 - A caller holding contracts from a listing names the tools that refuse some arguments their
   contract admits: `read_contract(..., refuses=True)`, and `read_server(..., refuses=...)`,
   which raises `ValueError` for a name the server does not list. `Contract.refuses` was a
