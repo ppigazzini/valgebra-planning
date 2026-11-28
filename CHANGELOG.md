@@ -6,6 +6,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A draw from a schema is kept by the path its stream took to it, where the stream began and what
+  it drew before, and read again where the path recurs: a stream's state is its seed's and its
+  draws', so no answer moves. The cells' candidates, a walk's templates and draws and the values
+  `vacuities` reads each drew a string bounded at 5,120 characters again on every call, at up to
+  4,096 characters: over fishtest's tools a critique took 98 ms, a plan 190 ms and `vacuities`
+  366 ms, warm, and they take 5.7 ms, 5.1 ms and 2.5 ms. Counted by tools/perf.py, sixty programs
+  with mistakes take 0.66 of the instructions and the parcels and bookings plans 0.84 and 0.77,
+  over repeated calls, and a first call 1.00 to 1.01.
+
 ### Added
 
 - `read_task` reads a task's inputs from one object schema, as an MCP tool's `inputSchema` gives

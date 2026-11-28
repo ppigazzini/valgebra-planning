@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import random
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -13,6 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning._valgebra import (
+    Sampler,
     Unsupported,
     ValidationError,
     anything,
@@ -24,6 +26,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
+    Stream,
     apart,
     contract_names,
     failures,
@@ -175,6 +178,36 @@ def test_a_tool_the_companion_refuses_is_refused() -> None:
         read_contract({"name": "no_input"})
     with pytest.raises(Unsupported):
         read_contract({"name": "scalar", "inputSchema": {"type": "string"}})
+
+
+def test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A stream's state is its seed's and its draws', so a draw met a second time on one path is
+    # kept by the path: read again, the values and the state after them are the draw's, and a
+    # value a caller writes changes no later read.
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    text = {"type": "string", "maxLength": 5120}
+    schema = {"type": "object", "properties": {"s": text}, "required": ["s"]}
+    fresh = random.Random(3)
+    expected = [Sampler(schema, fresh).draw(schema, 4) for _ in range(2)]
+    after = fresh.getstate()
+    calls: list[object] = []
+    draw = Sampler.draw
+
+    def counted(self: Sampler, schema: Any, tries: int) -> list[Any]:
+        calls.append(schema)
+        return draw(self, schema, tries)
+
+    monkeypatch.setattr(Sampler, "draw", counted)
+    for _ in range(3):
+        stream = Stream(("seed", 3), random.Random(3))
+        values = [stream.draw(schema, schema, 4) for _ in range(2)]
+        assert values == expected
+        assert stream.rng.getstate() == after
+        values[0][0]["s"] = "written"
+    assert len(calls) == 4
 
 
 def test_a_task_s_inputs_read_as_one_object_resolve_its_references() -> None:

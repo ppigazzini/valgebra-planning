@@ -157,23 +157,24 @@ class Slot:
     def stream(self, seed: int, tries: int) -> tuple[Sequence[Any], Any]:
         """Return the values drawn first from a seed's stream, and the stream's state after them.
 
-        Each verification of a contract draws them, so a slot keeps those of one seed. A caller
-        reads the values and changes none.
+        Each verification of a contract draws them, so a slot keeps those of one seed, and a slot
+        a walk builds afresh for a field reads them kept by its schema (`drawn`). A caller reads
+        the values and changes none.
         """
         kept = self._stream
         if kept[:2] != (seed, tries):
-            rng = random.Random(seed)
             try:
-                found: Sequence[Any] = Sampler(self.root, rng).draw(self.schema, tries)
+                found, state = seeded(self.root, self.schema, seed, tries)
             except (Unsupported, RecursionError):
-                found = ()
-            kept = (seed, tries, tuple(found), rng.getstate())
+                rng = random.Random(seed)
+                found, state = [], rng.getstate()
+            kept = (seed, tries, tuple(found), state)
             object.__setattr__(self, "_stream", kept)
         return kept[2], kept[3]
 
     def _drawn(self) -> Sequence[Any]:
         try:
-            return Sampler(self.root, random.Random(0)).draw(self.schema, 1)
+            return first_drawn(self.root, self.schema, 0, 1)
         except (Unsupported, RecursionError):
             return ()
 
@@ -318,6 +319,107 @@ class Task:
     #: The inputs an object schema of the task's inputs declares and does not require: a value
     #: the agent may not hold, so no program reads it, and no slot holds it.
     optional: frozenset[str] = frozenset()
+
+
+#: How many draws are kept, and how many paths remembered as met once, for the process: past
+#: the bound a table is emptied.
+_KEPT_DRAWS = 256
+#: Each draw kept by the path that led to it: the values, as a tuple of scalars or as their JSON
+#: text, the state the stream was left in, and the objects the path names, held so that no
+#: identity on it is another object's while it is kept.
+_KEPT: dict[tuple[Any, ...], tuple[tuple[Any, ...] | str, tuple[Any, ...], tuple[object, ...]]] = {}
+_MET: set[tuple[Any, ...]] = set()
+#: The values a draw holds that no caller can write, which a kept draw is copied without.
+_SCALARS = (str, int, float, bool, type(None))
+
+
+class Stream:
+    """A seeded stream of draws, named by where it began and by each draw made from it.
+
+    A stream's state is a function of its seed or its first state and of the draws made from it
+    since, when nothing else draws from it, so the draw a path leads to is kept by the path
+    (`Stream.draw`), and the stream's state is read only to keep one. Read again, a kept draw
+    leaves the stream at the state its draw did, set before the stream is next drawn from.
+    """
+
+    def __init__(self, origin: tuple[Any, ...], rng: random.Random) -> None:
+        self.path: tuple[Any, ...] = origin
+        self.named: tuple[object, ...] = ()
+        self._rng = rng
+        self._state: tuple[Any, ...] | None = None
+
+    @property
+    def rng(self) -> random.Random:
+        """Return the stream as `random` reads it, at the state its last draw left."""
+        if self._state is not None:
+            self._rng.setstate(self._state)
+            self._state = None
+        return self._rng
+
+    def draw(self, root: object, schema: object, count: int) -> list[Any]:
+        """Return ``count`` values drawn from ``schema``, as `Sampler` draws them here.
+
+        The path met a second time is kept, so a process asking a draw once keeps nothing and
+        reads no state, and the values a kept draw holds are copied, since a caller may write
+        one. `Unsupported` and `RecursionError` pass as `Sampler` raises them, and the path is
+        then no longer named, nothing drawn after it kept.
+        """
+        key = (self.path, id(root), id(schema), count)
+        named = (*self.named, root, schema)
+        found = _KEPT.get(key)
+        if found is not None and all(a is b for a, b in zip(found[2], named, strict=True)):
+            self.path, self.named, self._state = key, named, found[1]
+            return _copied(found[0])
+        try:
+            values = Sampler(root, self.rng).draw(schema, count)
+        except (Unsupported, RecursionError):
+            self.path, self.named = ("broken", object()), ()
+            raise
+        if key in _MET:
+            _keep(key, values, self._rng.getstate(), named)
+        else:
+            if len(_MET) >= _KEPT_DRAWS:
+                _MET.clear()
+            _MET.add(key)
+        self.path, self.named = key, named
+        return values
+
+
+def seeded(
+    root: object, schema: object, seed: int, count: int
+) -> tuple[list[Any], tuple[Any, ...]]:
+    """Return ``count`` values drawn from ``schema`` on a stream made from ``seed``, and its state.
+
+    Each verification of a contract draws a slot's first values so, and the walk's later draws
+    go on from the state; the draw is a stream's first, kept as `Stream.draw` keeps one.
+    """
+    stream = Stream(("seed", seed), random.Random(seed))
+    values = stream.draw(root, schema, count)
+    return values, stream.rng.getstate()
+
+
+def first_drawn(root: object, schema: object, seed: int, count: int) -> list[Any]:
+    """Return what `seeded` draws, where no draw goes on from the stream's state after it."""
+    return Stream(("seed", seed), random.Random(seed)).draw(root, schema, count)
+
+
+def _keep(
+    key: tuple[Any, ...], values: list[Any], state: tuple[Any, ...], named: tuple[object, ...]
+) -> None:
+    """Keep a draw, one of scalars as it is and any other as its JSON text, past the bound none.
+
+    A caller may write a value it was given, so what is kept is no value a caller holds: a draw
+    is of JSON values, which their text gives back exactly, an integer and a float apart.
+    """
+    if len(_KEPT) >= _KEPT_DRAWS:
+        _KEPT.clear()
+    scalars = all(isinstance(value, _SCALARS) for value in values)
+    _KEPT[key] = (tuple(values) if scalars else json.dumps(values), state, named)
+
+
+def _copied(kept: tuple[Any, ...] | str) -> list[Any]:
+    """Return a kept draw as a list a caller may write: scalars as they are, else read again."""
+    return list(kept) if isinstance(kept, tuple) else json.loads(kept)
 
 
 def _root(schema: object) -> object:

@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra_planning import verify as verifier
-from valgebra_planning._valgebra import Validator, compile_schema
+from valgebra_planning._valgebra import Sampler, Validator, compile_schema
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import inside, read_contract, read_task, sides
 from valgebra_planning.critic import read_program
@@ -855,14 +855,17 @@ def test_a_value_found_keeps_each_field_the_program_is_shown_with() -> None:
 def test_a_slot_keeps_the_values_a_seed_draws_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every verification of a contract draws them first, so they are drawn once a seed."""
     draws = []
-    draw = verifier.Sampler.draw
+    draw = Sampler.draw
 
-    def counted(self: verifier.Sampler, schema: Any, tries: int) -> list[Any]:
+    def counted(self: Sampler, schema: Any, tries: int) -> list[Any]:
         if tries == verifier.DRAWS:
             draws.append(schema)
         return draw(self, schema, tries)
 
-    monkeypatch.setattr(verifier.Sampler, "draw", counted)
+    monkeypatch.setattr(Sampler, "draw", counted)
+    # The draws are kept for the process, so the count starts from none drawn or kept.
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
     task = read_task("look", {}, {"type": "boolean"})
     program = read_program(
         "c1 = look()\nif c1.at.total in (3, 9):\n    return c1.status\nreturn c1.note\n"
@@ -871,6 +874,10 @@ def test_a_slot_keeps_the_values_a_seed_draws_first(monkeypatch: pytest.MonkeyPa
     once = verify(program, tools, task)
     assert [len(link.counterexample) for link in once.links] == [1, 1]
     assert len(draws) == 2
+    assert verify(program, tools, task).links == once.links
+    assert len(draws) == 3
+    # Met a second time, the walk's draw past the slot's first values was kept, and a third
+    # verification reads it again.
     assert verify(program, tools, task).links == once.links
     assert len(draws) == 3
     verify(program, tools, task, seed=7)
@@ -925,7 +932,7 @@ def test_a_slot_s_kept_draws_are_those_a_seeded_stream_draws() -> None:
     for seed, tries in ((0, 4), (0, 9), (7, 9), (0, 4), (0, 4)):
         rng = random.Random(seed)
         values, state = slot.stream(seed, tries)
-        assert list(values) == verifier.Sampler(slot.root, rng).draw(slot.schema, tries)
+        assert list(values) == Sampler(slot.root, rng).draw(slot.schema, tries)
         assert state == rng.getstate()
 
 
@@ -939,7 +946,7 @@ def test_a_witness_is_the_one_a_walk_s_stream_draws(monkeypatch: pytest.MonkeyPa
         "c1 = look()\nif c1.ok in (True,):\n    return c1.code\nreturn c1.code\n"
     )
     rng = random.Random(0)
-    drawn = [verifier.Sampler(code, rng).draw(code, verifier.DRAWS)[0] for _ in range(2)]
+    drawn = [Sampler(code, rng).draw(code, verifier.DRAWS)[0] for _ in range(2)]
     assert drawn[0] != drawn[1]
     for _ in range(2):
         links = verify(program, tools, read_task("look", {}, {"type": "boolean"})).links

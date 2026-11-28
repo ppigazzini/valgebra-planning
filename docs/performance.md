@@ -123,6 +123,15 @@ unasked, and is named with the code that owns it.
   its seed, so a slot keeps them with the state they leave the stream in, and a walk's later draws
   go on from that state (`test_a_witness_is_the_one_a_walk_s_stream_draws`). A link's witness is
   copied, since a caller may write one.
+- **A draw is kept by the path that led to it.** A stream's state is its seed's and the draws
+  made from it since, so the cells' candidates, a walk's templates and later draws, a slot's first
+  values and those `vacuities` reads are each kept by where their stream began and what it drew
+  before them, met a second time, and read again after (`Stream` in
+  `valgebra_planning/contracts.py`,
+  `test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it`). The state is read only
+  to keep a draw, so a first call reads none. A string bounded at 5,120 characters draws thousands
+  of characters, and over fishtest's tools a critique took 98 ms, a plan 190 ms and `vacuities`
+  366 ms, warm, where they take 5.7 ms, 5.1 ms and 2.5 ms.
 - **What a rule reads is built where it reads it.** The record of a call's arguments, what each
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking

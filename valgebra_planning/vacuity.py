@@ -18,14 +18,12 @@ valgebra leaves undecided is reported as undecided, never as vacuous.
 
 from __future__ import annotations
 
-import random
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from valgebra_planning._valgebra import (
     JSON,
-    Sampler,
     Unsupported,
     Validator,
     anything,
@@ -35,7 +33,7 @@ from valgebra_planning._valgebra import (
     union,
 )
 from valgebra_planning.cells import EDGES
-from valgebra_planning.contracts import Contract, Postcondition
+from valgebra_planning.contracts import Contract, Postcondition, first_drawn
 from valgebra_planning.flows import Flow
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Policy, Transition
@@ -60,7 +58,7 @@ class Finding:
 def _drawn(schema: object, root: object) -> list[Any]:
     """Return values drawn from a schema with a fixed seed, none where it cannot be drawn from."""
     try:
-        return Sampler(root, random.Random(0)).draw(schema, DRAWS)
+        return first_drawn(root, schema, 0, DRAWS)
     except (Unsupported, RecursionError):
         return []
 

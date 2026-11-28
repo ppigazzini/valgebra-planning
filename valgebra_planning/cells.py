@@ -34,7 +34,6 @@ from valgebra_planning._valgebra import (
     NUMBER,
     OBJECT,
     STRING,
-    Sampler,
     Unsupported,
     Validator,
     complement,
@@ -43,7 +42,7 @@ from valgebra_planning._valgebra import (
     length,
     nothing,
 )
-from valgebra_planning.contracts import EDGES, apart
+from valgebra_planning.contracts import EDGES, Stream, apart
 
 __all__ = ["Abstraction", "Cell", "Predicate", "Status", "abstract", "gather"]
 
@@ -225,6 +224,8 @@ def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
     """
     pool = list(EDGES)
     objects: list[list[dict[str, Any]]] = []
+    # The stream begins where the seed set it, so the draws its path leads to are kept by it.
+    stream = Stream(("pool", rng.getstate()), rng)
     for predicate in predicates:
         listed = finite(predicate.schema, predicate.root)
         if listed:
@@ -233,15 +234,16 @@ def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
         if bound is not None and bound.kind == "string" and bound.most is not None:
             pool.append("a" * (bound.most + 1))
         try:
-            drawn = Sampler(predicate.root, rng).draw(predicate.schema, DRAWS)
+            found = stream.draw(predicate.root, predicate.schema, DRAWS)
         except (Unsupported, RecursionError):
             continue
-        pool.extend(drawn)
-        records = [value for value in drawn if isinstance(value, dict)][:MERGED]
+        pool.extend(found)
+        records = [value for value in found if isinstance(value, dict)][:MERGED]
         if records:
             objects.append(records)
     for first, second in itertools.combinations(objects, 2):
         pool.extend({**a, **b} for a in first for b in second)
+    rng = stream.rng
     for _ in range(SUBSETS):
         chosen = rng.sample(objects, rng.randint(2, len(objects))) if len(objects) > 1 else []
         merged: dict[str, Any] = {}

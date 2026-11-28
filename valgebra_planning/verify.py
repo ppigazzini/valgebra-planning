@@ -34,7 +34,6 @@ from valgebra_planning._instances import Instances
 from valgebra_planning._valgebra import (
     ARRAY,
     OBJECT,
-    Sampler,
     Unsupported,
     Validator,
     anything,
@@ -49,6 +48,7 @@ from valgebra_planning.contracts import (
     Contract,
     Postcondition,
     Slot,
+    Stream,
     Task,
     apart,
     field_slot,
@@ -215,11 +215,11 @@ class _Walk:
     #: The values drawn for each value holding a loop's array, by the set held for it; drawn
     #: apart from `rng`, so a witness drawn elsewhere is the same with loops or without.
     drawn: dict[int, tuple[_Held, list[Any]]] = field(default_factory=dict)
-    builder: random.Random | None = None
+    builder: Stream | None = None
     #: What every other witness is drawn from: the state the first draw leaves the seed's stream
     #: in, and the stream, made at the second draw. Most programs need neither.
     state: Any = None
-    rng: random.Random | None = None
+    rng: Stream | None = None
     seed: int = 0
     postconditions: tuple[Postcondition, ...] = ()
     #: The arguments each call was given, by its result's version, each a literal or the
@@ -1668,12 +1668,12 @@ class _Walk:
         known = self.drawn.get(id(held))
         if known is None:
             if self.builder is None:
-                self.builder = random.Random(f"items {self.seed}")
+                self.builder = Stream(("items", self.seed), random.Random(f"items {self.seed}"))
             try:
-                drawn = Sampler(held.origin.root, self.builder).draw(held.origin.schema, DRAWS)
+                found = self.builder.draw(held.origin.root, held.origin.schema, DRAWS)
             except (Unsupported, RecursionError):
-                drawn = []
-            known = self.drawn[id(held)] = (held, [*self.examples.get(variable, ()), *drawn])
+                found = []
+            known = self.drawn[id(held)] = (held, [*self.examples.get(variable, ()), *found])
         return known[1]
 
     def candidates(self, ref: Ref, held: _Held) -> list[Any]:
@@ -1684,13 +1684,14 @@ class _Walk:
     def draw(self, slot: Slot) -> Sequence[Any]:
         """Return the values drawn for ``slot`` next in the walk's stream, its first ones kept."""
         if self.state is None:
-            drawn, self.state = slot.stream(self.seed, DRAWS)
-            return drawn
+            values, self.state = slot.stream(self.seed, DRAWS)
+            return values
         if self.rng is None:
-            self.rng = random.Random()
-            self.rng.setstate(self.state)
+            rng = random.Random()
+            rng.setstate(self.state)
+            self.rng = Stream(("after", self.state), rng)
         try:
-            return Sampler(slot.root, self.rng).draw(slot.schema, DRAWS)
+            return self.rng.draw(slot.root, slot.schema, DRAWS)
         except (Unsupported, RecursionError):
             return ()
 
