@@ -315,6 +315,9 @@ class Task:
     reads: frozenset[str] = frozenset()
     #: Whether ``format`` is read as an assertion in the goal and the inputs' sets.
     asserted: bool = False
+    #: The inputs an object schema of the task's inputs declares and does not require: a value
+    #: the agent may not hold, so no program reads it, and no slot holds it.
+    optional: frozenset[str] = frozenset()
 
 
 def _root(schema: object) -> object:
@@ -616,6 +619,11 @@ def read_task(
 ) -> Task:
     """Read a task: the schema of each value the agent starts with, and of the goal.
 
+    ``inputs`` maps each input to its schema, or is one object schema of them all, as a tool's
+    ``inputSchema`` is: each property it requires is an input, read under the object's root so
+    a reference into its ``$defs`` resolves, and each it declares and does not require is named
+    in `Task.optional` and not held. A mapping's values are schemas, never the string
+    ``"object"``, so an ``inputs`` holding ``"type": "object"`` is read as the object.
     ``stops`` maps a tool or an input to the JSON Schema of the whole value a path may stop on
     there. ``fallbacks`` are goals the task accepts where ``goal`` is not reached, in the order
     it prefers them: the task's goal is then the union of all, and the planner returns in the
@@ -628,10 +636,20 @@ def read_task(
     ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it.
     """
     held = {}
-    for var, schema in inputs.items():
-        root = _root(schema)
+    optional: frozenset[str] = frozenset()
+    if inputs.get("type") == "object":
+        root = _root(inputs)
         compiler = Compiler(root, assert_format=assert_format)
-        held[var] = tuple(_result_slots(var, compiler, root, ()))
+        node = _object_node(compiler, root)
+        properties, required = _properties(node) if node is not None else ({}, frozenset())
+        for var in sorted(required & set(properties)):
+            held[var] = tuple(_result_slots(var, compiler, properties[var], ()))
+        optional = frozenset(properties) - frozenset(held)
+    else:
+        for var, schema in inputs.items():
+            root = _root(schema)
+            compiler = Compiler(root, assert_format=assert_format)
+            held[var] = tuple(_result_slots(var, compiler, root, ()))
     goals = tuple(
         (compile_schema(schema, assert_format=assert_format), schema)
         for schema in (goal, *fallbacks)
@@ -652,8 +670,9 @@ def read_task(
                 "constant is read at no time"
             )
             raise ValueError(message)
-    for var in sorted(set(reads) - set(inputs)):
-        message = f"task {name!r}: it reads {var!r}, which is no input it names"
+    for var in sorted(set(reads) - set(held)):
+        named = "an input it does not require" if var in optional else "no input it names"
+        message = f"task {name!r}: it reads {var!r}, which is {named}"
         raise ValueError(message)
     return Task(
         name=name,
@@ -666,6 +685,7 @@ def read_task(
         fresh=read_fresh,
         reads=frozenset(reads),
         asserted=assert_format,
+        optional=optional,
     )
 
 

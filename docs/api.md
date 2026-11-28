@@ -53,6 +53,11 @@ return c1.parcel_id
 The tracking code lies inside `find_parcel`'s argument, and the parcel identifier its output
 guarantees inside the goal.
 
+A task's inputs are a mapping of each input to its schema, or one object schema of them all, as
+an MCP tool's `inputSchema` is: each property the object requires is an input, read under the
+object's root so a reference into its `$defs` resolves, and each it declares and does not
+require is named in `Task.optional` and held by no slot, since the agent may not hold it.
+
 **The package itself exports nothing**, and `valgebra_planning.__all__` is empty. Three
 modules define a function of their own name, `run`, `verify` and `proxy`, so a function
 exported from the package would hide its module there; `from valgebra_planning import *`

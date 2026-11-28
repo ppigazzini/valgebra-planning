@@ -6,6 +6,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `read_task` reads a task's inputs from one object schema, as an MCP tool's `inputSchema` gives
+  them: each property the object requires is an input read under the object's root, so a
+  property `{"$ref": "#/$defs/email"}` resolves, and each it declares and does not require is
+  named in `Task.optional` and not held. Read one by one, the reference was refused as naming
+  nothing in the document, and a caller unpacking the object dropped its optional inputs
+  unnamed. A task reading an optional input is a `ValueError` naming it so.
+
 ### Fixed
 
 - A stop on the side of a key test a result's key is missing from names the key and a value of the

@@ -177,6 +177,29 @@ def test_a_tool_the_companion_refuses_is_refused() -> None:
         read_contract({"name": "scalar", "inputSchema": {"type": "string"}})
 
 
+def test_a_task_s_inputs_read_as_one_object_resolve_its_references() -> None:
+    # An MCP tool's `inputSchema` is one object: each property it requires is an input read
+    # under the object's root, so `#/$defs/email` resolves, and one it does not require is named
+    # and not held. Read one by one, the reference named nothing in the document.
+    email = {"type": "string", "pattern": "^[^@]+@[^@]+$"}
+    schema = {
+        "type": "object",
+        "$defs": {"email": email},
+        "properties": {"email": {"$ref": "#/$defs/email"}, "note": {"type": "string"}},
+        "required": ["email"],
+    }
+    task = read_task("reach", schema, {"type": "string"}, reads=["email"])
+    assert set(task.held) == {"email"}
+    assert task.optional == frozenset({"note"})
+    (whole,) = task.held["email"]
+    assert whole.values.is_valid("a@b")
+    assert not whole.values.is_valid("nope")
+    with pytest.raises(ValueError, match="'note', which is an input it does not require"):
+        read_task("reach", schema, {"type": "string"}, reads=["note"])
+    with pytest.raises(Unsupported):
+        read_task("reach", {"email": {"$ref": "#/$defs/email"}}, {"type": "string"})
+
+
 def test_a_task_holds_its_inputs_as_slots_and_its_goal_as_a_set() -> None:
     task = read_task(
         "refund",
