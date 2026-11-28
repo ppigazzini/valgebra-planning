@@ -66,6 +66,16 @@ The job `checks` builds the site on every push, after `uv sync --locked --group 
 `uv run --no-sync zensical build --strict`: `mkdocs.yml` raises every check the builder makes on
 a link and on the nav to a warning, so a dead link, a dead anchor or a page off the nav fails it.
 
+**The mutation sweep runs on CI, never locally.** `.github/workflows/mutation.yml` runs every
+mutant mutmut writes of the package against the suite, nightly on `main` and on a dispatch,
+and `tools/mutation.py --gate` fails it on a survivor `tools/mutation_baseline.json` does not
+accept, and on an accepted one no mutant answers to: a survivor caught by a new test leaves the
+baseline in the commit of that test, recorded from the run's `mutation-report` artifact with
+`--record`. An equivalent mutant, one no input tells from the code, is the baseline's to accept;
+a survivor any input tells apart is a test to write. The tests of the repository's own text run
+in no mutant's copy (`[tool.mutmut]`), and a mutant the suite times out or crashes on counts as
+caught, one mutmut leaves unjudged as no verdict.
+
 ## Layout
 
 - `valgebra_planning/` — the package. `_valgebra.py` is the only module importing valgebra
@@ -74,8 +84,8 @@ a link and on the nav to a warning, so a dead link, a dead anchor or a page off 
   programs the studies read.
 - `tools/` — the study drivers, `case.py`, `bench.py`, `faults.py` and the regression corpus's
   `regressions.py`, the lint, `docs_lint.py`, the
-  check holding the changelog to the public API's changes, `api_changes.py`, and the counter of the
-  instructions a call takes, `perf.py`.
+  check holding the changelog to the public API's changes, `api_changes.py`, the counter of the
+  instructions a call takes, `perf.py`, and the mutation sweep and its ratchet, `mutation.py`.
 - `docs/` — the user guide `mkdocs.yml` builds and the workflow `Docs` publishes, with
   `llms.txt`, at <https://ppigazzini.github.io/valgebra-planning/>; `docs/dev/` holds the
   developer pages, releasing and writing, which are not published, and `docs/studies/` the

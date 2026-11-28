@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+import mutation
 
 ROOT = Path(__file__).parent.parent
 SETUP = ("uv lock --check", "uv sync --locked", "uv sync --locked --group docs")
@@ -143,3 +147,22 @@ def test_the_gate_holds_the_package_s_branch_coverage_to_a_floor() -> None:
     assert coverage["report"]["fail_under"] == 100
     dev = project["dependency-groups"]["dev"]
     assert any(isinstance(dep, str) and dep.startswith("pytest-cov") for dep in dev)
+
+
+def test_the_nightly_sweep_runs_every_mutant_and_gates_it_with_the_pinned_tester() -> None:
+    """The sweep runs and gates through `tools/mutation.py`, with the release its baseline reads.
+
+    A baseline names mutants as one release of the tester numbers and describes them, so the
+    group pins that release and the gate refuses a baseline another recorded.
+    """
+    sweep = (ROOT / ".github" / "workflows" / "mutation.yml").read_text(encoding="utf-8")
+    runs = re.findall(r"^\s+(?:- )?run: (.+)$", sweep, re.MULTILINE)
+    assert runs == [
+        "uv sync --locked --group mutation",
+        "uv run --no-sync python tools/mutation.py --report mutation.json",
+        "uv run --no-sync python tools/mutation.py --gate mutation.json",
+    ]
+    assert re.search(r"^\s+schedule:\n\s+- cron: ", sweep, re.MULTILINE)
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pinned = project["dependency-groups"]["mutation"]
+    assert pinned == [mutation.TOOL.replace(" ", "==")]
