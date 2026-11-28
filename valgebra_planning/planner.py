@@ -277,13 +277,15 @@ class _State(NamedTuple):
         return held, self.policed, ones, self.tested, old, listed, self.read, fed
 
     def fed(self, variable: str) -> bool:
-        """Return whether the value ``variable`` holds was read from every input required.
+        """Return whether the value ``variable`` holds was read from every input required."""
+        return not self.reading or self.reading <= self.lineage(variable)
+
+    def lineage(self, variable: str) -> frozenset[str]:
+        """Return the inputs the value ``variable`` holds was read from.
 
         A call's result was read from every input its arguments were, through the variables
         they read; an input from itself.
         """
-        if not self.reading:
-            return True
         given = dict(self.given)
         seen, found, pending = set(), set(), [variable]
         while pending:
@@ -295,7 +297,7 @@ class _State(NamedTuple):
                 pending += [ref.variable for _, ref in given[name]]
             else:
                 found.add(name)
-        return self.reading <= found
+        return frozenset(found)
 
 
 @dataclass(slots=True)
@@ -423,10 +425,11 @@ class _Search:
         A flow rule admits a binding by the value's origin, and with a ``key`` by the argument
         its source call took there, and a mined type by its origin and path, so two states holding
         the same cells through origins a rule tells apart are two states: a failure of one is no
-        failure of the other. A search with neither reads nothing more, and its key is the
-        signature alone.
+        failure of the other. A task requiring inputs read returns only a value read from each,
+        so each value's required inputs it was read from tell two states apart too. A search with
+        none of these reads nothing more, and its key is the signature alone.
         """
-        if not self.flows and self.types is None:
+        if not self.flows and self.types is None and not state.reading:
             return None
         given = dict(state.given)
         return frozenset(
@@ -441,6 +444,7 @@ class _Search:
                     for flow in self.flows
                     if flow.key
                 ),
+                state.reading & state.lineage(ref.variable) if state.reading else None,
             )
             for ref, cells in state.refs
         )

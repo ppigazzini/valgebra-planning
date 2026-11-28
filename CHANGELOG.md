@@ -58,6 +58,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A task requiring inputs read is searched by which of them each value was read from: the
+  failure memo keyed a state by its cells and the inputs read so far, and two states holding the
+  same cells read from the inputs apart were one, so a chain of three calls, each reading one
+  input, was found at no bound though the verifier proves it.
 - A program binding a tool's name is refused where Python reads the name as the tool, a bare
   call `f(x=1)` or the tool of `if v in f.x:`, at that line. A call `tools.f(x=1)` is read off
   the module, which no binding changes, and was refused; a refusal was placed at the first

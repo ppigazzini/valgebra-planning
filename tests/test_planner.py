@@ -2081,3 +2081,41 @@ def test_a_key_test_on_a_value_no_call_made_stops_with_no_record_lacking_the_key
         "else", "c1", ({},), 0, lacks="a"
     )
     assert planner._lacking(keyed, search, {}, "else") == Uncovered("else", "c1", (), 0, lacks="a")
+
+
+def _required(
+    name: str,
+    inputs: dict[str, Any],
+    output: dict[str, Any],
+    annotations: dict[str, Any] | None = None,
+) -> Contract:
+    """Return a tool every argument and field of which is required."""
+    spec: dict[str, Any] = {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
+        "outputSchema": {"type": "object", "properties": output, "required": [*output]},
+    }
+    if annotations is not None:
+        spec["annotations"] = annotations
+    return read_contract(spec)
+
+
+def test_two_states_reading_the_required_inputs_apart_are_searched_apart() -> None:
+    # The failure memo keyed a state by its cells and the inputs read, not by which inputs each
+    # value was read from: a chain of three asks, each reading one object, failed once under a
+    # state the memo had met reading them in another order, at every bound.
+    object_id = {"type": "string", "pattern": "^obj_[0-9]+$"}
+    token = {"type": "string", "pattern": "^tok_[0-9]+$"}
+    ask = _required("ask", {"object_id": object_id, "prior": token}, {"token": token})
+    inputs: dict[str, Any] = {f"o{i}": {"const": f"obj_{i}"} for i in (1, 2, 3)} | {"seed": token}
+    task = read_task("each", inputs, token, reads=["o1", "o2", "o3"])
+    found = plan({"ask": ask}, task, depth=3)
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = ask(object_id=o1, prior=seed)\n"
+        "c2 = ask(object_id=o2, prior=c1.token)\n"
+        "c3 = ask(object_id=o3, prior=c2.token)\n"
+        "return c3.token"
+    )
+    assert verify(found.program, {"ask": ask}, task).proven
