@@ -149,20 +149,33 @@ def test_the_gate_holds_the_package_s_branch_coverage_to_a_floor() -> None:
     assert any(isinstance(dep, str) and dep.startswith("pytest-cov") for dep in dev)
 
 
-def test_the_nightly_sweep_runs_every_mutant_and_gates_it_with_the_pinned_tester() -> None:
-    """The sweep runs and gates through `tools/mutation.py`, with the release its baseline reads.
+def test_the_mutation_lanes_are_valgebra_s_and_sweep_with_the_pinned_tester() -> None:
+    """A push sweeps the functions it touches, the night every one, in shards, as valgebra's CI.
 
-    A baseline names mutants as one release of the tester numbers and describes them, so the
-    group pins that release and the gate refuses a baseline another recorded.
+    The plan lists the functions; the push's shards gate their new survivors and the night's
+    shards report to one ratchet, each shard count spelled where the matrix and the sweep read
+    it. A baseline names mutants as one release of the tester numbers and writes them, so the
+    group pins that release and the gate refuses a report another wrote.
     """
-    sweep = (ROOT / ".github" / "workflows" / "mutation.yml").read_text(encoding="utf-8")
-    runs = re.findall(r"^\s+(?:- )?run: (.+)$", sweep, re.MULTILINE)
-    assert runs == [
-        "uv sync --locked --group mutation",
-        "uv run --no-sync python tools/mutation.py --report mutation.json",
-        "uv run --no-sync python tools/mutation.py --gate mutation.json",
-    ]
-    assert re.search(r"^\s+schedule:\n\s+- cron: ", sweep, re.MULTILINE)
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert re.search(r"^  schedule:\n    - cron: ", text, re.MULTILINE)
+    assert re.search(r"^      nightly:\n(?:.*\n)*?        default: true$", text, re.MULTILINE)
+    plan = _job_text("mutants-plan")
+    assert "python3 tools/change_base.py" in plan
+    assert "python3 tools/code_changes.py" in plan
+    for job, sweep, count in (
+        ("mutants-diff", "--patterns touched.txt ", 4),
+        ("nightly-mutants", "", 8),
+    ):
+        body = _job_text(job)
+        shards = re.search(r"shard: \[([\d, ]+)\]", body)
+        assert shards
+        assert [int(n) for n in shards[1].split(",")] == list(range(count))
+        assert f'tools/mutation.py {sweep}--shard "$SHARD/{count}"' in body
+    assert "tools/mutation_gate.py --new-only --report mutants.json" in _job_text("mutants-diff")
+    ratchet = _job_text("nightly-mutants-ratchet")
+    assert 'SHARDS: "8"' in ratchet
+    assert "tools/mutation_gate.py --report shards/*/mutants.json" in ratchet
+    assert not (ROOT / ".github" / "workflows" / "mutation.yml").exists()
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    pinned = project["dependency-groups"]["mutation"]
-    assert pinned == [mutation.TOOL.replace(" ", "==")]
+    assert project["dependency-groups"]["mutation"] == [mutation.TOOL.replace(" ", "==")]

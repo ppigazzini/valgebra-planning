@@ -1,8 +1,10 @@
-"""The mutation ratchet's reading of a sweep: what survives, is accepted, or cannot be read."""
+"""The mutation lanes' tools, as valgebra holds its own: the base, the diff, a shard, the gate."""
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -10,84 +12,136 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
+import change_base
+import code_changes
 import mutation
+import mutation_gate
 
 FILE = "valgebra_planning/codemode.py"
 STUB = "valgebra_planning.codemode.x_stub"
 
 
-def _mutant(name: str, status: str, removed: str = "", added: str = "") -> dict[str, Any]:
-    change = (
-        f"--- {FILE}\n+++ {FILE}\n@@ -3,1 +3,1 @@\n-    {removed}\n+    {added}" if removed else ""
-    )
-    return {"name": name, "file": FILE, "status": status, "change": change}
+def _mutant(number: int, status: str, removed: str = "", added: str = "") -> dict[str, Any]:
+    change = f"--- {FILE}\n+++ {FILE}\n@@ -3,1 +3,1 @@\n-    {removed}\n+    {added}"
+    return {"name": f"{STUB}__mutmut_{number}", "file": FILE, "status": status, "change": change}
 
 
-SWEPT = mutation._report(
-    [
-        _mutant(f"{STUB}__mutmut_3", "survived", "a or b", "a and b"),
-        _mutant(f"{STUB}__mutmut_1", "killed"),
-        _mutant(f"{STUB}__mutmut_2", "survived", "a or b", "a and b"),
-        _mutant(f"{STUB}__mutmut_9", "no tests", 'x = " = ..."', 'x = "XX = ...XX"'),
-        _mutant("valgebra_planning.codemode.x_stubs__mutmut_1", "timeout"),
-    ]
-)
+SWEPT = [
+    _mutant(3, "survived", "a or b", "a and b"),
+    _mutant(1, "killed"),
+    _mutant(2, "survived", "a or b", "a and b"),
+    _mutant(9, "no tests", 'x = " = ..."', 'x = "XX = ...XX"'),
+]
+ALIKE = f"{FILE}: {STUB}: a or b -> a and b"
+TEXT = f'{FILE}: {STUB}: x = " = ..." -> x = "XX = ...XX"'
+
+
+def _write(path: Path, mutants: list[dict[str, Any]]) -> Path:
+    path.write_text(json.dumps(mutation.report([], mutants)), encoding="utf-8")
+    return path
+
+
+def _baseline(path: Path, survivors: list[str], notes: dict[str, str] | None = None) -> Path:
+    recorded: dict[str, Any] = {"format": mutation.FORMAT, "tool": mutation.TOOL}
+    recorded |= {"_accepted": notes or {}, "survivors": survivors}
+    path.write_text(json.dumps(recorded), encoding="utf-8")
+    return path
 
 
 def test_a_survivor_is_named_by_its_function_its_change_and_its_place_among_alike() -> None:
-    # Two mutants of `stub` change one condition alike: mutmut's numbering orders them, and a
-    # survivor's name holds no line, which code around it moves.
-    assert mutation.identities(SWEPT, mutation.SURVIVED) == {
-        f"{FILE} :: {STUB} :: a or b -> a and b #1",
-        f"{FILE} :: {STUB} :: a or b -> a and b #2",
-        f'{FILE} :: {STUB} :: x = " = ..." -> x = "XX = ...XX" #1',
-    }
+    # Two mutants of `stub` change one condition alike: mutmut's numbering ranks them, and a lone
+    # change carries no rank; no name holds a line, which code around it moves.
+    assert mutation_gate.identities(SWEPT) == {f"{ALIKE} #1", f"{ALIKE} #2", TEXT}
     moved = json.loads(json.dumps(SWEPT).replace("@@ -3,1 +3,1 @@", "@@ -40,1 +40,1 @@"))
-    assert mutation.identities(moved, mutation.SURVIVED) == mutation.identities(
-        SWEPT, mutation.SURVIVED
-    )
+    assert mutation_gate.identities(moved) == mutation_gate.identities(SWEPT)
 
 
-def test_a_survivor_the_baseline_does_not_accept_fails_the_gate_and_a_timeout_is_caught() -> None:
-    accepted = {
-        f"{FILE} :: {STUB} :: a or b -> a and b #1",
-        f"{FILE} :: {STUB} :: a or b -> a and b #2",
-    }
-    code, lines = mutation.gate(SWEPT, accepted, new_only=False)
-    assert code == 1
-    assert lines[:-1] == [f'new survivor: {FILE} :: {STUB} :: x = " = ..." -> x = "XX = ...XX" #1']
-    assert lines[-1] == "2 caught, 3 survived, 2 accepted"
-    every = mutation.identities(SWEPT, mutation.SURVIVED)
-    assert mutation.gate(SWEPT, every, new_only=False)[0] == 0
+def _gate(tmp_path: Path, mutants: list[dict[str, Any]], baseline: Path, *flags: str) -> int:
+    report = _write(tmp_path / "report.json", mutants)
+    argv = ["--report", str(report), "--baseline", str(baseline), *flags]
+    try:
+        return mutation_gate.main(argv)
+    except SystemExit as stopped:
+        return int(stopped.code or 0)
 
 
-def test_an_accepted_survivor_no_mutant_answers_to_fails_a_whole_sweep_and_no_diff_s() -> None:
-    # A whole sweep reads every mutant, so an entry none answers to is one a test now catches;
-    # a diff's sweep reads a part of them, and an entry outside it is absent by construction.
-    stale = mutation.identities(SWEPT, mutation.SURVIVED) | {
-        f"{FILE} :: {STUB} :: a < b -> a <= b #1"
-    }
-    code, lines = mutation.gate(SWEPT, stale, new_only=False)
-    assert code == 1
+def test_the_empty_baseline_fails_on_every_survivor_and_a_whole_sweep_on_a_stale_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = _baseline(tmp_path / "empty.json", [])
+    assert _gate(tmp_path, SWEPT, empty) == 1
+    assert f"NEW SURVIVOR: {TEXT}" in capsys.readouterr().out
+    caught = [m | {"status": "killed"} for m in SWEPT]
+    assert _gate(tmp_path, caught, empty) == 0
+    # An accepted survivor the tests catch now is stale in a whole sweep, never in a partial one.
+    stale = _baseline(tmp_path / "stale.json", [TEXT], {TEXT: "equivalent: the text is shown"})
+    assert _gate(tmp_path, caught, stale) == 1
+    assert f"NO LONGER A SURVIVOR: {TEXT}" in capsys.readouterr().out
+    assert _gate(tmp_path, caught, stale, "--new-only") == 0
+
+
+def test_an_accepted_survivor_needs_its_argument_and_an_argument_its_survivor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    every = sorted(mutation_gate.identities(SWEPT))
+    unargued = _baseline(tmp_path / "unargued.json", every)
+    assert _gate(tmp_path, SWEPT, unargued) == 1
+    assert "SURVIVOR WITHOUT A NOTE" in capsys.readouterr().out
+    argued = dict.fromkeys(every, "equivalent")
+    assert _gate(tmp_path, SWEPT, _baseline(tmp_path / "argued.json", every, argued)) == 0
+    orphan = _baseline(tmp_path / "orphan.json", every, argued | {"x: y: z": "gone"})
+    assert _gate(tmp_path, SWEPT, orphan) == 1
+    assert "ACCEPTED WITHOUT A SURVIVOR: x: y: z" in capsys.readouterr().out
+
+
+def test_an_accepted_survivor_of_a_file_this_tree_does_not_track_is_stale(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The tree's files are git's listing of them, which a release's smoke, run from the sdist,
+    # has none of: the listing is given here.
+    monkeypatch.setattr(mutation_gate, "git_output", lambda *_, **__: f"{FILE}\0")
+    elsewhere = "valgebra_planning/moved.py: valgebra_planning.moved.x_f: a -> b"
+    baseline = _baseline(tmp_path / "b.json", [elsewhere], {elsewhere: "equivalent"})
+    assert _gate(tmp_path, [], baseline, "--new-only") == 1
     assert (
-        lines[0]
-        == f"accepted survivor no mutant answers to: {FILE} :: {STUB} :: a < b -> a <= b #1"
-    )
-    assert mutation.gate(SWEPT, stale, new_only=True)[0] == 0
-
-
-@pytest.mark.parametrize("status", ["not checked", "suspicious", "check was interrupted by user"])
-def test_a_mutant_left_unjudged_is_no_verdict(status: str) -> None:
-    unjudged = mutation._report([_mutant(f"{STUB}__mutmut_1", status)])
-    assert mutation.gate(unjudged, set(), new_only=False) == (
-        2,
-        [f"outcome the gate does not read: {status}"],
+        "ACCEPTED FOR A FILE THAT IS NOT HERE: valgebra_planning/moved.py"
+        in capsys.readouterr().out
     )
 
 
-def test_a_diff_names_the_functions_and_methods_its_lines_lie_in() -> None:
-    # A changed line in a nested function is its holder's, a decorator its function's, and a
-    # class's own lines, outside any method, name nothing mutmut mutates.
+@pytest.mark.parametrize("status", ["timeout", "segfault", "not checked", "suspicious"])
+def test_a_mutant_that_returned_no_verdict_is_a_rig_fault(tmp_path: Path, status: str) -> None:
+    baseline = _baseline(tmp_path / "b.json", [])
+    assert _gate(tmp_path, [*SWEPT, _mutant(5, status)], baseline) == 2
+
+
+def test_no_report_another_release_and_no_baseline_each_leave_the_gate_unrun(
+    tmp_path: Path,
+) -> None:
+    def gate(*argv: str) -> int:
+        try:
+            return mutation_gate.main(list(argv))
+        except SystemExit as stopped:
+            return int(stopped.code or 0)
+
+    report = tmp_path / "report.json"
+    assert gate("--report", str(report)) == 2
+    report.write_text(
+        json.dumps({**mutation.report([], []), "tool": "mutmut 3.8.0"}), encoding="utf-8"
+    )
+    assert gate("--report", str(report)) == 2
+    _write(report, SWEPT)
+    assert gate("--report", str(report), "--baseline", str(tmp_path / "none.json")) == 2
+    baseline = tmp_path / "recorded.json"
+    assert gate("--report", str(report), "--baseline", str(baseline), "--update") == 0
+    assert json.loads(baseline.read_text(encoding="utf-8"))["survivors"] == sorted(
+        mutation_gate.identities(SWEPT)
+    )
+
+
+def test_a_change_touches_the_functions_a_line_of_its_code_lies_in() -> None:
+    # A nested function is its holder's, a decorator its function's, and a class's own lines,
+    # outside any method, name nothing mutmut mutates.
     source = (
         "def plain():\n"  # 1
         "    def inner():\n"  # 2
@@ -101,30 +155,79 @@ def test_a_diff_names_the_functions_and_methods_its_lines_lie_in() -> None:
         "    def method(self):\n"  # 10
         "        return 4\n"  # 11
     )
-    named = mutation.changed_functions(source, {3, 5, 9, 11}, "valgebra_planning.m")
-    assert named == {
-        "valgebra_planning.m.x_plain",
-        "valgebra_planning.m.x_wrapped",
-        "valgebra_planning.m.xǁHolderǁmethod",
+    assert code_changes.touched(source, {3, 5, 9, 11}, "m") == {
+        "m.x_plain",
+        "m.x_wrapped",
+        "m.xǁHolderǁmethod",
     }
-    assert mutation.changed_functions(source, {9}, "valgebra_planning.m") == set()
+    assert code_changes.touched(source, {9}, "m") == set()
 
 
-def test_no_report_another_release_and_no_baseline_each_leave_the_gate_unrun(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_diff_s_code_lines_are_read_and_its_blank_and_comment_lines_are_not() -> None:
+    diff = (
+        "diff --git a/valgebra_planning/m.py b/valgebra_planning/m.py\n"
+        "--- a/valgebra_planning/m.py\n"
+        "+++ b/valgebra_planning/m.py\n"
+        "@@ -4,2 +4,3 @@\n"
+        "-    return 1\n"
+        "-\n"
+        "+    # a comment\n"
+        "+    return 2\n"
+        "+\n"
+    )
+    assert code_changes.changes(diff) == {"valgebra_planning/m.py": ({4}, {5})}
+    unprefixed = diff.replace("--- a/", "--- ").replace("+++ b/", "+++ ")
+    assert code_changes.changes(unprefixed) is None
+
+
+def _repo(tmp_path: Path) -> Path:
+    def git(*argv: str) -> str:
+        return subprocess.run(  # noqa: S603 - git, on a repository this test makes
+            ["git", "-C", str(tmp_path), *argv],  # noqa: S607
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            env={
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@t",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@t",
+            },
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    for number in (1, 2, 3):
+        (tmp_path / "f.txt").write_text(str(number), encoding="utf-8")
+        git("add", "f.txt")
+        git("commit", "-q", "-m", f"commit {number}")
+    return tmp_path
+
+
+def test_a_push_is_measured_from_the_tip_it_replaced_and_a_base_at_head_from_its_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    report = tmp_path / "mutation.json"
-    baseline = tmp_path / "baseline.json"
-    assert mutation.main(["--gate", str(report)]) == 2
-    report.write_text(json.dumps({**SWEPT, "tool": "mutmut 3.8.0"}), encoding="utf-8")
-    assert mutation.main(["--gate", str(report), "--baseline", str(baseline)]) == 2
-    report.write_text(json.dumps(SWEPT), encoding="utf-8")
-    assert mutation.main(["--gate", str(report), "--baseline", str(baseline)]) == 2
-    assert mutation.main(["--record", str(report), "--baseline", str(baseline)]) == 0
-    assert mutation.main(["--gate", str(report), "--baseline", str(baseline)]) == 0
-    recorded = json.loads(baseline.read_text(encoding="utf-8"))
-    assert recorded["survivors"] == sorted(mutation.identities(SWEPT, mutation.SURVIVED))
-    printed = capsys.readouterr().out
-    assert "the sweep did not run" in printed
-    assert "was written with mutmut 3.8.0, and the sweep runs mutmut 3.9.0" in printed
-    assert "record one from a whole sweep with --record" in printed
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(change_base, "CHECKOUT", repo)
+    first = change_base._commit("HEAD~2")
+    parent = change_base._commit("HEAD~1")
+    for base, expected in ((first, first), (change_base._commit("HEAD"), parent)):
+        monkeypatch.setenv("BASE_SHA", base or "")
+        monkeypatch.setenv("EVENT", "push")
+        assert change_base.main([]) == 0
+        assert capsys.readouterr().out.strip() == expected
+    monkeypatch.setenv("BASE_SHA", "0" * 40)
+    monkeypatch.setenv("DEFAULT_BRANCH", "")
+    assert change_base.main([]) == 2
+
+
+def test_a_shard_takes_every_n_th_function_and_a_name_its_function_s_mutants_alone() -> None:
+    patterns = [f"m.x_{name}__mutmut_*" for name in "abcde"]
+    assert mutation.shard(patterns, "1/2") == ["m.x_b__mutmut_*", "m.x_d__mutmut_*"]
+    assert sorted(mutation.shard(patterns, "0/2") + mutation.shard(patterns, "1/2")) == patterns
+    with pytest.raises(ValueError, match="0 <= K < N"):
+        mutation.shard(patterns, "2/2")
+    assert mutation.named("m.x_a__mutmut_12", "m.x_a__mutmut_*")
+    assert not mutation.named("m.x_ab__mutmut_1", "m.x_a__mutmut_*")
+    assert all(p.startswith("valgebra_planning.") for p in mutation.every_pattern())

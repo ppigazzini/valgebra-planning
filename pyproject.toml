@@ -131,9 +131,10 @@ skip_covered = true
 
 [tool.mutmut]
 # What `tools/mutation.py` sweeps: the package, each mutant run against the suite in mutmut's
-# copy of the tree. The tests of the repository's own text, the pages, the lint, the gate and the
-# API's record, read files a mutant leaves as they are, so they run in no mutant's copy, and the
-# files the other tests read are copied beside the package.
+# copy of the tree. The tests of the repository's own text and tools, the pages, the lint, the
+# gate, the API's record and the mutation lanes, read files and a git checkout a mutant leaves as
+# they are, so they run in no mutant's copy, and the files the other tests read are copied beside
+# the package.
 source_paths = ["valgebra_planning/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 pytest_add_cli_args = [
@@ -143,6 +144,7 @@ pytest_add_cli_args = [
     "--ignore=tests/test_docs_lint.py",
     "--ignore=tests/test_build_surfaces.py",
     "--ignore=tests/test_api_changes.py",
+    "--ignore=tests/test_mutation.py",
 ]
 also_copy = ["examples/", "tools/", "docs/", "constraints.txt", "uv.lock"]
 

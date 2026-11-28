@@ -66,15 +66,18 @@ The job `checks` builds the site on every push, after `uv sync --locked --group 
 `uv run --no-sync zensical build --strict`: `mkdocs.yml` raises every check the builder makes on
 a link and on the nav to a warning, so a dead link, a dead anchor or a page off the nav fails it.
 
-**The mutation sweep runs on CI, never locally.** `.github/workflows/mutation.yml` runs every
-mutant mutmut writes of the package against the suite, nightly on `main` and on a dispatch,
-and `tools/mutation.py --gate` fails it on a survivor `tools/mutation_baseline.json` does not
-accept, and on an accepted one no mutant answers to: a survivor caught by a new test leaves the
-baseline in the commit of that test, recorded from the run's `mutation-report` artifact with
-`--record`. An equivalent mutant, one no input tells from the code, is the baseline's to accept;
-a survivor any input tells apart is a test to write. The tests of the repository's own text run
-in no mutant's copy (`[tool.mutmut]`), and a mutant the suite times out or crashes on counts as
-caught, one mutmut leaves unjudged as no verdict.
+**The mutation lanes run on CI, never locally, as valgebra's do.** In `ci.yml`, a push or a pull
+request mutates the functions it touches, `mutants-plan` naming them from the tip the push
+replaced (`tools/change_base.py`, `tools/code_changes.py`) and four `mutants-diff` shards sweeping
+them; each shard fails on a survivor `tools/mutation_baseline.json` does not accept
+(`tools/mutation_gate.py --new-only`). The night, and a dispatch with `nightly` set, mutates every
+function in eight shards, and `nightly-mutants-ratchet` gates the whole set: a new survivor, an
+accepted one no mutant answers to, one without its argument under `_accepted`, one naming a file
+the tree does not track, each fails it, and a mutant left without a verdict, a timeout among
+them, is a rig fault, exit 2. The baseline is empty, as valgebra's are: a survivor is a test to
+write, and only an equivalent mutant, one no input tells from the code, enters it, with its
+argument. mutmut 3.9.0 is the tester, its group synced by the sweeping jobs alone, and
+`[tool.mutmut]` leaves the tests of the repository's own text out of every mutant's copy.
 
 ## Layout
 
@@ -85,7 +88,8 @@ caught, one mutmut leaves unjudged as no verdict.
 - `tools/` — the study drivers, `case.py`, `bench.py`, `faults.py` and the regression corpus's
   `regressions.py`, the lint, `docs_lint.py`, the
   check holding the changelog to the public API's changes, `api_changes.py`, the counter of the
-  instructions a call takes, `perf.py`, and the mutation sweep and its ratchet, `mutation.py`.
+  instructions a call takes, `perf.py`, and the mutation lanes' base, diff, sweep and ratchet, `change_base.py`, `code_changes.py`,
+  `mutation.py` and `mutation_gate.py`, with the baseline `mutation_baseline.json`.
 - `docs/` — the user guide `mkdocs.yml` builds and the workflow `Docs` publishes, with
   `llms.txt`, at <https://ppigazzini.github.io/valgebra-planning/>; `docs/dev/` holds the
   developer pages, releasing and writing, which are not published, and `docs/studies/` the
