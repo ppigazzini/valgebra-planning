@@ -6,6 +6,18 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An input the task requires read is written into the optional argument whose set holds it, the
+  narrowest first, before one whose set only meets it, whatever order the tool lists its
+  arguments in. The planner took the first argument in the listed order whose set met the input's,
+  so over fishtest's tools "the workers playing a run" planned `list_active_workers(username=run_id)`
+  as strong, a username being any string, and a listing with its keys sorted planned otherwise
+  than the same listing served; a tool listing `owner`, `run` and `area` gave an owner no program
+  in two of three orders. Two arguments holding the input alike, a `username` and a `branch` of
+  one set, are a choice no set makes: the first listed is written and `Plan.assumed` names it,
+  `username -> list_runs.username, of username and branch, sets alike`.
+
 ## [0.0.11] - 2026-11-28
 
 A release of policies held per value, and of the runs and refusals around them. The walk holds a

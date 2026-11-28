@@ -58,6 +58,9 @@ directions.
 
 ## Records and their fields
 
+- **Castagna and Frisch 2005.** G. Castagna, A. Frisch. A gentle introduction to semantic
+  subtyping. PPDP 2005, a joint ICALP/PPDP keynote, read in the authors' copy. A type is a set of
+  values and one type is a subtype of another exactly where its set lies inside the other's.
 - **Castagna 2023.** G. Castagna. Typing records, maps, and structs. Proc. ACM Program. Lang.
   7 (ICFP), 2023, article 196. [doi:10.1145/3607838](https://doi.org/10.1145/3607838).
   Selection of a field the record's type proves defined, and the projection that types it;

@@ -339,6 +339,9 @@ class _Search:
     )
     #: Whether the search reads staleness (`reads_staleness`), once it is asked.
     staleness: bool | None = None
+    #: The optional arguments an input was written into among others its set lies in alike, by
+    #: the tool and the input: the one written first, then the others (`reading`).
+    alike: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
 
     def reads_staleness(self) -> bool:
         """Return whether a value held before a call that may act is read apart.
@@ -534,30 +537,41 @@ class _Search:
     def reading(self, state: _State, contract: Contract, unread: frozenset[str]) -> set[str]:
         """Return the optional arguments a call writes an input the task requires into.
 
-        An input no call has read yet is written into the first optional argument it fills: the
-        value the program returns must be read from it, and this call can read it. It fills an
-        argument whose cells its own meet, where the mined types agree; one its set misses would
-        leave the argument to no binding, and the call unmade.
+        An input no call has read yet is written into one optional argument: the value the program
+        returns must be read from it, and this call can read it. Of the arguments whose cells its
+        own meet, where the mined types agree, it takes one its set lies inside before one it only
+        meets, as a value of a type is one of each type containing it (Castagna and Frisch 2005,
+        §2.5), and of those the narrowest, the argument whose set is the input's nearest; one it
+        only meets is taken in the order the tool lists them, which JSON gives no meaning (RFC 8259,
+        §4). Arguments its set lies inside alike are recorded (`alike`), and a plan writing one
+        names the choice. One its set misses would leave the argument to no binding, and the call
+        unmade.
         """
         reading: set[str] = set()
         for var in sorted(unread):
-            slot = next(
-                (
-                    slot
-                    for slot in contract.arguments
-                    if not slot.required
-                    and slot.path[0] not in reading
-                    and any(
-                        r.variable == var
-                        and cells & self.taken(contract, slot)
-                        and self.agree(state, r, slot)
-                        for r, cells in state.refs
+            ranked: list[tuple[bool, int, int, str, frozenset[int]]] = []
+            for order, slot in enumerate(contract.arguments):
+                if slot.required or slot.path[0] in reading:
+                    continue
+                taken = self.taken(contract, slot)
+                fits = [
+                    cells
+                    for r, cells in state.refs
+                    if r.variable == var and cells & taken and self.agree(state, r, slot)
+                ]
+                if fits:
+                    inside = any(cells <= taken for cells in fits)
+                    ranked.append(
+                        (not inside, len(taken) if inside else 0, order, slot.path[0], taken)
                     )
-                ),
-                None,
-            )
-            if slot is not None:
-                reading.add(slot.path[0])
+            if not ranked:
+                continue
+            ranked.sort(key=lambda row: row[:3])
+            outside, _, _, name, taken = ranked[0]
+            reading.add(name)
+            others = tuple(row[3] for row in ranked[1:] if not row[0] and row[4] == taken)
+            if not outside and others:
+                self.alike[contract.name, var] = (name, *others)
         return reading
 
     def direct(
@@ -1470,6 +1484,34 @@ def _assumed(
     return found
 
 
+def _alike(
+    block: Block,
+    alike: Mapping[tuple[str, str], tuple[str, ...]],
+    made: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Return each input a call writes into one of several optional arguments its set fills alike.
+
+    The planner writes such an input into the first the tool lists (`_Search.reading`), a choice
+    no set makes, so the plan names it with the arguments it chose among.
+    """
+    found = []
+    for call in block.calls:
+        for name, ref in call.bindings:
+            if not isinstance(ref, Ref) or ref.variable in made:
+                continue
+            choice = alike.get((call.tool, ref.variable))
+            if choice is not None and choice[0] == name:
+                found.append(f"{ref} -> {call.tool}.{name}, of {' and '.join(choice)}, sets alike")
+        if call.on_error is not None:
+            found += _alike(call.on_error, alike, made | {call.result})
+        made |= {call.result}
+    end = block.end
+    if isinstance(end, Branch):
+        found += _alike(end.then, alike, made)
+        found += _alike(end.otherwise, alike, made)
+    return found
+
+
 def _resting(
     ref: Ref,
     argument: str,
@@ -2099,7 +2141,7 @@ def plan(
                 uncovered=(),
                 abstraction=abstraction,
                 expanded=expanded,
-                assumed=tuple(_assumed(program, types, contracts)),
+                assumed=(*_assumed(program, types, contracts), *_alike(program, search.alike)),
                 preferred=_preferred(program, contracts, task),
                 timing=_timing(program, policies, checked),
                 ties=_ties(search, start, bound, program),
@@ -2121,7 +2163,7 @@ def plan(
                 uncovered=gaps,
                 abstraction=abstraction,
                 expanded=sum(one.expanded for one in searches),
-                assumed=tuple(_assumed(program, types, contracts)),
+                assumed=(*_assumed(program, types, contracts), *_alike(program, search.alike)),
                 preferred=_preferred(program, contracts, task),
                 timing=_timing(program, policies, checked),
             )

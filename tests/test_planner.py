@@ -1228,6 +1228,44 @@ def test_an_input_is_written_into_the_first_optional_argument_its_set_fills(firs
     assert verify(found.program, {"list_runs": runs}, task).proven
 
 
+#: A tool's three optional arguments: any string, a run's id and a string starting `x`.
+_WORKERS: dict[str, Any] = {
+    "owner": {"type": "string"},
+    "run": {"type": "string", "pattern": "^[a-f0-9]{24}$"},
+    "area": {"type": "string", "pattern": "^x"},
+}
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(_WORKERS)))
+def test_an_input_is_written_where_its_set_lies_in_any_member_order(order: tuple[str, ...]) -> None:
+    # A run's id lies inside `run` and inside `owner`, and only meets `area`: it is written into
+    # `run`, the narrowest holding it, and an owner into `owner`, the one holding any string,
+    # whatever order the tool lists them in. Taken first in order, the run's id went to `owner`.
+    arguments = {name: _WORKERS[name] for name in order}
+    workers = _listing("workers", arguments, {"rows": {"type": "array"}})
+    for held in ("run", "owner"):
+        task = read_task(f"by {held}", {held: _WORKERS[held]}, {"type": "array"}, reads=[held])
+        found = plan({"workers": workers}, task)
+        assert found.program is not None
+        assert found.strong
+        assert render(found.program) == f"c1 = workers({held}={held})\nreturn c1.rows"
+        assert found.assumed == ()
+
+
+def test_an_input_two_arguments_hold_alike_names_the_choice() -> None:
+    # A username and a branch are any string alike: no set tells them apart, so the first listed
+    # is written and the plan names the choice, a name being no contract.
+    arguments = {"username": {"type": "string"}, "branch": {"type": "string"}}
+    runs = _listing("list_runs", arguments, {"runs": {"type": "array"}})
+    task = read_task(
+        "a user's runs", {"username": {"type": "string"}}, {"type": "array"}, reads=["username"]
+    )
+    found = plan({"list_runs": runs}, task)
+    assert found.program is not None
+    assert render(found.program) == "c1 = list_runs(username=username)\nreturn c1.runs"
+    assert found.assumed == ("username -> list_runs.username, of username and branch, sets alike",)
+
+
 def test_the_reason_names_what_keeps_the_goal_out() -> None:
     """The reason names an argument of a tool the goal needs that nothing fills, callable or not,
     and no argument of a tool the goal does not need.

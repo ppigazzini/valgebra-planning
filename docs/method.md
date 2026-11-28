@@ -144,9 +144,12 @@ argument and no goal can hold is left out, with its reference.
 A state maps each value the agent holds to its cells (`valgebra_planning/planner.py`). A call is
 enabled when each required argument has a value whose cells lie inside the argument's. An
 optional argument is written where the task fixes it, its constant alone filling it, and where an
-input the task requires read, and no call has read yet, fills it, the first such argument whose
-set the input's meets; that argument then takes any value the program holds that fills it, as a
-required one does. Any other optional argument is left to the tool's default, so a call whose
+input the task requires read, and no call has read yet, fills it: an argument whose set holds the
+input's before one whose set only meets it, and of those holding it the narrowest, so a run's id
+fills `run_id` and not a `username` any string fills, whatever order the tool lists them in. Two
+arguments holding it alike, a `username` and a `branch` of one set, are a choice no set makes:
+the first listed is written and the plan names the choice in `assumed`. That argument then takes
+any value the program holds that fills it, as a required one does. Any other optional argument is left to the tool's default, so a call whose
 optional argument must take a value a result holds, a search by the user a run names, is a
 program written elsewhere and checked like any other. A guarded
 call branches on a value that only overlaps an argument, calls the tool on the narrowed value in
