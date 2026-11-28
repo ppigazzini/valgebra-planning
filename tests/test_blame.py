@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
@@ -125,3 +129,70 @@ def test_a_result_with_a_key_its_schema_does_not_declare_is_the_closed_reading_s
     assert blame(broken, shut, proven=True) == (
         "find_parcel broke the output schema its server declares"
     )
+
+
+#: A lookup made again, whose answer the task returns whole.
+LOOKUP = read_program("c1 = retry(find_parcel(tracking=tracking))\nreturn c1\n")
+FOUND = read_task(
+    "a parcel", {"tracking": {"type": "string"}}, TOOLS["find_parcel"].result().schema
+)
+REFUSING = TOOLS | {"find_parcel": replace(TOOLS["find_parcel"], refuses=True)}
+NO_PARCEL = {"find_parcel": {"const": "no parcel has this tracking number"}}
+
+
+def _answering(*errors: str) -> tuple[list[int], Any]:
+    """Return a lookup raising each of ``errors`` in turn, then a parcel, and its call count."""
+    whole = TOOLS["find_parcel"].result()
+    parcel = Sampler(whole.root, random.Random(0)).draw(whole.schema, 1)[0]
+    made = [0]
+
+    def call(**_: Any) -> Any:
+        made[0] += 1
+        if made[0] <= len(errors):
+            raise ToolError(errors[made[0] - 1])
+        return parcel
+
+    return made, call
+
+
+def test_a_refusal_ends_a_retry_at_its_first_answer_and_is_named() -> None:
+    # The same tracking number is refused again: the attempts end at the refusal, the first call.
+    made, call = _answering(*["no parcel has this tracking number"] * 8)
+    ran = run(
+        LOOKUP,
+        REFUSING,
+        FOUND,
+        INPUTS,
+        {"find_parcel": call},
+        refusal_texts=NO_PARCEL,
+        pause=lambda _: 0.0,
+    )
+    assert made == [1]
+    assert ran.why is not None
+    assert ran.why.refused
+    assert blame(ran, REFUSING, proven=False) == (
+        "find_parcel refused its arguments, which no retry outlasts, and no block handles it: "
+        "the program's"
+    )
+
+
+def test_an_error_outside_the_refusal_texts_is_retried_as_transient() -> None:
+    # Busy twice, then a parcel: no text of a refusal, so the retry outlasts them and returns.
+    made, call = _answering("busy, try again", "busy, try again")
+    ran = run(
+        LOOKUP,
+        REFUSING,
+        FOUND,
+        INPUTS,
+        {"find_parcel": call},
+        refusal_texts=NO_PARCEL,
+        pause=lambda _: 0.0,
+    )
+    assert made == [3]
+    assert ran.ok
+
+
+def test_a_refusal_text_is_named_only_for_a_tool_whose_contract_refuses() -> None:
+    # The walk proves a bare retry of a tool refusing nothing, so a refusal there would break it.
+    with pytest.raises(ValueError, match="does not refuse: \\['find_parcel'\\]"):
+        run(LOOKUP, TOOLS, FOUND, INPUTS, {"find_parcel": _raising}, refusal_texts=NO_PARCEL)

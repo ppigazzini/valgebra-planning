@@ -33,8 +33,24 @@ All notable changes to valgebra-planning are recorded here. The format follows
   named in `Task.optional` and not held. Read one by one, the reference was refused as naming
   nothing in the document, and a caller unpacking the object dropped its optional inputs
   unnamed. A task reading an optional input is a `ValueError` naming it so.
+- A caller holding contracts from a listing names the tools that refuse some arguments their
+  contract admits: `read_contract(..., refuses=True)`, and `read_server(..., refuses=...)`,
+  which raises `ValueError` for a name the server does not list. `Contract.refuses` was a
+  library's alone, so a server's agent set it with `dataclasses.replace`, which no page names.
+- A run ends a retry's attempts at a refusal: `refusal_texts`, a rule of `run`, `arun` and
+  `run_on_server`, and a library's `"refusalTexts"` in `tools.json`, give the JSON Schema a
+  tool's refusal text lies in, and an error there is not made again, the same arguments being
+  refused again; `Refusal.refused` says so, and `blame` names the refusal where the fairness a
+  retry assumes was named. Over fishtest, a retry of `get_spsa` on a run that is no tune took 8
+  calls and 11.31 s of waits. A refusal text names only a tool whose contract `refuses`, else
+  a `ValueError`: the walk proves a bare retry of any other.
 
 ### Fixed
+
+- A retry of a tool refusing some arguments its contract admits is accepted inside a `try`,
+  whose block takes the error the attempts leave, where the walk refuted every retry of it. A
+  retry inside a `try` rests on the tool's annotations alone, a refusing tool's or any other's:
+  an error outlasting the attempts reaches the block, so it rests on no fairness.
 
 - Three of the critic's remedies name a step the program can take. A field read below a key the
   record may lack is tested at that key, `if "sprt" in run:`, where the remedy named the key at
@@ -42,8 +58,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   binding whose value valgebra proves lies in none of the argument's set is told no value passes
   there, and offered a loop where the value found is an array, where the remedy suggested a test
   no value passes, which left the call on a branch no run reaches. A retry of a tool refusing some
-  arguments its contract admits is told to call it once and handle the error, where it was told
-  to retry only a read-only tool, which it was. `Verification` gains `lacking`, the path to the
+  arguments its contract admits is told to give the call a block for the error the attempts
+  leave, where it was told to retry only a read-only tool, which it was. `Verification` gains `lacking`, the path to the
   key each such record may lack by the link's place, and `apart`, the bindings no test narrows in.
 
 - A stop on the side of a key test a result's key is missing from names the key and a value of the

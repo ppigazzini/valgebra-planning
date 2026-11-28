@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -159,3 +160,35 @@ def test_a_run_against_failing_tools_breaks_no_contract() -> None:
         assert result.broken == ()
         outcomes.add("stopped" if result.stopped else "returned")
     assert outcomes == {"stopped", "returned"}
+
+
+#: A lookup made again inside a `try` whose block stops on the tracking number it was given.
+TRIED = (
+    "try:\n    c1 = retry(find_parcel(tracking=tracking))\n"
+    "except ToolError:\n    stop(tracking)\nreturn c1.parcel.parcel_id\n"
+)
+
+
+def test_a_retry_of_a_refusing_tool_is_accepted_only_inside_a_block_that_takes_its_error() -> None:
+    # The same tracking number is refused again, so a bare retry never leaves the refusal; inside
+    # a `try` the attempts end in the block, and the retry rests on the annotations alone.
+    refusing = TOOLS | {"find_parcel": replace(TOOLS["find_parcel"], refuses=True)}
+    bare = read_program("c1 = retry(find_parcel(tracking=tracking))\nreturn c1.parcel.parcel_id\n")
+    retried = [link for link in verify(bare, refusing, SETTLE).links if "retried" in link.claim]
+    assert [link.verdict for link in retried] == ["refuted"]
+    retried = [
+        link
+        for link in verify(read_program(TRIED), refusing, SETTLE).links
+        if "retried" in link.claim
+    ]
+    assert [(link.verdict, link.assumed) for link in retried] == [
+        ("proven", ("the annotations of find_parcel, a hint its server gives",))
+    ]
+    # A tool refusing nothing takes its errors as transient inside a `try` as well: the block
+    # takes what outlasts the attempts.
+    retried = [
+        link for link in verify(read_program(TRIED), TOOLS, SETTLE).links if "retried" in link.claim
+    ]
+    assert [(link.verdict, link.assumed) for link in retried] == [
+        ("proven", ("the annotations of find_parcel, a hint its server gives",))
+    ]

@@ -23,6 +23,7 @@ from valgebra_planning.library import (
     forwards_elicitation,
     non_text_blocks,
     preempts,
+    refusal_texts,
 )
 from valgebra_planning.servers import connect
 
@@ -470,3 +471,17 @@ def test_the_proxy_serves_http_to_a_client_holding_a_token_issued_for_it() -> No
     status, found = asyncio.run(session())
     assert status == 401
     assert not found.is_error
+
+
+def test_a_library_names_a_refusal_text_only_for_a_tool_it_lists_refusing(tmp_path: Path) -> None:
+    texts = {"get_params": {"const": "not a tune"}}
+    tools = tmp_path / "tools.json"
+    tools.write_text(json.dumps({"tools": [], "refusalTexts": texts}), encoding="utf-8")
+    with pytest.raises(ValueError, match="names a tool 'refuses' does not: \\['get_params'\\]"):
+        refusal_texts(tmp_path)
+    listed = {"tools": [], "refuses": ["get_params"], "refusalTexts": texts}
+    tools.write_text(json.dumps(listed), encoding="utf-8")
+    assert refusal_texts(tmp_path) == texts
+    tools.write_text(json.dumps({"tools": [], "refusalTexts": ["x"]}), encoding="utf-8")
+    with pytest.raises(TypeError, match="'refusalTexts' maps a tool's name to a JSON Schema"):
+        refusal_texts(tmp_path)

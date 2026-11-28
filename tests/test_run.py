@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import random
 import sys
@@ -12,6 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning import run as run_module
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import Contract, Task, read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -1325,3 +1327,8 @@ def test_a_rule_a_run_does_not_take_is_refused_by_its_name() -> None:
     misspelled: Any = {"policy": [read_policy(CONSENT)]}
     with pytest.raises(TypeError, match="policy"):
         run(read_program(ASKED), WALKING, ANYTHING, {}, _Waiting(0).tools, **misspelled)
+
+
+def test_the_rules_a_runner_reads_are_the_rules_a_run_takes() -> None:
+    # A run's rules are named twice, as the keywords a caller passes and with their defaults.
+    assert set(inspect.signature(run_module._ruled).parameters) == RunRules.__optional_keys__

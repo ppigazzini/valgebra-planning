@@ -21,6 +21,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
 from valgebra_planning._valgebra import JSON, Validator, compile_schema, json_key
@@ -136,13 +137,15 @@ class Refusal:
     read outside what a postcondition of the library says it shows.
 
     ``tool`` is the tool the check was on, where it was on one. ``lapsed`` says a policy broke by
-    the time that passed alone: without its lapses the same calls keep it.
+    the time that passed alone: without its lapses the same calls keep it. ``refused`` says an
+    `error` was a refusal, its text in the set ``refusal_texts`` gives its tool.
     """
 
     check: str
     tool: str | None = None
     retried: bool = False
     lapsed: bool = False
+    refused: bool = False
 
 
 #: How a run ends, as `Run.outcome` reads it.
@@ -253,6 +256,9 @@ class _Runner:
     flows: tuple[Flow, ...] = ()
     #: The set each tool's error text lies in to be kept, compiled from ``"errorTexts"``.
     error_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
+    #: The set each tool's refusal text lies in, compiled from ``"refusalTexts"``: an error
+    #: there ends the attempts of a retry.
+    refusal_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
     #: The seconds waited before a call is made again, by the attempt (`paced`).
     pause: Callable[[int], float] = paced
     #: The last call made that may act, where it returned: its tool, arguments and result.
@@ -596,14 +602,17 @@ class _Runner:
         """Make the call, retried as it says; return its result, or how its error block ended.
 
         The call is asked of the driver, which makes it and hands back its result, or the
-        exception it raised as `_Raised`.
+        exception it raised as `_Raised`. An error whose text lies in the set `refusal_texts`
+        gives the tool is a refusal, which ends the attempts: a retry is a strong cyclic solution
+        only from a state some outcome leaves for the goal (Daniele et al. 2000, Def. 7), and the
+        same arguments are refused again, so the run leaves the loop at the state it observed.
         """
         if call.tool not in self.tools:
             # Nothing is called, so no run goes on past the call, enforced or not.
             message = f"{call.tool} is no tool the run was given"
             self.broken.append(message)
             return Run(None, None, tuple(self.broken), message, Refusal("given", call.tool))
-        unanswered, error = False, None
+        unanswered, error, refusal = False, None, False
         for attempt in range(ATTEMPTS if call.retry else 1):
             if attempt and (seconds := self.pause(attempt)) > 0:
                 yield (_WAIT, {"seconds": seconds})
@@ -614,20 +623,10 @@ class _Runner:
             if isinstance(answer.error, ToolError):
                 unanswered |= isinstance(answer.error, UnansweredError)
                 error = answer.error
+                if self.refusal_texts and (refusal := self.refusal(call.tool, error)):
+                    break
                 continue
-            if isinstance(answer.error, RefusedResultError):
-                # No result is handed back, so no run goes on past the call, enforced or not.
-                message = (
-                    f"{call.tool} returned a value outside its contract, refused by its caller"
-                )
-                self.broken.append(message)
-                return Run(None, None, tuple(self.broken), message, Refusal("result", call.tool))
-            # Neither retried nor handed to an error block: an error block answers a tool's
-            # error, and an exception may be a stop asked of the tool or a defect of its driver.
-            # Its text may hold a value, so the message names its class alone.
-            message = f"{call.tool} raised {type(answer.error).__name__}"
-            self.broken.append(message)
-            return Run(None, None, tuple(self.broken), message, Refusal("raised", call.tool))
+            return self.raised(call.tool, answer.error)
         refused = self.erred(call, arguments, unanswered=unanswered)
         if refused is not None:
             return refused
@@ -638,8 +637,28 @@ class _Runner:
             return (yield from self.block(call.on_error, env))
         self.broken.append(f"{call.tool} answered with an error nothing handles")
         stopped = f"an error of {call.tool}"
-        why = Refusal("error", call.tool, call.retry)
+        why = Refusal("error", call.tool, call.retry, refused=refusal)
         return Run(None, stopped, tuple(self.broken), None, why, self.texted(call.tool, error))
+
+    def raised(self, tool: str, error: BaseException) -> Run:
+        """Return the run a call ends that raised what is no tool's error."""
+        if isinstance(error, RefusedResultError):
+            # No result is handed back, so no run goes on past the call, enforced or not.
+            message = f"{tool} returned a value outside its contract, refused by its caller"
+            self.broken.append(message)
+            return Run(None, None, tuple(self.broken), message, Refusal("result", tool))
+        # Neither retried nor handed to an error block: an error block answers a tool's error,
+        # and an exception may be a stop asked of the tool or a defect of its driver. Its text
+        # may hold a value, so the message names its class alone.
+        message = f"{tool} raised {type(error).__name__}"
+        self.broken.append(message)
+        return Run(None, None, tuple(self.broken), message, Refusal("raised", tool))
+
+    def refusal(self, tool: str, error: ToolError) -> bool:
+        """Return whether ``error`` is a refusal: its text in the set `refusal_texts` gives."""
+        refusing = self.refusal_texts.get(tool)
+        unread = refusing is None or isinstance(error, UnansweredError)
+        return not unread and refusing.is_valid(str(error))
 
     def texted(self, tool: str, error: ToolError | None) -> str | None:
         """Return an error's text where it lies in the set the library names for the tool.
@@ -750,6 +769,9 @@ class RunRules(TypedDict, total=False):
     flows: Sequence[Flow]
     #: The JSON Schema each tool's error text lies in to be kept in `Run.error`.
     error_texts: Mapping[str, object] | None
+    #: The JSON Schema each tool's refusal text lies in, the tool's contract `refuses`: a retry
+    #: of it ends at the first error there, which the same arguments answer again.
+    refusal_texts: Mapping[str, object] | None
     #: The clock a policy's lapses are read by, in seconds, `time.monotonic` where none is given.
     clock: Callable[[], float]
     #: The seconds a run waits before making a call again, by the attempt: `paced` where none.
@@ -778,11 +800,13 @@ def run(
     shows, a broken check like a broken contract, and so is each of ``flows`` on where each
     value reaching its sink came from, before the call is made and after its argument record.
     An error no block handles ends the run keeping its text in `Run.error` where it lies in the
-    JSON Schema ``error_texts`` gives its tool, as a proxy passes one on. Raises `ValueError` for
-    a task naming an input as a tool.
+    JSON Schema ``error_texts`` gives its tool, as a proxy passes one on, and a retry ends at an
+    error whose text lies in the one ``refusal_texts`` gives. Raises `ValueError` for a task
+    naming an input as a tool, and for ``refusal_texts`` naming a tool whose contract does not
+    `refuses`.
     """
     unclashed(task, contracts)
-    runner = _runner(contracts, tools, task, **rules)
+    runner = _runner(contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:
         tool, arguments = next(steps)
@@ -796,23 +820,61 @@ def run(
         return ended.value
 
 
-def _runner(
-    contracts: Mapping[str, Contract],
-    tools: Mapping[str, Callable[..., Any]],
-    task: Task,
+#: What `_ruled` returns: each of `RunRules` in its order there.
+_Ruled = tuple[
+    Sequence[Policy],
+    bool,
+    Sequence[Postcondition],
+    Sequence[Flow],
+    Mapping[str, object] | None,
+    Mapping[str, object] | None,
+    Callable[[], float],
+    Callable[[int], float],
+]
+
+
+def _ruled(
     *,
     policies: Sequence[Policy] = (),
     enforce: bool = True,
     postconditions: Sequence[Postcondition] = (),
     flows: Sequence[Flow] = (),
     error_texts: Mapping[str, object] | None = None,
+    refusal_texts: Mapping[str, object] | None = None,
     clock: Callable[[], float] = time.monotonic,
     pause: Callable[[int], float] = paced,
+) -> _Ruled:
+    """Return each of `RunRules`, its default where a run is given none.
+
+    The rules are bound as keywords, so a rule a run does not take is a `TypeError` naming it,
+    at the cost of a call: a check of the keys and a read of each costs a run more.
+    """
+    return policies, enforce, postconditions, flows, error_texts, refusal_texts, clock, pause
+
+
+#: The text sets of a run given none, which every such run reads and none writes: compiling an
+#: empty map costs a run as much as reading its rules does.
+_NO_TEXTS: Mapping[str, Validator[Any]] = MappingProxyType({})
+
+
+def _runner(
+    contracts: Mapping[str, Contract],
+    tools: Mapping[str, Callable[..., Any]],
+    task: Task,
+    rules: RunRules,
 ) -> _Runner:
     """Return the interpreter of one run, held to `RunRules`; a rule it lacks is a `TypeError`.
 
-    Each policy has a monitor, and a second one with its lapses left out where it has any.
+    Each policy has a monitor, and a second one with its lapses left out where it has any. A
+    refusal text is named only for a tool whose contract `refuses`: the walk proves a retry of
+    any other where it is bare, and a refusal ending it would break a proven program.
     """
+    policies, enforce, postconditions, flows, kept, refusing, clock, pause = _ruled(**rules)
+    if refusing and (
+        unknown := sorted(t for t in refusing if t not in contracts or not contracts[t].refuses)
+    ):
+        message = f"refusal_texts names a tool whose contract does not refuse: {unknown}"
+        raise ValueError(message)
     return _Runner(
         contracts,
         tools,
@@ -822,14 +884,15 @@ def _runner(
         enforce,
         postconditions=tuple(postconditions),
         flows=tuple(flows),
-        error_texts=_compiled(error_texts),
+        error_texts=_compiled(kept) if kept else _NO_TEXTS,
+        refusal_texts=_compiled(refusing) if refusing else _NO_TEXTS,
         pause=pause,
     )
 
 
-def _compiled(error_texts: Mapping[str, object] | None) -> dict[str, Validator[Any]]:
-    """Return each tool's error text set compiled, as a proxy compiles ``"errorTexts"``."""
-    return {tool: compile_schema(schema) for tool, schema in (error_texts or {}).items()}
+def _compiled(texts: Mapping[str, object]) -> dict[str, Validator[Any]]:
+    """Return each tool's text set compiled, as a proxy compiles ``"errorTexts"``."""
+    return {tool: compile_schema(schema) for tool, schema in texts.items()}
 
 
 def _made(tool: Callable[..., Any], arguments: dict[str, Any]) -> Any:
@@ -885,7 +948,7 @@ async def arun(
     (`CanceledRunError`).
     """
     unclashed(task, contracts)
-    runner = _runner(contracts, tools, task, **rules)
+    runner = _runner(contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:
         tool, arguments = next(steps)
@@ -956,10 +1019,11 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
     from observed calls is that assumption's, as one with a key its output schema does not
     declare is the closed reading's, a read outside what a postcondition says it shows is
     that declaration's, and an error a retry could not outlast is the fairness a retry
-    assumes. A policy broken by a lapse alone is the caller's timing, which the walk reads none
-    of. An argument record, a flow rule, a policy or a returned value breaking in a
-    proven program is a check the verification proved: a defect of this package or of valgebra.
-    An unproven program's break is its own link's.
+    assumes, unless it was a refusal, which the program's own retry met. A policy broken by a
+    lapse alone is the caller's timing, which the walk reads none of. An argument record, a
+    flow rule, a policy or a returned value breaking in a proven program is a check the
+    verification proved: a defect of this package or of valgebra. An unproven program's break
+    is its own link's.
     """
     if result.why is None:
         return None
@@ -973,13 +1037,19 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
     if check == "closed":
         return f"{tool} returned a key its output schema does not declare: the closed reading"
     retried = f"an error of {tool} outlasted {ATTEMPTS} attempts: the fairness a retry assumes"
+    refused = (
+        f"{tool} refused its arguments, which no retry outlasts, and no block handles it: "
+        "the program's"
+    )
     named = {
         "inputs": "an input outside the task's input set: the caller's, before any call",
         "given": f"no tool {tool} was given to the run: the caller's",
         "raised": f"{tool} raised an exception, which no contract admits: the tool's",
         "postcondition": f"{tool} read a value a postcondition of the library excludes: its"
         " declaration",
-        "error": retried
+        "error": refused
+        if result.why.refused
+        else retried
         if result.why.retried
         else f"an error of {tool} the program does not handle",
         "ended": "the program ends an iteration outside a loop: the program's",

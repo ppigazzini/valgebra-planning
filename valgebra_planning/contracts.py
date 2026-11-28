@@ -552,7 +552,11 @@ def _idempotent(annotations: object) -> bool:
 
 
 def read_contract(
-    spec: Mapping[str, Any], *, assert_format: bool = False, closed_results: bool = False
+    spec: Mapping[str, Any],
+    *,
+    assert_format: bool = False,
+    closed_results: bool = False,
+    refuses: bool = False,
 ) -> Contract:
     """Read one entry of a server's tool list into its contract.
 
@@ -566,9 +570,10 @@ def read_contract(
     server's structured result conforms to its output schema as published (MCP 2026-07-28,
     Output Schema), the open set, so the closed set assumes the server writes no key its schema
     does not declare, and `Contract.declared` keeps the published one. A field keeps the set its
-    record declares, which a closing at the root leaves as written. Raises `Unsupported` for
-    what valgebra-jsonschema refuses to read, a closed result among them, and for an input
-    schema whose properties it cannot list.
+    record declares, which a closing at the root leaves as written. With ``refuses``, the
+    contract's `Contract.refuses` is set: the tool refuses some arguments its schemas admit, an
+    outcome no listing states. Raises `Unsupported` for what valgebra-jsonschema refuses to
+    read, a closed result among them, and for an input schema whose properties it cannot list.
     """
     tool = read_tool(spec, assert_format=assert_format)
     root = _root(spec["inputSchema"])
@@ -630,6 +635,7 @@ def read_contract(
         declared=declared,
         schemas=(root, out_root),
         asserted=assert_format,
+        refuses=refuses,
         description=_text(spec.get("description")),
         title=_text(spec.get("title")) or _text((spec.get("annotations") or {}).get("title")),
     )

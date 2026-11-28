@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -694,8 +693,20 @@ def test_a_retry_of_a_tool_refusing_what_it_admits_is_told_to_handle_the_error()
     # A read-only tool refusing some arguments its contract admits refuses a retry again.
     spec = {**_spec("get_elo", {"id": {"type": "string"}}, {"type": "number"})}
     spec["annotations"] = {"readOnlyHint": True}
-    tools = {"get_elo": replace(read_contract(spec), refuses=True)}
+    tools = {"get_elo": read_contract(spec, refuses=True)}
     task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"})
     found = critique("e = retry(get_elo(id=id))\nreturn e\n", tools, task)
     assert any("get_elo refuses some arguments its contract admits" in note for note in found.notes)
     assert not any("retry only a read-only" in note for note in found.notes)
+
+
+def test_a_retry_of_a_refusing_tool_following_its_remedy_is_accepted_weak() -> None:
+    spec = _spec("get_elo", {"id": {"type": "string"}}, {"type": "number"})
+    spec["annotations"] = {"readOnlyHint": True}
+    tools = {"get_elo": read_contract(spec, refuses=True)}
+    task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"}, stops={"id": {}})
+    tried = "try:\n    e = retry(get_elo(id=id))\nexcept ToolError:\n    stop(id)\nreturn e\n"
+    found = critique(tried, tools, task)
+    # Every link is proven, and the one stop is on the error, which the task tolerates.
+    assert found.verified, found.notes
+    assert found.weak

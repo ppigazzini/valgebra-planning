@@ -24,7 +24,7 @@ import concurrent.futures
 import shlex
 import threading
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
@@ -107,18 +107,24 @@ async def read_server(
     assert_format: bool = False,
     closed_results: bool = False,
     listing: Sequence[types.Tool] | None = None,
+    refuses: Collection[str] = (),
 ) -> dict[str, Contract]:
     """Return the contract of every tool the server lists that valgebra reads, by name.
 
     The tools are `read_listing`'s, or ``listing`` where a caller has read it, so a proxy holds
     the contracts of the tools it lists. With ``assert_format``, ``format`` is read as an
-    assertion, and with ``closed_results`` each whole result is read closed, as
-    `read_contract` reads them. Each tool is read apart: one `read_contract` refuses as
-    `Unsupported` is left out, with a `UserWarning` naming it and the reason, and the others
-    are read. A program cannot call a tool it holds no contract of, and a proxy neither lists
-    nor sends one, so leaving it out admits nothing.
+    assertion, with ``closed_results`` each whole result is read closed, and each tool
+    ``refuses`` names is read refusing some arguments its schemas admit, as `read_contract`
+    reads them. Each tool is read apart: one `read_contract` refuses as `Unsupported` is left
+    out, with a `UserWarning` naming it and the reason, and the others are read. A program
+    cannot call a tool it holds no contract of, and a proxy neither lists nor sends one, so
+    leaving it out admits nothing. Raises `ValueError` where ``refuses`` names a tool the server
+    does not list.
     """
     tools = await read_listing(client) if listing is None else listing
+    if unknown := sorted(set(refuses) - {tool.name for tool in tools}):
+        message = f"refuses names no tool the server lists: {', '.join(map(repr, unknown))}"
+        raise ValueError(message)
     contracts = {}
     for tool in tools:
         try:
@@ -126,6 +132,7 @@ async def read_server(
                 tool.model_dump(by_alias=True, exclude_none=True, mode="json"),
                 assert_format=assert_format,
                 closed_results=closed_results,
+                refuses=tool.name in refuses,
             )
         except Unsupported as error:
             # The frame awaiting this coroutine is on the stack: the warning names that reader.

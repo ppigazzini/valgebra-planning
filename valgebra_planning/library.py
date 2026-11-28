@@ -8,9 +8,10 @@ calls after a violation (`after_violation`), ``"preempts"``, the tools a proxy s
 past the order a policy's calls hold (`preempts`), ``"nonTextBlocks"``, the tools whose blocks other
 than text a proxy keeps (`non_text_blocks`), ``"errorTexts"``, the set each tool's
 error text lies in to be passed on (`error_texts`), ``"forwardsElicitation"``, the tools whose
-request for a person's answer a proxy forwards (`forwards_elicitation`), and ``"refuses"``, the
+request for a person's answer a proxy forwards (`forwards_elicitation`), ``"refuses"``, the
 tools that refuse some arguments their contract admits, each read with its contract's
-`refuses` set. ``tasks.json``
+`refuses` set, and ``"refusalTexts"``, the set each of those tools' refusal text lies in, at
+which a run ends a retry's attempts (`refusal_texts`). ``tasks.json``
 holds ``{"tasks": [...]}``, each task its ``name``, the JSON Schema of each input in ``inputs``
 and of the ``goal``, the rules it names, ``errors`` (any tool may fail), ``policies`` and
 ``flows`` by name, and ``types``, the file of observed calls its types are mined from, and
@@ -58,6 +59,7 @@ __all__ = [
     "preempts",
     "read_library",
     "reads_closed",
+    "refusal_texts",
 ]
 
 
@@ -142,6 +144,7 @@ _TOOLS_KEYS = frozenset(
         "errorTexts",
         "forwardsElicitation",
         "refuses",
+        "refusalTexts",
     }
 )
 
@@ -251,6 +254,27 @@ def error_texts(directory: Path) -> dict[str, Any]:
     ):
         message = f"tools.json: 'errorTexts' maps a tool's name to a JSON Schema, not {named!r}"
         raise TypeError(message)
+    return dict(named)
+
+
+def refusal_texts(directory: Path) -> dict[str, Any]:
+    """Return the set each tool's refusal text lies in: ``"refusalTexts": {tool: schema}``.
+
+    A run ends a retry's attempts at an error whose text lies in the JSON Schema named for the
+    tool, which the same arguments answer again. Each tool named is one ``"refuses"`` lists, as
+    `valgebra_planning.run.run` takes a refusal text for no other; a name there is otherwise a
+    `ValueError`.
+    """
+    document = _document(directory / "tools.json", _TOOLS_KEYS)
+    named = document.get("refusalTexts", {})
+    if not isinstance(named, dict) or not all(
+        isinstance(schema, (dict, bool)) for schema in named.values()
+    ):
+        message = f"tools.json: 'refusalTexts' maps a tool's name to a JSON Schema, not {named!r}"
+        raise TypeError(message)
+    if unknown := sorted(set(named) - _named(directory, "refuses")):
+        message = f"tools.json: 'refusalTexts' names a tool 'refuses' does not: {unknown}"
+        raise ValueError(message)
     return dict(named)
 
 

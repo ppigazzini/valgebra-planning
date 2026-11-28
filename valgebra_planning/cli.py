@@ -54,6 +54,7 @@ from valgebra_planning.library import (
     preempts,
     read_library,
     reads_closed,
+    refusal_texts,
 )
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import DEPTH, Plan, plan
@@ -236,6 +237,7 @@ def _run(
                 postconditions=problem.postconditions,
                 flows=problem.flows,
                 error_texts=error_texts(directory),
+                refusal_texts=refusal_texts(directory),
             )
             return row | {
                 "outcome": result.outcome,

@@ -776,7 +776,8 @@ def _remedy(
     """Return what a program's author can change to prove a link, if the claim is one.
 
     A tool whose contract refuses some arguments it admits answers a retry of one with the same
-    refusal, read-only or not, so its retry's remedy is to call it once and handle the error.
+    refusal, read-only or not, so its retry's remedy is a block taking the error the attempts
+    leave, where the retry is accepted.
     """
     claim = link.claim
     retried = contracts is not None and claim.endswith(" may be retried")
@@ -784,7 +785,8 @@ def _remedy(
     if refusing is not None and refusing.refuses:
         return (
             f"{refusing.name} refuses some arguments its contract admits, and refuses a retry of "
-            "one again: call it once, inside a `try:`/`except ToolError:` block"
+            "one again: give this call a `try:`/`except ToolError:` block for the error the "
+            "attempts leave"
         )
     lacking, apart = hint
     keyed = _keyed(link, lacking)

@@ -184,16 +184,19 @@ HELD-BY: test_an_item_its_array_narrows_is_proven_by_the_narrowing, test_an_item
 can always reach the goal (Daniele et al. 2000, Def. 7), and it ends under fairness: an
 execution looping forever is one where the outcome reaching the goal never occurs, which a
 strong cyclic solution assumes away (Cimatti et al. 2003, §2.3). A retry is accepted only
-for a tool that is read-only or idempotent, since calling twice must act as calling once.
-**[LOAD-BEARING: retry-is-strong-cyclic]**
+for a tool that is read-only or idempotent, since calling twice must act as calling once. A
+refusal is no such outcome: the state a refusal leaves is one no attempt leaves for the goal,
+the same arguments being refused again, so a retry of a tool whose contract `refuses` is a
+strong cyclic solution only inside a `try`, whose block takes that state, and a run told the
+text a refusal lies in leaves the loop once it observes one. **[LOAD-BEARING: retry-is-strong-cyclic]**
 
-IMPLEMENTED-BY: run.py::retry_assumptions, verify.py::verify
+IMPLEMENTED-BY: run.py::retry_assumptions, verify.py::verify, run.py::_Runner.attempts
 
-HELD-BY: test_a_retry_is_accepted_only_for_an_idempotent_tool, test_a_call_made_again_in_its_own_error_block_is_a_retry, test_when_tools_may_fail_the_plan_retries_or_stops_and_reads_back, test_a_run_against_failing_tools_breaks_no_contract
+HELD-BY: test_a_retry_is_accepted_only_for_an_idempotent_tool, test_a_call_made_again_in_its_own_error_block_is_a_retry, test_when_tools_may_fail_the_plan_retries_or_stops_and_reads_back, test_a_run_against_failing_tools_breaks_no_contract, test_a_retry_of_a_refusing_tool_is_accepted_only_inside_a_block_that_takes_its_error, test_a_refusal_ends_a_retry_at_its_first_answer_and_is_named, test_an_error_outside_the_refusal_texts_is_retried_as_transient
 
 **Fairness is assumed within a bound.** Under fairness a strong cyclic solution ends after
 finitely many failures, with no bound on how many (Cimatti et al. 2003, §2.3); the runner
-makes a retried call at most `ATTEMPTS` times. So a retry rests on the assumption that an error is transient within that many
+makes a retried call at most `ATTEMPTS` times. So a retry no block follows rests on the assumption that an error is transient within that many
 attempts, the plan names it, and a run whose error outlasts the attempts is charged to the
 assumption rather than to the program. Fairness says an outcome recurs, not when, and a server
 rate limits its tools' calls, so calls made again at once keep true the refusal they answer: the

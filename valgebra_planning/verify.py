@@ -1271,10 +1271,15 @@ class _Walk:
     ) -> None:
         """Check what a call does when its tool answers with an error."""
         if call.retry:
-            # A refusal is no transient error: the same arguments are refused again.
-            retried = contract.idempotent and not contract.refuses
+            # A refusal is no transient error: the same arguments are refused again, so a retry
+            # of a refusing tool is accepted only where its error block takes what the attempts
+            # leave. There a retry rests on its annotations alone: an error outlasting the
+            # attempts is an outcome the block covers, not one fairness assumes away.
+            handled = call.on_error is not None
+            retried = contract.idempotent and (handled or not contract.refuses)
             verdict: Verdict = "proven" if retried else "refuted"
-            assumed = retry_assumptions(contract) if retried else ()
+            resting = annotated(contract) if handled else retry_assumptions(contract)
+            assumed = resting if retried else ()
             self.links.append(Link(where, f"{call.tool} may be retried", verdict, (), assumed))
         if call.on_error is not None:
             # The result is never bound on this path, so the block reads what the call read.

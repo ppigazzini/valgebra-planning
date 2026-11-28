@@ -385,3 +385,19 @@ def test_a_client_waits_for_an_answer_as_long_as_its_read_timeout() -> None:
         connect("https://robot.example/mcp", read_timeout_seconds=2.5).read_timeout_seconds == 2.5
     )
     assert connect("python -m server", read_timeout_seconds=1.5).read_timeout_seconds == 1.5
+
+
+def test_a_tool_the_caller_names_is_read_refusing_and_a_name_no_tool_holds_is_refused() -> None:
+    async def listed(refusing: set[str]) -> dict[str, Any] | str:
+        # The client's task group would wrap the error: it is read inside the session.
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            try:
+                return await read_server(client, refuses=refusing)
+            except ValueError as error:
+                return str(error)
+
+    live = asyncio.run(listed({"find_parcel"}))
+    assert isinstance(live, dict)
+    assert [name for name, contract in live.items() if contract.refuses] == ["find_parcel"]
+    refused = asyncio.run(listed({"find_parcels"}))
+    assert refused == "refuses names no tool the server lists: 'find_parcels'"
