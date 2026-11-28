@@ -178,4 +178,10 @@ def test_the_mutation_lanes_are_valgebra_s_and_sweep_with_the_pinned_tester() ->
     assert "tools/mutation_gate.py --report shards/*/mutants.json" in ratchet
     assert not (ROOT / ".github" / "workflows" / "mutation.yml").exists()
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["dependency-groups"]["mutation"] == [mutation.TOOL.replace(" ", "==")]
+    assert mutation.TOOL.replace(" ", "==") in project["dependency-groups"]["mutation"]
+    # A test of a mutant's run fails past its bound, inside mutmut's limit on the run, at least
+    # `timeout_constant` x 15 x 2 CPU seconds: a mutant that never ends is caught, not unjudged.
+    mutmut = project["tool"]["mutmut"]
+    assert {"--timeout=60", "--timeout-method=signal"} <= set(mutmut["pytest_add_cli_args"])
+    assert any(d.startswith("pytest-timeout") for d in project["dependency-groups"]["mutation"])
+    assert mutmut["timeout_constant"] * 15 * 2 > 60
