@@ -12,7 +12,10 @@ The same steps have [a command line](command-line.md); what a link means is
 ## Stubs, critique, run
 
 `stubs` writes each tool as a typed Python function, under a preamble stating what a program may
-hold and one worked program for a task unlike any library's. An argument is typed by its kind,
+hold and one worked program for a task unlike any library's. A stub's docstring opens with the
+tool's title and description as its server lists them, its paging rules and refusals among
+them, and says the tool is read-only or idempotent where its annotations do, which the preamble's
+retry rule reads. An argument is typed by its kind,
 and one whose schema lists its values, an `enum` or a `const`, by the `Literal` of the values the
 schema admits: `view: Literal['brief', 'full']`, as the MCP SDK writes that `Literal` to the
 `enum` a server publishes. A fraction has no `Literal`, so a list holding one keeps the kind. A tool whose name Python does not

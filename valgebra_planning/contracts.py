@@ -248,6 +248,10 @@ class Contract:
     schemas: tuple[object, object] = (True, None)
     #: Whether ``format`` is read as an assertion in both.
     asserted: bool = False
+    #: What the tool's listing says of it in words: its ``description``, and its ``title`` or
+    #: its annotations' title, empty where it gives none. No set reads them; a stub shows them.
+    description: str = ""
+    title: str = ""
     #: What `shown` found, in a tuple of one, kept from its first call: a contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
 
@@ -626,7 +630,14 @@ def read_contract(
         declared=declared,
         schemas=(root, out_root),
         asserted=assert_format,
+        description=_text(spec.get("description")),
+        title=_text(spec.get("title")) or _text((spec.get("annotations") or {}).get("title")),
     )
+
+
+def _text(value: object) -> str:
+    """Return a listing's words, or none where the value is no text."""
+    return value.strip() if isinstance(value, str) else ""
 
 
 def unclashed(task: Task, contracts: Mapping[str, object]) -> None:

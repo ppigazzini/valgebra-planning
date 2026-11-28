@@ -8,6 +8,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A stub's docstring opens with its tool's title and description, as the server lists them, and
+  says the tool is read-only or idempotent where its annotations do, which the preamble's retry
+  rule reads; a backslash or three quotes in the description stay as they are, and the stub
+  parses. The stubs wrote a signature and two schemas, so over fishtest's tools a model never
+  read their paging rules, the event log's resumption rule or `get_elo`'s refusals, and no stub
+  said which tools a retry may call: they now take 47,919 characters where they took 45,430.
+  `Contract` gains `description` and `title`.
+
 - A draw from a schema is kept by the path its stream took to it, where the stream began and what
   it drew before, and read again where the path recurs: a stream's state is its seed's and its
   draws', so no answer moves. The cells' candidates, a walk's templates and draws and the values

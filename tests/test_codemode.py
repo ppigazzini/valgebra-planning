@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from valgebra_planning.codemode import PREAMBLE, repair, stubs
+from valgebra_planning.codemode import PREAMBLE, repair, stub, stubs
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.library import read_library
@@ -637,3 +637,36 @@ def test_a_program_of_tools_each_called_by_its_name_is_kept_as_it_is() -> None:
     moved = named(program, aliases(["look", "g1.say"]))
     assert moved == program
     assert moved is not program
+
+
+def test_a_stub_says_what_its_tool_does_and_whether_a_retry_may_call_it() -> None:
+    # A stub opens with the tool's title and description, as its server lists them, and says it
+    # is read-only, which the preamble's retry reads; a backslash and three quotes stay as they
+    # are, and the stub still parses.
+    words = 'Return a run\'s Elo.\nA path like C:\\x and """quotes""" stay.'
+    spec = {
+        "name": "get_elo",
+        "title": "Elo of a run",
+        "description": words,
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_id": {"type": "string"}},
+            "required": ["run_id"],
+        },
+        "outputSchema": {"type": "object", "properties": {"elo": {"type": "number"}}},
+    }
+    written = stub(read_contract(spec))
+    namespace: dict[str, Any] = {}
+    exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
+    # From 3.13 the compiler strips a docstring's indentation, and below it `__doc__` keeps it:
+    # `cleandoc` reads the two alike.
+    doc = inspect.cleandoc(namespace["get_elo"].__doc__)
+    assert doc.startswith(f"Elo of a run\n\n{words}\n\nRead-only.\n\n")
+    # An idempotent tool says so, and one neither read-only nor idempotent says neither.
+    for hinted, kind in (({"idempotentHint": True}, "Idempotent.\n\n"), ({}, "")):
+        written = stub(read_contract({**spec, "annotations": hinted}))
+        namespace = {}
+        exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
+        said = f"Elo of a run\n\n{words}\n\n{kind}Arguments, as JSON Schema:"
+        assert inspect.cleandoc(namespace["get_elo"].__doc__).startswith(said)

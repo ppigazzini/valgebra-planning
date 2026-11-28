@@ -120,6 +120,10 @@ def stub(contract: Contract) -> str:
         if returns is None
         else f"Returns, as JSON Schema: {_written(returns)}"
     )
+    told = [_docstring(line) for line in (contract.title, contract.description) if line]
+    said = [*told, *_kinds(contract)]
+    if said:
+        doc.insert(0, "\n\n    ".join(said))
     called = alias(contract.name)
     if called != contract.name:
         doc.insert(0, f"The tool {contract.name!r}, called by this name.")
@@ -131,6 +135,28 @@ def stub(contract: Contract) -> str:
     body = "\n\n".join(f"    {line}" for line in doc)
     signature = f"def {called}({', '.join(parameters)})"
     return f'{signature} -> {_hint(returns)}:\n    """{body.strip()}\n    """\n    ...\n'
+
+
+def _docstring(text: str) -> str:
+    """Return a listing's words as a docstring holds them: escaped, each later line indented.
+
+    A backslash or three quotes in a server's description would end the docstring or escape a
+    character there, and the stub would not parse.
+    """
+    if "\\" not in text and '"""' not in text and "\n" not in text:
+        return text
+    escaped = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    return "\n    ".join(line.rstrip() for line in escaped.splitlines())
+
+
+def _kinds(contract: Contract) -> list[str]:
+    """Return what a tool's hints say of calling it again: read-only or idempotent, or none.
+
+    The preamble retries a read-only or idempotent tool alone, so a stub says which one is.
+    """
+    if "readOnlyHint" in contract.hints:
+        return ["Read-only."]
+    return ["Idempotent."] if "idempotentHint" in contract.hints else []
 
 
 def stubs(contracts: Mapping[str, Contract]) -> str:
