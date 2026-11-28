@@ -1945,3 +1945,28 @@ def test_a_test_whose_sides_are_one_program_is_dropped_and_its_error_stops_cover
     addresses = tools["find_customer"].argument("email").values
     assert {addresses.is_valid(name) for name in named.examples} == {True, False}
     assert verify(found.program, tools, task, errors=True).verified
+
+
+def test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it() -> None:
+    # The record a key test shows lacking the key is held under no cells, which no predicate
+    # reads: an empty set of cells lies inside every goal, and the fallback returned the record
+    # as an integer, a plan said strong of a program the verifier refutes.
+    def tool(name: str, out: dict[str, Any], required: tuple[str, ...] = ()) -> Contract:
+        listing = {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {"type": "object", "properties": out, "required": [*required]},
+        }
+        return read_contract(listing)
+
+    task = read_task("a", {}, {"type": "integer"}, fallbacks=[{"type": "string"}])
+    lone = {"f": tool("f", {"a": {"type": "integer"}})}
+    said = {**lone, "say": tool("say", {"text": {"type": "string"}}, ("text",))}
+    # With a tool saying why, every path returns in one of the task's goals: strong of their union.
+    for tools, otherwise in ((lone, "stop(c1)"), (said, "c2 = say()\n    return c2.text")):
+        found = plan(tools, task)
+        assert found.program is not None
+        assert render(found.program).endswith(f"else:\n    {otherwise}")
+        checked = verify(found.program, tools, task)
+        assert checked.verified
+        assert found.strong is (tools is said) is checked.proven

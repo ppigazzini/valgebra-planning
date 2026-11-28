@@ -446,12 +446,13 @@ class _Search:
         )
 
     def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
-        # A value meeting the goal is returned only where it was read from each input required.
+        # A value meeting the goal is returned only where it was read from each input required,
+        # and one held under no cells, which no predicate reads, is shown inside no set.
         goal = next(
             (
                 r
                 for r, cells in state.refs
-                if cells <= self.goal and r not in self.literals and state.fed(r.variable)
+                if cells and cells <= self.goal and r not in self.literals and state.fed(r.variable)
             ),
             None,
         )
@@ -1901,7 +1902,7 @@ def _ranked(
     a booking that may not exist does in place of the booking. A tie goes to the earlier tool by
     name.
     """
-    goal = next((ref for ref, cells in start.refs if cells <= search.goal), None)
+    goal = next((ref for ref, cells in start.refs if cells and cells <= search.goal), None)
     if goal is not None:
         found = search.solve(start, depth, weak=True)
         return None if found is None else tidied(found)

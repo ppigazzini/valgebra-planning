@@ -56,6 +56,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A plan is strong only of a program each path of which returns a value inside a goal. The record
+  a key test shows lacking its key is held under no cells, and an empty set of cells lies inside
+  every set, so a search filling the stop there from a task's next goal returned the record: a
+  plan for an integer, a field the result may lack, read `else: return c1` strong, where the
+  verifier refutes it with `{}`. A value held under no cells meets no goal.
 - `failures` names each line once: two keys a contract does not name read
   `*: additionalProperties; *: additionalProperties`, and read `*: additionalProperties` now.
 - A retry of a tool refusing some arguments its contract admits is accepted inside a `try`,
