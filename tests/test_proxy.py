@@ -1931,3 +1931,14 @@ def test_a_flow_rule_s_refusal_carries_its_reason() -> None:
     )
     with pytest.raises(TypeError, match="'reason' is a text"):
         read_flow({"name": "r", "sources": ["a"], "sink": "b.c", "reason": 1})
+
+
+def test_a_tool_pydantic_cannot_write_out_is_not_spelled_out() -> None:
+    # pydantic writes a value only so deep: a constant nested 253 deep is past it on Linux, and
+    # one shallower on Windows. A tool past it on every platform is not spelled out.
+    value: object = 0
+    for _ in range(400):
+        value = {"a": value}
+    schema = {"type": "object", "properties": {"x": {"const": value}}}
+    tool = types.Tool.model_validate({"name": "t", "inputSchema": schema})
+    assert spelled_out(tool) is None

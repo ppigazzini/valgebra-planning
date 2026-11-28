@@ -891,10 +891,16 @@ def spelled_out(tool: types.Tool, *, assert_format: bool = False) -> types.Tool 
     ``pattern`` in a ``description``, an upstream description kept before it. It is returned
     only where valgebra proves the arguments it admits equal, both ways, to the published
     ones, read as `valgebra_planning.contracts.read_contract` reads them with
-    ``assert_format``; None where it does not. A tool holding neither keyword is returned as
-    it is. The output schema stays as published.
+    ``assert_format``; None where it does not, and for a tool pydantic cannot write out, nested
+    past its serializer's depth. A tool holding neither keyword is returned as it is. The output
+    schema stays as published.
     """
-    published = tool.model_dump(by_alias=True, exclude_none=True, mode="json")
+    try:
+        published = tool.model_dump(by_alias=True, exclude_none=True, mode="json")
+    except ValueError:
+        # pydantic writes a value only so deep, on Windows no deeper than the deepest constant
+        # valgebra reads: a tool it cannot write out is not spelled out.
+        return None
     spelled = _spelled(published["inputSchema"])
     if spelled == published["inputSchema"]:
         return tool

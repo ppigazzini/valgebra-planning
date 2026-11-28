@@ -94,6 +94,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   in two of three orders. Two arguments holding the input alike, a `username` and a `branch` of
   one set, are a choice no set makes: the first listed is written and `Plan.assumed` names it,
   `username -> list_runs.username, of username and branch, sets alike`.
+- `spelled_out` returns None for a tool pydantic cannot write out, nested past its
+  serializer's depth, which on Windows is no deeper than the deepest constant valgebra reads,
+  where it raised pydantic's `ValueError` and a proxy listing the tool failed.
 
 ## [0.0.11] - 2026-11-28
 
