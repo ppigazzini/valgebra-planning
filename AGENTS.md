@@ -53,6 +53,7 @@ uv run --no-sync python tools/case.py examples/parcels --check docs/studies/parc
 uv run --no-sync python tools/case.py examples/robot-skills --check docs/studies/robot-skills.json
 uv run --no-sync python tools/bench.py --check docs/studies/bench.json
 uv run --no-sync python tools/faults.py examples/bookings --check docs/studies/faults.json
+uv run --no-sync python tools/regressions.py --check docs/studies/regressions.json
 ```
 
 **Every `uv run` carries `--no-sync`.** A run that syncs replaces the environment the change
@@ -71,7 +72,8 @@ a link and on the nav to a warning, so a dead link, a dead anchor or a page off 
   or valgebra-jsonschema, and `tests/test_boundaries.py` holds it.
 - `examples/` — the tool libraries, tasks, policies, flow rules, observed calls and written
   programs the studies read.
-- `tools/` — the study drivers, `case.py`, `bench.py` and `faults.py`, the lint, `docs_lint.py`, the
+- `tools/` — the study drivers, `case.py`, `bench.py`, `faults.py` and the regression corpus's
+  `regressions.py`, the lint, `docs_lint.py`, the
   check holding the changelog to the public API's changes, `api_changes.py`, and the counter of the
   instructions a call takes, `perf.py`.
 - `docs/` — the user guide `mkdocs.yml` builds and the workflow `Docs` publishes, with

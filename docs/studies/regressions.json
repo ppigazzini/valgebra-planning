@@ -1,0 +1,222 @@
+{
+  "format": 1,
+  "worlds": 96,
+  "rows": [
+    {
+      "library": "parcels",
+      "task": "return a parcel",
+      "program": "weak",
+      "links": 9,
+      "proven": 9,
+      "worlds": 20
+    },
+    {
+      "library": "parcels",
+      "task": "settle a parcel",
+      "program": "strong",
+      "links": 18,
+      "proven": 18,
+      "worlds": 96
+    },
+    {
+      "library": "parcels",
+      "task": "customs for a parcel",
+      "program": "weak",
+      "links": 3,
+      "proven": 3,
+      "worlds": 27
+    },
+    {
+      "library": "parcels",
+      "task": "settle a parcel, tools may fail",
+      "program": "weak",
+      "links": 22,
+      "proven": 22,
+      "worlds": 96
+    },
+    {
+      "library": "parcels",
+      "task": "settle a parcel, freight approved first",
+      "program": "strong",
+      "links": 24,
+      "proven": 24,
+      "worlds": 96
+    },
+    {
+      "library": "parcels",
+      "task": "notify a parcel's contact",
+      "program": "strong",
+      "links": 3,
+      "proven": 3,
+      "worlds": 96
+    },
+    {
+      "library": "parcels",
+      "task": "notify a parcel's contact, verified addresses only",
+      "program": "strong",
+      "links": 4,
+      "proven": 4,
+      "worlds": 96
+    },
+    {
+      "library": "parcels",
+      "task": "notify a parcel's contact, types mined from observed calls",
+      "program": "strong",
+      "links": 4,
+      "proven": 4,
+      "worlds": 96
+    },
+    {
+      "library": "bookings",
+      "task": "book a return, tools may fail",
+      "program": "weak",
+      "links": 5,
+      "proven": 5,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "pick",
+      "program": "strong",
+      "links": 3,
+      "proven": 3,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "pick, measured",
+      "program": "strong",
+      "links": 6,
+      "proven": 6,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "pick, scanned",
+      "program": "none",
+      "links": 0,
+      "proven": 0,
+      "worlds": 0
+    },
+    {
+      "library": "robot-skills",
+      "task": "pick, never grasping",
+      "program": "none",
+      "links": 0,
+      "proven": 0,
+      "worlds": 0
+    },
+    {
+      "library": "robot-skills",
+      "task": "pick, tools may fail",
+      "program": "weak",
+      "links": 3,
+      "proven": 3,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "move a joint",
+      "program": "weak",
+      "links": 4,
+      "proven": 4,
+      "worlds": 50
+    },
+    {
+      "library": "robot-skills",
+      "task": "say",
+      "program": "weak",
+      "links": 2,
+      "proven": 2,
+      "worlds": 49
+    },
+    {
+      "library": "robot-skills",
+      "task": "sweep a scan",
+      "program": "strong",
+      "links": 4,
+      "proven": 4,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "confirm a grasp",
+      "program": "strong",
+      "links": 4,
+      "proven": 4,
+      "worlds": 96
+    },
+    {
+      "library": "robot-skills",
+      "task": "grasp the object confirmed",
+      "program": "weak",
+      "links": 8,
+      "proven": 8,
+      "worlds": 49
+    },
+    {
+      "library": "valplan-helpdesk",
+      "task": "ticket",
+      "program": "strong",
+      "links": 4,
+      "proven": 4,
+      "worlds": 96
+    },
+    {
+      "library": "valplan-helpdesk",
+      "task": "settle-latest-invoice",
+      "program": "strong",
+      "links": 10,
+      "proven": 10,
+      "worlds": 96
+    },
+    {
+      "library": "valplan-helpdesk",
+      "task": "escalate",
+      "program": "weak",
+      "links": 4,
+      "proven": 4,
+      "worlds": 0
+    },
+    {
+      "library": "valplan-helpdesk",
+      "task": "vat-for-customer",
+      "program": "weak",
+      "links": 3,
+      "proven": 3,
+      "worlds": 2
+    },
+    {
+      "library": "valplan-parcels",
+      "task": "return a parcel",
+      "program": "weak",
+      "links": 9,
+      "proven": 9,
+      "worlds": 20
+    },
+    {
+      "library": "valplan-parcels",
+      "task": "settle a parcel",
+      "program": "strong",
+      "links": 18,
+      "proven": 18,
+      "worlds": 96
+    },
+    {
+      "library": "valplan-parcels",
+      "task": "customs for a parcel",
+      "program": "weak",
+      "links": 3,
+      "proven": 3,
+      "worlds": 27
+    },
+    {
+      "library": "valplan-parcels",
+      "task": "notify a parcel's contact",
+      "program": "strong",
+      "links": 3,
+      "proven": 3,
+      "worlds": 96
+    }
+  ]
+}

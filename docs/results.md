@@ -192,3 +192,22 @@ label.
   blind retry. Both
   are what its proof names: that the read sees the effect at once, and that `shows` is the
   weakest trace any effect leaves, which a label-less booking is not.
+
+## The regression corpus
+
+```bash
+uv run python tools/regressions.py --check docs/studies/regressions.json
+uv run python tools/regressions.py --against /tmp/last1
+```
+
+Every task of the examples above and of valplan's helpdesk and parcels libraries, kept in
+`tests/data/corpus`, is planned, verified and run on 96 worlds: every other world takes each input
+from the cut's witnesses that lie in its set, a ticket's id or a tier's name, and the rest draw it
+from its schema, and each tool's answer is drawn from its output schema, every call held to its
+contract. A task's row is its program's kind, its proven links and the worlds a run returns on. A
+task losing any of them is a regression, which `--check` names first and `--against` reads
+against another release's environment: against 0.0.10, valplan's `escalate` proves 4 links where
+it proved 13 and returns on no world where it returned on 5. A count over drawn worlds shows a
+loss and never proves coverage. Two laws hold over the corpus, in `tests/test_regressions.py`: the
+tools and their properties listed in reverse plan each task to a program as strong, proving as
+many links and returning on as many worlds, and a name given every tool alike moves no program.
