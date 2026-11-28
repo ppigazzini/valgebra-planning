@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import read_program
-from valgebra_planning.flows import Flow, read_flow
+from valgebra_planning.flows import Flow, check_flow, read_flow
 from valgebra_planning.planner import plan
 from valgebra_planning.program import Block, render
 from valgebra_planning.verify import verify
@@ -450,3 +451,12 @@ def test_a_rule_names_its_scope_shared_or_principal() -> None:
     assert read_flow(base | {"scope": "principal"}).scope == "principal"
     with pytest.raises(ValueError, match="'scope' is 'shared' or 'principal', not 'everyone'"):
         read_flow(base | {"scope": "everyone"})
+
+
+def test_a_rule_whose_sink_names_no_listed_tool_is_refused() -> None:
+    # A sink on a tool the listing lacks reads no call, so the value it guards would pass.
+    misspelled = read_flow({"name": "r", "sources": ["find_parcel"], "sink": "notifi.email"})
+    named = "flow 'r': the sink notifi.email names no tool listed"
+    with pytest.raises(ValueError, match=re.escape(named)):
+        check_flow(misspelled, TOOLS)
+    check_flow(VERIFIED, TOOLS)

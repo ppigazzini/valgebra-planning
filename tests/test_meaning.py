@@ -247,6 +247,42 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
             },
             ["read.label"],
         ),
+        (
+            {
+                "type": "object",
+                "properties": {"a": _S},
+                "allOf": [True, {"properties": {"a": {"maxLength": 5}}}],
+            },
+            [],
+        ),
+        ({"type": "object", "anyOf": [True, {"properties": {"a": _S}}]}, ["read.a"]),
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"$ref": "#/$defs/pair/prefixItems/0"}},
+                "$defs": {
+                    "pair": {
+                        "type": "array",
+                        "prefixItems": [{"type": "object", "properties": {"label": _S}}],
+                    }
+                },
+            },
+            ["read.a.label"],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "a": {
+                        "$id": "https://example.com/inner",
+                        "type": "object",
+                        "properties": {"k": {"$ref": "#/$defs/K"}, "n": _S},
+                        "$defs": {"K": _S},
+                    }
+                },
+            },
+            ["read.a.n"],
+        ),
     ],
     ids=[
         "optional",
@@ -259,6 +295,10 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
         "all-of-bounds-it",
         "any-of-frees-it",
         "recursive-ref-read-once",
+        "a-true-branch-puts-no-value",
+        "a-true-alternative-bounds-nothing",
+        "ref-through-an-array",
+        "refused-apart-left-out",
     ],
 )
 def test_the_string_note_reads_every_place_a_string_may_sit(
@@ -268,7 +308,10 @@ def test_the_string_note_reads_every_place_a_string_may_sit(
 
     Every place the output schema puts a value is read, required or not, at any depth, in an
     item or under a key no property names; an ``allOf`` branch bounds a place the others name,
-    an ``anyOf`` branch frees it, and a reference is followed once.
+    an ``anyOf`` branch frees it, and a reference is followed once, through an array's items as
+    through a record's keys. A ``true`` branch puts a value nowhere, and a place the companion
+    will not compile apart from its resource, as ``k`` naming the ``$defs`` of the one it sits
+    in, is left out, as the planner's slots leave it.
     """
     assert _noted(output) == noted
 
@@ -319,3 +362,47 @@ def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(meaning._Read, "set_of", again)
     assert [findings(library) for library in libraries] == kept
+
+
+def test_a_tool_returning_no_output_schema_is_read_for_its_arguments_alone() -> None:
+    # No result is declared, so no place of one may hold a string; its arguments are read.
+    beep = {
+        "name": "beep",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"hz": {"type": "number"}},
+            "required": ["hz"],
+        },
+    }
+    assert {f for f in _found([DETECT, beep]) if f.startswith("tool beep:")} == {
+        "tool beep: beep.hz has no lower bound",
+        "tool beep: beep.hz has no upper bound",
+    }
+
+
+def _alternatives(count: int) -> dict[str, Any]:
+    """Return a result that is one of ``count`` records, each requiring an integer of its own."""
+    return {
+        "anyOf": [
+            {"type": "object", "properties": {f"k{i}": {"type": "integer"}}, "required": [f"k{i}"]}
+            for i in range(count)
+        ]
+    }
+
+
+@pytest.mark.parametrize(("count", "found"), [(4, True), (5, False)])
+def test_a_result_the_companion_cannot_close_is_not_asked_of_its_undeclared_keys(
+    count: int, *, found: bool
+) -> None:
+    # A record of `z` meets the open result through a key it does not declare. The companion
+    # closes four alternatives, where the note is asked, and refuses five, where it is not.
+    look = {
+        "name": "look",
+        "inputSchema": {"type": "object"},
+        "outputSchema": _alternatives(count),
+        "annotations": READ_ONLY,
+    }
+    record = {"type": "object", "properties": {"z": {"type": "integer"}}, "required": ["z"]}
+    use = _tool("use", {"record": record}, {}, READ_ONLY)
+    finding = "tool look: its result meets use.record only through keys its output schema does not"
+    assert any(f.startswith(finding) for f in _found([look, use])) is found

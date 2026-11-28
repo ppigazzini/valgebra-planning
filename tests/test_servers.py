@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict
@@ -19,7 +20,13 @@ from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block
 from valgebra_planning.run import Refusal, blame
-from valgebra_planning.servers import connect, read_server, run_on_server
+from valgebra_planning.servers import (
+    MAX_PAGES,
+    connect,
+    read_listing,
+    read_server,
+    run_on_server,
+)
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
 LISTING = json.loads((EXAMPLE / "tools.json").read_text(encoding="utf-8"))["tools"]
@@ -401,3 +408,103 @@ def test_a_tool_the_caller_names_is_read_refusing_and_a_name_no_tool_holds_is_re
     assert [name for name, contract in live.items() if contract.refuses] == ["find_parcel"]
     refused = asyncio.run(listed({"find_parcels"}))
     assert refused == "refuses names no tool the server lists: 'find_parcels'"
+
+
+def test_a_listing_running_past_its_page_bound_is_refused_once_that_many_pages_are_read() -> None:
+    asked: list[str | None] = []
+
+    async def listed(_: Any, params: Any) -> types.ListToolsResult:
+        # Every page names a cursor no page named before: the listing never ends.
+        asked.append(getattr(params, "cursor", None))
+        return types.ListToolsResult(tools=[], next_cursor=str(len(asked)))
+
+    async def called(_: Any, __: types.CallToolRequestParams) -> types.CallToolResult:
+        return types.CallToolResult(content=[])
+
+    async def read() -> str:
+        async with Client(Server("endless", on_list_tools=listed, on_call_tool=called)) as client:
+            try:
+                await read_listing(client)
+            except ValueError as error:
+                return str(error)
+        return "read"
+
+    assert asyncio.run(read()) == f"the server's listing runs past {MAX_PAGES} pages"
+    assert asked == [None, *map(str, range(1, MAX_PAGES))]
+
+
+def test_a_run_canceled_between_two_calls_sends_no_call_after_the_cancel() -> None:
+    # The run is held between its first call and its second, by the clock its policy reads,
+    # until it is canceled: no call is in flight, so the next call is refused before it is sent.
+    made: list[int] = []
+    lapsing = read_policy(
+        {
+            "name": "an hour between walks",
+            "initial": "start",
+            "bad": [],
+            "transitions": [
+                {"from": "start", "tool": "walk_to", "to": "walked"},
+                {"from": "walked", "tool": "walk_to", "to": "walked"},
+                {"from": "walked", "after_s": 3600, "to": "start"},
+            ],
+        }
+    )
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(WALK)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        made.append((params.arguments or {})["x"])
+        arrived = {"arrived": True}
+        text = types.TextContent(type="text", text=json.dumps(arrived))
+        return types.CallToolResult(content=[text], structured_content=arrived)
+
+    async def once() -> None:
+        loop = asyncio.get_running_loop()
+        between = asyncio.Event()
+        resumed = threading.Event()
+
+        def clock() -> float:
+            if made and not resumed.is_set():
+                loop.call_soon_threadsafe(between.set)
+                resumed.wait()
+            return 0.0
+
+        walker = Server("walker", on_list_tools=listed, on_call_tool=called)
+        async with Client(walker) as client:
+            task = asyncio.create_task(
+                run_on_server(
+                    THREE_WALKS,
+                    WALKING,
+                    read_task("walk", {}, True),
+                    {},
+                    client,
+                    policies=[lapsing],
+                    clock=clock,
+                )
+            )
+            await between.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            resumed.set()
+            # The worker the run went on in is joined while the server still answers, so a call
+            # it sent would be made.
+            await loop.shutdown_default_executor()
+
+    asyncio.run(once())
+    assert made == [1]
+
+
+def test_a_client_error_that_is_no_refusal_ends_the_run_naming_its_class_alone() -> None:
+    # A client never connected raises its own `RuntimeError` at the first call: it is not the
+    # client refusing a result, so the run ends on the raise, its text not passed on.
+    found = plan(TOOLS, SETTLE)
+    assert found.program is not None
+    unconnected = Client(_server(_drawn(random.Random(0))))
+    result = asyncio.run(
+        run_on_server(found.program, TOOLS, SETTLE, {"tracking": "AB123456789IT"}, unconnected)
+    )
+    assert result.why == Refusal("raised", "find_parcel")
+    assert result.broken == ("find_parcel raised RuntimeError",)
+    assert result.refused == "find_parcel raised RuntimeError"

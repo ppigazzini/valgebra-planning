@@ -1766,3 +1766,83 @@ def test_a_policy_reads_each_argument_s_whole_set(
     assert ended.outcome == "refused"
     assert not verify(program, tools, task, policies=[policy]).proven
     assert plan(tools, task, policies=[policy]).program is None
+
+
+def test_a_call_no_record_lies_in_takes_no_transition() -> None:
+    # An input of an empty set leaves the call no record, so no run makes it: the transition
+    # every record takes is taken by none, and the policy holds.
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"n": {"type": "integer"}},
+                "required": ["n"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"ok": {"type": "boolean"}},
+                "required": ["ok"],
+            },
+        }
+    )
+    never = read_policy(
+        {
+            "name": "no act",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [{"from": "start", "tool": "act", "to": "violated"}],
+        }
+    )
+    program = read_program("c1 = act(n=n)\nreturn c1.ok\n")
+    empty = {"type": "integer", "minimum": 5, "maximum": 1}
+    for n, verdict in (({"type": "integer"}, "refuted"), (empty, "proven")):
+        task = read_task("act", {"n": n}, {"type": "boolean"})
+        links = verify(program, {"act": act}, task, policies=[never]).links
+        assert [link.verdict for link in links if link.claim == "policy no act holds"] == [verdict]
+
+
+def test_a_join_holds_each_instance_s_states_of_either_order() -> None:
+    # The cup is asked in one order and held in the other, and only the other order asked the mug:
+    # the join holds both of the cup's states, and the mug's instance where this one had none.
+    yes = {"status": "yes"}
+    mug, cup = {"object_id": "mug"}, {"object_id": "cup"}
+    one, other = Monitor(HELD_APART), Monitor(HELD_APART)
+    for monitor, objects in ((one, [cup]), (other, [cup, mug])):
+        for asked in objects:
+            monitor.observe("confirm", asked)
+            monitor.returned("confirm", asked, yes)
+    other.observe("grasp", cup)
+    one.join(other.snapshot())
+    assert one.instance_held(cup) == {"asked", "held"}
+    assert one.instance_held(mug) == {"asked"}
+    assert one.instance_held({"object_id": "pen"}) == {"unasked"}
+    assert one.observe("walk", cup)
+
+
+def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
+    # Two guards on the check lead to one state, and a way out names no guard: one way, once.
+    checks = read_policy(
+        {
+            "name": "a walk needs two checks",
+            "initial": "unchecked",
+            "bad": ["refused"],
+            "transitions": [
+                {"from": "unchecked", "tool": "walk", "to": "refused"},
+                {"from": "once", "tool": "walk", "to": "refused"},
+                {
+                    "from": "unchecked",
+                    "tool": "check",
+                    "arguments": {"properties": {"by": {"const": "eye"}}},
+                    "to": "once",
+                },
+                {
+                    "from": "unchecked",
+                    "tool": "check",
+                    "arguments": {"properties": {"by": {"const": "lidar"}}},
+                    "to": "once",
+                },
+            ],
+        }
+    )
+    assert Monitor(checks).ways_out("walk") == ["from unchecked, check leads to once"]

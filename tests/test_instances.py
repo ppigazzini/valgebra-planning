@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Iterable
 from typing import Any
 
 import pytest
@@ -366,3 +367,43 @@ def test_the_planner_steps_an_instance_on_what_each_call_passes() -> None:
     assert found.program is not None
     checked = verify(found.program, {"pick": PICK}, task, policies=[NOT_THE_FIRST])
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
+
+
+def test_two_calls_on_objects_the_walk_cannot_name_are_not_read_as_one_object() -> None:
+    # Neither reference reaches a value, so either call may be any object's: the yes may be for
+    # another object than the grasp's, which one key for both would have proven.
+    source = "c1 = confirm(object_id=nowhere)\nc2 = grasp(object_id=elsewhere)\nreturn first\n"
+    assert _verdicts(source) == {"": "undecided"}
+
+
+def _confirmed(sides: tuple[Iterable[int], ...]) -> str:
+    """Return a loop confirming each side's objects, a test on the item choosing the side."""
+    lines = ["for x in xs:\n"]
+    indent = "    "
+    if len(sides) > 1:
+        lines.append('    if x in ("obj_1",):\n')
+        indent = "        "
+    for at, objects in enumerate(sides):
+        if at:
+            lines.append("    else:\n")
+        lines += [f'{indent}c{n} = confirm(object_id="obj_{n}")\n' for n in objects]
+    return "".join(lines) + 'c0 = grasp(object_id="obj_1")\nreturn first\n'
+
+
+@pytest.mark.parametrize(
+    ("sides", "verdict"),
+    [
+        ((range(1, 7),), "proven"),
+        ((range(1, 8),), "undecided"),
+        ((range(1, 5), (1, 5, 6)), "proven"),
+        ((range(1, 5), (1, 5, 6, 7)), "undecided"),
+    ],
+    ids=["six-in-a-body", "seven-in-a-body", "six-across-sides", "seven-across-sides"],
+)
+def test_past_six_keys_a_loop_s_iterations_step_the_policy_as_one_set_of_states(
+    sides: tuple[Iterable[int], ...], verdict: str
+) -> None:
+    # Every iteration confirms obj_1, so the grasp after one is proven while the keys an iteration
+    # tells apart, on one side or on both sides joined, stay within the bound; past it they are
+    # forgotten soundly. With no iteration the grasp has no yes.
+    assert _verdicts(_confirmed(sides)) == {"empty:x": "refuted", "items:x": verdict}

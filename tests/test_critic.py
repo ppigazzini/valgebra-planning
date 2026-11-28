@@ -106,6 +106,76 @@ def test_a_construct_the_reader_does_not_read_is_refused_by_line() -> None:
         read_program("if a == b:\n    return a\nelse:\n    return b\n")
 
 
+_FOUND = "c1 = find_parcel(tracking=tracking)\n"
+
+
+def _tested(test: str) -> str:
+    """Return a program testing ``test`` on the parcel found, each side returning it."""
+    return f"{_FOUND}if {test}:\n    return c1\nreturn c1\n"
+
+
+def _caught(handler: str) -> str:
+    """Return a program finding a parcel in a `try` whose handler is ``handler``."""
+    return f"try:\n    {_FOUND}{handler}\n    stop(tracking)\nreturn c1\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [
+        (_caught("except ValueError:"), "line 1: a try catches `ToolError` alone"),
+        (_caught("except:"), "line 1: a try catches `ToolError` alone"),
+        (
+            "a, b = find_parcel(tracking=tracking)\nreturn a\n",
+            "line 1: a call's result is bound to one name",
+        ),
+        (
+            "a = b = find_parcel(tracking=tracking)\nreturn a\n",
+            "line 1: a call's result is bound to one name",
+        ),
+        (
+            _tested("c1.parcel.state in (tracking,)"),
+            "line 2: a value is tested against a tool's argument or listed constants",
+        ),
+        (_tested("c1.parcel.state"), "line 2: a test compares one value once"),
+        (_tested("1 < c1.parcel.weight_g < 3"), "line 2: a test compares one value once"),
+        (_tested('"parcel" == c1'), "line 2: a key is tested with `in` or `not in`"),
+        (_tested("c1.parcel.weight_g < 3"), "line 2: a test is a membership or an equality"),
+        (_FOUND, "line 1: a block ends in a return, a stop or a test"),
+        (
+            f"{_FOUND}if c1.parcel.state in ('lost',):\n    return c1\n",
+            "line 2: a block ends in a return, a stop or a test",
+        ),
+    ],
+    ids=[
+        "another-error",
+        "any-error",
+        "unpacked",
+        "two-names",
+        "a-name-listed",
+        "a-truth",
+        "chained",
+        "a-key-compared",
+        "an-order",
+        "a-call-last",
+        "an-if-running-out",
+    ],
+)
+def test_a_form_the_reader_does_not_read_is_refused_at_its_line(source: str, refused: str) -> None:
+    # An `if` whose side returns and that nothing follows runs out on its other side, where
+    # Python returns None: no block of the program ends there.
+    with pytest.raises(ProgramError, match=f"^{re.escape(refused)}$"):
+        read_program(source)
+
+
+def test_a_retry_of_an_awaited_call_is_read_as_the_call_retried() -> None:
+    awaited = read_program(
+        "async def plan(tracking):\n    c1 = retry(await find_parcel(tracking=tracking))\n"
+        "    return c1\n"
+    )
+    assert awaited == read_program("c1 = retry(find_parcel(tracking=tracking))\nreturn c1\n")
+    assert awaited.calls[0].retry
+
+
 FREIGHT = read_policy(
     json.loads((EXAMPLE / "policies.json").read_text(encoding="utf-8"))["policies"][0]
 )
@@ -161,6 +231,62 @@ def test_an_error_nothing_handles_names_the_block_to_add() -> None:
 def test_mined_types_are_notes_and_decide_nothing() -> None:
     task = TASKS["notify a parcel's contact"]
     checked = critique(DIRECT_NOTICE, TOOLS, task, types=mine(OBSERVED, TOOLS))
+    assert checked.accepted
+    assert checked.notes == (
+        "assumed: the observed calls show c1.parcel.contact and notify.email as two types",
+    )
+
+
+def test_a_sink_called_under_a_test_on_an_untrusted_value_is_moved_out_of_the_branch() -> None:
+    implicit = read_flow(
+        {
+            **json.loads((EXAMPLE / "flows.json").read_text(encoding="utf-8"))["flows"][0],
+            "implicit": True,
+        }
+    )
+    branched = (
+        f"{_FOUND}"
+        'if c1.parcel.state == "lost":\n'
+        "    c2 = verify_contact(email=c1.parcel.contact)\n"
+        "    c3 = notify(email=c2.email)\n"
+        "    return c3.notice_id\n"
+        "else:\n"
+        "    stop(c1.parcel.state)\n"
+    )
+    checked = critique(branched, TOOLS, TASKS["notify a parcel's contact"], flows=[implicit])
+    refuted = (
+        "refuted: flow notices go to verified addresses: notify runs under a test on find_parcel "
+        "(at then); make the sink call outside the branch that tests the untrusted value"
+    )
+    assert checked.notes == (refuted, "uncovered: c1.parcel.state (at else)")
+
+
+def test_mined_types_are_read_in_a_loop_and_after_it_and_no_item_is_typed() -> None:
+    # A loop's item is no input and no tool's result the observed calls name, so its binding
+    # crosses no type; the contact notified after the loop crosses the two the calls show.
+    email = {"type": "string", "pattern": "^[^@ ]+@[^@ ]+$"}
+    contacts = read_contract(
+        {
+            "name": "list_contacts",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"emails": {"type": "array", "items": email}},
+                "required": ["emails"],
+            },
+        }
+    )
+    tools = {**TOOLS, "list_contacts": contacts}
+    looped = (
+        f"{_FOUND}"
+        "c2 = list_contacts()\n"
+        "for email in c2.emails:\n"
+        "    c3 = notify(email=email)\n"
+        "c4 = notify(email=c1.parcel.contact)\n"
+        "return c4.notice_id\n"
+    )
+    task = TASKS["notify a parcel's contact"]
+    checked = critique(looped, tools, task, types=mine(OBSERVED, tools))
     assert checked.accepted
     assert checked.notes == (
         "assumed: the observed calls show c1.parcel.contact and notify.email as two types",

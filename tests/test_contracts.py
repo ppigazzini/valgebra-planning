@@ -6,6 +6,7 @@ import random
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,6 +28,7 @@ from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
     Failure,
+    Slot,
     Stream,
     apart,
     contract_names,
@@ -1021,3 +1023,95 @@ def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() ->
         extra,
     ]
     assert [one.keyword for one in failed(values, value, named)] == [None, None, None]
+
+
+#: A document as written in an older draft, which the companion's sampler refuses: it reads a
+#: document upgraded, as `read_contract` and `read_task` upgrade every root they read.
+OLDER = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "string",
+    "pattern": "^ord_[0-9]+$",
+}
+
+
+def test_a_slot_the_sampler_cannot_draw_from_has_no_member_and_leaves_the_seed_s_stream() -> None:
+    # No value the schema names lies in the set, and none is drawn, so the slot knows no member;
+    # its stream draws nothing and is left at the seed's state, for a walk to draw on from.
+    slot = Slot("look", ("id",), OLDER, compile_schema(OLDER), required=True, root=OLDER)
+    assert slot.values.is_valid("ord_1")
+    assert slot.members() == ()
+    values, state = slot.stream(7, 4)
+    assert values == ()
+    assert state == random.Random(7).getstate()
+    assert slot.stream(7, 4) == (values, state)
+
+
+def test_a_draw_the_sampler_refuses_raises_and_no_draw_after_it_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A refused draw may leave the stream anywhere, so its path no longer names the state: each
+    # stream drawing after one is a path of its own, never met twice, and nothing is kept.
+    kept: dict[tuple[Any, ...], object] = {}
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", kept)
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    text = {"type": "string", "maxLength": 8}
+    for _ in range(2):
+        stream = Stream(("seed", 3), random.Random(3))
+        with pytest.raises(Unsupported, match="draft-07"):
+            stream.draw(OLDER, OLDER, 4)
+        assert stream.named == ()
+        assert stream.draw(text, text, 4)
+    assert kept == {}
+    # The same draw on the seed's path, met twice, is kept.
+    for _ in range(2):
+        Stream(("seed", 3), random.Random(3)).draw(text, text, 4)
+    assert len(kept) == 1
+
+
+def _chained(links: int) -> dict[str, Any]:
+    """Return an output whose field ``a`` names its record through ``links`` bare references."""
+    defs: dict[str, Any] = {f"r{at}": {"$ref": f"#/$defs/r{at + 1}"} for at in range(1, links)}
+    defs[f"r{links}"] = _record_schema(id={"type": "string"})
+    return {**_record_schema(a={"$ref": "#/$defs/r1"}), "$defs": defs}
+
+
+def test_a_field_behind_more_bare_references_than_the_walk_follows_is_one_slot() -> None:
+    # The walk follows a bounded chain of bare references: past its bound the field is a slot
+    # of its own set, and a field below it takes any value, as one no property declares.
+    near, far = _returning(_chained(2)), _returning(_chained(12))
+    assert [slot.path for slot in near.results] == [(), ("a",), ("a", "id")]
+    assert [slot.path for slot in far.results] == [(), ("a",)]
+    assert far.result("a").values.is_valid({"id": "x"})
+    assert not far.result("a").values.is_valid({"id": 5})
+    assert not field_slot(near.result("a"), "id").values.is_valid(5)
+    assert field_slot(far.result("a"), "id").values.is_valid(5)
+
+
+def test_a_field_the_companion_refuses_apart_from_its_resource_is_no_slot() -> None:
+    # `k` names `#/$defs/K` of the resource `a` sits in, which the whole schema reads and a field
+    # compiled apart from it does not: `k` is no slot, and `n` beside it is one.
+    inner = {
+        "$id": "https://example.com/inner",
+        **_record_schema(k={"$ref": "#/$defs/K"}, n={"type": "string"}),
+        "$defs": {"K": {"type": "integer"}},
+    }
+    look = _returning(_record_schema(a=inner))
+    assert [slot.path for slot in look.results] == [(), ("a",), ("a", "n")]
+    assert look.result().values.is_valid({"a": {"k": 1, "n": "x"}})
+    assert not look.result().values.is_valid({"a": {"k": "x", "n": "x"}})
+
+
+#: A list holding itself, which no JSON text writes.
+_LOOP: list[Any] = []
+_LOOP.append(_LOOP)
+
+
+@pytest.mark.parametrize(
+    "value", [Decimal("1.5"), {1, 2}, _LOOP], ids=["decimal", "set", "circular"]
+)
+def test_a_value_no_json_text_holds_is_refused_as_its_enum_is(value: object) -> None:
+    with pytest.raises(Unsupported) as direct:
+        compile_schema({"enum": [value]})
+    with pytest.raises(Unsupported) as read:
+        listed([value])
+    assert str(read.value) == str(direct.value)

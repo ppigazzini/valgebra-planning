@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning import cells
-from valgebra_planning._valgebra import compile_schema
+from valgebra_planning._valgebra import Validator, compile_schema, intersection
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
@@ -226,3 +226,48 @@ def test_a_cell_s_witness_is_the_first_candidate_in_it() -> None:
     for cell in ABSTRACTION.cells:
         inside = [v for v in pool if cell.values.is_valid(v)]
         assert cell.witness == tuple(inside[:1])
+
+
+def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> None:
+    # A goal is kept as written, and the companion's sampler reads a document upgraded: an older
+    # draft adds no draw, the schemas after it are still drawn from, and valgebra cuts its cells.
+    older = {"$schema": "http://json-schema.org/draft-07/schema#", "items": [{"type": "integer"}]}
+    order_id = SCHEMAS["order_id"]
+    predicates = gather(
+        [
+            ("goal", compile_schema(older), older, older),
+            ("order_id", compile_schema(order_id), order_id, order_id),
+        ]
+    )
+    pool = _pool(predicates, random.Random(0))
+    assert any(isinstance(value, str) and value.startswith("ord_") for value in pool)
+    cut = abstract(predicates)
+    assert cut.undecided(range(len(cut.cells))) == 0
+    paired = _cell_of(cut, [1, "x"])
+    assert paired is not None
+    assert cut.cells[paired].inside == frozenset({0})
+    unpaired = _cell_of(cut, ["x"])
+    assert unpaired is not None
+    assert unpaired not in cut.cells_of(0)
+
+
+def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No array holds three booleans without repeating one, which valgebra leaves undecided, and
+    # no candidate lies in it. Cut first, the part spelled whole is the set already asked, so it
+    # is asked once, and kept undecided.
+    unique = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
+    values = compile_schema(unique)
+    asked: list[Validator[Any]] = []
+    emptiness = cells._emptiness
+
+    def counted(part: Validator[Any]) -> str:
+        asked.append(part)
+        return emptiness(part)
+
+    monkeypatch.setattr(cells, "_emptiness", counted)
+    cut = abstract(gather([("unique", values, unique, unique)]))
+    assert asked == [intersection(KINDS["array"], values)]
+    (inside,) = [cell for cell in cut.cells if cell.inside]
+    assert (inside.kind, inside.status, inside.witness) == ("array", "undecided", ())

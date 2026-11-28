@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import io
 import json
 import re
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,10 +23,20 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 from pydantic import TypeAdapter
 
+from valgebra_planning._valgebra import Unsupported
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
-from valgebra_planning.proxy import Gate, _checked, http_app, proxy, read_proxy, spelled_out
+from valgebra_planning.proxy import (
+    Gate,
+    _checked,
+    http_app,
+    proxy,
+    read_proxy,
+    serve,
+    serve_http,
+    spelled_out,
+)
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
 LISTING = json.loads((EXAMPLE / "tools.json").read_text(encoding="utf-8"))["tools"]
@@ -94,10 +106,11 @@ def _session(
 
 def _asking_upstream(made: list[str]) -> Server[Any]:
     """Serve the parcel tools, answering every call by asking for a confirmation."""
+    # A form's schema names its properties, as MCP has it: one naming none fails the server's own
+    # check of its result, an internal error that asks for nothing.
+    asked = {"type": "object", "properties": {"confirmed": {"type": "boolean"}}}
     ask = types.ElicitRequest(
-        params=types.ElicitRequestFormParams(
-            message="Confirm?", requested_schema={"type": "object"}
-        )
+        params=types.ElicitRequestFormParams(message="Confirm?", requested_schema=asked)
     )
 
     async def listed(_: Any, __: Any) -> types.ListToolsResult:
@@ -1942,3 +1955,356 @@ def test_a_tool_pydantic_cannot_write_out_is_not_spelled_out() -> None:
     schema = {"type": "object", "properties": {"x": {"const": value}}}
     tool = types.Tool.model_validate({"name": "t", "inputSchema": schema})
     assert spelled_out(tool) is None
+
+
+STOPPING = [
+    _robot_tool("walk_to", {}, {"arrived": {"type": "boolean"}}),
+    _robot_tool("stop", {}, {"stopped": {"type": "boolean"}}),
+    _robot_tool("grasp", {}, {"grasped": {"type": "boolean"}}),
+]
+STOPPING_TOOLS = {contract.name: contract for contract in map(read_contract, STOPPING)}
+WALK_MOVES = {"from": "idle", "tool": "walk_to", "to": "moving"}
+#: A stop with no walk to end parks the robot, and one ending a walk holds it still.
+STOP_PARKS = [
+    WALK_MOVES,
+    {"from": "idle", "tool": "stop", "to": "parked"},
+    {"from": "moving", "tool": "stop", "to": "still"},
+]
+
+
+def _stopping(*transitions: dict[str, Any], scope: str = "shared") -> tuple[Gate, Monitor]:
+    """Return a gate whose stop is sent past the order, under one policy of ``transitions``."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "idle",
+            "bad": ["violated"],
+            "scope": scope,
+            "transitions": list(transitions),
+        }
+    )
+    monitor = Monitor(policy)
+    return Gate(STOPPING_TOOLS, [monitor], [], preempts=frozenset({"stop"})), monitor
+
+
+def test_a_stop_overtaking_no_call_holds_every_state_its_refused_result_may_reach() -> None:
+    # No call is in flight, so the stop overtakes none and is read as any other call is.
+    gate, monitor = _stopping(
+        {"from": "idle", "tool": "stop", "to": "stopping"},
+        {
+            "from": "stopping",
+            "tool": "stop",
+            "result": {"properties": {"stopped": {"const": True}}},
+            "to": "still",
+        },
+    )
+    assert gate.before("stop", {}) is None
+    assert monitor.held() == {"stopping"}
+    assert gate.after("stop", {"stopped": "yes"}, {}) == (
+        "stop returned a value outside its contract (stopped: type)"
+    )
+    assert monitor.held() == {"idle", "stopping", "still"}
+
+
+def test_a_walk_two_stops_overtake_is_read_with_each_stop_once_in_every_order() -> None:
+    # A third stop of one walk is the violation: an order reading the first stop twice reaches it.
+    gate, monitor = _stopping(
+        WALK_MOVES,
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "halted", "tool": "stop", "to": "twice"},
+        {"from": "twice", "tool": "stop", "to": "violated"},
+    )
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.after("stop", {"stopped": True}, {}) is None
+    assert gate.after("stop", {"stopped": True}, {}) is None
+    assert gate.after("walk_to", {"arrived": True}, {}) is None
+    assert monitor.held() == {"moving", "halted", "twice"}
+
+
+def test_another_principal_s_stop_steps_no_order_of_a_principal_s_walk() -> None:
+    # Under a policy of each principal, the supervisor's stop overtakes the agent's walk and is
+    # read in the supervisor's instance alone, which read no call in flight.
+    gate, _ = _stopping(*STOP_PARKS, scope="principal")
+    with _as("agent"):
+        assert gate.before("walk_to", {}) is None
+    with _as("supervisor"):
+        assert gate.before("stop", {}) is None
+        assert gate.after("stop", {"stopped": True}, {}) is None
+    with _as("agent"):
+        gate.errored("walk_to")
+        (agent,) = gate.watching()
+    with _as("supervisor"):
+        (supervisor,) = gate.watching()
+    # The walk answered with an error may not have moved the robot, and no stop parked it.
+    assert agent.held() == {"idle", "moving"}
+    assert supervisor.held() == {"parked"}
+
+
+def test_a_stop_answering_with_an_error_before_the_walk_it_overtook_may_not_have_acted() -> None:
+    # Where the stop came first and both answered with errors, neither may have acted: the robot
+    # may never have moved, and a grasp needs a walk.
+    gate, monitor = _stopping(*STOP_PARKS, {"from": "idle", "tool": "grasp", "to": "violated"})
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    gate.errored("stop")
+    gate.errored("walk_to")
+    assert monitor.held() == {"idle", "moving", "parked", "still"}
+    refused = gate.before("grasp", {})
+    assert refused is not None
+    assert refused.startswith("p: grasp reached violated")
+
+
+def test_a_stop_s_result_refused_after_the_walk_it_overtook_may_have_been_anything() -> None:
+    # The walk may have arrived before the stop acted, docking the robot, and the stop's result,
+    # refused and so unread, may then have secured it.
+    gate, monitor = _stopping(
+        WALK_MOVES,
+        {
+            "from": "moving",
+            "tool": "walk_to",
+            "result": {"properties": {"arrived": {"const": True}}},
+            "to": "arrived",
+        },
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "arrived", "tool": "stop", "to": "docked"},
+        {
+            "from": "docked",
+            "tool": "stop",
+            "result": {"properties": {"stopped": {"const": True}}},
+            "to": "secured",
+        },
+        {"from": "secured", "tool": "grasp", "to": "violated"},
+    )
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.after("stop", {"stopped": "yes"}, {}) is not None
+    assert gate.after("walk_to", {"arrived": True}, {}) is None
+    assert monitor.held() == {"halted", "arrived", "docked", "secured"}
+    refused = gate.before("grasp", {})
+    assert refused is not None
+    assert refused.startswith("p: grasp reached violated")
+
+
+def test_a_value_inside_a_list_an_untrusted_tool_returned_does_not_reach_the_sink() -> None:
+    tools = {
+        contract.name: contract
+        for contract in map(
+            read_contract,
+            [
+                _robot_tool(
+                    "list_contacts",
+                    {},
+                    {"contacts": {"type": "array", "items": {"type": "string"}}},
+                ),
+                _robot_tool(
+                    "notify", {"email": {"type": "string"}}, {"notice_id": {"type": "string"}}
+                ),
+            ],
+        )
+    }
+    listed = read_flow({"name": "listed", "sources": ["list_contacts"], "sink": "notify.email"})
+    gate = Gate(tools, [], [listed])
+    assert (
+        gate.after("list_contacts", {"contacts": ["desk@parcels.example", "ann@shop.example"]})
+        is None
+    )
+    assert gate.before("notify", {"email": "ann@shop.example"}) == (
+        "flow listed: notify.email holds a value list_contacts returned"
+    )
+    assert gate.before("notify", {"email": "bob@shop.example"}) is None
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        (
+            {"no": types.ElicitResult(action="accept", content={"confirmed": True})},
+            "confirm_with_user answers no, which was not asked",
+        ),
+        (
+            {"yes": types.ListRootsResult(roots=[])},
+            "confirm_with_user answers yes with no person's answer",
+        ),
+        (
+            {"yes": types.ElicitResult(action="decline", content={"confirmed": True})},
+            "confirm_with_user answers yes with content and no acceptance",
+        ),
+        (
+            {"link": types.ElicitResult(action="accept", content={"confirmed": True})},
+            "confirm_with_user answers link, a URL, with content",
+        ),
+        (
+            {
+                "yes": types.ElicitResult(action="accept", content={"confirmed": True}),
+                "link": types.ElicitResult(action="accept"),
+            },
+            None,
+        ),
+    ],
+    ids=["not-asked", "no-person", "declined-with-content", "a-url-with-content", "as-asked"],
+)
+def test_answers_are_held_to_the_requests_asked_naming_the_request_and_never_the_answer(
+    given: types.InputResponses, says: str | None
+) -> None:
+    # A form asks under its schema, and a URL is answered by a visit, with no content.
+    assert Gate.answers("confirm_with_user", given, {"yes": ASKED, "link": None}) == says
+
+
+def test_a_const_is_spelled_by_its_value_s_kind_and_a_boolean_schema_is_kept() -> None:
+    properties = {
+        "on": {"const": True},
+        "gain": {"const": 1.5},
+        "none": {"const": None},
+        "rest": True,
+    }
+    tool = types.Tool.model_validate(
+        {"name": "tune", "inputSchema": {"type": "object", "properties": properties}}
+    )
+    spelled = spelled_out(tool)
+    assert spelled is not None
+    assert spelled.input_schema["properties"] == {
+        "on": {"type": "boolean", "enum": [True], "description": "always true"},
+        "gain": {"type": "number", "enum": [1.5], "description": "always 1.5"},
+        "none": {"type": "null", "enum": [None], "description": "always null"},
+        "rest": True,
+    }
+
+
+def _nested(depth: int) -> dict[str, Any]:
+    """Return a tool taking one argument, a const object nested ``depth`` deep."""
+    value: Any = 0
+    for _ in range(depth):
+        value = {"a": value}
+    return {"name": "t", "inputSchema": {"type": "object", "properties": {"x": {"const": value}}}}
+
+
+def _reads(spec: dict[str, Any]) -> bool:
+    try:
+        read_contract(spec)
+    except Unsupported:
+        return False
+    return True
+
+
+def test_a_spelling_past_the_depth_valgebra_reads_is_not_listed() -> None:
+    # The spelling's enum holds the value one array deeper than the const does: at the deepest
+    # const valgebra reads, the spelling is past its bound, and the tool is not spelled out. One
+    # level shallower it is, where pydantic writes the tool out, which on Windows it does not.
+    deepest = next(depth for depth in range(1, 1000) if not _reads(_nested(depth))) - 1
+    for depth in (deepest - 1, deepest):
+        tool = types.Tool.model_validate(_nested(depth))
+        inside = depth < deepest and _writes_out(tool)
+        assert (spelled_out(tool) is not None) is inside
+
+
+def _writes_out(tool: types.Tool) -> bool:
+    """Return whether pydantic writes ``tool`` out, which it does only so deep."""
+    try:
+        tool.model_dump(mode="json")
+    except ValueError:
+        return False
+    return True
+
+
+def test_answers_to_a_call_no_request_was_forwarded_for_reach_no_call() -> None:
+    made: list[str] = []
+    answer: types.InputResponses = {
+        "yes": types.ElicitResult(action="accept", content={"confirmed": True})
+    }
+
+    async def session() -> Any:
+        async with Client(_upstream(made, ANSWERS, LISTING)) as upstream:
+            front = proxy(upstream, (await upstream.list_tools()).tools, TOOLS)
+            async with Client(front) as client:
+                return await client.session.call_tool(
+                    *FINDING, input_responses=answer, allow_input_required=True
+                )
+
+    result = asyncio.run(session())
+    assert _refused(result) == "refused: find_parcel answers no request the proxy forwarded"
+    assert made == []
+
+
+def test_a_call_its_upstream_asks_input_for_past_its_client_s_rounds_names_the_request() -> None:
+    made: list[str] = []
+
+    async def session() -> Any:
+        async with Client(_asking_upstream(made), input_required_max_rounds=0) as upstream:
+            front = proxy(upstream, (await upstream.list_tools()).tools, TOOLS)
+            async with Client(front) as client:
+                return await client.call_tool(*FINDING)
+
+    result = asyncio.run(session())
+    assert _refused(result) == (
+        "find_parcel did not answer: it asked for input, which the proxy gives none of"
+    )
+    assert made == ["find_parcel"]
+
+
+def test_a_proxy_served_over_stdio_answers_its_client_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The client's one request is the handshake, which the server answers before it reads on, and
+    # its stdin then ends, which ends the service.
+    opening = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "agent", "version": "1"},
+        },
+    }
+    sent = io.BytesIO(f"{json.dumps(opening)}\n".encode())
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(sent, encoding="utf-8"))
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="utf-8"))
+
+    async def served() -> None:
+        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
+            await serve(upstream)
+
+    asyncio.run(served())
+    (answer,) = [json.loads(line) for line in written.getvalue().decode().splitlines()]
+    assert answer["id"] == 1
+    assert answer["result"]["serverInfo"]["name"] == "valgebra-planning proxy"
+
+
+def test_a_proxy_served_over_http_serves_the_app_http_app_builds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The server uvicorn would run binds the port; the one here keeps the config it is handed,
+    # whose app is read through an ASGI transport, so no socket is opened.
+    configs: list[Any] = []
+
+    class _Kept:
+        def __init__(self, config: Any) -> None:
+            self.config = config
+
+        async def serve(self) -> None:
+            configs.append(self.config)
+
+    monkeypatch.setattr("uvicorn.Server", _Kept)
+
+    async def session() -> Any:
+        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
+            front = await read_proxy(upstream)
+            await serve_http(
+                front,
+                host="127.0.0.1",
+                port=8000,
+                resource=RESOURCE,
+                issuer=ISSUER,
+                verifier=TOKENS,
+                scopes=["tools"],
+            )
+            (config,) = configs
+            assert (config.host, config.port, config.log_level) == ("127.0.0.1", 8000, "warning")
+            return await _async_post(config.app, {})
+
+    bare = asyncio.run(session())
+    assert bare.status_code == 401
+    assert f'resource_metadata="{METADATA}"' in bare.headers["www-authenticate"]

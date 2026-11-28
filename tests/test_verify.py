@@ -11,11 +11,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra_planning import verify as verifier
-from valgebra_planning._valgebra import Sampler, Validator, compile_schema
+from valgebra_planning._valgebra import Sampler, Unsupported, Validator, compile_schema
 from valgebra_planning.codemode import repair
-from valgebra_planning.contracts import inside, read_contract, read_task, sides
+from valgebra_planning.contracts import inside, read_contract, read_postcondition, read_task, sides
 from valgebra_planning.critic import read_program
+from valgebra_planning.flows import read_flow
 from valgebra_planning.planner import plan
+from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
 from valgebra_planning.verify import Link, Tie, _smaller, verify
@@ -1002,3 +1004,641 @@ def test_a_return_names_each_other_value_held_inside_the_goal_where_asked() -> N
     checked = verify(found.program, tools, task, ties=True)
     assert checked.tied == (Tie("", "c1.approved", ("c1.finished",)),)
     assert verify(found.program, tools, task).tied == ()
+
+
+def _unproven(checked: verifier.Verification) -> list[tuple[str, str, str]]:
+    """Return where each link not proven stands, its claim and its verdict."""
+    return [
+        (link.where, link.claim, link.verdict) for link in checked.links if link.verdict != "proven"
+    ]
+
+
+def _taking(output: dict[str, Any], taken: object) -> dict[str, Any]:
+    """Return `g`, returning ``output``, and `take`, whose one argument `v` lies in ``taken``."""
+    spec = {
+        "name": "take",
+        "inputSchema": {"type": "object", "properties": {"v": taken}, "required": ["v"]},
+    }
+    return {**_reading(output), "take": read_contract(spec)}
+
+
+#: A task asking for any value, the argument a nonnegative integer fills, and the task's intent
+#: fixing a refund's status.
+ANY_VALUE = read_task("any", {}, True)
+NONNEGATIVE = {"type": "integer", "minimum": 0}
+SHIPPED = {"refund.status": "shipped"}
+
+
+def test_a_return_is_read_from_an_input_it_reaches_along_two_bindings() -> None:
+    # `c2` reads `order_id` itself and through `c1`, so the walk back from it meets the input
+    # twice and reads it once.
+    task = read_task("refund", {"order_id": ORDER_ID}, TASK.goal_schema, reads=["order_id"])
+    links = verify(GUARDED, TOOLS, task).links
+    assert [(link.where, link.verdict) for link in links if "is read from" in link.claim] == [
+        ("then", "proven")
+    ]
+
+
+def test_a_loop_over_a_value_the_program_does_not_hold_is_refuted_and_walked_no_further() -> None:
+    source = (
+        "c1 = find_order(order_id=order_id)\n"
+        "for x in c1.order.items:\n"
+        "    c2 = refund(order_id=order_id, status=x)\n"
+        "return c1.order.status\n"
+    )
+    checked = verify(read_program(source), TOOLS, TASK)
+    assert _unproven(checked) == [("", "c1.order.items is a value the program holds", "refuted")]
+    assert (checked.returns, checked.gaps) == ((), ())
+
+
+def test_an_argument_the_walk_cannot_read_tells_two_attempts_apart_nowhere() -> None:
+    # The first attempt's `order_id` reads no value, so the call in its error block, on the same
+    # status, may be the same call made again: a retry of a tool that may act.
+    source = (
+        "try:\n"
+        '    c1 = refund(order_id=c9.order_id, status="shipped")\n'
+        "except ToolError:\n"
+        '    c2 = refund(order_id=order_id, status="shipped")\n'
+        "    return c2.refund_id\n"
+        "return c1.refund_id\n"
+    )
+    assert _unproven(verify(read_program(source), TOOLS, TASK)) == [
+        ("", "c9.order_id is a value the program holds", "refuted"),
+        ("error:refund", "refund may be retried", "refuted"),
+    ]
+
+
+def test_a_constant_for_an_argument_the_tool_lacks_is_refuted_as_the_argument() -> None:
+    source = 'c1 = refund(order_id=order_id, status="shipped", note="x")\nreturn c1.refund_id\n'
+    checked = verify(read_program(source), TOOLS, TASK)
+    assert _unproven(checked) == [("", "refund.note is an argument", "refuted")]
+    assert not [link for link in checked.links if "<= refund.note" in link.claim]
+
+
+def test_an_argument_the_task_fixes_is_proven_of_a_held_value_only_inside_the_constant() -> None:
+    fixed = read_task("refund", {"order_id": ORDER_ID}, TASK.goal_schema, constants=SHIPPED)
+    claim = "refund.status is the task's 'shipped'"
+    guarded = verify(GUARDED, TOOLS, fixed).links
+    assert [(link.where, link.verdict) for link in guarded if link.claim == claim] == [
+        ("then", "proven")
+    ]
+    naive = Block((FIND, REFUND), Return(Ref("c2", ("refund_id",))))
+    (refuted,) = [link for link in verify(naive, TOOLS, fixed).links if link.claim == claim]
+    assert refuted.verdict == "refuted"
+    assert refuted.counterexample[0] in {"open", "lost"}
+    # A value the program does not hold is refuted where it is bound, and the task's constant
+    # is asked of no set.
+    noted = Call("refund", (("order_id", Ref("order_id")), ("status", Ref("c1", ("note",)))), "c2")
+    unheld = verify(Block((FIND, noted), Return(Ref("c2", ("refund_id",)))), TOOLS, fixed)
+    assert {claim for _, claim, _ in _unproven(unheld)} == {"c1.note is a value the program holds"}
+
+
+def test_a_constant_beside_a_held_value_refutes_a_record_with_the_constant_in_place() -> None:
+    # Where `x` is 1 `y` must be 1 too, and `r.b` is any integer: the record a call makes holds
+    # the constant where the program writes it.
+    holding_b = {"type": "object", "properties": {"b": {"type": "integer"}}, "required": ["b"]}
+    pair = read_contract(
+        {
+            "name": "pair",
+            "inputSchema": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": {"x": {"enum": [1, 2]}, "y": {"type": "integer"}},
+                "if": {"properties": {"x": {"const": 1}}},
+                "then": {"properties": {"y": {"const": 1}}},
+            },
+        }
+    )
+    tools = {**_reading(holding_b), "pair": pair}
+    links = verify(read_program("r = g()\nu = pair(x=1, y=r.b)\nreturn r"), tools, ANY_VALUE).links
+    (record,) = [link for link in links if "arguments" in link.claim]
+    assert record.verdict == "refuted"
+    [found] = record.counterexample
+    assert found["x"] == 1
+    assert found["y"] != 1
+    assert compile_schema(holding_b).is_valid({"b": found["y"]})
+
+
+@pytest.mark.parametrize(
+    ("source", "verdict"),
+    [
+        ("u = act(x=n, y=0)", "refuted"),
+        ("u = act(x=n, y=m)", "refuted"),
+        ("u = act(x=n, y=n)", "undecided"),
+    ],
+    ids=["a constant", "two inputs", "one input twice"],
+)
+def test_a_record_of_whole_values_refutes_unless_one_value_fills_two_arguments(
+    source: str, verdict: str
+) -> None:
+    """A record no draw refutes is refuted where its arguments are apart, each a constant or a
+    whole value read once: the product of their sets is every record the call makes. One value
+    filling both makes only records equal at the two, so the product refutes none of them."""
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                "not": {
+                    "required": ["x", "y"],
+                    "properties": {"x": {"const": 123456789}, "y": {"const": 0}},
+                },
+            },
+        }
+    )
+    task = read_task("act", {"n": {"type": "integer"}, "m": {"type": "integer"}}, True)
+    links = verify(read_program(f"{source}\nreturn n\n"), {"act": act}, task).links
+    (record,) = [link for link in links if "arguments" in link.claim]
+    assert (record.verdict, record.counterexample) == (verdict, ())
+
+
+def test_a_field_refused_apart_from_its_resource_is_asked_of_the_root() -> None:
+    """The field refers into the resource its root's `$id` names, which no document holds once
+    the field is read apart: it takes any value, and the root, read whole, decides the link."""
+    identified = {
+        "$id": "https://example.com/result",
+        "type": "object",
+        "$defs": {"leaf": {"type": "integer"}},
+        "properties": {"a": {"$ref": "#/$defs/leaf"}},
+        "required": ["a"],
+    }
+    tools, program = _reading(identified), read_program("r = g()\nreturn r.a\n")
+    (whole,) = verify(program, tools, read_task("n", {}, {"type": "integer"})).links
+    assert whole.verdict == "proven"
+    positive = read_task("n", {}, NONNEGATIVE)
+    (refuted,) = verify(program, tools, positive, examples={"r.a": [-5]}).links
+    assert (refuted.verdict, refuted.counterexample) == ("refuted", (-1,))
+
+
+def test_past_the_bound_a_set_a_test_left_is_asked_its_emptiness_each_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The kept answers are full, so the set a test left is asked again and its answer not kept.
+    asked: list[object] = []
+
+    def counted(values: Validator[Any], target: Validator[Any]) -> str:
+        if target is verifier.nothing:
+            asked.append(values)
+        return inside(values, target)
+
+    full: dict[Any, bool] = dict.fromkeys(range(verifier._REFS), False)
+    monkeypatch.setattr(verifier, "inside", counted)
+    monkeypatch.setattr(verifier, "_EMPTIED", full)
+    program = read_program('r = g()\nif "a" in r:\n    return r.a\nstop(r)\n')
+    task = read_task("n", {}, {"type": "integer"})
+    for _ in range(2):
+        checked = verify(program, _reading(HOLDING_A), task)
+        assert (checked.proven, checked.gaps) == (True, ())
+    assert len(asked) == 2
+    assert len(full) == verifier._REFS
+
+
+#: `move` and `go` take a robot somewhere, `go` returning whether it arrived; `where` and `peek`
+#: read where it stands, `peek` returning no value the program reads, as `move` does.
+TO = {"type": "object", "properties": {"to": {"type": "string"}}, "required": ["to"]}
+AT = {"type": "object", "properties": {"at": {"type": "string"}}, "required": ["at"]}
+ARRIVING = {
+    contract.name: contract
+    for contract in map(
+        read_contract,
+        [
+            {"name": "move", "inputSchema": TO},
+            {
+                "name": "go",
+                "inputSchema": TO,
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"ok": {"type": "boolean"}},
+                    "required": ["ok"],
+                },
+            },
+            {
+                "name": "where",
+                "annotations": {"readOnlyHint": True},
+                "inputSchema": AT,
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"here": {"type": "boolean"}},
+                    "required": ["here"],
+                },
+            },
+            {"name": "peek", "annotations": {"readOnlyHint": True}, "inputSchema": AT},
+        ],
+    )
+}
+ARRIVE = read_task("arrive", {"p": {"type": "string"}}, {"const": True})
+
+
+def _arrived(after: str, read: str, source: str) -> verifier.Verification:
+    """Verify ``source`` under the library's claim: ``read`` shows the robot ``after`` moved."""
+    post = read_postcondition(
+        {
+            "after": after,
+            "read": read,
+            "with": {"at": "to"},
+            "when": {"properties": {"ok": {"const": True}}, "required": ["ok"]},
+            "shows": {"properties": {"here": {"const": True}}},
+        },
+        ARRIVING,
+    )
+    return verify(read_program(source), ARRIVING, ARRIVE, postconditions=[post])
+
+
+def test_a_read_after_a_call_whose_result_the_program_does_not_hold_is_shown_nothing() -> None:
+    # No value `move` returns is held, so none is shown inside the claim's `when`.
+    moved = _arrived("move", "where", "c1 = move(to=p)\nc2 = where(at=p)\nreturn c2.here\n")
+    (returned,) = [link for link in moved.links if link.claim.startswith("return")]
+    assert (returned.verdict, returned.counterexample, returned.assumed) == (
+        "refuted",
+        (False,),
+        (),
+    )
+    went = _arrived(
+        "go",
+        "where",
+        "c1 = go(to=p)\nif c1.ok in (True,):\n    c2 = where(at=p)\n    return c2.here\nstop(c1)\n",
+    )
+    (returned,) = [link for link in went.links if link.claim.startswith("return")]
+    assert (returned.verdict, returned.assumed) == ("proven", ("the postcondition of go on where",))
+
+
+def test_a_read_whose_result_the_program_does_not_hold_holds_nothing_a_claim_shows() -> None:
+    peeked = _arrived(
+        "go",
+        "peek",
+        "c1 = go(to=p)\nif c1.ok in (True,):\n    c2 = peek(at=p)\n    return c2.here\nstop(c1)\n",
+    )
+    assert _unproven(peeked) == [("then", "c2.here is a value the program holds", "refuted")]
+    assert peeked.returns == ()
+
+
+def test_a_rule_on_its_sources_asks_nothing_of_a_literal_nor_of_a_value_the_program_lacks() -> None:
+    statuses = read_flow({"name": "statuses", "sources": ["find_order"], "sink": "refund.status"})
+
+    def flowed(status: str) -> list[tuple[str, str]]:
+        source = (
+            "c1 = find_order(order_id=order_id)\n"
+            f"c2 = refund(order_id=order_id, status={status})\n"
+            "return c2.refund_id\n"
+        )
+        links = verify(read_program(source), TOOLS, TASK, flows=[statuses]).links
+        return [(link.claim, link.verdict) for link in links if link.claim.startswith("flow")]
+
+    assert flowed("c1.order.status") == [
+        ("flow statuses: c1.order.status from find_order reaches refund.status", "refuted")
+    ]
+    assert flowed('"shipped"') == []
+    assert flowed("c1.order.note") == []
+
+
+@pytest.mark.parametrize(
+    ("endorsed", "verdict"),
+    [({"type": "number", "minimum": 0, "maximum": 1}, "proven"), ({"maximum": 0.5}, "refuted")],
+    ids=["every distance", "a short one"],
+)
+def test_a_reading_an_action_left_stale_reaches_a_fresh_sink_only_inside_the_endorsed_set(
+    endorsed: dict[str, Any], verdict: str
+) -> None:
+    distance = {"type": "number", "minimum": 0, "maximum": 1}
+    rule = read_flow(
+        {
+            "name": "measured",
+            "sources": ["measure"],
+            "sink": "grasp.d",
+            "only": True,
+            "fresh": True,
+            "endorsed": endorsed,
+        }
+    )
+    robot = {
+        contract.name: contract
+        for contract in map(
+            read_contract,
+            [
+                {
+                    "name": "measure",
+                    "annotations": {"readOnlyHint": True},
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {
+                        "type": "object",
+                        "properties": {"d": distance},
+                        "required": ["d"],
+                    },
+                },
+                {"name": "walk", "inputSchema": {"type": "object"}},
+                {
+                    "name": "grasp",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"d": {"type": "number"}},
+                        "required": ["d"],
+                    },
+                },
+            ],
+        )
+    }
+    source = "c1 = measure()\nc2 = walk()\nc3 = grasp(d=c1.d)\nreturn c1\n"
+    links = verify(read_program(source), robot, ANY_VALUE, flows=[rule]).links
+    (link,) = [link for link in links if link.claim.startswith("flow")]
+    assert (link.claim, link.verdict) == (
+        "flow measured: c1.d from measure reaches grasp.d",
+        verdict,
+    )
+    for found in link.counterexample:
+        assert compile_schema(distance).is_valid(found)
+        assert not compile_schema(endorsed).is_valid(found)
+
+
+#: A grasp spends its own object's yes, and a grasp needs a log of any object first.
+OBJECT_ID = {"type": "string", "pattern": "^obj_[0-9]+$"}
+ASKED = read_policy(
+    {
+        "name": "a grasp needs its own yes",
+        "initial": "unasked",
+        "bad": ["violated"],
+        "per": "object_id",
+        "transitions": [
+            {"from": "unasked", "tool": "confirm", "to": "yes"},
+            {"from": "yes", "tool": "grasp", "to": "unasked"},
+            {"from": "unasked", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+LOGGED = read_policy(
+    {
+        "name": "a grasp is logged first",
+        "initial": "quiet",
+        "bad": ["unlogged"],
+        "transitions": [
+            {"from": "quiet", "tool": "log", "to": "logged"},
+            {"from": "quiet", "tool": "grasp", "to": "unlogged"},
+        ],
+    }
+)
+HANDLING = {
+    name: read_contract(
+        {
+            "name": name,
+            "inputSchema": {
+                "type": "object",
+                "properties": {"object_id": OBJECT_ID},
+                "required": ["object_id"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"done": {"type": "boolean"}},
+                "required": ["done"],
+            },
+        }
+    )
+    for name in ("confirm", "grasp", "log")
+}
+HANDLE = read_task("grasp", {"first": OBJECT_ID, "second": OBJECT_ID}, OBJECT_ID)
+
+
+def _policed(source: str, *policies: Any) -> dict[str, str]:
+    """Return each policy link's claim and verdict over ``source``."""
+    links = verify(read_program(source), HANDLING, HANDLE, policies=policies).links
+    return {link.claim: link.verdict for link in links if link.claim.startswith("policy")}
+
+
+@pytest.mark.parametrize(("grasped", "yes"), [("first", "proven"), ("second", "undecided")])
+@pytest.mark.parametrize("plain_first", [True, False], ids=["plain first", "plain last"])
+def test_a_policy_with_per_beside_one_without_reads_its_own_key(
+    grasped: str, yes: str, *, plain_first: bool
+) -> None:
+    # `second` may be `first` or not, so its grasp may spend the yes `first` was given or none,
+    # whichever of the two policies comes first.
+    policies = (LOGGED, ASKED) if plain_first else (ASKED, LOGGED)
+    source = (
+        "c1 = log(object_id=first)\n"
+        "c2 = confirm(object_id=first)\n"
+        f"c3 = grasp(object_id={grasped})\n"
+        "return first\n"
+    )
+    assert _policed(source, *policies) == {
+        "policy a grasp is logged first holds": "proven",
+        "policy a grasp needs its own yes holds": yes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("grasped", "verdict"), [("first", "proven"), ("c1.other", "undecided"), ("third", "undecided")]
+)
+def test_a_key_the_walk_cannot_name_steps_its_policy_as_one_set_of_states(
+    grasped: str, verdict: str
+) -> None:
+    # `c1` holds no `other` and the task no `third`: the grasp's object may be the one given a
+    # yes or another, so the policy may end violated.
+    source = f"c1 = confirm(object_id=first)\nc2 = grasp(object_id={grasped})\nreturn first\n"
+    assert _policed(source, ASKED) == {"policy a grasp needs its own yes holds": verdict}
+
+
+def test_a_witness_is_shrunk_through_a_bounded_number_of_steps() -> None:
+    # Each step halves the value given, so the witness shown is the one the last step reached.
+    held = {"type": "object", "properties": {"v": {"type": "integer"}}, "required": ["v"]}
+    tools = _taking(held, {"const": 0})
+    program = read_program("c1 = g()\nc2 = take(v=c1.v)\nreturn c1\n")
+    links = verify(program, tools, ANY_VALUE, examples={"c1.v": [2**80]}).links
+    (refuted,) = [link for link in links if link.claim == "c1.v <= take.v"]
+    assert refuted.counterexample == (2 ** (80 - verifier._SHRINKS),)
+
+
+def test_a_record_lacking_a_field_is_shrunk_through_a_bounded_number_of_steps() -> None:
+    # `n` is required and positive, so each step halves it, and the record keeps lacking `k`.
+    counted = {
+        "type": "object",
+        "properties": {"n": {"type": "integer", "minimum": 1}, "k": {"type": "string"}},
+        "required": ["n"],
+    }
+    program = read_program("c1 = g()\nreturn c1.k\n")
+    links = verify(program, _reading(counted), ANY_VALUE, examples={"c1": [{"n": 2**80}]}).links
+    assert [link.counterexample for link in links] == [({"n": 2 ** (80 - verifier._SHRINKS)},)]
+
+
+#: A result whose `a` is a text or a record, which lacks `b` only where `t` is 2, and then holds
+#: `w` only as 7; `x` in it requires `b`. `t` lists 2 first, so the result the contract shows is
+#: one whose `a` may lack `b`.
+TIED_RECORD = {
+    "type": "object",
+    "properties": {
+        "t": {"enum": [2, 1]},
+        "a": {
+            "type": ["object", "string"],
+            "properties": {
+                "b": {"type": "integer"},
+                "w": {"type": "integer"},
+                "x": {"type": "integer"},
+            },
+            "dependentRequired": {"x": ["b"]},
+        },
+    },
+    "required": ["t", "a"],
+    "if": {"properties": {"t": {"const": 1}}},
+    "then": {"properties": {"a": {"type": "object", "required": ["b"]}}},
+    "else": {"properties": {"a": {"properties": {"w": {"const": 7}}}}},
+}
+
+
+def test_a_record_lacking_a_field_is_an_object_its_own_set_holds_each_asked_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A text lacks no key, a record its own set refuses bare is no witness, and a record bare
+    of the key already asked is not asked again; the root's belief is asked of the rest."""
+    asked: list[Any] = []
+    member = verifier._Walk.member
+
+    def counted(self: Any, env: Any, variable: str, given: Any, now: Any = None) -> bool:
+        if variable == "c1":
+            asked.append(given[0][1])
+        return member(self, env, variable, given, now)
+
+    monkeypatch.setattr(verifier._Walk, "member", counted)
+    monkeypatch.setattr(verifier._Walk, "lacking_shrunk", lambda *a: a[-1])
+    tried = ["text", {"x": 1, "b": 2}, {"w": 3, "b": 1}, {"w": 3, "b": 2}, {"w": 7, "b": 1}]
+    program = read_program("c1 = g()\nreturn c1.a.b\n")
+    (link,) = verify(program, _reading(TIED_RECORD), ANY_VALUE, examples={"c1.a": tried}).links
+    assert (link.claim, link.verdict) == ("c1.a.b is a value the program holds", "refuted")
+    assert link.counterexample == ({"w": 7},)
+    assert asked == [{"w": 3}, {"w": 7}]
+
+
+#: An array of items holding `z`, each lacking `k` only where `z` is 123456.
+LACKING_K = {
+    "type": "object",
+    "properties": {
+        "rs": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"k": {"type": "string"}, "z": {"type": "integer"}},
+                "required": ["z"],
+            },
+            "allOf": [
+                {
+                    "items": {
+                        "if": {"not": {"required": ["k"]}},
+                        "then": {"properties": {"z": {"const": 123456}}},
+                    }
+                }
+            ],
+        }
+    },
+    "required": ["rs"],
+}
+
+
+def test_an_item_lacking_a_field_is_tried_on_a_bounded_number_of_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each record tried for an item asks valgebra of an array holding it, so few are tried."""
+    asked: list[Any] = []
+    member = verifier._Walk.member
+
+    def counted(self: Any, env: Any, variable: str, given: Any, now: Any = None) -> bool:
+        if variable == "x":
+            asked.append(given)
+        return member(self, env, variable, given, now)
+
+    monkeypatch.setattr(verifier._Walk, "member", counted)
+    program = read_program("r = g()\nfor x in r.rs:\n    u = take(v=x.k)\nstop(r)")
+    links = verify(program, _taking(LACKING_K, {"type": "string"}), ANY_VALUE).links
+    (link,) = [link for link in links if link.claim == "x.k is a value the program holds"]
+    assert link.verdict != "proven"
+    assert len(asked) == verifier._BUILT
+    assert len({verifier._text(given) for given in asked}) == verifier._BUILT
+
+
+def test_an_item_under_a_test_on_its_holder_whole_is_refuted_by_no_holder_from_before_it() -> None:
+    """Where the result holds `k` every item is nonnegative, so the item the body passes is
+    inside: the result the loop began with holds negative items, and refutes nothing here."""
+    holder = {
+        "type": "object",
+        "properties": {"rs": {"type": "array", "items": {"type": "integer"}}, "k": {}},
+        "required": ["rs"],
+        "dependentSchemas": {"k": {"properties": {"rs": {"items": NONNEGATIVE}}}},
+    }
+    program = read_program(
+        'r = g()\nfor x in r.rs:\n    if "k" in r:\n        u = take(v=x)\nstop(r)'
+    )
+    links = verify(program, _taking(holder, NONNEGATIVE), ANY_VALUE).links
+    (link,) = [link for link in links if link.claim == "x <= take.v"]
+    assert link.verdict != "refuted"
+    assert link.counterexample == ()
+
+
+#: A result no value drawn for lies in: its `code` matches a pattern the sampler cannot write.
+UNDRAWN = {
+    "type": "object",
+    "properties": {
+        "code": {"type": "string", "pattern": "^(?=q)qwertyuiop$"},
+        "rs": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["code", "rs"],
+}
+
+
+def test_an_item_s_witness_is_shown_where_no_value_drawn_for_its_holder_is_a_template() -> None:
+    """No result drawn serves to place the item in, and valgebra proves a result holding it."""
+    assert Sampler(UNDRAWN, random.Random(0)).draw(UNDRAWN, verifier.DRAWS) == []
+    program = read_program(
+        "r = g()\ns = g()\n"
+        "for x in r.rs:\n    u = take(v=x)\n"
+        "for y in s.rs:\n    w = take(v=y)\n"
+        "stop(r)"
+    )
+    links = verify(program, _taking(UNDRAWN, NONNEGATIVE), ANY_VALUE).links
+    assert [(link.claim, link.verdict, link.counterexample) for link in links] == [
+        ("x <= take.v", "refuted", (-1,)),
+        ("y <= take.v", "refuted", (-1,)),
+    ]
+
+
+@pytest.mark.parametrize("error", [Unsupported, RecursionError])
+def test_a_holder_the_sampler_refuses_still_shows_its_item_s_witness(
+    error: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """valgebra-jsonschema's sampler raises for a schema it cannot read: no result is drawn to
+    place the item in, and valgebra proves a result holding it."""
+    holder = {
+        "type": "object",
+        "properties": {"rs": {"type": "array", "items": {"type": "integer"}}},
+        "required": ["rs"],
+    }
+    tools = _taking(holder, NONNEGATIVE)
+    refused, draw = tools["g"].results[0].schema, Sampler.draw
+
+    def refusing(self: Sampler, schema: Any, tries: int) -> list[Any]:
+        if schema is refused:
+            raise error(schema)
+        return draw(self, schema, tries)
+
+    monkeypatch.setattr(Sampler, "draw", refusing)
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    program = read_program("r = g()\nfor x in r.rs:\n    u = take(v=x)\nstop(r)")
+    (link,) = verify(program, tools, ANY_VALUE).links
+    assert (link.verdict, link.counterexample) == ("refuted", (-1,))
+
+
+@pytest.mark.parametrize("error", [Unsupported, RecursionError])
+def test_a_value_the_sampler_refuses_to_draw_leaves_a_link_valgebra_s_verdict_alone(
+    error: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first draw of a walk and every later one find no value: each link is valgebra's.
+    def refusing(*_: object) -> list[Any]:
+        raise error
+
+    monkeypatch.setattr(Sampler, "draw", refusing)
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    fields = {"v": {"type": "integer"}, "w": {"type": "integer"}}
+    tools = _taking({"type": "object", "properties": fields, "required": ["v", "w"]}, {"const": 0})
+    program = read_program("c1 = g()\nc2 = take(v=c1.v)\nc3 = take(v=c1.w)\nreturn c1\n")
+    links = verify(program, tools, ANY_VALUE).links
+    assert [(link.claim, link.verdict, link.counterexample) for link in links[:2]] == [
+        ("c1.v <= take.v", "refuted", ()),
+        ("c1.w <= take.v", "refuted", ()),
+    ]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import random
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +12,13 @@ import pytest
 from valgebra_planning import planner
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import abstract
-from valgebra_planning.contracts import Contract, meet, read_contract, read_task
+from valgebra_planning.contracts import (
+    Contract,
+    meet,
+    read_contract,
+    read_postcondition,
+    read_task,
+)
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
@@ -1345,3 +1352,596 @@ def test_a_library_planned_over_again_asks_no_pair_of_sets_again() -> None:
     asked = meet.cache_info().misses
     assert plan(contracts, TASK).program == first.program
     assert meet.cache_info().misses == asked
+
+
+def _closed(
+    name: str,
+    inputs: dict[str, Any],
+    output: dict[str, Any],
+    *,
+    required: list[str] | None = None,
+    hints: dict[str, bool] | None = None,
+) -> Contract:
+    """Return a tool requiring each of ``inputs``, its result closed, its fields ``required``.
+
+    Each field of ``output`` is required where ``required`` names none.
+    """
+    spec: dict[str, Any] = {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
+        "outputSchema": {
+            "type": "object",
+            "properties": output,
+            "required": [*output] if required is None else required,
+            "additionalProperties": False,
+        },
+    }
+    if hints:
+        spec["annotations"] = hints
+    return read_contract(spec)
+
+
+RUN = {"type": "string", "pattern": "^[a-f0-9]{24}$"}
+DONE = {"type": "string", "pattern": "^done_[0-9]+$"}
+
+
+def test_a_value_one_input_fills_two_arguments_of_is_read_from_that_input() -> None:
+    # A run's diff against itself reads the run through both arguments: the events returned
+    # were read from the one input the task requires, met twice on the way back.
+    diff = {
+        "diff_runs": _closed("diff_runs", {"base": RUN, "head": RUN}, {"events": {"type": "array"}})
+    }
+    task = read_task("a run's own diff", {"run_id": RUN}, {"type": "array"}, reads=["run_id"])
+    found = plan(diff, task)
+    assert found.strong
+    assert found.program is not None
+    assert render(found.program) == "c1 = diff_runs(base=run_id, head=run_id)\nreturn c1.events"
+    assert verify(found.program, diff, task).proven
+
+
+def _answered(guard: dict[str, Any]) -> dict[str, Any]:
+    """Return a policy allowing `act` only once `ask` returned a result inside ``guard``."""
+    return {
+        "name": "act after an answer",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "start", "tool": "ask", "result": guard, "to": "ok"},
+            {"from": "start", "tool": "act", "to": "violated"},
+        ],
+    }
+
+
+def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> None:
+    # No program's constant holds a number past the float range, so a guard listing one alone
+    # names no member a test could write, and no cell is cut by it.
+    tools = {
+        "ask": _closed("ask", {}, {"answer": {"type": "number"}}),
+        "act": _closed("act", {}, {"done_id": DONE}),
+    }
+    task = read_task("act", {}, DONE)
+    infinite, writable = (
+        read_policy(_answered({"properties": {"answer": {"enum": listing}}}))
+        for listing in ([1e400], [1, 1e400])
+    )
+    for policy, guards in ((infinite, []), (writable, ["guard:ask:0"])):
+        names = [
+            name for predicate in predicates(tools, task, [policy]) for name in predicate.names
+        ]
+        assert [name for name in names if name.startswith("guard:")] == guards
+    # No answer is the infinity, so no call to `act` leaves the start.
+    assert plan(tools, task, policies=[infinite]).program is None
+    tested = plan(tools, task, policies=[writable])
+    assert tested.program is not None
+    assert render(tested.program) == (
+        "c1 = ask()\nif c1.answer in (1,):\n    c2 = act()\n    return c2.done_id\n"
+        "else:\n    stop(c1.answer)"
+    )
+
+
+@pytest.mark.parametrize("read", [False, True], ids=["unread", "read-by-act"])
+def test_a_guard_no_result_of_its_tool_meets_opens_no_path_to_the_call_it_guards(
+    *, read: bool
+) -> None:
+    # `ask` answers yes or no and the guard reads a maybe: the transition out of the start is
+    # never taken, so every `act` reaches the bad state, whether an argument reads the answer,
+    # which holds it for a test, or none does.
+    answer = {"enum": ["yes", "no"]}
+    tools = {
+        "ask": _closed("ask", {}, {"answer": answer}),
+        "act": _closed("act", {"answer": answer} if read else {}, {"done_id": DONE}),
+    }
+    policy = read_policy(_answered({"properties": {"answer": {"const": "maybe"}}}))
+    task = read_task("act", {}, DONE)
+    assert plan(tools, task, policies=[policy]).program is None
+    passed = "answer=c1.answer" if read else ""
+    direct = read_program(f"c1 = ask()\nc2 = act({passed})\nreturn c2.done_id\n")
+    links = verify(direct, tools, task, policies=[policy]).links
+    assert [link.verdict for link in links if link.claim.startswith("policy")] == ["refuted"]
+
+
+def test_a_field_tested_into_the_goal_is_returned_only_where_its_call_read_the_input() -> None:
+    # A check of no argument answers for no run, so its `ok` is no answer for the run the task
+    # names; a check taking the run is tested into the goal on its members.
+    status = {"status": {"enum": ["ok", "failed"]}}
+    task = read_task("a run's check", {"run": {"type": "string"}}, {"const": "ok"}, reads=["run"])
+    assert plan({"check": _closed("check", {}, status)}, task).program is None
+    found = plan({"check": _closed("check", {"run": {"type": "string"}}, status)}, task)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = check(run=run)\nif c1.status in ('ok',):\n    return c1.status\n"
+        "else:\n    stop(c1.status)"
+    )
+    assert [(gap.where, gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("else", "c1.status", ("failed",))
+    ]
+
+
+def test_a_key_test_is_written_toward_the_goal_its_field_meets() -> None:
+    # The count `f` may lack meets the goal after the first and not the first, an utterance: no
+    # key test is written toward the utterance, and the plan returns the count in the next goal.
+    count = {"type": "integer"}
+    task = read_task("an utterance, else a count", {}, UTTERED, fallbacks=[count])
+    found = plan({"f": _closed("f", {}, {"a": count}, required=[])}, task)
+    assert found.program is not None
+    assert render(found.program) == 'c1 = f()\nif "a" in c1:\n    return c1.a\nelse:\n    stop(c1)'
+    assert found.preferred == ()
+    assert not found.strong
+    assert [(gap.where, gap.ref, gap.lacks) for gap in found.uncovered] == [("else", "c1", "a")]
+
+
+BOOKINGS = json.loads(
+    (Path(__file__).parent.parent / "examples" / "bookings" / "tools.json").read_text(
+        encoding="utf-8"
+    )
+)
+BOOKING = {spec["name"]: spec for spec in BOOKINGS["tools"]}
+(BOOKED,) = BOOKINGS["postconditions"]
+PARCEL = BOOKING["book"]["inputSchema"]["properties"]["parcel_id"]
+LABEL = BOOKING["book"]["outputSchema"]["properties"]["label_id"]
+BOOK = read_task("book a return", {"parcel_id": PARCEL}, LABEL)
+READ_BACK = (
+    "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+    '    if "label_id" in c1:\n'
+    "        return c1.label_id\n"
+    "    else:\n"
+    "        stop(c1)\n"
+)
+
+
+def _booked(error: str) -> str:
+    """Return a booking whose error runs the block ``error``, indented under the `except`."""
+    return f"try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n{error}return c1.label_id"
+
+
+def test_no_booking_again_rests_on_a_read_taking_an_argument_the_claim_leaves_out() -> None:
+    # The claim fixes the parcel alone, and the read takes a region too: what a read shows for
+    # some region says nothing the claim holds, so the block reads the booking and stops.
+    reader = BOOKING["find_booking"]
+    taken = reader["inputSchema"]
+    region = {"enum": ["eu", "us"]}
+    regional = {
+        **reader,
+        "inputSchema": {
+            **taken,
+            "properties": {**taken["properties"], "region": region},
+            "required": [*taken["required"], "region"],
+        },
+    }
+    tools = {"book": read_contract(BOOKING["book"]), "find_booking": read_contract(regional)}
+    task = read_task("book a return", {"parcel_id": PARCEL, "region": region}, LABEL)
+    found = plan(tools, task, errors=True, postconditions=[read_postcondition(BOOKED, tools)])
+    assert found.program is not None
+    assert render(found.program) == _booked(
+        READ_BACK.replace("parcel_id=parcel_id)", "parcel_id=parcel_id, region=region)")
+    )
+
+
+@pytest.mark.parametrize(
+    ("refused", "error"),
+    [("book", READ_BACK), ("find_booking", "    stop(parcel_id)\n")],
+    ids=["a-second-booking", "a-read-after-a-booking"],
+)
+def test_a_policy_refusing_what_the_block_makes_after_a_booking_keeps_it_out(
+    refused: str, error: str
+) -> None:
+    # A booking made once and refused again leaves the block the read alone; a read refused
+    # after a booking leaves it a stop on the parcel.
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
+    post = read_postcondition(BOOKED, tools)
+    policy = read_policy(
+        {
+            "name": f"no {refused} after a booking",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "book", "to": "booked"},
+                {"from": "booked", "tool": refused, "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, BOOK, errors=True, policies=[policy], postconditions=[post])
+    assert found.program is not None
+    assert render(found.program) == _booked(error)
+    checked = verify(
+        found.program, tools, BOOK, errors=True, policies=[policy], postconditions=[post]
+    )
+    assert {link.verdict for link in checked.links} == {"proven"}
+
+
+NOTICE = {"type": "string", "pattern": "^ntc_[0-9]+$"}
+
+
+def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_follows_it() -> None:
+    # A notice follows the booking: within three calls and tests the block booking again could
+    # not send it, so the error stops; within four the block reads, books again and sends.
+    notify = _closed(
+        "notify", {"label_id": LABEL}, {"notice_id": NOTICE}, hints={"idempotentHint": True}
+    )
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()} | {"notify": notify}
+    post = read_postcondition(BOOKED, tools)
+    task = read_task("a notice of a booking", {"parcel_id": PARCEL}, NOTICE)
+    sent = "c2 = retry(notify(label_id=c1.label_id))\nreturn c2.notice_id"
+    short = plan(tools, task, errors=True, postconditions=[post], depth=3)
+    assert short.program is not None
+    assert render(short.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
+    )
+    found = plan(tools, task, errors=True, postconditions=[post], depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        c2 = retry(notify(label_id=c1.label_id))\n"
+        "        return c2.notice_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        "            stop(parcel_id)\n"
+        "        c3 = retry(notify(label_id=c2.label_id))\n"
+        "        return c3.notice_id\n" + sent
+    )
+    checked = verify(found.program, tools, task, errors=True, postconditions=[post])
+    assert {link.verdict for link in checked.links} == {"proven"}
+
+
+@pytest.mark.parametrize(
+    ("shows", "again"),
+    [
+        ({"type": "object", "required": ["label_id"]}, True),
+        ({"type": "string", "required": ["label_id"]}, False),
+    ],
+    ids=["an-object", "a-string"],
+)
+def test_a_read_is_tested_for_the_key_an_object_schema_requires(
+    shows: dict[str, Any], *, again: bool
+) -> None:
+    # `required` reads an object alone: a read shown to be a string is tested for no key, and
+    # the block booking again rests on none.
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
+    post = read_postcondition({**BOOKED, "shows": shows}, tools)
+    found = plan(tools, BOOK, errors=True, postconditions=[post])
+    assert found.program is not None
+    text = render(found.program)
+    assert ("c2 = book(parcel_id=parcel_id)" in text) is again
+    assert (text == _booked(READ_BACK)) is not again
+
+
+def test_where_the_bound_leaves_no_step_past_a_stop_the_next_goal_does_not_fill_it() -> None:
+    tools = {
+        "check": _closed("check", {}, {"status": {"enum": ["ok", "failed"]}}),
+        "say": _closed("say", {}, {"utterance_id": UTTERED}),
+    }
+    task = read_task("an ok, else an utterance", {}, {"const": "ok"}, fallbacks=[UTTERED])
+    tested = "c1 = check()\nif c1.status in ('ok',):\n    return c1.status\nelse:\n"
+    shallow = plan(tools, task, depth=2)
+    assert shallow.program is not None
+    assert render(shallow.program) == tested + "    stop(c1.status)"
+    assert [(gap.where, gap.ref, gap.examples) for gap in shallow.uncovered] == [
+        ("else", "c1.status", ("failed",))
+    ]
+    deeper = plan(tools, task, depth=3)
+    assert deeper.program is not None
+    assert render(deeper.program) == tested + "    c2 = say()\n    return c2.utterance_id"
+    assert deeper.strong
+    assert deeper.uncovered == ()
+
+
+RECEIPT = {"type": "string", "pattern": "^rct_[0-9]+$"}
+
+
+def test_a_call_whose_schema_relates_its_arguments_is_made_where_the_whole_record_lies_inside() -> (
+    None
+):
+    # No payment in dollars is above 100: each argument alone fits its slot, and only the
+    # record says whether the pair does, for amounts up to 50 and not for amounts up to 500.
+    currency = {"enum": ["EUR", "USD"]}
+    capped = {
+        "properties": {"currency": {"const": "USD"}, "amount": {"minimum": 101}},
+        "required": ["currency", "amount"],
+    }
+    spec = {
+        "name": "pay",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"amount": {"type": "integer", "minimum": 0}, "currency": currency},
+            "required": ["amount", "currency"],
+            "not": capped,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"receipt": RECEIPT},
+            "required": ["receipt"],
+        },
+    }
+    tools = {"pay": read_contract(spec)}
+    assert not tools["pay"].plain
+    direct = "c1 = pay(amount=amount, currency=currency)\nreturn c1.receipt"
+    for top, verdict in ((50, "proven"), (500, "refuted")):
+        amount = {"type": "integer", "minimum": 0, "maximum": top}
+        task = read_task("pay", {"amount": amount, "currency": currency}, RECEIPT)
+        found = plan(tools, task)
+        assert (found.program is not None and render(found.program) == direct) is (top == 50)
+        links = verify(read_program(direct), tools, task).links
+        assert [link.verdict for link in links if "input schema" in link.claim] == [verdict]
+
+
+EMAIL = {"type": "string", "pattern": "^[^@ ]+@[^@ ]+$"}
+TRACKING = {"type": "string", "pattern": "^[A-Z]{2}[0-9]{9}$"}
+
+
+def _losses() -> dict[str, Contract]:
+    """Return a parcel's lookup, a check of its contact, and a notice only a lost parcel takes."""
+    parcel = {
+        "type": "object",
+        "properties": {"state": {"enum": ["lost", "delivered"]}, "contact": EMAIL},
+        "required": ["state", "contact"],
+    }
+    verified = {"type": "string", "pattern": "^[a-z]+@parcels[.]example$"}
+    return {
+        "find_parcel": _closed("find_parcel", {"tracking": TRACKING}, {"parcel": parcel}),
+        "verify_contact": _closed("verify_contact", {"email": EMAIL}, {"email": verified}),
+        "notify_loss": _closed(
+            "notify_loss", {"email": EMAIL, "state": {"const": "lost"}}, {"notice_id": NOTICE}
+        ),
+    }
+
+
+def test_the_planner_makes_no_sink_call_under_a_test_on_an_untrusted_value_a_rule_reads() -> None:
+    # The notice takes a lost parcel alone, so it is sent under a test of the parcel's state,
+    # which an implicit rule reads as the parcel's value reaching the sink.
+    rule = {
+        "name": "loss notices go to verified addresses",
+        "sources": ["find_parcel"],
+        "sink": "notify_loss.email",
+    }
+    task = read_task("notify a loss", {"tracking": TRACKING}, NOTICE)
+    explicit = plan(_losses(), task, flows=[read_flow(rule)])
+    assert explicit.program is not None
+    assert render(explicit.program) == (
+        "c1 = find_parcel(tracking=tracking)\n"
+        "if c1.parcel.state in notify_loss.state:\n"
+        "    c2 = verify_contact(email=c1.parcel.contact)\n"
+        "    c3 = notify_loss(email=c2.email, state=c1.parcel.state)\n"
+        "    return c3.notice_id\n"
+        "else:\n"
+        "    stop(c1.parcel.state)"
+    )
+    implicit = read_flow({**rule, "implicit": True})
+    assert plan(_losses(), task, flows=[implicit]).program is None
+    links = verify(explicit.program, _losses(), task, flows=[implicit]).links
+    assert [link.verdict for link in links if "runs under a test" in link.claim] == ["refuted"]
+
+
+def test_an_untrusted_value_reaches_the_sink_where_its_whole_set_lies_in_the_endorsed_one() -> None:
+    desk = {"enum": ["ops@parcels.example"]}
+    rule = read_flow(
+        {
+            "name": "the address given goes to the desk alone",
+            "sources": ["email"],
+            "sink": "notify.email",
+            "endorsed": desk,
+        }
+    )
+    tools = {"notify": _closed("notify", {"email": EMAIL}, {"notice_id": NOTICE})}
+    for given, sent in ((EMAIL, False), (desk, True)):
+        task = read_task("notify", {"email": given}, NOTICE)
+        found = plan(tools, task, flows=[rule])
+        assert (found.program is not None) is sent
+        if found.program is not None:
+            assert render(found.program) == "c1 = notify(email=email)\nreturn c1.notice_id"
+            assert verify(found.program, tools, task, flows=[rule]).proven
+
+
+def _level(index: int) -> dict[str, Any]:
+    return {"type": "string", "pattern": f"^o{index}_[0-9]+$"}
+
+
+#: An object is handled once: a second call on one object's value reaches the bad state.
+HANDLED_ONCE = read_policy(
+    {
+        "name": "each object is handled once",
+        "initial": "fresh",
+        "bad": ["violated"],
+        "per": "object_id",
+        "transitions": [
+            {"from": "fresh", "hint": "destructiveHint", "to": "handled"},
+            {"from": "handled", "hint": "destructiveHint", "to": "violated"},
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize("hops", [6, 7])
+def test_past_the_values_a_policy_tells_apart_by_per_the_planner_steps_it_as_one(
+    hops: int,
+) -> None:
+    # Each hop handles a new object: six are told apart, and the seventh steps every instance
+    # as one set of states, which may hold an object handled already, as the verifier reads it.
+    tools = {
+        f"hop{i}": _closed(f"hop{i}", {"object_id": _level(i)}, {"object_id": _level(i + 1)})
+        for i in range(hops)
+    }
+    task = read_task("the last object", {"object_id": _level(0)}, _level(hops))
+    found = plan(tools, task, policies=[HANDLED_ONCE], depth=hops)
+    chain = "".join(
+        f"c{i + 1} = hop{i}(object_id={'object_id' if i == 0 else f'c{i}.object_id'})\n"
+        for i in range(hops)
+    )
+    chain += f"return c{hops}.object_id"
+    links = verify(read_program(chain), tools, task, policies=[HANDLED_ONCE]).links
+    verdicts = [link.verdict for link in links if link.claim.startswith("policy")]
+    if hops == 6:
+        assert found.program is not None
+        assert render(found.program) == chain
+        assert verdicts == ["proven"]
+    else:
+        assert found.program is None
+        assert verdicts == ["undecided"]
+
+
+def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_it() -> None:
+    # A booking owes a note, so each path after a booking that may have acted notes it, an
+    # error's path among them, where no step reads what the note returned.
+    note = _closed(
+        "note",
+        {"parcel_id": PARCEL},
+        {"noted": {"type": "boolean"}},
+        hints={"idempotentHint": True},
+    )
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()} | {"note": note}
+    noted = read_policy(
+        {
+            "name": "a booking is noted",
+            "initial": "clear",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "clear", "tool": "book", "to": "owed"},
+                {"from": "owed", "tool": "note", "to": "clear"},
+            ],
+        }
+    )
+    found = plan(tools, BOOK, errors=True, policies=[noted])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        c2 = retry(note(parcel_id=parcel_id))\n"
+        "        return c1.label_id\n"
+        "    else:\n"
+        "        c2 = retry(note(parcel_id=parcel_id))\n"
+        "        c3 = retry(find_booking(parcel_id=parcel_id))\n"
+        '        if "label_id" in c3:\n'
+        "            return c3.label_id\n"
+        "        else:\n"
+        "            stop(c3)\n"
+        "c2 = retry(note(parcel_id=parcel_id))\n"
+        "return c1.label_id"
+    )
+    checked = verify(found.program, tools, BOOK, errors=True, policies=[noted])
+    assert {link.verdict for link in checked.links} == {"proven"}
+    assert [(gap.where, gap.ref) for gap in found.uncovered] == [("error:book.else.else", "c3")]
+
+
+def test_the_other_first_tools_are_tried_only_within_the_expansions_ranking_spends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = read_task("t", {"id": {"type": "string"}}, {"type": "string", "pattern": "^v_[0-9]+$"})
+    tools = {name: _tagging(name) for name in ("alpha", "beta")}
+    assert plan(tools, task).ties == ("beta",)
+    monkeypatch.setattr(planner, "RANKING", 0)
+    spent = plan(tools, task)
+    assert spent.strong
+    assert spent.program is not None
+    assert spent.program.calls[0].tool == "alpha"
+    assert spent.ties == ()
+
+
+def test_a_field_the_companion_reads_only_in_its_own_resource_is_cut_into_no_cell() -> None:
+    # The record is a resource of its own whose `k` refers to its own `$defs`: read apart from
+    # it, against the document's root, `k` names nothing, and is held by no key test.
+    record = {
+        "$id": "https://example.com/record",
+        "type": "object",
+        "$defs": {"U": {"type": "string", "pattern": "^u_"}},
+        "properties": {"k": {"$ref": "#/$defs/U"}, "n": {"type": "integer"}},
+    }
+    output = {"$ref": "#/$defs/R", "$defs": {"R": record}}
+    get = {
+        "get": read_contract(
+            {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output}
+        )
+    }
+    for goal, cut in (
+        ({"type": "string", "pattern": "^u_"}, []),
+        ({"type": "integer"}, ["result:get.n"]),
+    ):
+        names = [name for p in predicates(get, read_task("a field", {}, goal)) for name in p.names]
+        assert [name for name in names if name.startswith("result:")] == cut
+
+
+SHORT = {"type": "string", "maxLength": 40}
+GREETING = {"type": "string", "pattern": "^grt_[0-9]+$"}
+
+
+def test_a_test_whose_sides_are_one_program_is_dropped_and_its_error_stops_cover_both() -> None:
+    # Under the key test, the search tests the name against an e-mail address to look the name
+    # up, a call nothing reads: left out, both sides greet the name alike, and the stop on an
+    # error of the greeting holds names on both sides of the test dropped.
+    customer = {"customer_id": {"type": "integer"}, "name": SHORT}
+    tools = {
+        "find_customer": read_contract(
+            {
+                "name": "find_customer",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"email": EMAIL},
+                    "required": ["email"],
+                    "additionalProperties": False,
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": customer,
+                    "required": ["customer_id"],
+                },
+            }
+        ),
+        "greet": _closed("greet", {"name": SHORT}, {"greeting_id": GREETING}),
+    }
+    task = read_task("greet", {"email": EMAIL}, GREETING)
+    found = plan(tools, task, errors=True)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if email in greet.name:\n"
+        "    try:\n"
+        "        c1 = greet(name=email)\n"
+        "    except ToolError:\n"
+        "        stop(email)\n"
+        "    return c1.greeting_id\n"
+        "else:\n"
+        "    try:\n"
+        "        c1 = find_customer(email=email)\n"
+        "    except ToolError:\n"
+        "        stop(email)\n"
+        '    if "name" in c1:\n'
+        "        try:\n"
+        "            c2 = greet(name=c1.name)\n"
+        "        except ToolError:\n"
+        "            stop(c1.name)\n"
+        "        return c2.greeting_id\n"
+        "    else:\n"
+        "        stop(c1)"
+    )
+    (named,) = [gap for gap in found.uncovered if gap.where == "else.then.error:greet"]
+    assert named.ref == "c1.name"
+    addresses = tools["find_customer"].argument("email").values
+    assert {addresses.is_valid(name) for name in named.examples} == {True, False}
+    assert verify(found.program, tools, task, errors=True).verified

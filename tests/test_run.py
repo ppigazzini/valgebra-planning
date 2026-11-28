@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 
 from valgebra_planning import run as run_module
 from valgebra_planning._valgebra import Sampler
-from valgebra_planning.contracts import Contract, Task, read_contract, read_task
+from valgebra_planning.contracts import Contract, Task, read_contract, read_postcondition, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
@@ -1332,3 +1332,176 @@ def test_a_rule_a_run_does_not_take_is_refused_by_its_name() -> None:
 def test_the_rules_a_runner_reads_are_the_rules_a_run_takes() -> None:
     # A run's rules are named twice, as the keywords a caller passes and with their defaults.
     assert set(inspect.signature(run_module._ruled).parameters) == RunRules.__optional_keys__
+
+
+#: Two policies a parcel's lookup breaks.
+UNFOUND = [
+    read_policy(
+        {
+            "name": name,
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [{"from": "start", "tool": "find_parcel", "to": "violated"}],
+        }
+    )
+    for name in ("parcels are not looked up", "tracking numbers are not read")
+]
+
+
+def test_a_run_not_enforced_records_every_policy_a_call_breaks_and_goes_on() -> None:
+    made: list[str] = []
+    tools = _recording(
+        {"find_parcel": {"parcel": FOUND}, "book_return": {"label_id": "lbl_1"}}, made
+    )
+    ran = run(
+        GUARDED, TOOLS, TASKS["return a parcel"], INPUTS, tools, policies=UNFOUND, enforce=False
+    )
+    assert ran.broken == tuple(f"{policy.name}: find_parcel reached violated" for policy in UNFOUND)
+    assert (ran.outcome, ran.value, made) == ("returned", "lbl_1", ["find_parcel", "book_return"])
+
+
+def test_a_run_not_enforced_records_each_bad_input_and_ends_reading_one_not_given() -> None:
+    # Each input is checked before any call, and the call reading the one not given ends the run.
+    inputs = {"tracking": {"type": "string"}, "note": {"type": "string"}}
+    task = read_task("a parcel's id", inputs, {"type": "string"})
+    made: list[str] = []
+    tools = _recording({"find_parcel": {"parcel": FOUND}}, made)
+    program = read_program("c1 = find_parcel(tracking=tracking)\nreturn c1.parcel.parcel_id\n")
+    ran = run(program, TOOLS, task, {"note": 5}, tools, enforce=False)
+    assert ran.broken == (
+        "the input tracking the task names is not given",
+        "the input note lies outside the task's (type)",
+        "tracking is no value the run holds",
+    )
+    assert (ran.refused, ran.why, made) == (
+        "tracking is no value the run holds",
+        Refusal("read"),
+        [],
+    )
+    assert (
+        blame(ran, TOOLS, proven=False)
+        == "a value the program reads no link of the program proves broke"
+    )
+
+
+def test_a_run_not_enforced_records_every_input_its_return_is_not_read_from() -> None:
+    task = read_task(
+        "pick", OBJECT | {"label": {"type": "string"}}, PICKED, reads=["object_id", "label"]
+    )
+    program = read_program(
+        'c1 = pose()\nc3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n'
+    )
+    calls: list[str] = []
+    ran = run(
+        program, PICKING, task, {"object_id": "mug", "label": "cup"}, _picking(calls), enforce=False
+    )
+    assert ran.broken == (
+        "return c3.status is not read from label",
+        "return c3.status is not read from object_id",
+    )
+    assert (ran.outcome, ran.ok, ran.value, calls) == (
+        "returned",
+        False,
+        "grasped",
+        ["pose", "grasp"],
+    )
+
+
+def test_a_run_not_enforced_records_every_rule_of_its_task_a_call_breaks() -> None:
+    task = read_task(
+        "pick", OBJECT, PICKED, constants={"grasp.hand": "left"}, fresh=["grasp.distance"]
+    )
+    program = read_program(
+        "c1 = pose(object_id=object_id)\nc2 = walk_to()\n"
+        'c3 = grasp(distance=c1.distance, hand="right")\nreturn c3.status\n'
+    )
+    calls: list[str] = []
+    ran = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls), enforce=False)
+    assert ran.broken == (
+        "grasp.hand is not the task's 'left'",
+        "grasp.distance reads c1.distance, returned before walk_to",
+    )
+    assert (ran.outcome, calls) == ("returned", ["pose", "walk_to", "grasp"])
+
+
+def test_a_reading_made_after_the_last_call_that_may_act_is_fresh() -> None:
+    task = read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"])
+    program = read_program(
+        "c2 = walk_to()\nc1 = pose(object_id=object_id)\n"
+        'c3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n'
+    )
+    calls: list[str] = []
+    ran = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls))
+    assert (ran.outcome, ran.broken, calls) == ("returned", (), ["walk_to", "pose", "grasp"])
+    assert blame(ran, PICKING, proven=True) is None
+
+
+#: The picking tools with a walk to an object.
+ARRIVING = PICKING | {
+    "walk_to": _robot_call("walk_to", OBJECT, {"arrived": {"type": "boolean"}}, acts=True)
+}
+#: After a walk that arrived, the pose of the object walked to is within reach.
+REACHED = read_postcondition(
+    {
+        "after": "walk_to",
+        "when": {"properties": {"arrived": {"const": True}}, "required": ["arrived"]},
+        "read": "pose",
+        "with": {"object_id": "object_id"},
+        "shows": {"properties": {"distance": {"maximum": 0.6}}, "required": ["distance"]},
+    },
+    ARRIVING,
+)
+
+
+@pytest.mark.parametrize("enforce", [True, False], ids=["enforced", "not-enforced"])
+def test_a_read_outside_what_a_postcondition_shows_is_recorded(*, enforce: bool) -> None:
+    task = read_task("a distance", OBJECT, {"type": "number"})
+    program = read_program(
+        "c1 = walk_to(object_id=object_id)\nc2 = pose(object_id=object_id)\nreturn c2.distance\n"
+    )
+    answers = {"walk_to": {"arrived": True}, "pose": {"distance": 5.0}}
+    tools = {name: (lambda name=name, **_: answers[name]) for name in answers}
+    rules: RunRules = {"postconditions": [REACHED], "enforce": enforce}
+    ran = run(program, ARRIVING, task, {"object_id": "mug"}, tools, **rules)
+    broken = f"pose returned a value outside {REACHED.name} (distance: maximum)"
+    assert ran.broken == (broken,)
+    if enforce:
+        assert (ran.refused, ran.why) == (broken, Refusal("postcondition", "pose"))
+    else:
+        assert (ran.outcome, ran.value) == ("returned", 5.0)
+
+
+@pytest.mark.parametrize("subclass", [True, False], ids=["3.13-on", "3.11-and-3.12"])
+def test_a_canceled_run_raises_the_cancel_its_interpreter_s_timeouts_read(
+    monkeypatch: pytest.MonkeyPatch, *, subclass: bool
+) -> None:
+    # Where timeouts read no subclass of the cancel as theirs, the cancel itself is raised, its
+    # note naming what the run left; elsewhere the subclass carries the run. Each reading is held
+    # on every interpreter, whichever its own timeouts take.
+    monkeypatch.setattr(run_module, "_SUBCLASS_CANCELS", subclass)
+    program = read_program("c1 = find_parcel(tracking=tracking)\nreturn c1.parcel.parcel_id\n")
+
+    async def canceled() -> asyncio.CancelledError:
+        asked = asyncio.Event()
+
+        async def find_parcel(**_: Any) -> Any:
+            asked.set()
+            await asyncio.Event().wait()
+
+        running = asyncio.create_task(
+            arun(program, TOOLS, AN_ID, INPUTS, {"find_parcel": find_parcel}, policies=[OWED])
+        )
+        await asked.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError) as stopped:
+            await running
+        return stopped.value
+
+    cancel = asyncio.run(canceled())
+    left = "canceled at find_parcel: every notice is answered may hold owed"
+    if subclass:
+        assert isinstance(cancel, CanceledRunError)
+        assert cancel.run.stopped == left
+        return
+    assert type(cancel) is asyncio.CancelledError
+    assert cancel.__notes__ == [left]

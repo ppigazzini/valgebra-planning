@@ -15,7 +15,9 @@ import httpx2
 import pytest
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.lowlevel import Server
 
+from valgebra_planning import proxy
 from valgebra_planning.cli import _address, _verifier, main
 from valgebra_planning.library import (
     after_violation,
@@ -513,3 +515,248 @@ def test_a_plan_names_the_values_its_return_ties_with(
     assert main(["plan", str(tmp_path), "--json"]) == 0
     row = json.loads(capsys.readouterr().out)[0]
     assert row["ties"] == [{"where": "", "returned": "c1.approved", "others": ["c1.finished"]}]
+
+
+def test_critique_prints_its_links_and_its_notes_as_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    naive = tmp_path / "naive.py"
+    naive.write_text(NAIVE, encoding="utf-8")
+    assert main(["critique", PARCELS, "--task", "return a parcel", str(naive)]) == 1
+    printed = capsys.readouterr().out.splitlines()
+    assert main(["critique", PARCELS, "--task", "return a parcel", str(naive), "--json"]) == 1
+    row = json.loads(capsys.readouterr().out)
+    assert row["task"] == "return a parcel"
+    assert row["accepted"] is False
+    assert [(link["claim"], link["verdict"]) for link in row["links"]] == [
+        ("tracking <= find_parcel.tracking", "proven"),
+        ("c1.parcel.parcel_id <= book_return.parcel_id", "proven"),
+        ("c1.parcel.state <= book_return.state", "refuted"),
+        ("c1.parcel.weight_g <= book_return.weight_g", "refuted"),
+        ("return c2.label_id <= goal", "proven"),
+    ]
+    # The notes are the lines the text prints under its count.
+    assert row["notes"] == printed[1:]
+
+
+def test_privileges_prints_each_tool_s_change_and_its_witness_as_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text(json.dumps({"send": [[1, 0, {"to": {"const": "ann"}}, 0]]}), encoding="utf-8")
+    new.write_text(json.dumps({"send": [[1, 0, {}, 0]]}), encoding="utf-8")
+    assert main(["privileges", str(old), str(new), "--json"]) == 1
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["tool"] == "send"
+    assert row["change"] == "expansion"
+    assert len(row["witness"]) == 1
+    assert row["witness"][0].get("to") != "ann"
+    assert main(["privileges", str(new), str(old), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {"tool": "send", "change": "narrowing", "witness": []}
+    ]
+
+
+def test_a_verifier_is_found_from_the_working_directory_put_on_the_import_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "issued_tokens.py").write_text(
+        "class Issued:\n    async def verify_token(self, token):\n        return None\n\n"
+        "VERIFIER = Issued()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    here = str(Path.cwd())
+    # Neither the directory nor the working directory's empty entry is on the path.
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry not in ("", here)])
+    try:
+        found = _verifier("issued_tokens:VERIFIER")
+        assert type(found).__name__ == "Issued"
+        assert sys.path[0] == here
+        assert _verifier("issued_tokens:VERIFIER") is found
+        assert sys.path.count(here) == 1
+    finally:
+        sys.modules.pop("issued_tokens", None)
+
+
+def _library(tmp_path: Path, **listed: Any) -> str:
+    """Return a copy of the parcels, its listing given the keys ``listed`` names."""
+    library = tmp_path / "library"
+    shutil.copytree(PARCELS, library)
+    listing = json.loads((library / "tools.json").read_text(encoding="utf-8"))
+    (library / "tools.json").write_text(json.dumps(listing | listed), encoding="utf-8")
+    return str(library)
+
+
+@pytest.mark.parametrize("closing", [False, True], ids=["as-declared", "read-closed"])
+def test_plan_reads_a_live_server_s_tools_as_its_library_reads_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, closing: bool
+) -> None:
+    library = _library(tmp_path, closedResults=closing)
+    assert main(["plan", library, "--task", "return a parcel", "--server", SERVER, "--json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["strong"] is False
+    read_closed = [binding for binding in row["assumed"] if binding.endswith(" read closed")]
+    assert bool(read_closed) is closing
+
+
+SETTLE = ["--task", "settle a parcel", "--inputs", '{"tracking": "AB123456789IT"}']
+RETURN = ["--task", "return a parcel", "--inputs", '{"tracking": "AB123456789IT"}']
+LOST = shlex.join([sys.executable, str(Path(__file__).parent / "parcel_server.py"), "--lost"])
+NOTING = shlex.join([sys.executable, str(Path(__file__).parent / "parcel_server.py"), "--note"])
+
+
+def test_run_prints_the_value_a_run_returns_and_no_cause(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["run", PARCELS, *SETTLE, "--server", SERVER, "--timeout", "60"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "## settle a parcel"
+    assert any(line.startswith("strong; ") for line in out)
+    assert out[-2] == ""
+    assert out[-1].startswith("returned 'lbl_")
+
+
+def test_run_prints_where_a_run_stopped_the_error_s_text_and_the_cause(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _library(tmp_path, errorTexts={"find_parcel": {"pattern": "^no parcel "}})
+    assert main(["run", library, *RETURN, "--server", LOST]) == 1
+    assert capsys.readouterr().out.splitlines()[-5:] == [
+        "",
+        "stopped on an error of find_parcel",
+        "find_parcel answered with an error nothing handles",
+        "its error: no parcel AB123456789IT",
+        "cause: an error of find_parcel the program does not handle",
+    ]
+
+
+def test_run_prints_the_check_refusing_a_run_and_the_cause(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The server answers a key its output schema does not declare, which a closed read refuses.
+    library = _library(tmp_path, closedResults=True)
+    assert main(["run", library, *SETTLE, "--server", NOTING]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-4] == ""
+    assert out[-3].startswith(
+        "refused: find_parcel returned a value outside its output schema read closed"
+    )
+    assert out[-2] == out[-3].removeprefix("refused: ")
+    assert out[-1] == (
+        "cause: find_parcel returned a key its output schema does not declare: the closed reading"
+    )
+
+
+def test_run_with_no_program_prints_why_and_runs_nothing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["run", PARCELS, *SETTLE, "--server", SERVER, "--depth", "1"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "## settle a parcel",
+        "",
+        (
+            "no program within the bound of 1 calls and tests, which cut paths short of the goal:"
+            " whether a deeper search finds one is not known"
+        ),
+    ]
+    assert main(["run", PARCELS, *SETTLE, "--server", SERVER, "--depth", "1", "--json"]) == 1
+    row = json.loads(capsys.readouterr().out)
+    assert row["program"] is None
+    assert "outcome" not in row
+
+
+def test_run_prints_one_json_document_naming_how_the_run_ended(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _library(tmp_path, errorTexts={"find_parcel": {"pattern": "^no parcel "}})
+    assert main(["run", library, *RETURN, "--server", LOST, "--json"]) == 1
+    row = json.loads(capsys.readouterr().out)
+    assert row["task"] == "return a parcel"
+    assert {key: row[key] for key in ("outcome", "ok", "value", "stopped", "refused")} == {
+        "outcome": "error",
+        "ok": False,
+        "value": None,
+        "stopped": "an error of find_parcel",
+        "refused": None,
+    }
+    assert row["error"] == "no parcel AB123456789IT"
+    assert row["broken"] == ["find_parcel answered with an error nothing handles"]
+    assert row["blame"] == "an error of find_parcel the program does not handle"
+
+
+def _violating(tmp_path: Path) -> str:
+    """Return the parcels where an approval is a violation, and a lookup is called after one."""
+    library = _library(tmp_path, afterViolation=["find_parcel"])
+    policies = json.loads((Path(PARCELS) / "policies.json").read_text(encoding="utf-8"))
+    policies["policies"].append(
+        {
+            "name": "no approval granted",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "approve_freight", "result": True, "to": "violated"}
+            ],
+        }
+    )
+    (Path(library) / "policies.json").write_text(json.dumps(policies), encoding="utf-8")
+    return library
+
+
+async def _called(front: Server[Any]) -> dict[str, Any]:
+    """Return what the proxy ``front`` lists and answers: an approval, then a lookup."""
+    async with Client(front) as client:
+        listed = {tool.name: tool for tool in (await client.list_tools()).tools}
+        approved = await client.call_tool("approve_freight", {"parcel_id": "pcl_1"})
+        found = await client.call_tool("find_parcel", {"tracking": "AB123456789IT"})
+    return {"listed": listed, "approved": approved, "found": found}
+
+
+def test_the_proxy_serves_over_stdio_a_front_held_to_its_library_s_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The stdio served is this process's own, which pytest holds: the front the command reads
+    # is served in memory in its place.
+    held: dict[str, Any] = {}
+
+    async def serving(upstream: Client, **rules: Any) -> None:
+        held["timeout"] = upstream.read_timeout_seconds
+        held.update(await _called(await proxy.read_proxy(upstream, **rules)))
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    argv = ["proxy", "--server", SERVER, "--library", _violating(tmp_path), "--timeout", "30"]
+    assert main(argv) == 0
+    assert held["timeout"] == 30
+    assert held["approved"].is_error
+    assert not held["found"].is_error
+    assert "enum" not in held["listed"]["open_claim"].input_schema["properties"]["state"]
+
+
+def test_the_proxy_serves_over_http_a_front_held_to_its_library_s_rules_as_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The front is served in memory in place of the port, which serves until its process ends.
+    held: dict[str, Any] = {}
+
+    async def serving(front: Server[Any], **named: Any) -> None:
+        held.update(named, **await _called(front))
+
+    monkeypatch.setattr(proxy, "serve_http", serving)
+    monkeypatch.chdir(Path(__file__).parent)
+    argv = ["proxy", "--server", SERVER, "--library", _violating(tmp_path), "--spell-out"]
+    argv += ["--http", "[::1]:8123", "--resource", "http://[::1]:8123/mcp"]
+    argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER"]
+    argv += ["--scope", "parcels", "--scope", "claims", "--origin", "http://localhost:3000"]
+    assert main(argv) == 0
+    assert {key: held[key] for key in ("host", "port", "resource", "issuer")} == {
+        "host": "::1",
+        "port": 8123,
+        "resource": "http://[::1]:8123/mcp",
+        "issuer": "https://auth.example",
+    }
+    assert held["verifier"] is sys.modules["tokens"].VERIFIER
+    assert held["scopes"] == ["parcels", "claims"]
+    assert held["origins"] == ["http://localhost:3000"]
+    assert held["approved"].is_error
+    assert not held["found"].is_error
+    assert "enum" in held["listed"]["open_claim"].input_schema["properties"]["state"]

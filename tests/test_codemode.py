@@ -194,6 +194,17 @@ def test_the_rounds_run_out_on_a_program_never_mended() -> None:
     assert len(repaired.rounds) == 3
 
 
+@pytest.mark.parametrize("accept", ["strong", "weak"])
+def test_rounds_ending_on_a_program_the_reader_refuses_meet_neither_mode(
+    accept: Literal["strong", "weak"],
+) -> None:
+    # A refused proposal is no program, so no critique says whether it is weak or proven.
+    repaired = repair(lambda _: "import os\n", TOOLS, SETTLE, rounds=2, accept=accept)
+    assert [isinstance(checked, str) for _, checked in repaired.rounds] == [True, True]
+    assert not repaired.met
+    assert not repaired.accepted
+
+
 OBJECT_ID = {"type": "string", "pattern": "^obj_[0-9]+$"}
 REACH = {"type": "number", "minimum": 0.2, "maximum": 0.6}
 

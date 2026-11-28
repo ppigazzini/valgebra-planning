@@ -8,7 +8,7 @@ import pytest
 
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import critique, read_program
-from valgebra_planning.mining import mine
+from valgebra_planning.mining import infer_outputs, mine
 from valgebra_planning.planner import plan
 from valgebra_planning.program import render
 from valgebra_planning.verify import verify
@@ -51,6 +51,7 @@ def test_a_boolean_or_a_null_links_nothing() -> None:
     calls = [
         {"tool": "notify", "arguments": {"email": None}, "result": {"notice_id": True}},
         {"tool": "verify_contact", "arguments": {"email": True}, "result": {"email": None}},
+        {"inputs": {"urgent": True, "note": None}},
     ]
     assert mine(calls, TOOLS).of == {}
 
@@ -255,3 +256,43 @@ def test_a_task_input_a_log_shows_is_typed_as_any_slot() -> None:
     found = plan(ROBOT, held, types=types)
     assert found.program is not None
     assert "object_id -> estimate_pose.object_id" in found.assumed
+
+
+def test_each_field_of_an_input_record_a_log_shows_is_typed_as_any_slot() -> None:
+    # An input holding a record is a slot, and so is each field of it, as a result's are: the
+    # id links to the argument the detection's id filled, and the name to the one it filled.
+    types = mine([{"inputs": {"target": {"object_id": "obj_1", "name": "cup"}}}, *WATCHED], ROBOT)
+    assert types.agree(("input", "target.object_id"), ("argument", "grasp.object_id"))
+    assert types.agree(("input", "target.name"), ("argument", "detect_object.name"))
+    assert not types.agree(("input", "target.name"), ("argument", "grasp.object_id"))
+    assert types.typed(("input", "target"), ("input", "target.object_id"))
+    assert not types.agree(("input", "target"), ("argument", "grasp.object_id"))
+
+
+def test_a_call_to_a_tool_no_contract_names_links_nothing() -> None:
+    # The address a retired tool took and returned is no slot, so the one notify took is typed
+    # alone.
+    address = "kim@parcels.example"
+    calls = [
+        {"tool": "retired_lookup", "arguments": {"email": address}, "result": {"email": address}},
+        {"tool": "notify", "arguments": {"email": address}, "result": {"notice_id": "ntc_1"}},
+    ]
+    assert mine(calls, TOOLS).of == {
+        ("argument", "notify.email"): 0,
+        ("result", "notify.notice_id"): 1,
+    }
+
+
+def test_a_boolean_result_is_shaped_as_a_boolean_and_no_integer() -> None:
+    listing = [{"name": "ping", "inputSchema": {"type": "object"}}]
+    observed = [
+        {"tool": "ping", "arguments": {}, "result": {"ok": True}},
+        {"tool": "ping", "arguments": {}, "result": {"ok": False, "n": 2}},
+    ]
+    assert infer_outputs(observed, listing) == {
+        "ping": {
+            "type": "object",
+            "properties": {"n": {"type": "integer"}, "ok": {"type": "boolean"}},
+            "required": ["ok"],
+        }
+    }

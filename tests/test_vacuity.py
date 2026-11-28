@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.vacuity import vacuities
 
@@ -236,3 +238,128 @@ def test_a_state_a_lapse_reaches_is_reached(tmp_path: Path, to: str, *, found: b
         "proven",
     )
     assert (empty in _found(_planted(tmp_path, "policies.json", lapsing))) == found
+
+
+def _written(directory: Path, **files: object) -> Path:
+    """Write each file of a library, ``tools`` as ``tools.json`` and so on, as its JSON."""
+    for name, document in files.items():
+        (directory / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+    return directory
+
+
+def test_a_tool_with_no_output_schema_is_read_for_its_arguments_alone(tmp_path: Path) -> None:
+    # A tool declaring no output returns no set to find empty; its arguments are still read,
+    # and so is the tool after it.
+    never = {"type": "object", "properties": {"n": {"not": {}}}, "required": ["n"]}
+    tools = [
+        {"name": "ping", "inputSchema": never},
+        {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": {"not": {}}},
+    ]
+    assert _found(_written(tmp_path, tools={"tools": tools})) == {
+        ("tool ping", "no argument record is accepted", "proven"),
+        ("tool look", "no result is returned", "proven"),
+    }
+
+
+def test_a_goal_in_an_older_draft_is_asked_of_valgebra_alone(tmp_path: Path) -> None:
+    # A goal is kept as written, and the companion's sampler reads a document upgraded: an older
+    # draft's goal yields no value drawn, and whether it is empty is valgebra's to say.
+    draft = "http://json-schema.org/draft-07/schema#"
+    pairs = {"$schema": draft, "type": "array", "items": [{"type": "integer"}]}
+    tasks = [
+        {"name": "never", "inputs": {}, "goal": {"$schema": draft, "not": {}}},
+        {"name": "pairs", "inputs": {}, "goal": pairs},
+    ]
+    library = _written(tmp_path, tools={"tools": []}, tasks={"tasks": tasks})
+    assert _found(library) == {("task never", "no value meets the goal", "proven")}
+
+
+def test_a_transition_on_a_result_the_ones_before_it_take_never_fires(tmp_path: Path) -> None:
+    # Taken when the result arrives, a transition reads the results the earlier ones on the
+    # result leave, of those whose guard on the call holds of every record it reads.
+    def reading(guard: dict[str, Any]) -> Any:
+        def change(policies: Any) -> Any:
+            policies["policies"][0]["transitions"][:0] = [
+                {
+                    "from": "start",
+                    "tool": "approve_freight",
+                    "arguments": guard,
+                    "result": {"type": "object"},
+                    "to": "approved",
+                },
+                {
+                    "from": "start",
+                    "tool": "approve_freight",
+                    "result": {"required": ["approval_id"]},
+                    "to": "violated",
+                },
+            ]
+            return policies
+
+        return change
+
+    shadowed = (
+        "policy freight approved first, transition 1 (start -> violated)",
+        "the transitions before it from start take every result it reads",
+        "proven",
+    )
+    assert shadowed in _found(_planted(tmp_path / "every", "policies.json", reading({})))
+    narrower = {"properties": {"parcel_id": {"pattern": "^pcl_1"}}}
+    found = _found(_planted(tmp_path / "narrower", "policies.json", reading(narrower)))
+    assert not any("take every" in finding for _, finding, _ in found)
+
+
+def test_a_transition_on_a_hint_no_tool_sets_never_fires(tmp_path: Path) -> None:
+    # MCP names `openWorldHint`, so the policy is read, and every tool here sets it false: the
+    # transition on it never fires, and the one on a hint a tool sets reaches the bad state.
+    world = {"openWorldHint": False}
+    tools = [
+        {"name": "look", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
+        {"name": "move", "inputSchema": {"type": "object"}, "annotations": world},
+    ]
+    tools[0]["annotations"] |= world
+    policy = {
+        "name": "motions",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "start", "hint": "destructiveHint", "to": "violated"},
+            {"from": "start", "hint": "openWorldHint", "to": "violated"},
+        ],
+    }
+    task = {"name": "t", "inputs": {}, "goal": {"type": "string"}, "policies": ["motions"]}
+    library = _written(
+        tmp_path,
+        tools={"tools": tools},
+        tasks={"tasks": [task]},
+        policies={"policies": [policy]},
+    )
+    assert _found(library) == {
+        (
+            "policy motions, transition 1 (start -> violated)",
+            "reads openWorldHint, which no tool sets",
+            "proven",
+        )
+    }
+
+
+def test_a_flow_no_task_is_held_to_is_found(tmp_path: Path) -> None:
+    def unused(flows: Any) -> Any:
+        flows["flows"].append({**flows["flows"][0], "name": "unused"})
+        return flows
+
+    assert _found(_planted(tmp_path, "flows.json", unused)) == {
+        ("flow unused", "no task is held to it", "proven")
+    }
+
+
+@pytest.mark.parametrize("sink", ["notify.address", "mail.email"], ids=["no-argument", "no-tool"])
+def test_a_flow_whose_sink_is_no_tool_s_argument_guards_nothing(sink: str) -> None:
+    # The loader refuses such a rule; a library built otherwise is read as it stands, and a
+    # rule whose sink takes no value lets nothing through.
+    flow = read_flow({"name": "unread", "sources": ["find_parcel"], "sink": sink})
+    library = replace(read_library(PARCELS), flows={flow.name: flow})
+    assert {(f.where, f.finding, f.certainty) for f in vacuities(library)} == {
+        ("flow unread", "no task is held to it", "proven"),
+        ("flow unread", f"sink {sink} is no tool's argument", "proven"),
+    }
