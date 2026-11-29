@@ -895,3 +895,16 @@ def test_a_read_a_postcondition_shows_is_the_value_its_call_returned_narrowed() 
     assert ("then.then", "return c4.said is read from name", "proven") in [
         (link.where, link.claim, link.verdict) for link in links
     ]
+
+
+def test_a_record_names_each_value_it_rests_on_and_each_postcondition() -> None:
+    tools = {**TOOLS, "detect_object": read_contract(SPECS[0], closed_results=True)}
+    (record,) = [
+        link
+        for link in verify(read_program(DIRECT), tools, TASK, postconditions=[POST]).links
+        if link.claim == "the arguments of grasp <= its input schema"
+    ]
+    assert (record.verdict, record.assumed) == (
+        "proven",
+        ("the output of detect_object read closed", NAMED),
+    )

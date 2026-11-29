@@ -2147,3 +2147,28 @@ def test_a_record_proven_inside_its_input_schema_draws_no_witness(
         ("the arguments of pay <= its input schema", "proven"),
     ]
     assert draws == []
+
+
+def test_a_record_valgebra_leaves_open_is_refuted_by_a_value_found() -> None:
+    """valgebra leaves open whether every array of bits holds each bit once; a drawn one
+    holding a bit twice, which the input schema refuses, refutes the record."""
+    bits = {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 1}}
+    store = read_contract(
+        {
+            "name": "store",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"a": {**bits, "uniqueItems": True}},
+                "required": ["a"],
+                "minProperties": 1,
+            },
+        }
+    )
+    task = read_task("t", {"xs": {**bits, "minItems": 2}}, True)
+    links = verify(read_program("c1 = store(a=xs)\nstop(xs)\n"), {"store": store}, task).links
+    (record,) = [
+        link for link in links if link.claim == "the arguments of store <= its input schema"
+    ]
+    assert record.verdict == "refuted"
+    (value,) = record.counterexample
+    assert len(set(value["a"])) < len(value["a"])
