@@ -2518,6 +2518,118 @@ def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
     assert verify(found.program, tools, task, policies=[answered]).proven
 
 
+LAUNCHER = {"type": "string", "pattern": "^nm_"}
+LAUNCHED = {"type": "string", "pattern": "^ln_"}
+
+
+def _launching(**results: tuple[str, dict[str, Any]]) -> dict[str, Contract]:
+    """Return a tool for each of ``results`` returning that field, and a launch, each by name."""
+    tools = {
+        tool: _closed(tool, {"name": LAUNCHER}, {field: schema})
+        for tool, (field, schema) in results.items()
+    }
+    return {**tools, "launch": _closed("launch", {"name": LAUNCHER}, {"id": LAUNCHED})}
+
+
+def test_a_guard_of_each_tool_cuts_the_tool_s_own_result() -> None:
+    # Each tool's first guard lists its own members: a pass splits the check, a high grade the
+    # rating, and the launch follows both.
+    rated = read_policy(
+        {
+            "name": "a launch follows a pass and a high grade",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "check",
+                    "result": {"properties": {"verdict": {"const": "pass"}}},
+                    "to": "checked",
+                },
+                {
+                    "from": "checked",
+                    "tool": "rate",
+                    "result": {"properties": {"grade": {"const": "high"}}},
+                    "to": "cleared",
+                },
+                {"from": "start", "tool": "launch", "to": "violated"},
+                {"from": "checked", "tool": "launch", "to": "violated"},
+            ],
+        }
+    )
+    tools = _launching(
+        check=("verdict", {"enum": ["pass", "fail"]}), rate=("grade", {"enum": ["high", "low"]})
+    )
+    task = read_task("launch", {"name": LAUNCHER}, LAUNCHED)
+    found = plan(tools, task, depth=5, policies=[rated])
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = check(name=name)\n"
+        "if c1.verdict in ('pass',):\n"
+        "    c2 = rate(name=name)\n"
+        "    if c2.grade in ('high',):\n"
+        "        c3 = launch(name=name)\n"
+        "        return c3.id\n"
+        "    else:\n"
+        "        stop(c2.grade)\n"
+        "else:\n"
+        "    stop(c1.verdict)"
+    )
+    checked = verify(found.program, tools, task, policies=[rated])
+    assert all(link.verdict == "proven" for link in checked.links)
+
+
+def test_each_guard_of_one_tool_cuts_the_cells_inside_its_own_members() -> None:
+    # The check's first guard, a failure noted, takes the program nowhere, and its second, a
+    # pass, lets the launch follow: the other side stops on the failure and the retry.
+    noted = read_policy(
+        {
+            "name": "a failed check is noted",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "check",
+                    "result": {"properties": {"verdict": {"const": "fail"}}},
+                    "to": "noted",
+                }
+            ],
+        }
+    )
+    passed = read_policy(
+        {
+            "name": "a launch follows a pass",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "check",
+                    "result": {"properties": {"verdict": {"const": "pass"}}},
+                    "to": "checked",
+                },
+                {"from": "start", "tool": "launch", "to": "violated"},
+            ],
+        }
+    )
+    tools = _launching(check=("verdict", {"enum": ["pass", "fail", "retry"]}))
+    task = read_task("launch", {"name": LAUNCHER}, LAUNCHED)
+    found = plan(tools, task, depth=4, policies=[noted, passed])
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = check(name=name)\n"
+        "if c1.verdict in ('pass',):\n"
+        "    c2 = launch(name=name)\n"
+        "    return c2.id\n"
+        "else:\n"
+        "    stop(c1.verdict)"
+    )
+    assert [(gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("c1.verdict", ("fail", "retry"))
+    ]
+
+
 def test_an_optional_field_the_companion_refuses_apart_is_no_slot() -> None:
     # The root names the resource `one`, whose optional `opt` is one object it shares with the
     # resource `two`: compiled apart it reads from the root's base and is refused, so it is no
