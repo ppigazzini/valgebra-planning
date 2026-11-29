@@ -2030,6 +2030,147 @@ def test_a_search_builds_a_call_s_record_only_for_a_step_it_asks(
     assert 0 < len(built) <= len(asked)
 
 
+def test_a_search_asks_an_instance_s_step_on_one_call_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each hop takes the one value of its level, so a tool and an instance's states name one
+    # step: the search asks each once, however often its deepening makes the call again. The
+    # verifier's walk of the program found asks its own.
+    asked: list[tuple[str, frozenset[str]]] = []
+    walking: list[bool] = []
+    step, verified = Policy.step, planner.verify
+
+    def stepped(self: Policy, states: frozenset[str], tool: str, *args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("instance") and not walking:
+            asked.append((tool, states))
+        return step(self, states, tool, *args, **kwargs)
+
+    def walked(*args: Any, **kwargs: Any) -> Any:
+        walking.append(True)
+        try:
+            return verified(*args, **kwargs)
+        finally:
+            walking.pop()
+
+    monkeypatch.setattr(Policy, "step", stepped)
+    monkeypatch.setattr(planner, "verify", walked)
+    tools, task = _hops(6)
+    assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
+    assert asked
+    assert len(asked) == len(set(asked))
+
+
+def test_past_the_values_a_policy_tells_apart_a_call_it_names_is_still_read() -> None:
+    # The seventh hop's value is past those the policy tells apart, so it steps every instance
+    # as one set of states, and its transition still reads the tool's name.
+    named = read_policy(
+        {
+            "name": "no object takes the seventh hop",
+            "initial": "fresh",
+            "bad": ["violated"],
+            "per": "object_id",
+            "transitions": [{"from": "fresh", "tool": "hop6", "to": "violated"}],
+        }
+    )
+    tools, task = _hops(7)
+    assert plan(tools, task, policies=[named], depth=7).program is None
+
+
+OPENED = {"type": "string", "pattern": "^opened_[0-9]+$"}
+DONE_ALL = {"type": "string", "pattern": "^closed_[0-9]+$"}
+
+
+def test_a_call_carrying_no_value_steps_every_instance_of_a_policy() -> None:
+    # `close_all` takes no object, so it closes the instance the open object holds too.
+    closing = read_policy(
+        {
+            "name": "an opened object is closed",
+            "initial": "idle",
+            "bad": ["violated"],
+            "pending": ["open"],
+            "per": "object_id",
+            "transitions": [
+                {"from": "idle", "tool": "open_object", "to": "open"},
+                {"from": "open", "tool": "close_all", "to": "idle"},
+            ],
+        }
+    )
+    tools = {
+        "open_object": _closed("open_object", {"object_id": OBJECT}, {"handle": OPENED}),
+        "close_all": _closed("close_all", {}, {"done": DONE_ALL}),
+    }
+    task = read_task("open", {"object_id": OBJECT}, OPENED)
+    found = plan(tools, task, policies=[closing])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = open_object(object_id=object_id)\nc2 = close_all()\nreturn c1.handle"
+    )
+
+
+def test_a_policy_with_one_instance_reads_a_call_s_hints() -> None:
+    once = read_policy(
+        {
+            "name": "one destructive call",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "hint": "destructiveHint", "to": "once"},
+                {"from": "once", "hint": "destructiveHint", "to": "violated"},
+            ],
+        }
+    )
+    destructive = {"destructiveHint": True}
+    tools = {
+        f"hop{i}": _closed(
+            f"hop{i}", {"object_id": _level(i)}, {"object_id": _level(i + 1)}, hints=destructive
+        )
+        for i in range(2)
+    }
+    one = plan(tools, read_task("one", {"object_id": _level(0)}, _level(1)), policies=[once])
+    assert one.program is not None
+    assert render(one.program) == "c1 = hop0(object_id=object_id)\nreturn c1.object_id"
+    two = read_task("two", {"object_id": _level(0)}, _level(2))
+    assert plan(tools, two, policies=[once]).program is None
+
+
+MODES = {"enum": ["safe", "unsafe"]}
+DONE_ACT = {"type": "string", "pattern": "^acted_[0-9]+$"}
+
+
+def test_an_instance_s_step_is_kept_by_the_cells_its_call_s_bindings_hold() -> None:
+    # `c1.mode` holds a mode that may be unsafe after `probe` and a safe one after `scan`, so
+    # the step of `act` refused on the first is asked again on the second.
+    unsafe = read_policy(
+        {
+            "name": "no unsafe act on an object",
+            "initial": "fresh",
+            "bad": ["violated"],
+            "per": "object_id",
+            "transitions": [
+                {
+                    "from": "fresh",
+                    "tool": "act",
+                    "arguments": {"properties": {"mode": {"const": "unsafe"}}},
+                    "to": "violated",
+                }
+            ],
+        }
+    )
+    name = {"type": "string", "pattern": "^nm_"}
+    tools = {
+        "probe": _closed("probe", {"name": name}, {"object_id": OBJECT, "mode": MODES}),
+        "scan": _closed("scan", {"name": name}, {"object_id": OBJECT, "mode": {"const": "safe"}}),
+        "act": _closed("act", {"object_id": OBJECT, "mode": MODES}, {"done": DONE_ACT}),
+    }
+    found = plan(tools, read_task("act", {"name": name}, DONE_ACT), policies=[unsafe])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = scan(name=name)\nc2 = act(object_id=c1.object_id, mode=c1.mode)\nreturn c2.done"
+    )
+
+
 def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_it() -> None:
     # A booking owes a note, so each path after a booking that may have acted notes it, an
     # error's path among them, where no step reads what the note returned.
