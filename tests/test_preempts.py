@@ -10,10 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 from mcp import Client, types
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract
@@ -624,3 +629,143 @@ def test_a_stop_s_unread_outcome_is_replayed_at_the_time_it_came() -> None:
     clock.now = 23
     gate.after("walk_to", {"arrived": True}, {})
     assert monitor.held() == {"arrived", "docked", "halted", "rested"}
+
+
+#: The walk, a stop before it from idle, and an arrival that lapses three seconds on.
+EARLY = [
+    WALK_MOVES,
+    {"from": "idle", "tool": "stop", "to": "early"},
+    {"from": "moving", "tool": "stop", "to": "halted"},
+    ARRIVED,
+    {"from": "arrived", "after_s": 3, "to": "left"},
+]
+
+
+def test_a_replayed_arrival_is_entered_at_the_times_the_window_read() -> None:
+    # The stop came first from idle, so only the replay of the walk answering first reaches
+    # the arrival: entered between the walk and the stop, it has lapsed by 23 seconds.
+    clock = _Clock()
+    gate, monitor = _gate(clock, *EARLY)
+    gate.before("walk_to", {})
+    clock.now = 4
+    gate.before("stop", {})
+    clock.now = 5
+    gate.after("stop", {"stopped": True}, {})
+    clock.now = 23
+    gate.unread("walk_to", {})
+    assert monitor.held() == {"early", "halted", "left"}
+
+
+def test_an_unread_walk_is_read_at_the_gate_s_time_by_every_monitor() -> None:
+    # Two monitors on two clocks: the gate's time is the first lapsing monitor's, 20 seconds,
+    # and the walk's arrival, unread, may have been entered as late as that for each monitor,
+    # so at 14 seconds on the second's clock it may still hold.
+    steady, ticking = _Clock(), _Clock()
+    steady.now = 20
+    held = read_policy(
+        {
+            "name": "a grasp held a second",
+            "initial": "idle",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "idle", "tool": "grasp", "to": "held"},
+                {"from": "held", "after_s": 1, "to": "idle"},
+            ],
+        }
+    )
+    arriving = read_policy(
+        {
+            "name": "an arrival lapses",
+            "initial": "idle",
+            "bad": ["violated"],
+            "transitions": [
+                WALK_MOVES,
+                {"from": "moving", "tool": "stop", "to": "halted"},
+                ARRIVED,
+                {"from": "arrived", "tool": "stop", "to": "docked"},
+                {"from": "arrived", "after_s": 3, "to": "left"},
+            ],
+        }
+    )
+    monitor = Monitor(arriving, clock=ticking)
+    gate = Gate(CONTRACTS, [Monitor(held, clock=steady), monitor], [], preempts=frozenset({"stop"}))
+    gate.before("walk_to", {})
+    ticking.now = 1
+    gate.before("stop", {})
+    gate.after("stop", {"stopped": True}, {})
+    ticking.now = 10
+    gate.unread("walk_to", {})
+    ticking.now = 14
+    assert monitor.held() == {"arrived", "docked", "halted", "idle", "left", "moving"}
+
+
+@contextmanager
+def _as(client: str) -> Generator[None]:
+    """Read the calls made inside as the principal ``client``, as the HTTP app sets it."""
+    token = AccessToken(token=client, client_id=client, scopes=[], subject=client)
+    held = auth_context_var.set(AuthenticatedUser(token))
+    try:
+        yield
+    finally:
+        auth_context_var.reset(held)
+
+
+#: A walk, each stop after it moving the robot on: arrived, docked, parked.
+STOPS = [
+    WALK_MOVES,
+    ARRIVED,
+    {"from": "moving", "tool": "stop", "to": "halted"},
+    {"from": "arrived", "tool": "stop", "to": "docked"},
+    {"from": "docked", "tool": "stop", "to": "parked"},
+]
+
+
+def test_a_principal_s_replay_reads_its_own_stops_past_another_principal_s() -> None:
+    # Each principal's calls are one instance's trace: the operator's own stops are replayed
+    # after the walk's arrival, past the other's stop between them.
+    mine = read_policy(
+        {
+            "name": "mine",
+            "initial": "idle",
+            "bad": ["violated"],
+            "scope": "principal",
+            "transitions": STOPS,
+        }
+    )
+    gate = Gate(CONTRACTS, [Monitor(mine)], [], preempts=frozenset({"stop"}))
+    with _as("operator-a"):
+        gate.before("walk_to", {})
+        gate.before("stop", {})
+    with _as("operator-b"):
+        gate.before("stop", {})
+    with _as("operator-a"):
+        gate.before("stop", {})
+        gate.after("walk_to", {"arrived": True}, {})
+        [instance] = gate.watching()
+    assert instance.held() == {"arrived", "halted", "parked"}
+
+
+def test_an_outcome_read_for_another_principal_still_steps_every_shared_policy() -> None:
+    # Read where the call's principal holds no instance that saw it, the outcome steps the
+    # shared policy still, in the order where the walk arrived before the stop.
+    mine = read_policy(
+        {
+            "name": "mine",
+            "initial": "idle",
+            "bad": ["violated"],
+            "scope": "principal",
+            "transitions": STOPS,
+        }
+    )
+    shared = Monitor(
+        read_policy(
+            {"name": "shared", "initial": "idle", "bad": ["violated"], "transitions": STOPS}
+        )
+    )
+    gate = Gate(CONTRACTS, [Monitor(mine), shared], [], preempts=frozenset({"stop"}))
+    with _as("operator-a"):
+        gate.before("walk_to", {})
+        gate.before("stop", {})
+    with _as("operator-b"):
+        gate.after("walk_to", {"arrived": True}, {})
+    assert shared.held() == {"arrived", "docked", "halted"}
