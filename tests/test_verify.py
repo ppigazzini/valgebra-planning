@@ -324,6 +324,43 @@ def test_a_stop_two_tests_leave_no_value_only_together_is_a_gap() -> None:
     assert [gap.where for gap in checked.gaps] == ["else.else"]
 
 
+def test_a_field_a_test_shows_present_is_read_on_to_the_key_its_record_may_lack() -> None:
+    # A result whose `kind` is `p` holds `a`, whose `b` is optional: under the test the read
+    # passes `a` and stops at `b`, lacking on a value of `a`.
+    kinded = {
+        "type": "object",
+        "properties": {
+            "kind": {"enum": ["p", "q"]},
+            "a": {"type": "object", "properties": {"b": {"type": "string"}}},
+        },
+        "required": ["kind"],
+        "oneOf": [
+            {"properties": {"kind": {"const": "p"}}, "required": ["a"]},
+            {"properties": {"kind": {"const": "q"}}},
+        ],
+    }
+    program = read_program('r = g()\nif r.kind in ("p",):\n    return r.a.b\nstop(r)\n')
+    checked = verify(program, _reading(kinded), read_task("n", {}, True))
+    assert [(link.claim, link.verdict, link.counterexample) for link in checked.links] == [
+        ("r.a.b is a value the program holds", "refuted", ({},))
+    ]
+
+
+def test_a_field_valgebra_shows_a_value_lacks_is_refuted_where_no_draw_lacks_it() -> None:
+    # No value drawn for the result has the `n` the test admits, so none is found lacking
+    # `status`: valgebra's answer on the belief refutes the read alone.
+    counted = {
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "status": {"type": "string"}},
+        "required": ["n"],
+    }
+    program = read_program("r = g()\nif r.n in (987654321,):\n    return r.status\nstop(r)\n")
+    checked = verify(program, _reading(counted), read_task("n", {}, True))
+    assert [(link.claim, link.verdict) for link in checked.links] == [
+        ("r.status is a value the program holds", "refuted")
+    ]
+
+
 def test_a_record_the_input_schema_relates_is_asked_whole() -> None:
     card = read_task("pay", {"card": {"type": "string"}, "iban": {"type": "string"}}, True)
     both = Block(
@@ -844,6 +881,104 @@ def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
     again = inside.cache_info()
     assert again.misses == asked.misses
     assert again.hits - asked.hits == 3
+
+
+#: A record its `allOf` narrows `status` of, one holding `total` in `at` wherever `at` is, one
+#: whose `allOf` alone requires `at.total`, and one listing items its `allOf` narrows `k` of.
+STATUS_NARROWED = {
+    "type": "object",
+    "properties": {"kind": {"enum": ["p", "q"]}, "status": {"type": "string"}},
+    "required": ["kind", "status"],
+    "allOf": [{"properties": {"status": {"enum": ["open"]}}}],
+}
+TOTAL_HELD = {
+    "type": "object",
+    "properties": {
+        "at": {
+            "type": "object",
+            "properties": {"total": {"type": "integer"}},
+            "required": ["total"],
+        }
+    },
+}
+TOTAL_REQUIRED = {
+    "type": "object",
+    "properties": {"at": {"type": "object", "properties": {"total": {"type": "integer"}}}},
+    "required": ["at"],
+    "allOf": [{"properties": {"at": {"required": ["total"]}}}],
+}
+K_NARROWED = {
+    "type": "object",
+    "properties": {
+        "rs": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"k": {"type": "string"}},
+                "required": ["k"],
+                "allOf": [{"properties": {"k": {"enum": ["a", "b"]}}}],
+            },
+        }
+    },
+    "required": ["rs"],
+}
+
+
+@pytest.mark.parametrize(
+    ("output", "source", "goal", "asked"),
+    [
+        # `status`'s set, then the root's, which settles it before the belief the test on
+        # `kind` leaves; then `kind`'s set.
+        (
+            STATUS_NARROWED,
+            'r = g()\nif r.kind in ("p",):\n    return r.status\nreturn r.kind\n',
+            {"enum": ["open", "p", "q"]},
+            3,
+        ),
+        # The key test, `r` holding `at`, then `at` holding `total`, which settles it before
+        # the root; then the return.
+        (TOTAL_HELD, 'r = g()\nif "at" in r:\n    return r.at.total\nstop(r)\n', {}, 4),
+        # `at` holding `total`, which it leaves open, then the root, which settles it; then
+        # the return.
+        (TOTAL_REQUIRED, "r = g()\nreturn r.at.total\n", {}, 3),
+        # The array, `x` holding `k`, then `k`'s set, then `x`'s, which settles it before the
+        # array holding `x`.
+        (K_NARROWED, "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 4),
+    ],
+    ids=[
+        "a field its root narrows",
+        "a key its record requires",
+        "a key its root requires",
+        "an item's field",
+    ],
+)
+def test_a_question_is_asked_of_each_set_in_turn_until_one_settles_it(
+    output: dict[str, Any], source: str, goal: dict[str, Any], asked: int
+) -> None:
+    """A question is asked of the narrowest set first, and of no wider one once one settles it.
+
+    A field's record is asked before its root, the root's own set before the belief its tests
+    leave, and an item's own set before its array. Verified again, a verification reads each
+    answer from the kept ones, so its hits count the questions it asks.
+    """
+    use = read_contract(
+        {
+            "name": "use",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"tag": {"enum": ["a", "b"]}},
+                "required": ["tag"],
+            },
+        }
+    )
+    tools = {**_reading(output), "use": use}
+    program, task = read_program(source), read_task("n", {}, goal)
+    first = verify(program, tools, task)
+    assert {link.verdict for link in first.links} == {"proven"}
+    kept = inside.cache_info()
+    assert verify(program, tools, task) == first
+    again = inside.cache_info()
+    assert (again.misses - kept.misses, again.hits - kept.hits) == (0, asked)
 
 
 @pytest.mark.parametrize(
