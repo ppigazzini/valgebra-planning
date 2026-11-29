@@ -21,6 +21,7 @@ from valgebra_planning._valgebra import (
     Unsupported,
     ValidationError,
     anything,
+    closed,
     compile_schema,
     complement,
     intersection,
@@ -42,6 +43,7 @@ from valgebra_planning.contracts import (
     listed,
     meet,
     read_contract,
+    read_postcondition,
     read_task,
     record_of,
     sides,
@@ -1297,3 +1299,175 @@ def test_an_element_items_alone_does_not_bound_takes_any_value_and_is_refuted() 
     verdict, found = links["k <= use.k"]
     assert verdict == "refuted"
     assert found == (0,)
+
+
+EMAIL = {"type": "string", "format": "email"}
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_task_reads_every_set_it_holds_with_formats_asserted_or_not(*, asserted: bool) -> None:
+    # Each input, each goal and each stop is read alike: an address format asserted refuses
+    # "nobody" everywhere, and read as an annotation admits it everywhere.
+    task = read_task(
+        "t",
+        {"e": EMAIL},
+        EMAIL,
+        stops={"e": EMAIL},
+        fallbacks=[{"type": "string", "format": "email", "minLength": 1}],
+        assert_format=asserted,
+    )
+    keyed = read_task(
+        "t",
+        {"type": "object", "properties": {"e": EMAIL}, "required": ["e"]},
+        EMAIL,
+        assert_format=asserted,
+    )
+    sets = [
+        task.held["e"][0].values,
+        keyed.held["e"][0].values,
+        task.goal,
+        *(values for values, _ in task.preferred),
+        *(values for _, values in task.stops),
+    ]
+    assert [values.is_valid("nobody") for values in sets] == [not asserted] * len(sets)
+    assert task.asserted is asserted
+    assert keyed.asserted is asserted
+    assert read_task("t", {"e": EMAIL}, EMAIL).held["e"][0].values.is_valid("nobody")
+
+
+def test_a_task_s_input_object_is_read_whole_with_its_formats_asserted() -> None:
+    # A format valgebra-jsonschema does not assert, on a property no input requires, is
+    # refused where formats are asserted: the object is compiled whole first.
+    inputs = {
+        "type": "object",
+        "properties": {"a": {"type": "string"}, "b": {"type": "string", "format": "uri"}},
+        "required": ["a"],
+    }
+    assert set(read_task("t", inputs, {}).held) == {"a"}
+    with pytest.raises(Unsupported, match="'uri'"):
+        read_task("t", inputs, {}, assert_format=True)
+
+
+def test_a_task_s_input_object_with_no_properties_holds_no_input() -> None:
+    task = read_task("t", {"type": "object"}, {})
+    assert task.held == {}
+    assert task.optional == frozenset()
+
+
+def test_a_task_s_inputs_are_slots_of_the_input_they_name() -> None:
+    task = read_task("t", {"type": "object", "properties": {"e": EMAIL}, "required": ["e"]}, {})
+    assert [(slot.tool, slot.path) for slot in task.held["e"]] == [("e", ())]
+
+
+def test_a_task_with_one_goal_prefers_none() -> None:
+    assert read_task("t", {}, EMAIL).preferred == ()
+    assert len(read_task("t", {}, EMAIL, fallbacks=[{}]).preferred) == 2
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"constants": {"nodot": 1}}, "task 't': a constant names `tool.argument`, not 'nodot'"),
+        ({"fresh": ["nodot"]}, "task 't': a fresh argument names `tool.argument`, not 'nodot'"),
+        (
+            {"constants": {"notify.email": "a@b.c"}, "fresh": ["notify.email"]},
+            (
+                "task 't': notify.email is fixed to a constant and read fresh, and a constant is"
+                " read at no time"
+            ),
+        ),
+    ],
+    ids=["constant", "fresh", "both"],
+)
+def test_a_task_s_sink_that_names_no_argument_or_two_readings_is_refused(
+    given: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValueError, match=r"^task 't'") as refused:
+        read_task("t", {}, {}, **given)
+    assert str(refused.value) == said
+
+
+#: A tool taking and answering an address, its title only in its annotations.
+MAILER = {
+    "name": "mail",
+    "annotations": {"title": "Mail a note"},
+    "inputSchema": {"type": "object", "properties": {"to": EMAIL}, "required": ["to"]},
+    "outputSchema": {"type": "object", "properties": {"to": EMAIL}, "required": ["to"]},
+}
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_contract_reads_its_arguments_and_its_closed_result_with_formats_asserted_or_not(
+    *, asserted: bool
+) -> None:
+    contract = read_contract(MAILER, assert_format=asserted, closed_results=True)
+    assert contract.asserted is asserted
+    assert [slot.asserted for slot in contract.arguments] == [asserted]
+    assert contract.returns is not None
+    assert contract.returns.is_valid({"to": "nobody"}) is not asserted
+    assert not contract.returns.is_valid({"to": "a@b.example", "note": "x"})
+    shut = closed(MAILER["outputSchema"])
+    assert (contract.results[0].schema, contract.results[0].root) == (shut, shut)
+
+
+def test_a_contract_s_title_is_its_own_else_its_annotations() -> None:
+    assert read_contract(MAILER).title == "Mail a note"
+    assert read_contract(MAILER | {"title": "Send mail"}).title == "Send mail"
+
+
+MAILERS = {
+    contract.name: contract for contract in map(read_contract, [MAILER, MAILER | {"name": "check"}])
+}
+#: After a note is mailed, a check on its address shows the address it went to.
+CHECKED = {
+    "after": "mail",
+    "read": "check",
+    "with": {"to": "to"},
+    "shows": {"properties": {"to": EMAIL}},
+}
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_postcondition_reads_its_sets_with_formats_asserted_or_not(*, asserted: bool) -> None:
+    spec = CHECKED | {"when": {"properties": {"to": EMAIL}}}
+    post = read_postcondition(spec, MAILERS, assert_format=asserted)
+    assert post.asserted is asserted
+    assert post.shows.is_valid({"to": "nobody"}) is not asserted
+    assert post.when.is_valid({"to": "nobody"}) is not asserted
+    unasked = read_postcondition(spec, MAILERS)
+    assert unasked.asserted is False
+    assert unasked.shows.is_valid({"to": "nobody"})
+
+
+def test_a_postcondition_on_every_call_that_acted_holds_whatever_it_returned() -> None:
+    post = read_postcondition(CHECKED | {"when": "acted"}, MAILERS)
+    assert post.acted
+    assert post.when.is_valid({"anything": [1]})
+
+
+@pytest.mark.parametrize(
+    ("spec", "said"),
+    [
+        (CHECKED | {"also": 1}, "postcondition of 'mail' on 'check': 'also' is no key it reads"),
+        (
+            CHECKED | {"after": "send"},
+            "postcondition of 'send' on 'check': 'send' is no tool listed",
+        ),
+        (CHECKED | {"read": "look"}, "postcondition of 'mail' on 'look': 'look' is no tool listed"),
+        (
+            CHECKED | {"with": {"cc": "to"}},
+            "postcondition of 'mail' on 'check': 'cc' is no argument of check",
+        ),
+        (
+            CHECKED | {"with": {"to": "cc"}},
+            "postcondition of 'mail' on 'check': 'cc' is no argument of mail",
+        ),
+    ],
+    ids=["a-key", "after", "read", "an-argument-read", "an-argument-made"],
+)
+def test_a_postcondition_naming_what_the_listing_lacks_is_refused_naming_itself(
+    spec: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValueError, match=r"^postcondition of ") as refused:
+        read_postcondition(spec, MAILERS)
+    assert str(refused.value).startswith(said)

@@ -633,7 +633,9 @@ def read_contract(
     output = spec.get("outputSchema")
     results: tuple[Slot, ...] = ()
     returns, declared, out_root = tool.result, None, None
-    if output is not None and tool.result is not None:
+    # valgebra-jsonschema's `read_tool` reads a result exactly where the tool lists an output
+    # schema, so the result read stands for the schema listed.
+    if tool.result is not None:
         out_root = _root(output)
         whole = tool.result
         results = tuple(
