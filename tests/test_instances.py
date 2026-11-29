@@ -630,3 +630,71 @@ def test_a_walk_asks_whether_two_keys_hold_two_values_once_for_each_pair(
     verdicts = _verdicts(source)
     assert set(verdicts.values()) == {"undecided"}
     assert len(asked) == questions
+
+
+#: A grasp is late once a minute passed after a yes: a lapse, in a policy with no ``per``.
+SOON = read_policy(
+    {
+        "name": "a grasp soon after a yes",
+        "initial": "idle",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "idle", "tool": "confirm", "to": "waiting"},
+            {"from": "waiting", "after_s": 60, "to": "stale"},
+            {"from": "waiting", "tool": "grasp", "to": "done"},
+            {"from": "stale", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+#: A grasp follows a look that found `obj_1`: a guard on a result, in a policy with no ``per``.
+FOUND = read_policy(
+    {
+        "name": "a grasp after a find",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "start",
+                "tool": "look",
+                "result": {"properties": {"object_id": {"const": "obj_1"}}},
+                "to": "found",
+            },
+            {"from": "start", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "confirmed",
+    [
+        "c1 = confirm(object_id=first)\n",
+        "try:\n    c1 = confirm(object_id=first)\nexcept ToolError:\n    return first\n",
+    ],
+    ids=["a-call", "a-call-with-an-error-block"],
+)
+def test_a_lapse_beside_a_policy_with_per_may_come_due_before_each_call(confirmed: str) -> None:
+    source = f"{confirmed}c2 = grasp(object_id=first)\nreturn first\n"
+    checked = verify(read_program(source), TOOLS, TASK, policies=[ASKED, SOON])
+    (link,) = (
+        link
+        for link in checked.links
+        if link.claim == "policy a grasp soon after a yes holds" and not link.where
+    )
+    assert (link.verdict, link.assumed) == (
+        "proven",
+        ("the run reaches grasp within 60 s of entering waiting",),
+    )
+
+
+def test_a_guard_on_a_result_beside_a_policy_with_per_reads_each_case() -> None:
+    source = (
+        "c1 = look(object_id=first)\nc2 = confirm(object_id=first)\n"
+        "c3 = grasp(object_id=first)\nreturn first\n"
+    )
+    checked = verify(read_program(source), {**TOOLS, "look": LOOK}, TASK, policies=[ASKED, FOUND])
+    claim = "policy a grasp after a find holds"
+    assert {link.where: link.verdict for link in checked.links if link.claim == claim} == {
+        "case:c1:0": "proven",
+        "case:c1:1": "refuted",
+    }
