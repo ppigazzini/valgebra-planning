@@ -1221,6 +1221,134 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
     assert json.loads(capsys.readouterr().out)[0]["strong"] is True
 
 
+BOOKINGS = str(Path(__file__).parent.parent / "examples" / "bookings")
+#: The link a booking's planned program rests on its library's postcondition for.
+MADE_AGAIN = {
+    "where": "error:book.else",
+    "claim": "book is made again where find_booking shows it did not act",
+    "verdict": "proven",
+    "counterexample": [],
+    "assumed": [
+        "the postcondition of book on find_booking",
+        "find_booking reads an effect of book at once",
+    ],
+}
+
+
+def test_plan_and_critique_hold_a_task_to_its_library_s_postconditions_and_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A booking may fail: the program reads whether it acted, and books again where it did
+    # not, as the library's postcondition on `book` shows.
+    assert main(["plan", BOOKINGS, "--json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert [(link["claim"], link["where"]) for link in row["links"]] == [
+        ("parcel_id <= book.parcel_id", ""),
+        ("parcel_id <= find_booking.parcel_id", "error:book"),
+        ("find_booking may be retried", "error:book"),
+        ("return c1.label_id <= goal", "error:book.then"),
+        ("book is made again where find_booking shows it did not act", "error:book.else"),
+        ("parcel_id <= book.parcel_id", "error:book.else"),
+        ("return c2.label_id <= goal", "error:book.else"),
+        ("return c1.label_id <= goal", ""),
+    ]
+    assert MADE_AGAIN in row["links"]
+    program = tmp_path / "program.py"
+    program.write_text(row["program"], encoding="utf-8")
+    argv = ["critique", BOOKINGS, "--task", row["task"], str(program), "--json"]
+    assert main(argv) == 1
+    assert MADE_AGAIN in json.loads(capsys.readouterr().out)["links"]
+
+
+FLOWED = (
+    "flow notices go to verified addresses: c1.parcel.contact from find_parcel reaches notify.email"
+)
+
+
+def test_plan_proves_a_flow_rule_where_its_source_s_value_is_endorsed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _library(tmp_path)
+    flows = json.loads((Path(library) / "flows.json").read_text(encoding="utf-8"))
+    flows["flows"][0]["endorsed"] = {"type": "string", "pattern": "@"}
+    (Path(library) / "flows.json").write_text(json.dumps(flows), encoding="utf-8")
+    task = "notify a parcel's contact, verified addresses only"
+    assert main(["plan", library, "--task", task, "--json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert [(link["claim"], link["verdict"]) for link in row["links"]] == [
+        ("tracking <= find_parcel.tracking", "proven"),
+        (FLOWED, "proven"),
+        ("c1.parcel.contact <= notify.email", "proven"),
+        ("return c2.notice_id <= goal", "proven"),
+    ]
+
+
+def test_a_plan_s_errors_retry_and_block_each_call(capsys: pytest.CaptureFixture[str]) -> None:
+    task = "settle a parcel, tools may fail"
+    assert main(["plan", PARCELS, "--task", task, "--json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["program"].startswith("c1 = retry(find_parcel(tracking=tracking))\n")
+    assert "        except ToolError:\n            stop(c1.parcel.parcel_id)\n" in row["program"]
+
+
+#: A postcondition of the parcels: a notice sent, the address it went to reads verified.
+NOTIFIED = {
+    "after": "notify",
+    "read": "verify_contact",
+    "with": {"email": "email"},
+    "shows": {"required": ["email"]},
+}
+
+
+def test_a_run_over_a_live_server_is_held_to_its_library_s_rules_and_readings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The run's own outcome reads none of these where nothing breaks them, so each is read
+    # where the command hands it on: to the server's listing, to the run, and to its blame.
+    library = _library(tmp_path, assertFormat=True, postconditions=[NOTIFIED])
+    listed, ran, blamed = [], [], []
+    reading, running, blaming = servers.read_server, servers.run_on_server, cli.blame
+
+    async def read(client: Client, **named: Any) -> Any:
+        listed.append(named)
+        return await reading(client, **named)
+
+    async def run(*given: Any, **named: Any) -> Any:
+        ran.append(named)
+        return await running(*given, **named)
+
+    def blame(result: Any, contracts: Any, *, proven: bool) -> str | None:
+        blamed.append((sorted(contracts), proven))
+        return blaming(result, contracts, proven=proven)
+
+    monkeypatch.setattr(servers, "read_server", read)
+    monkeypatch.setattr(servers, "run_on_server", run)
+    monkeypatch.setattr(cli, "blame", blame)
+    inputs = ["--inputs", '{"tracking": "AB123456789IT"}', "--server", SERVER]
+    for task in (
+        "settle a parcel, freight approved first",
+        "notify a parcel's contact, verified addresses only",
+    ):
+        assert main(["run", library, "--task", task, *inputs]) == 0
+    assert main(["plan", library, "--task", "settle a parcel", "--server", SERVER]) == 0
+    capsys.readouterr()
+    assert listed == [{"assert_format": True, "closed_results": False}] * 3
+    tools = sorted(read_library(Path(library)).tools)
+    assert blamed == [(tools, True), (tools, True)]
+    rules = [
+        (
+            [p.name for p in named["policies"]],
+            [f.name for f in named["flows"]],
+            [(p.after, p.read) for p in named["postconditions"]],
+        )
+        for named in ran
+    ]
+    assert rules == [
+        (["freight approved first"], [], [("notify", "verify_contact")]),
+        ([], ["notices go to verified addresses"], [("notify", "verify_contact")]),
+    ]
+
+
 def test_run_refuses_an_unknown_task_and_a_library_it_cannot_read_and_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
