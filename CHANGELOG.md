@@ -6,6 +6,23 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-11-29
+
+A release of the stubs a model reads, retries that end at a refusal, ties named where no set picks a
+return, a search and a verifier that ask valgebra each question once, and the fixes the mutation
+sweep's tests found, tested on valgebra 0.0.37 and valgebra-jsonschema 0.0.11. A stub opens with its
+tool's title and description and says whether a retry may call it; a draw is kept by the path its
+stream took, so no read draws a long string again; `refusal_texts` ends a retry at a refusal;
+`verify(..., ties=True)` names each return another held value ties; and `contracts.failed` yields
+each failure of a value outside a set. `run` names a library's refusal and exits 2, a task naming
+`reads` is read, and a task lacking its name or its inputs is refused naming the key. Counted by
+tools/perf.py against 0.0.11, over repeated calls, sixty programs with mistakes take 0.36 of the
+instructions, a plan under a policy with `per` 0.61, and the parcels and bookings plans 0.78 to
+0.86; a stub reads 4% more for the description and annotations it now writes, and a critique 1% more
+for the step each remedy names, while every other case reads within the spread of two environments
+of 0.0.11. The floor of valgebra-jsonschema is 0.0.10, which reads a subschema under the base it
+sits under, the release's one security entry.
+
 ### Changed
 
 - A stub's docstring opens with its tool's title and description, as the server lists them, and
@@ -1599,7 +1616,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.11...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...HEAD
+[0.0.12]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.8...v0.0.9
