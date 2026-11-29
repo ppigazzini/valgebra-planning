@@ -431,3 +431,77 @@ def test_two_sides_that_told_the_same_keys_apart_tell_none_apart_again(
     monkeypatch.setattr(instances, "resolved", counted)
     assert instances.joined(one, other, never) == expected
     assert resolved == []
+
+
+def _two_values(_: object, __: object) -> bool:
+    return True
+
+
+def _keyed(base: str, held: dict[str, str], called: Iterable[str] = ()) -> Instances:
+    """Return instances whose base is ``base`` and whose key ``k`` holds the state ``held[k]``."""
+    return Instances(
+        frozenset({base}),
+        frozenset((frozenset({key}), frozenset({state})) for key, state in held.items()),
+        frozenset(held),
+        frozenset(called),
+    )
+
+
+def test_a_path_holding_no_instance_of_a_policy_joins_as_the_other() -> None:
+    ones = _keyed("a", {"k": "x"}, called=["k"])
+    assert instances.joined(None, ones, _two_values) == ones
+    assert instances.joined(ones, None, _two_values) == ones
+    assert instances.joined(None, None, _two_values) is None
+
+
+def test_each_side_tells_apart_the_keys_only_the_other_told_apart() -> None:
+    # `k` is told apart on one side alone and `j` on the other: each side's new key holds a
+    # value no call there carried, whose instance is at the side's base. A key a call carried is
+    # carried on the joined paths only where both carried it.
+    one = _keyed("a", {"i": "x", "k": "v"}, called=["i"])
+    other = _keyed("b", {"i": "z", "j": "y"}, called=["i", "j"])
+    expected = Instances(
+        frozenset({"a", "b"}),
+        frozenset(
+            {
+                (frozenset({"i"}), frozenset({"x", "z"})),
+                (frozenset({"j"}), frozenset({"a", "y"})),
+                (frozenset({"k"}), frozenset({"b", "v"})),
+            }
+        ),
+        frozenset({"i", "j", "k"}),
+        frozenset({"i"}),
+    )
+    assert instances.joined(one, other, _two_values) == expected
+    assert instances.joined(other, one, _two_values) == expected
+
+
+def test_a_side_past_six_keys_joins_the_other_as_one_set_of_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A side past the bound holds its instances as one set of states: the join holds every state
+    # either side holds, and tells none of the other side's keys apart.
+    weak = Instances(frozenset({"a"}), weak=True)
+    keyed = _keyed("b", {"k": "x"}, called=["k"])
+    resolved: list[object] = []
+    resolve = instances.resolved
+
+    def counted(ones: Instances, key: object, apart: Any) -> Instances:
+        resolved.append(key)
+        return resolve(ones, key, apart)
+
+    monkeypatch.setattr(instances, "resolved", counted)
+    expected = Instances(frozenset({"a", "b", "x"}), weak=True)
+    assert instances.joined(weak, keyed, _two_values) == expected
+    assert instances.joined(keyed, weak, _two_values) == expected
+    assert resolved == []
+
+
+def test_two_sides_whose_keys_pass_six_together_join_as_one_set_of_states() -> None:
+    # Four keys on one side and three on the other are seven once each side tells the other's
+    # apart: both sides pass the bound, and the join holds every state either side holds.
+    one = _keyed("a", dict.fromkeys(("k1", "k2", "k3", "k4"), "x"))
+    other = _keyed("b", dict.fromkeys(("k5", "k6", "k7"), "y"))
+    expected = Instances(frozenset({"a", "b", "x", "y"}), weak=True)
+    assert instances.joined(one, other, _two_values) == expected
+    assert instances.joined(other, one, _two_values) == expected
