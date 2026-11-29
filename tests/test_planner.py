@@ -1142,6 +1142,198 @@ def test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal() -> N
     )
 
 
+SPOKEN = read_task("say", {"text": {"type": "string"}}, {"const": "spoken"})
+#: An escalation of a status that may be spoken is refused.
+ESCALATES_INTERRUPTED = read_policy(
+    {
+        "name": "only an interrupted say escalates",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "start",
+                "tool": "escalate",
+                "arguments": {"properties": {"status": {"const": "spoken"}}},
+                "to": "violated",
+            }
+        ],
+    }
+)
+
+
+def test_the_side_of_a_field_test_outside_the_goal_takes_a_program_reaching_it() -> None:
+    # The status may be spoken until it is tested, so only the side of the test outside the
+    # goal escalates: the test and the call there take three steps past the say.
+    tools = {
+        "say": _closed("say", {"text": {"type": "string"}}, {"status": SAYING}),
+        "escalate": _closed("escalate", {"status": SAYING}, {"status": {"const": "spoken"}}),
+    }
+    short = plan(tools, SPOKEN, depth=2, policies=[ESCALATES_INTERRUPTED])
+    assert short.program is not None
+    assert not short.strong
+    assert render(short.program) == (
+        "c1 = say(text=text)\n"
+        "if c1.status in ('spoken',):\n"
+        "    return c1.status\n"
+        "else:\n"
+        "    stop(c1.status)"
+    )
+    found = plan(tools, SPOKEN, depth=3, policies=[ESCALATES_INTERRUPTED])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = say(text=text)\n"
+        "if c1.status in ('spoken',):\n"
+        "    return c1.status\n"
+        "else:\n"
+        "    c2 = escalate(status=c1.status)\n"
+        "    return c2.status"
+    )
+    checked = verify(found.program, tools, SPOKEN, policies=[ESCALATES_INTERRUPTED])
+    assert all(link.verdict == "proven" for link in checked.links)
+
+
+#: A say holds an obligation open until a confirm answers it.
+SAY_CONFIRMED = read_policy(
+    {
+        "name": "a say is confirmed",
+        "initial": "start",
+        "bad": ["violated"],
+        "pending": ["unconfirmed"],
+        "transitions": [
+            {"from": "start", "tool": "say", "to": "unconfirmed"},
+            {"from": "unconfirmed", "tool": "confirm", "to": "start"},
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("depth", "program"),
+    [
+        (
+            3,
+            (
+                "c1 = say(text=text)\n"
+                "c2 = confirm(status=c1.status)\n"
+                "if c2.status in ('spoken',):\n"
+                "    return c2.status\n"
+                "else:\n"
+                "    stop(c2.status)"
+            ),
+        ),
+        (
+            4,
+            (
+                "c1 = say(text=text)\n"
+                "if c1.status in ('spoken',):\n"
+                "    c2 = confirm(status=c1.status)\n"
+                "    return c1.status\n"
+                "else:\n"
+                "    c2 = confirm(status=c1.status)\n"
+                "    if c2.status in ('spoken',):\n"
+                "        return c2.status\n"
+                "    else:\n"
+                "        stop(c2.status)"
+            ),
+        ),
+    ],
+    ids=["three", "four"],
+)
+def test_a_side_of_a_field_test_holding_an_obligation_open_calls_on_before_it_stops(
+    depth: int, program: str
+) -> None:
+    # Each side of a test of the say's status holds the say unconfirmed, so neither stops there:
+    # the side outside the goal confirms and tests again, four steps, and within three the
+    # status is tested only once confirmed.
+    tools = {
+        "say": _closed("say", {"text": {"type": "string"}}, {"status": SAYING}),
+        "confirm": _closed("confirm", {"status": SAYING}, {"status": SAYING}),
+    }
+    found = plan(tools, SPOKEN, depth=depth, policies=[SAY_CONFIRMED])
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == program
+    checked = verify(found.program, tools, SPOKEN, policies=[SAY_CONFIRMED])
+    assert all(link.verdict == "proven" for link in checked.links)
+
+
+TEXT = {"type": "string", "pattern": "^txt_"}
+SIGNER = {"type": "string", "pattern": "^nm_"}
+
+
+def test_each_listed_field_of_a_result_is_tried_until_one_tests_into_the_goal() -> None:
+    # The fields are read in their names' order: `code` meets no argument and no goal, so no
+    # cell holds it; `echo`'s side inside the goal takes a guarded sign, past the bound left;
+    # `pitch` lists no member of the goal; `status` is tested, and its side inside the goal
+    # signs it, the call reading the signer the task requires read.
+    tools = {
+        "say": _closed(
+            "say",
+            {"text": TEXT},
+            {
+                "code": {"enum": [1, 2]},
+                "echo": {"enum": ["heard", "lost"]},
+                "pitch": {"enum": ["txt_loud", "txt_soft"]},
+                "status": SAYING,
+            },
+        ),
+        "sign": _closed(
+            "sign", {"name": SIGNER, "status": {"const": "spoken"}}, {"status": {"const": "spoken"}}
+        ),
+    }
+    task = read_task(
+        "say", {"text": TEXT, "name": SIGNER}, {"enum": ["spoken", "heard"]}, reads=["text", "name"]
+    )
+    assert plan(tools, task, depth=2).program is None
+    found = plan(tools, task, depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = say(text=text)\n"
+        "if c1.status in ('spoken',):\n"
+        "    c2 = sign(name=name, status=c1.status)\n"
+        "    return c2.status\n"
+        "else:\n"
+        "    stop(c1.status)"
+    )
+    assert [(gap.where, gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("else", "c1.status", ("interrupted",))
+    ]
+    # Within four, `echo`'s side inside the goal is reached, weakly: the sign there is guarded,
+    # and the guard's other side stops.
+    deeper = plan(tools, task, depth=4)
+    assert deeper.program is not None
+    assert render(deeper.program) == (
+        "c1 = say(text=text)\n"
+        "if c1.echo in ('heard',):\n"
+        "    if c1.status in sign.status:\n"
+        "        c2 = sign(name=name, status=c1.status)\n"
+        "        return c2.status\n"
+        "    else:\n"
+        "        stop(c1.status)\n"
+        "else:\n"
+        "    stop(c1.echo)"
+    )
+    assert all(link.verdict == "proven" for link in verify(deeper.program, tools, task).links)
+
+
+def test_a_listed_field_lying_in_the_goal_is_returned_with_no_test() -> None:
+    tools = {
+        "prepare": _closed("prepare", {"text": TEXT}, {"ok": {"enum": ["yes", "no"]}}),
+        "say": _closed("say", {"ok": {"const": "yes"}}, {"status": {"enum": ["spoken"]}}),
+    }
+    found = plan(tools, read_task("say", {"text": TEXT}, {"const": "spoken"}), depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = prepare(text=text)\n"
+        "if c1.ok in say.ok:\n"
+        "    c2 = say(ok=c1.ok)\n"
+        "    return c2.status\n"
+        "else:\n"
+        "    stop(c1.ok)"
+    )
+
+
 SEARCH = read_contract(
     {
         "name": "search_actions",
