@@ -17,17 +17,19 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 
-from valgebra_planning import proxy
-from valgebra_planning.cli import _address, _verifier, main
+from valgebra_planning import cli, proxy, servers
+from valgebra_planning.cli import _address, _text, _verifier, main
 from valgebra_planning.library import (
     after_violation,
     error_texts,
     forwards_elicitation,
     non_text_blocks,
     preempts,
+    read_library,
     refusal_texts,
 )
 from valgebra_planning.servers import connect
+from valgebra_planning.vacuity import Finding
 
 PARCELS = str(Path(__file__).parent.parent / "examples" / "parcels")
 NAIVE = """\
@@ -417,7 +419,10 @@ def test_the_proxy_serves_http_to_authenticated_clients_alone(
     with pytest.raises(SystemExit) as stopped:
         main(["proxy", "--server", "unused", *argv])
     assert stopped.value.code == 2
-    assert "--http serves authenticated clients alone" in capsys.readouterr().err
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "valgebra-planning proxy: error: --http serves authenticated clients alone, and takes"
+        " --resource, --issuer and --verifier, which, with --scope and --origin, serve --http alone"
+    )
 
 
 def test_an_address_and_a_verifier_are_read_as_named() -> None:
@@ -760,3 +765,457 @@ def test_the_proxy_serves_over_http_a_front_held_to_its_library_s_rules_as_named
     assert held["approved"].is_error
     assert not held["found"].is_error
     assert "enum" in held["listed"]["open_claim"].input_schema["properties"]["state"]
+
+
+#: What each command's help names, as `--help` prints it, its spaces folded: the prog, the
+#: commands and their summaries, and each option with its metavar and its help.
+HELP: dict[tuple[str, ...], list[str]] = {
+    (): [
+        "usage: valgebra-planning [-h] {plan,critique,run,check,privileges,stubs,proxy} ...",
+        "The command line: plan a library's tasks, or critique a program written for one.",
+        "plan plan and verify a library's tasks",
+        "critique verify a program written for one task",
+        "run plan a task and run it against a live server",
+        "check find specifications that hold vacuously",
+        "privileges compare two Progent privilege policies",
+        "stubs print typed Python stubs of a library's tools",
+        "proxy serve an MCP proxy holding calls to the rules",
+    ],
+    ("plan",): [
+        "usage: valgebra-planning plan [-h] [--task TASK] [--json] [--server SERVER]",
+        "--task TASK a task by name; repeatable",
+        "--server SERVER a URL or a command",
+        "--depth DEPTH calls and tests a path may take; the task's, else 6",
+    ],
+    ("critique",): [
+        "usage: valgebra-planning critique [-h] --task TASK [--json] [--server SERVER]"
+    ],
+    ("run",): [
+        "usage: valgebra-planning run [-h] --task TASK --inputs INPUTS [--json] --server SERVER",
+        "--inputs INPUTS a JSON object",
+        "--server SERVER a URL or a command",
+        "--depth DEPTH calls and tests a path may take; the task's, else 6",
+        "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+    ],
+    ("check",): ["--server SERVER a URL or a command"],
+    ("stubs",): ["--server SERVER a URL or a command"],
+    ("proxy",): [
+        "--library LIBRARY a library whose policies and flows hold",
+        "--spell-out list each const and pattern spelled out for a model, where proven equal",
+        "--http HOST:PORT serve Streamable HTTP, every client authenticated",
+        "--resource RESOURCE the proxy's URL, the audience of its tokens",
+        "--issuer ISSUER the URL of the authorization server issuing them",
+        "--verifier MODULE:NAME the token verifier, found from this directory",
+        "--scope SCOPE a scope every token holds; repeatable",
+        "--origin ORIGIN an Origin a client may send; repeatable",
+        "--server SERVER a URL or a command",
+        "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+    ],
+}
+
+
+@pytest.mark.parametrize("command", list(HELP), ids=lambda c: " ".join(c) or "top")
+def test_the_help_names_each_command_and_what_each_option_takes(
+    command: tuple[str, ...], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Wide and plain, so a line is read whole and no interpreter colors it.
+    monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+    with pytest.raises(SystemExit) as stopped:
+        main([*command, "--help"])
+    assert stopped.value.code == 0
+    printed = " ".join(capsys.readouterr().out.split())
+    assert [line for line in HELP[command] if line not in printed] == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        ([], "valgebra-planning: error: the following arguments are required: command"),
+        (
+            ["critique", PARCELS, "program.py"],
+            "valgebra-planning critique: error: the following arguments are required: --task",
+        ),
+        (
+            ["run", PARCELS, "--server", "unused"],
+            "valgebra-planning run: error: the following arguments are required: --task, --inputs",
+        ),
+        (
+            ["run", PARCELS, "--task", "t", "--inputs", "{}"],
+            "valgebra-planning run: error: the following arguments are required: --server",
+        ),
+        (
+            ["proxy"],
+            "valgebra-planning proxy: error: the following arguments are required: --server",
+        ),
+    ],
+    ids=["no-command", "critique-task", "run-task-inputs", "run-server", "proxy-server"],
+)
+def test_a_command_lacking_an_argument_it_requires_exits_2_naming_it(
+    argv: list[str], said: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(argv)
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.splitlines()[-1] == said
+
+
+def test_a_row_s_text_names_each_link_not_proven_each_gap_and_each_assumption() -> None:
+    # The row is given whole, so every line `_text` writes is read at once beside the others,
+    # which no one library's plan holds together.
+    row = {
+        "task": "t",
+        "program": "return x",
+        "strong": False,
+        "links": [
+            {"where": "", "claim": "a <= b", "verdict": "proven"},
+            {"where": "then", "claim": "c <= d", "verdict": "undecided"},
+            {"where": "", "claim": "e <= f", "verdict": "refuted"},
+        ],
+        "uncovered": [
+            {"where": "", "ref": "c1.state", "examples": ["lost"], "lacks": None},
+            {"where": "else", "ref": "c1", "examples": [{}], "lacks": "state"},
+        ],
+        "assumed": ["x -> f.x"],
+        "timing": ["the run reaches f within 6 s of entering s"],
+        "ties": [{"where": "", "returned": "c1.a", "others": ["c1.b", "c1.c"]}],
+    }
+    assert _text(row).splitlines() == [
+        "## t",
+        "",
+        "return x",
+        "",
+        "weak; 1 of 3 links proven",
+        "undecided: c <= d (at then)",
+        "refuted: e <= f",
+        "uncovered at top: c1.state, ['lost']",
+        "uncovered at else: c1 lacking 'state', [{}]",
+        "assumed from the observed calls: x -> f.x",
+        "assumed of the run's timing: the run reaches f within 6 s of entering s",
+        "tied at top: return c1.a, and c1.b, c1.c lie in the goal too",
+    ]
+
+
+def test_plan_prints_indented_json_and_each_task_s_text_a_blank_line_apart(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    both = ["--task", "return a parcel", "--task", "customs for a parcel"]
+    assert main(["plan", PARCELS, *both, "--json"]) == 0
+    out = capsys.readouterr().out
+    assert out == json.dumps(json.loads(out), indent=2) + "\n"
+    texts = []
+    for name in ("return a parcel", "customs for a parcel"):
+        assert main(["plan", PARCELS, "--task", name]) == 0
+        texts.append(capsys.readouterr().out)
+    assert main(["plan", PARCELS, *both]) == 0
+    assert capsys.readouterr().out == "\n".join(texts)
+    assert "uncovered at else: c1.parcel.state, ['in_transit', 'lost', 'returned']" in texts[0]
+
+
+def _ordered(tmp_path: Path) -> str:
+    """Return the parcels with a task preferring a label, and a lapse out of an approval."""
+    library = _library(tmp_path)
+    tasks = json.loads((Path(library) / "tasks.json").read_text(encoding="utf-8"))
+    settle = next(task for task in tasks["tasks"] if task["name"] == "settle a parcel")
+    label, *rest = settle["goal"]["anyOf"]
+    first = {"name": "a label first", "inputs": settle["inputs"], "goals": [label, {"anyOf": rest}]}
+    tasks["tasks"].append(first)
+    (Path(library) / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+    policies = json.loads((Path(library) / "policies.json").read_text(encoding="utf-8"))
+    lapse = {"from": "approved", "after_s": 600, "to": "start"}
+    policies["policies"][0]["transitions"].append(lapse)
+    (Path(library) / "policies.json").write_text(json.dumps(policies), encoding="utf-8")
+    return library
+
+
+def test_a_plan_s_row_holds_what_its_program_rests_on_and_no_key_it_lacks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _ordered(tmp_path)
+    assert main(["plan", library, "--json"]) == 0
+    rows = {row["task"]: row for row in json.loads(capsys.readouterr().out)}
+    plain = {"task", "program", "strong", "proven", "links", "uncovered", "assumed"}
+    assert set(rows["return a parcel"]) == plain
+    assert rows["return a parcel"]["uncovered"] == [
+        {
+            "where": "else",
+            "ref": "c1.parcel.state",
+            "examples": ["in_transit", "lost", "returned"],
+            "lacks": None,
+        }
+    ]
+    assert set(rows["a label first"]) == plain | {"preferred"}
+    assert rows["a label first"]["preferred"] == ["then.then", "then.else"]
+    timed = "the run reaches book_freight_return within 600 s of entering approved"
+    approved = rows["settle a parcel, freight approved first"]
+    assert set(approved) == plain | {"timing"}
+    assert approved["timing"] == [timed]
+    assert "policy freight approved first holds" in {link["claim"] for link in approved["links"]}
+    mined = rows["notify a parcel's contact, types mined from observed calls"]
+    assert mined["assumed"] == [
+        "tracking -> find_parcel.tracking, resting on no observation",
+        "c1.parcel.contact -> verify_contact.email",
+        "c2.email -> notify.email",
+    ]
+    assert main(["plan", library, "--task", "settle a parcel, freight approved first"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == f"assumed of the run's timing: {timed}"
+
+
+def test_a_row_with_no_program_holds_why_and_the_paths_the_bound_cut(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["plan", PARCELS, "--task", "settle a parcel", "--depth", "1", "--json"]) == 1
+    [row] = json.loads(capsys.readouterr().out)
+    assert set(row) == {"task", "program", "reason", "cut"}
+    assert row["reason"].startswith("no program within the bound of 1 calls and tests, which cut")
+    assert row["cut"] > 0
+
+
+def test_check_prints_each_finding_marking_an_undecided_one_and_exits_on_a_vacuity(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The findings are given, so each certainty of each kind is printed beside the others.
+    vacuous = [
+        Finding("task a", "no value meets the goal", "proven"),
+        Finding("task b", "x", "undecided"),
+    ]
+    wide = [
+        Finding("tool c", "c.n has no upper bound", "proven"),
+        Finding("tool d", "y", "undecided"),
+    ]
+    monkeypatch.setattr(cli, "vacuities", lambda _: vacuous)
+    monkeypatch.setattr(cli, "findings", lambda _: wide)
+    assert main(["check", PARCELS]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "task a: no value meets the goal",
+        "task b: x (undecided)",
+        "note: tool c: c.n has no upper bound",
+        "note: tool d: y (undecided)",
+    ]
+    assert main(["check", PARCELS, "--json"]) == 1
+    rows = [
+        {"where": "task a", "finding": "no value meets the goal", "certainty": "proven"},
+        {"where": "task b", "finding": "x", "certainty": "undecided"},
+        {"where": "tool c", "finding": "c.n has no upper bound", "certainty": "proven"},
+        {"where": "tool d", "finding": "y", "certainty": "undecided"},
+    ]
+    kinds = ["vacuous", "vacuous", "wide", "wide"]
+    expected = [row | {"kind": kind} for row, kind in zip(rows, kinds, strict=True)]
+    assert capsys.readouterr().out == json.dumps(expected, indent=2) + "\n"
+
+
+def test_critique_prints_its_count_and_each_link_whole_as_indented_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    naive = tmp_path / "naive.py"
+    naive.write_text(NAIVE, encoding="utf-8")
+    assert main(["critique", PARCELS, "--task", "return a parcel", str(naive)]) == 1
+    assert capsys.readouterr().out.splitlines()[0] == "return a parcel: 3 of 5 links proven"
+    assert main(["critique", PARCELS, "--task", "return a parcel", str(naive), "--json"]) == 1
+    out = capsys.readouterr().out
+    assert out == json.dumps(json.loads(out), indent=2) + "\n"
+    links = json.loads(out)["links"]
+    assert {key for link in links for key in link} == {
+        "where",
+        "claim",
+        "verdict",
+        "counterexample",
+        "assumed",
+    }
+    assert links[2] == {
+        "where": "",
+        "claim": "c1.parcel.state <= book_return.state",
+        "verdict": "refuted",
+        "counterexample": ["returned"],
+        "assumed": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("planned", "ruled"),
+    [
+        ("settle a parcel", "settle a parcel, freight approved first"),
+        ("notify a parcel's contact", "notify a parcel's contact, verified addresses only"),
+        ("settle a parcel", "settle a parcel, tools may fail"),
+    ],
+    ids=["policies", "flows", "errors"],
+)
+def test_critique_holds_a_program_to_its_task_s_rules(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], planned: str, ruled: str
+) -> None:
+    assert main(["plan", PARCELS, "--task", planned, "--json"]) == 0
+    program = tmp_path / "program.py"
+    program.write_text(json.loads(capsys.readouterr().out)[0]["program"], encoding="utf-8")
+    assert main(["critique", PARCELS, "--task", planned, str(program)]) == 0
+    assert main(["critique", PARCELS, "--task", ruled, str(program)]) == 1
+
+
+def test_critique_notes_a_binding_crossing_two_types_the_observed_calls_show(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["plan", PARCELS, "--task", "notify a parcel's contact", "--json"]) == 0
+    program = tmp_path / "program.py"
+    program.write_text(json.loads(capsys.readouterr().out)[0]["program"], encoding="utf-8")
+    mined = "notify a parcel's contact, types mined from observed calls"
+    assert main(["critique", PARCELS, "--task", mined, str(program)]) == 0
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "assumed: the observed calls show c1.parcel.contact and notify.email as two types"
+    ]
+
+
+def test_privileges_prints_a_line_for_each_tool_and_indented_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    send, read = [[1, 0, {"to": {"const": "ann"}}, 0]], [[1, 0, {}, 0]]
+    old.write_text(json.dumps({"send": send, "read": read}), encoding="utf-8")
+    narrowed = [[1, 0, {"id": {"const": "x"}}, 0]]
+    new.write_text(json.dumps({"send": read, "read": narrowed}), encoding="utf-8")
+    assert main(["privileges", str(old), str(new)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "read: narrowing",
+        'send: expansion, allowing {"to": null}',
+    ]
+    assert main(["privileges", str(old), str(new), "--json"]) == 1
+    out = capsys.readouterr().out
+    assert out == json.dumps(json.loads(out), indent=2) + "\n"
+
+
+def test_an_address_and_a_verifier_missing_a_part_are_refused() -> None:
+    for given in (":8000", "localhost:", "localhost:http"):
+        with pytest.raises(ValueError, match="names `HOST:PORT`"):
+            _address(given)
+    for named in (":VERIFIER", "tokens:"):
+        with pytest.raises(ValueError, match="names `module:name`"):
+            _verifier(named)
+    # The module is named up to the first colon, and the rest is one dotted attribute path.
+    with pytest.raises(AttributeError, match="'loads:x'"):
+        _verifier("json:loads:x")
+    with pytest.raises(TypeError, match=r"json:decoder\.JSONDecoder has no `verify_token`"):
+        _verifier("json:decoder.JSONDecoder")
+
+
+def _every_rule(tmp_path: Path) -> str:
+    """Return the parcels whose listing sets every key a proxy reads from a library."""
+    return _library(
+        tmp_path,
+        assertFormat=True,
+        closedResults=True,
+        afterViolation=["find_parcel"],
+        preempts=["close_case"],
+        nonTextBlocks={"redirect": ["image"]},
+        errorTexts={"find_parcel": {"pattern": "^no parcel "}},
+        forwardsElicitation=["open_claim"],
+    )
+
+
+def test_the_proxy_takes_every_rule_and_reading_its_library_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: dict[str, Any] = {}
+
+    async def serving(upstream: Client, **rules: Any) -> None:
+        held.update(rules, timeout=upstream.read_timeout_seconds)
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    library = _every_rule(tmp_path)
+    assert main(["proxy", "--server", SERVER, "--library", library]) == 0
+    read = read_library(Path(library))
+    assert [p.name for p in held.pop("policies")] == [p.name for p in read.policies.values()]
+    assert [f.name for f in held.pop("flows")] == [f.name for f in read.flows.values()]
+    assert held == {
+        "timeout": None,
+        "spell_out": False,
+        "assert_format": True,
+        "closed_results": True,
+        "after_violation": {"find_parcel"},
+        "preempts": {"close_case"},
+        "non_text_blocks": {"redirect": {"image"}},
+        "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
+        "forwards_elicitation": {"open_claim"},
+    }
+
+
+def test_the_proxy_without_a_library_holds_no_rule_and_reads_each_tool_as_published(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held: dict[str, Any] = {}
+
+    async def serving(upstream: Client, **rules: Any) -> None:
+        held.update(rules, **await _called(await proxy.read_proxy(upstream, **rules)))
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    assert main(["proxy", "--server", SERVER]) == 0
+    assert {key: held[key] for key in held if key not in ("listed", "approved", "found")} == {
+        "spell_out": False
+    }
+    assert not held["approved"].is_error
+    assert not held["found"].is_error
+
+
+def test_the_proxy_over_http_takes_its_library_s_rules_and_no_scope_or_origin_unnamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: dict[str, Any] = {}
+
+    async def reading(upstream: Client, **rules: Any) -> str:
+        held.update(rules, timeout=upstream.read_timeout_seconds)
+        return "front"
+
+    async def serving(front: str, **named: Any) -> None:
+        held["served"] = {"front": front, **named}
+
+    monkeypatch.setattr(proxy, "read_proxy", reading)
+    monkeypatch.setattr(proxy, "serve_http", serving)
+    monkeypatch.chdir(Path(__file__).parent)
+    argv = ["proxy", "--server", SERVER, "--library", _every_rule(tmp_path)]
+    argv += ["--http", "127.0.0.1:8123", "--resource", "http://127.0.0.1:8123/mcp"]
+    argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER", "--timeout", "15"]
+    assert main(argv) == 0
+    assert held.pop("timeout") == 15
+    assert held["served"] == {
+        "front": "front",
+        "host": "127.0.0.1",
+        "port": 8123,
+        "resource": "http://127.0.0.1:8123/mcp",
+        "issuer": "https://auth.example",
+        "verifier": sys.modules["tokens"].VERIFIER,
+        "scopes": [],
+        "origins": [],
+    }
+    assert {key: held[key] for key in ("assert_format", "closed_results", "spell_out")} == {
+        "assert_format": True,
+        "closed_results": True,
+        "spell_out": False,
+    }
+    assert held["after_violation"] == {"find_parcel"}
+
+
+def test_run_prints_one_indented_json_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _library(tmp_path, errorTexts={"find_parcel": {"pattern": "^no parcel "}})
+    assert main(["run", library, *RETURN, "--server", LOST, "--json"]) == 1
+    out = capsys.readouterr().out
+    assert out == json.dumps(json.loads(out), indent=2) + "\n"
+
+
+def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The library lists no tool, so only the live server's listing plans a program.
+    library = _library(tmp_path, tools=[])
+    waited: list[float | None] = []
+    ran = servers.run_on_server
+
+    async def running(*args: Any, **named: Any) -> Any:
+        waited.append(args[4].read_timeout_seconds)
+        return await ran(*args, **named)
+
+    monkeypatch.setattr(servers, "run_on_server", running)
+    argv = ["run", library, *SETTLE, "--server", SERVER, "--timeout", "30", "--json"]
+    assert main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["value"].startswith("lbl_")
+    assert waited == [30]
+    assert main(["plan", library, "--task", "settle a parcel", "--server", SERVER, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["strong"] is True

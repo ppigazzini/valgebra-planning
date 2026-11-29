@@ -129,7 +129,7 @@ def _planned(
 def _text(row: dict[str, Any]) -> str:
     lines = [f"## {row['task']}", ""]
     if row["program"] is None:
-        return "\n".join([*lines, row.get("reason") or "no program"])
+        return "\n".join([*lines, row["reason"]])
     proven = sum(link["verdict"] == "proven" for link in row["links"])
     kind = "strong" if row["strong"] else "weak"
     lines += [row["program"], "", f"{kind}; {proven} of {len(row['links'])} links proven"]
@@ -155,7 +155,9 @@ def _text(row: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _plan(library: Library, names: Sequence[str], depth: int | None, *, as_json: bool) -> int:
+def _plan(
+    library: Library, names: Sequence[str] | None, depth: int | None, *, as_json: bool
+) -> int:
     problems = [library.problem(name) for name in names] if names else list(library.problems)
     rows = [_planned(library, problem, depth)[0] for problem in problems]
     print(json.dumps(rows, indent=2) if as_json else "\n\n".join(map(_text, rows)))
@@ -276,7 +278,7 @@ def _run(
         cause = [f"cause: {row['blame']}"] if row["blame"] else []
         said = [f"its error: {row['error']}"] if row["error"] else []
         print("\n".join([_text(row), "", ended, *row["broken"], *said, *cause]))
-    return 0 if row.get("ok", False) else 1
+    return 0 if row.get("ok") else 1
 
 
 def _check(library: Library, *, as_json: bool) -> int:
@@ -356,6 +358,29 @@ def _address(given: str) -> tuple[str, int]:
     return host.removeprefix("[").removesuffix("]"), int(port)
 
 
+def _held(directory: Path | None) -> dict[str, Any]:
+    """Return what a proxy takes from a library: its rules, and how it reads the server's tools.
+
+    Without a library it takes nothing, and `valgebra_planning.proxy.serve` holds no rule and
+    reads each tool as published.
+    """
+    if directory is None:
+        return {}
+    library = read_library(directory)
+    return {
+        "policies": tuple(library.policies.values()),
+        "flows": tuple(library.flows.values()),
+        # The server's tools are read as the library reads its own listing.
+        "assert_format": asserts_format(directory),
+        "closed_results": reads_closed(directory),
+        "after_violation": after_violation(directory),
+        "preempts": preempts(directory),
+        "non_text_blocks": non_text_blocks(directory),
+        "error_texts": error_texts(directory),
+        "forwards_elicitation": forwards_elicitation(directory),
+    }
+
+
 def _proxy(args: argparse.Namespace) -> int:
     """Serve a proxy in front of a server, holding calls to a library's rules.
 
@@ -364,51 +389,15 @@ def _proxy(args: argparse.Namespace) -> int:
     from valgebra_planning.proxy import read_proxy, serve, serve_http  # noqa: PLC0415 - the mcp extra
     from valgebra_planning.servers import connect  # noqa: PLC0415
 
-    server, directory, timeout = args.server, args.library, args.timeout
     http = None if args.http is None else (_address(args.http), _verifier(args.verifier))
-
-    library = None if directory is None else read_library(directory)
-    policies = () if library is None else tuple(library.policies.values())
-    flows = () if library is None else tuple(library.flows.values())
-    # The server's tools are read as the library reads its own listing.
-    asserted = directory is not None and asserts_format(directory)
-    closing = directory is not None and reads_closed(directory)
-    left_open = frozenset() if directory is None else after_violation(directory)
-    first = frozenset() if directory is None else preempts(directory)
-    kept = {} if directory is None else non_text_blocks(directory)
-    errors = {} if directory is None else error_texts(directory)
-    asking = frozenset() if directory is None else forwards_elicitation(directory)
+    held = _held(args.library)
 
     async def served() -> None:
-        async with connect(server, read_timeout_seconds=timeout) as upstream:
+        async with connect(args.server, read_timeout_seconds=args.timeout) as upstream:
             if http is None:
-                await serve(
-                    upstream,
-                    policies=policies,
-                    flows=flows,
-                    assert_format=asserted,
-                    closed_results=closing,
-                    spell_out=args.spell_out,
-                    after_violation=left_open,
-                    preempts=first,
-                    non_text_blocks=kept,
-                    error_texts=errors,
-                    forwards_elicitation=asking,
-                )
+                await serve(upstream, spell_out=args.spell_out, **held)
                 return
-            front = await read_proxy(
-                upstream,
-                policies=policies,
-                flows=flows,
-                assert_format=asserted,
-                closed_results=closing,
-                spell_out=args.spell_out,
-                after_violation=left_open,
-                preempts=first,
-                non_text_blocks=kept,
-                error_texts=errors,
-                forwards_elicitation=asking,
-            )
+            front = await read_proxy(upstream, spell_out=args.spell_out, **held)
             (host, port), verifier = http
             await serve_http(
                 front,
@@ -457,7 +446,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     planning = commands.add_parser("plan", help="plan and verify a library's tasks")
     planning.add_argument("library", type=Path)
-    planning.add_argument("--task", action="append", default=[], help="a task by name; repeatable")
+    planning.add_argument("--task", action="append", help="a task by name; repeatable")
     planning.add_argument("--json", action="store_true")
     critic = commands.add_parser("critique", help="verify a program written for one task")
     critic.add_argument("library", type=Path)
