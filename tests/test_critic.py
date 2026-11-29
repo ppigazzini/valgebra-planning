@@ -683,6 +683,20 @@ def test_a_function_taking_the_task_s_inputs_and_a_block_read_as_before(source: 
     assert critique(source, NAMED, FROM_X).accepted
 
 
+def test_the_text_is_walked_for_a_bound_name_only_where_one_is_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A program calling no name it binds is read off its calls, and its text is not walked."""
+    walked = []
+    spelled = critic._spelled
+    monkeypatch.setattr(critic, "_spelled", lambda module: walked.append(module) or spelled(module))
+    assert critique("def plan(x):\n    c1 = f(x=x)\n    return c1.n\n", NAMED, FROM_X).accepted
+    assert walked == []
+    with pytest.raises(ProgramError, match=r"^line 2: f is a name the program binds"):
+        critique("f = h()\nc2 = f(x=1)\nreturn c2.n\n", NAMED, FROM_X)
+    assert len(walked) == 1
+
+
 @pytest.mark.parametrize(("tests", "read"), [(12, True), (13, False)])
 def test_a_program_past_the_path_bound_is_refused_with_its_count(tests: int, *, read: bool) -> None:
     # Each `if` whose sides run on doubles the paths: twelve in a row are MAX_PATHS.
