@@ -93,11 +93,11 @@ typing-inspection==0.4.5
     # via
     #   mcp
     #   pydantic
-uvicorn==0.54.0 ; sys_platform != 'emscripten'
+uvicorn==0.55.0 ; sys_platform != 'emscripten'
     # via mcp
 valgebra==0.0.37
     # via
     #   valgebra-jsonschema
     #   valgebra-planning
-valgebra-jsonschema==0.0.10
+valgebra-jsonschema==0.0.11
     # via valgebra-planning
