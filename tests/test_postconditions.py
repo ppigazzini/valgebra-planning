@@ -794,3 +794,104 @@ def test_the_command_line_plans_a_library_s_block_and_proves_it(
     (row,) = json.loads(capsys.readouterr().out)
     assert 'if "label_id" in c1:' in row["program"]
     assert all(link["verdict"] == "proven" for link in row["links"])
+
+
+def test_a_side_of_a_test_the_shown_read_misses_is_walked_on_no_path() -> None:
+    tested = DIRECT.replace(
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n    return c4.grasp_id\n",
+        "    if c3.distance in grasp.distance:\n"
+        "        c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "        return c4.grasp_id\n"
+        "    c5 = say(text=name)\n"
+        "    stop(c3.distance)\n",
+    )
+    unshown = verify(read_program(tested), TOOLS, TASK).links
+    assert "then.else" in {link.where for link in unshown}
+    shown = verify(read_program(tested), TOOLS, TASK, postconditions=[POST]).links
+    assert {link.where for link in shown} == {"", "then", "then.then"}
+
+
+def test_a_shown_read_returned_whole_lies_in_its_contract_and_what_it_shows() -> None:
+    """The read's whole result is its contract's set met with what the postcondition says it
+    shows: a closed record whose distance is in reach, read from the name it was found by."""
+    goal = {
+        "type": "object",
+        "properties": {"distance": REACH},
+        "required": ["distance"],
+        "additionalProperties": False,
+    }
+    task = read_task("measure", INPUTS, goal, reads=["name"])
+    source = DIRECT.replace(
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n    return c4.grasp_id\n",
+        "    return c3\n",
+    )
+    links = verify(read_program(source), TOOLS, task, postconditions=[POST]).links
+    assert [(link.claim, link.verdict) for link in links if link.where == "then"][-2:] == [
+        ("return c3 <= goal", "proven"),
+        ("return c3 is read from name", "proven"),
+    ]
+
+
+def test_a_field_a_postcondition_shows_is_read_inside_its_contract_s_set_too() -> None:
+    # The distance shown is a range of any type of value; the contract makes it a number.
+    untyped = read_postcondition(
+        ARRIVED | {"shows": {"properties": {"distance": {"minimum": 0.2, "maximum": 0.6}}}},
+        TOOLS,
+    )
+    checked = verify(read_program(DIRECT), TOOLS, TASK, postconditions=[untyped])
+    verdicts = {link.claim: link.verdict for link in checked.links}
+    assert verdicts[CLAIM] == verdicts["the arguments of grasp <= its input schema"] == "proven"
+
+
+#: A read whose distance its contract leaves out where the walk shows it.
+LOCATE = read_contract(
+    {
+        "name": "locate",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"object_id": OBJECT},
+            "required": ["object_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"label": {"type": "string"}, "distance": REACH},
+            "required": ["label"],
+            "additionalProperties": False,
+        },
+        "annotations": SEEING,
+    }
+)
+SITED = {
+    "after": "walk_to",
+    "when": ARRIVED["when"],
+    "read": "locate",
+    "with": {"object_id": "object_id"},
+    "shows": {"required": ["distance"]},
+}
+
+
+def test_a_read_a_postcondition_shows_is_the_value_its_call_returned_narrowed() -> None:
+    """The read's whole result is narrowed: a key its contract leaves optional is present where
+    the postcondition shows it, so a test for it has no other side; and it is still the call's
+    own value, which a call reading a field of it was given."""
+    tools = {**TOOLS, "locate": LOCATE}
+    post = read_postcondition(SITED, tools)
+    source = DIRECT.replace(
+        "    c3 = estimate_pose(object_id=c1.object_id)\n"
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "    return c4.grasp_id\n",
+        "    c3 = locate(object_id=c1.object_id)\n"
+        '    if "distance" in c3:\n'
+        "        c4 = say(text=c3.label)\n"
+        "        return c4.said\n"
+        "    c5 = say(text=name)\n"
+        "    stop(c2.arrived)\n",
+    )
+    task = read_task("say", INPUTS, True, reads=["name"])
+    unshown = verify(read_program(source), tools, task).links
+    assert "then.else" in {link.where for link in unshown}
+    links = verify(read_program(source), tools, task, postconditions=[post]).links
+    assert {link.where for link in links} == {"", "then", "then.then"}
+    assert ("then.then", "return c4.said is read from name", "proven") in [
+        (link.where, link.claim, link.verdict) for link in links
+    ]
