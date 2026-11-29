@@ -2172,3 +2172,107 @@ def test_a_record_valgebra_leaves_open_is_refuted_by_a_value_found() -> None:
     assert record.verdict == "refuted"
     (value,) = record.counterexample
     assert len(set(value["a"])) < len(value["a"])
+
+
+#: The side of a test every statement below stands on.
+UNDER = 'if order_id in ("ord_1",):\n'
+KEY_TESTED = (
+    '    c1 = find_order(order_id=order_id)\n    if "k" in c1.order.total:\n'
+    "        stop(order_id)\n    stop(order_id)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "links"),
+    [
+        ("    stop(c9)\n", [("c9 is a value the program holds", "refuted", ())]),
+        (
+            "    if c9.x in (1,):\n        stop(order_id)\n    stop(order_id)\n",
+            [("c9.x is a value the program holds", "refuted", ())],
+        ),
+        (
+            KEY_TESTED,
+            [
+                ("order_id <= find_order.order_id", "proven", ()),
+                ("c1.order.total is an object, whose keys `in` reads", "refuted", (0,)),
+            ],
+        ),
+        (
+            '    c1 = refund(order_id="ord_2", status="open")\n    stop(order_id)\n',
+            [
+                ("'ord_2' <= refund.order_id", "proven", ()),
+                ("'open' <= refund.status", "refuted", ("open",)),
+            ],
+        ),
+        (
+            "    c1 = refund(order_id=order_id)\n    stop(order_id)\n",
+            [
+                ("order_id <= refund.order_id", "proven", ()),
+                ("refund.status is bound", "refuted", ()),
+            ],
+        ),
+    ],
+    ids=["a-stop", "a-test", "a-key-test", "constants", "an-argument-left-out"],
+)
+def test_each_link_of_a_statement_under_a_test_stands_on_its_side(
+    body: str, links: list[tuple[str, str, tuple[Any, ...]]]
+) -> None:
+    checked = verify(read_program(f"{UNDER}{body}stop(order_id)\n"), TOOLS, TASK)
+    assert [(link.claim, link.verdict, link.counterexample) for link in checked.links] == links
+    assert {link.where for link in checked.links} == {"then"}
+
+
+def test_a_next_under_a_test_outside_a_loop_is_refuted_on_its_side() -> None:
+    nexted = Block(
+        (),
+        Branch(
+            Ref("order_id"),
+            "",
+            "",
+            Block((), Next()),
+            Block((), Stop(Ref("order_id"))),
+            values=("ord_1",),
+        ),
+    )
+    assert [
+        (link.where, link.claim, link.verdict) for link in verify(nexted, TOOLS, TASK).links
+    ] == [("then", "next ends an iteration of a loop", "refuted")]
+
+
+def test_each_argument_a_task_fixes_is_read_on_each_call_to_its_tool() -> None:
+    """A task fixing two arguments of one tool and one of another reads each on every call to
+    its tool, beside the arguments it does not fix: a literal by equality, a value held by its
+    set, and an argument left out as refuted."""
+    constants = {
+        "find_order.order_id": "ord_1",
+        "refund.order_id": "ord_1",
+        "refund.status": "shipped",
+    }
+    fixed = read_task("t", {"order_id": ORDER_ID}, True, constants=constants)
+    body = (
+        "    c1 = find_order(order_id=order_id)\n"
+        '    c2 = refund(order_id="ord_1", status=c1.order.status)\n'
+        '    c3 = refund(status="shipped")\n'
+        '    c4 = refund(order_id="ord_2", status="shipped")\n'
+    )
+    checked = verify(
+        read_program(f"{UNDER}{body}    stop(order_id)\nstop(order_id)\n"), TOOLS, fixed
+    )
+    task = "refund.{} is the task's '{}'"
+    assert [(link.claim, link.verdict, link.counterexample) for link in checked.links] == [
+        ("order_id <= find_order.order_id", "proven", ()),
+        ("find_order.order_id is the task's 'ord_1'", "proven", ()),
+        ("'ord_1' <= refund.order_id", "proven", ()),
+        ("c1.order.status <= refund.status", "refuted", ("open",)),
+        (task.format("order_id", "ord_1"), "proven", ()),
+        (task.format("status", "shipped"), "refuted", ("lost",)),
+        ("'shipped' <= refund.status", "proven", ()),
+        ("refund.order_id is bound", "refuted", ()),
+        (task.format("order_id", "ord_1"), "refuted", ()),
+        (task.format("status", "shipped"), "proven", ()),
+        ("'ord_2' <= refund.order_id", "proven", ()),
+        ("'shipped' <= refund.status", "proven", ()),
+        (task.format("order_id", "ord_1"), "refuted", ("ord_2",)),
+        (task.format("status", "shipped"), "proven", ()),
+    ]
+    assert {link.where for link in checked.links} == {"then"}

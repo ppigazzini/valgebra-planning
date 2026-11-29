@@ -1135,3 +1135,14 @@ def test_a_body_no_iteration_of_which_ends_starts_from_the_instances_before_the_
         ("for:entity", "proven"),
         ("", "proven"),
     ]
+
+
+def test_an_argument_a_task_fixes_is_read_off_an_item_s_field() -> None:
+    fixed = read_task(
+        "count", {"query": {"type": "string"}}, {"type": "integer"}, constants={"notify.name": "a"}
+    )
+    checked = verify(read_program(LOOP), TOOLS, fixed)
+    assert [(link.where, link.claim, link.verdict) for link in checked.links][1:3] == [
+        ("for:entity", "entity.name <= notify.name", "proven"),
+        ("for:entity", "notify.name is the task's 'a'", "refuted"),
+    ]
