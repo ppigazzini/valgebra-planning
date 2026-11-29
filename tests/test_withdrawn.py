@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from valgebra_planning.policy import read_policy
 from valgebra_planning.program import render
 from valgebra_planning.proxy import proxy
 from valgebra_planning.run import run
-from valgebra_planning.verify import verify
+from valgebra_planning.verify import Link, verify
 
 ROBOT = Path(__file__).parent.parent / "examples" / "robot-skills"
 LIBRARY = read_library(ROBOT)
@@ -267,4 +268,44 @@ def test_an_input_a_loop_s_body_reads_fresh_is_read_before_its_act_on_a_second_i
         ("for:item", "d <= grasp.distance_m", "proven"),
         ("for:item", "grasp.distance_m is read after every call before it that may act", "refuted"),
         ("", "return o <= goal", "proven"),
+    ]
+
+
+def test_a_listed_rule_names_each_call_and_source_its_first_link_reads() -> None:
+    """A sink made before any call reads a source the task holds: no listed call came between,
+    and the link names every call the list holds and every source the rule reads."""
+    rule = read_flow({**MEASURED, "sources": ["estimate_pose", "d"], "fresh": ["walk_to", "say"]})
+    source = "c1 = grasp(object_id=o, distance_m=d)\nreturn c1.grasp_id"
+    task = LIBRARY.problem("pick").task
+    links = verify(read_program(source), LIBRARY.tools, task, flows=[rule]).links
+    assert links[0] == Link(
+        "",
+        "flow measured: d from d was returned after every call to say, walk_to before grasp",
+        "proven",
+        (),
+        ("flow measured: only say, walk_to change what d, estimate_pose read",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("trusted", "assumed"),
+    [(False, ("the read-only annotations of the calls before it",)), (True, ())],
+    ids=["hinted", "trusted"],
+)
+def test_a_fresh_rule_rests_on_the_annotations_unless_every_server_is_trusted(
+    *, trusted: bool, assumed: tuple[str, ...]
+) -> None:
+    tools = {name: replace(tool, trusted=trusted) for name, tool in LIBRARY.tools.items()}
+    source = (
+        "c1 = estimate_pose(object_id=o)\n"
+        "c2 = grasp(object_id=o, distance_m=c1.distance_m)\nreturn c2.grasp_id"
+    )
+    task = LIBRARY.problem("pick").task
+    links = verify(read_program(source), tools, task, flows=[_rule(True)]).links
+    claim = (
+        "flow measured: c1.distance_m from estimate_pose was returned after every call before"
+        " grasp that may act"
+    )
+    assert [link for link in links if link.claim == claim] == [
+        Link("", claim, "proven", (), assumed)
     ]

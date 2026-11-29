@@ -2105,3 +2105,26 @@ def test_an_input_is_read_fresh_only_before_every_call_that_may_act() -> None:
         ("", "find_order.order_id is read after every call before it that may act", "proven"),
         ("then", "refund.order_id is read after every call before it that may act", "refuted"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("trusted", "assumed"),
+    [(False, ("the read-only annotations of the calls before it",)), (True, ())],
+    ids=["hinted", "trusted"],
+)
+def test_an_argument_read_fresh_rests_on_the_annotations_unless_every_server_is_trusted(
+    *, trusted: bool, assumed: tuple[str, ...]
+) -> None:
+    """A link proven over the annotations names them unless every server is trusted, and a
+    refuted one names nothing. Each is the named tool's alone, though another call takes an
+    argument of the same name."""
+    tools = {name: replace(tool, trusted=trusted) for name, tool in TOOLS.items()}
+    claim = "refund.{} is read after every call before it that may act"
+    links = verify(GUARDED, tools, read_task("t", {"order_id": ORDER_ID}, True)).links
+    fresh = read_task("t", {"order_id": ORDER_ID}, True, fresh=["refund.order_id", "refund.status"])
+    assert list(verify(GUARDED, tools, fresh).links) == [
+        *links[:3],
+        Link("then", claim.format("order_id"), "refuted"),
+        Link("then", claim.format("status"), "proven", (), assumed),
+        *links[3:],
+    ]
