@@ -323,7 +323,7 @@ class Gate:
         passed = self.non_text_blocks.get(tool, frozenset())
         blocks = [block for block in result.content if block.type in passed]
         return types.CallToolResult(
-            content=[types.TextContent(type="text", text=text), *blocks],
+            content=[types.TextContent(text=text), *blocks],
             structured_content=result.structured_content,
         )
 
@@ -338,9 +338,7 @@ class Gate:
         allowed = self.error_texts.get(tool)
         if allowed is None or not allowed.is_valid(text):
             text = f"{tool} answered with an error"
-        return types.CallToolResult(
-            content=[types.TextContent(type="text", text=text)], is_error=True
-        )
+        return types.CallToolResult(content=[types.TextContent(text=text)], is_error=True)
 
     @staticmethod
     def answers(tool: str, given: Mapping[str, Any] | None, asked: Mapping[str, Any]) -> str | None:
@@ -401,9 +399,7 @@ class Gate:
         for name, request in (result.input_requests or {}).items():
             if not isinstance(request, types.ElicitRequest):
                 text = f"{tool} asked for input other than a person's answer"
-                return types.CallToolResult(
-                    content=[types.TextContent(type="text", text=text)], is_error=True
-                )
+                return types.CallToolResult(content=[types.TextContent(text=text)], is_error=True)
             form = request.params
             asked[name] = (
                 dict(form.requested_schema)
@@ -935,7 +931,7 @@ def _listed(tool: types.Tool, *, assert_format: bool) -> types.Tool:
 
 
 def _refusal(reason: str) -> types.CallToolResult:
-    text = types.TextContent(type="text", text=f"refused: {reason}")
+    text = types.TextContent(text=f"refused: {reason}")
     return types.CallToolResult(content=[text], is_error=True)
 
 
@@ -1060,7 +1056,7 @@ def _unanswered(tool: str, error: Exception) -> types.CallToolResult:
         said = "it asked for input, which the proxy gives none of"
     else:
         said = "its result was not read"
-    text = types.TextContent(type="text", text=f"{tool} did not answer: {said}")
+    text = types.TextContent(text=f"{tool} did not answer: {said}")
     return types.CallToolResult(content=[text], is_error=True)
 
 
