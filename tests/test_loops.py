@@ -7,6 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import item_slots, read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
 from valgebra_planning.flows import read_flow
@@ -574,6 +575,72 @@ def test_an_item_s_witness_is_one_an_array_of_some_result_holds(source: str, rea
     ran = run(read_program(source), tools, LISTED_ANY, {}, calls)
     assert ran.why is not None
     assert ran.why.check == "arguments"
+
+
+@pytest.mark.parametrize("uses", [1, 2])
+def test_the_values_an_item_s_holder_is_templated_on_are_drawn_once_a_verification(
+    monkeypatch: pytest.MonkeyPatch, uses: int
+) -> None:
+    """Every link on the item asks for its holder's templates, and each asks the ones drawn
+    first: the holder's schema is drawn once, however many links read an item of it."""
+    drawn: list[Any] = []
+    draw = Sampler.draw
+    monkeypatch.setattr(Sampler, "draw", lambda self, *a: drawn.append(a[0]) or draw(self, *a))
+    # The draws are kept for the process, so the count starts from none drawn or kept.
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    tools = _listing(WIDE, properties={"k": {"enum": ["a", "b", "zz"]}})
+    body = "".join(f"    u{at} = use(tag=x.k)\n" for at in range(uses))
+    source = f"r = get()\nfor x in r.rs:\n{body}stop(r)"
+    links = verify(read_program(source), tools, LISTED_ANY).links
+    assert [link.verdict for link in links if link.verdict != "proven"] == ["undecided"] * uses
+    holders = [schema for schema in drawn if "rs" in schema.get("properties", {})]
+    assert len(holders) == 1
+
+
+def test_the_values_an_item_s_holder_is_templated_on_are_each_seed_s_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A draw met twice is kept for the process, by the seed it was drawn from: another seed
+    draws the holder's templates anew, and the first reads its own kept again."""
+    drawn: list[Any] = []
+    draw = Sampler.draw
+    monkeypatch.setattr(Sampler, "draw", lambda self, *a: drawn.append(a[0]) or draw(self, *a))
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    tools = _listing(WIDE, properties={"k": {"enum": ["a", "b", "zz"]}})
+    program = read_program("r = get()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)")
+    holders = []
+    for seed in (0, 0, 1, 0):
+        drawn.clear()
+        verify(program, tools, LISTED_ANY, seed=seed)
+        holders.append(sum("rs" in schema.get("properties", {}) for schema in drawn))
+    assert holders == [1, 1, 1, 0]
+
+
+def test_the_values_an_item_s_holder_is_templated_on_are_the_seed_s_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drawn anew in a fresh process, the holder's templates are the same values."""
+    found: list[Any] = []
+    draw = Sampler.draw
+
+    def kept(self: Sampler, schema: Any, tries: int) -> list[Any]:
+        values = draw(self, schema, tries)
+        if "rs" in schema.get("properties", {}):
+            found.append(values)
+        return values
+
+    monkeypatch.setattr(Sampler, "draw", kept)
+    tools = _listing(WIDE, properties={"k": {"enum": ["a", "b", "zz"]}})
+    program = read_program("r = get()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)")
+    for _ in range(2):
+        monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+        monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+        verify(program, tools, LISTED_ANY, seed=3)
+    first, again = found
+    assert first
+    assert first == again
 
 
 @pytest.mark.parametrize(
