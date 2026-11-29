@@ -1692,6 +1692,102 @@ def test_a_wait_on_a_result_is_named_only_where_the_proof_rests_on_it(
     assert _timed_links(spec, "c1 = confirm()\nc2 = walk()\nreturn c2\n") == [("proven", named)]
 
 
+#: A walk whose server says it may destroy, read by a policy's transitions on that hint.
+DESTRUCTIVE_WALK = read_contract(
+    {
+        "name": "walk",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {
+            "type": "object",
+            "properties": {"status": {"enum": ["walked"]}, "items": {"type": "array"}},
+            "required": ["status", "items"],
+        },
+        "annotations": {"destructiveHint": True},
+    }
+)
+HINTED = "the annotation hints policy consent reads"
+NO_ITEMS = {"properties": {"items": {"maxItems": 0}}}
+SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
+
+
+@pytest.mark.parametrize(
+    ("moves", "links"),
+    [
+        (
+            [
+                {"from": "yes", "after_s": 120, "to": "fading"},
+                {"from": "fading", "after_s": 60, "to": "unasked"},
+                {"from": "yes", "tool": "walk", "result": {}, "to": "fading"},
+                {"from": "fading", "tool": "walk", "result": {}, "to": "fading"},
+            ],
+            [("", "proven", (RESULT_WITHIN, WITHIN))],
+        ),
+        (
+            [
+                {"from": "yes", "after_s": 120, "to": "stale"},
+                {"from": "yes", "hint": "destructiveHint", "result": {}, "to": "stale"},
+                {"from": "stale", "tool": "walk", "result": {}, "to": "yes"},
+                {"from": "stale", "tool": "walk", "to": "violated"},
+            ],
+            [("", "proven", (HINTED, WITHIN))],
+        ),
+        (
+            [
+                {"from": "yes", "after_s": 120, "to": "stale"},
+                {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
+                {"from": "yes", "tool": "walk", "result": SOME_ITEMS, "to": "owed"},
+                {"from": "stale", "hint": "destructiveHint", "result": {}, "to": "owed"},
+                {"from": "owed", "tool": "look", "to": "unasked"},
+            ],
+            [
+                ("case:c2:0", "proven", (HINTED, RESULT_WITHIN, WITHIN)),
+                ("case:c2:1", "refuted", (HINTED,)),
+                ("case:c2:2", "proven", (HINTED, RESULT_WITHIN, WITHIN)),
+            ],
+        ),
+        (
+            [
+                {"from": "yes", "after_s": 120, "to": "stale"},
+                {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
+                {"from": "yes", "tool": "walk", "result": SOME_ITEMS, "to": "owed"},
+                {"from": "stale", "tool": "walk", "result": {}, "to": "owed"},
+                {"from": "owed", "tool": "look", "to": "unasked"},
+            ],
+            [
+                ("case:c2:0", "proven", (RESULT_WITHIN, WITHIN)),
+                ("case:c2:1", "refuted", ()),
+                ("case:c2:2", "proven", (RESULT_WITHIN, WITHIN)),
+            ],
+        ),
+    ],
+    ids=[
+        "a-target-that-lapses-again",
+        "a-late-result-reaching-what-it-would",
+        "a-late-obligation-on-a-hint",
+        "a-late-obligation-on-the-tool",
+    ],
+)
+def test_a_wait_on_a_result_reads_each_transition_its_late_result_takes(
+    moves: list[dict[str, Any]], links: list[tuple[str, str, tuple[str, ...]]]
+) -> None:
+    """The wait is named where the lapse's target lapses again, or where the result read late,
+    on the call's tool or its hints, leads to an obligation; and not where it leads to no state
+    the result read in time does not."""
+    spec = {**STATUS_CONSENT, "pending": ["owed"]}
+    policy = read_policy({**spec, "transitions": [*STATUS_CONSENT["transitions"][:2], *moves]})
+    checked = verify(
+        read_program("c1 = confirm()\nc2 = walk()\nreturn c2\n"),
+        {**ROBOT, "walk": DESTRUCTIVE_WALK},
+        read_task("t", {}, True),
+        policies=[policy],
+    )
+    assert [
+        (link.where, link.verdict, link.assumed)
+        for link in checked.links
+        if link.claim == "policy consent holds"
+    ] == links
+
+
 def test_a_chain_of_lapses_is_read_to_its_end() -> None:
     chain = {
         **STATUS_CONSENT,
