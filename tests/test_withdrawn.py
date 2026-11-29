@@ -209,3 +209,62 @@ def test_check_names_each_tool_that_may_act_a_list_leaves_out(tmp_path: Path) ->
         f"{tool} may act, and its calls are taken to leave what estimate_pose read"
         for tool in acting - {"walk_to"}
     }
+
+
+#: The object ids a task picks one at a time, beside the one a distance is read for.
+EACH = {"o": {"type": "string"}, "objects": {"type": "array", "items": {"type": "string"}}}
+
+
+@pytest.mark.parametrize(
+    ("after", "verdict", "assumed"),
+    [
+        ("walk_to(object_id=item)", "refuted", ()),
+        (
+            "say(text=item)",
+            "proven",
+            ("flow measured: only walk_to change what estimate_pose read",),
+        ),
+    ],
+    ids=["a-walk-it-names", "speech-it-leaves"],
+)
+def test_a_listed_rule_is_withdrawn_by_a_call_a_loop_s_body_makes_after_its_sink(
+    after: str, verdict: str, assumed: tuple[str, ...]
+) -> None:
+    """A body runs again after its own calls, so a distance read before the loop reaches the
+    grasp of a second item after the walk of the first: withdrawn where the list names the walk,
+    and kept, naming the list, where the body's other call is speech."""
+    source = (
+        "c1 = estimate_pose(object_id=o)\nfor item in objects:\n"
+        f"    c2 = grasp(object_id=o, distance_m=c1.distance_m)\n    c3 = {after}\nreturn o"
+    )
+    task = read_task("pick each", EACH, {"type": "string"})
+    links = verify(read_program(source), LIBRARY.tools, task, flows=[_rule(["walk_to"])]).links
+    claim = (
+        "flow measured: c1.distance_m from estimate_pose was returned after every call to walk_to"
+        " before grasp"
+    )
+    (fresh_link,) = [link for link in links if link.claim == claim]
+    assert (fresh_link.where, fresh_link.verdict, fresh_link.assumed) == (
+        "for:item",
+        verdict,
+        assumed,
+    )
+
+
+def test_an_input_a_loop_s_body_reads_fresh_is_read_before_its_act_on_a_second_item() -> None:
+    """The grasp of a second item comes after the first's, which may act, so a distance the
+    task holds as an input is no reading after it."""
+    task = read_task(
+        "pick each",
+        {**EACH, "d": {"type": "number"}},
+        {"type": "string"},
+        fresh=["grasp.distance_m"],
+    )
+    source = "for item in objects:\n    c1 = grasp(object_id=item, distance_m=d)\nreturn o"
+    links = verify(read_program(source), LIBRARY.tools, task).links
+    assert [(link.where, link.claim, link.verdict) for link in links] == [
+        ("for:item", "item <= grasp.object_id", "proven"),
+        ("for:item", "d <= grasp.distance_m", "proven"),
+        ("for:item", "grasp.distance_m is read after every call before it that may act", "refuted"),
+        ("", "return o <= goal", "proven"),
+    ]

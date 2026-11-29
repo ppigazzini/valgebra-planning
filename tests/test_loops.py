@@ -934,3 +934,137 @@ def test_a_loop_s_sides_are_the_ones_its_array_may_take(
     checked = verify(read_program(source), tools, read_task("t", {}, True), policies=[_LISTED])
     claim = "policy no act after list holds"
     assert {link.where: link.verdict for link in checked.links if link.claim == claim} == verdicts
+
+
+PICK = read_contract(
+    {
+        "name": "pick",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+        "outputSchema": {"type": "object", "properties": {"name": NAME}, "required": ["name"]},
+    }
+)
+#: A second notice to one name is the violation, one instance for each name.
+_ONCE = read_policy(
+    {
+        "name": "one notice a name",
+        "initial": "start",
+        "bad": ["twice"],
+        "per": "name",
+        "transitions": [
+            {"from": "start", "tool": "notify", "to": "once"},
+            {"from": "once", "tool": "notify", "to": "twice"},
+            {"from": "twice", "tool": "notify", "to": "twice"},
+        ],
+    }
+)
+_PLAIN = read_policy({"name": "nothing bad", "initial": "start", "bad": [], "transitions": []})
+#: Each iteration notifies the one name a call made before the loop picked.
+NOTIFIED = """\
+c1 = search(query=query)
+c2 = pick(query=query)
+for entity in c1.entities:
+    c3 = notify(name=c2.name)
+return c1.count"""
+
+
+def test_a_name_picked_before_a_loop_is_one_value_in_every_iteration() -> None:
+    """The name a call before the loop returned is one value in every iteration, so its instance
+    is the same one each time: a second iteration may notify it twice, and a notice after the
+    loop surely does where the array held an item. A policy without ``per`` beside it holds no
+    instances and is read on every path alike."""
+    tools = {**TOOLS, "pick": PICK}
+    claim = "policy one notice a name holds"
+
+    def sided(source: str) -> dict[str, str]:
+        checked = verify(read_program(source), tools, TASK, policies=[_ONCE, _PLAIN])
+        assert all(link.verdict == "proven" for link in checked.links if link.claim != claim)
+        return {link.where: link.verdict for link in checked.links if link.claim == claim}
+
+    assert sided(NOTIFIED) == {"empty:entity": "proven", "items:entity": "undecided"}
+    again = NOTIFIED.replace("return c1.count", "c4 = notify(name=c2.name)\nreturn c1.count")
+    assert sided(again) == {"empty:entity": "proven", "items:entity": "refuted"}
+
+
+def test_a_loop_s_item_is_read_from_the_inputs_its_array_was() -> None:
+    """An item is returned by what returned its array, an item's field among them: a return of
+    an item of an item's field is read from the input the outer array was."""
+    row = {"type": "object", "properties": {"tags": {"type": "array", "items": NAME}}}
+    rows = {"type": "array", "items": {**row, "required": ["tags"]}}
+    reads = read_task("first tag", {"rows": rows}, {}, reads=["rows"])
+    source = "for row in rows:\n    for tag in row.tags:\n        return tag\nreturn rows"
+    checked = verify(read_program(source), TOOLS, reads)
+    assert [(link.where, link.claim, link.verdict) for link in checked.links] == [
+        ("for:row.for:tag", "return tag <= goal", "proven"),
+        ("for:row.for:tag", "return tag is read from rows", "proven"),
+        ("", "return rows <= goal", "proven"),
+        ("", "return rows is read from rows", "proven"),
+    ]
+
+
+def test_a_loop_under_a_test_stands_where_the_test_s_side_does() -> None:
+    """Each link of a loop on a side of a test stands under that side: its array's, its body's
+    and each side of the loop's own test."""
+    answered = read_policy(
+        {
+            "name": "every notice is followed by an alert",
+            "initial": "clear",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "clear", "tool": "notify", "to": "owed"},
+                {"from": "owed", "tool": "alert", "to": "clear"},
+            ],
+        }
+    )
+    source = (
+        "c1 = search(query=query)\n"
+        "if c1.count in (0,):\n"
+        "    return c1.count\n"
+        "else:\n"
+        "    for entity in c1.entities:\n"
+        "        c2 = notify(name=entity.name)\n"
+        "    for character in c1.count:\n"
+        "        c3 = alert(message=query)\n"
+        "    return c1.count\n"
+    )
+    checked = verify(read_program(source), TOOLS, TASK, policies=[answered])
+    assert [(link.where, link.claim, link.verdict) for link in checked.links] == [
+        ("", "query <= search.query", "proven"),
+        ("then", "return c1.count <= goal", "proven"),
+        ("then", "policy every notice is followed by an alert holds", "proven"),
+        ("else.for:entity", "entity.name <= notify.name", "proven"),
+        ("else.empty:entity", "c1.count is an array, whose items `for` reads", "refuted"),
+        ("else.empty:entity.for:character", "query <= alert.message", "proven"),
+        ("else.empty:entity", "return c1.count <= goal", "proven"),
+        ("else.empty:entity", "policy every notice is followed by an alert holds", "proven"),
+        ("else.items:entity", "c1.count is an array, whose items `for` reads", "refuted"),
+        ("else.items:entity.for:character", "query <= alert.message", "proven"),
+        ("else.items:entity", "return c1.count <= goal", "proven"),
+        ("else.items:entity", "policy every notice is followed by an alert holds", "refuted"),
+    ]
+
+
+def test_a_return_in_a_body_stands_in_the_body_on_every_walk_of_it() -> None:
+    """A policy walks the body again until its states are fixed: each walk's return stands
+    where the body's does."""
+    checked = verify(read_program(FIRST), TOOLS, TASK, policies=[_PLAIN])
+    assert set(checked.returns) == {"for:entity.then", ""}
+
+
+def test_a_body_no_iteration_of_which_ends_starts_from_the_instances_before_the_loop() -> None:
+    """A body ending the run at its first item is walked from the instances the loop began
+    with: two names apart are two instances, each notified once."""
+    source = (
+        "c1 = search(query=query)\nfor entity in c1.entities:\n"
+        '    c2 = notify(name="a")\n    c3 = notify(name="b")\n    return c1.count\n'
+        "return c1.count"
+    )
+    checked = verify(read_program(source), TOOLS, TASK, policies=[_ONCE])
+    assert [(link.where, link.verdict) for link in checked.links if "policy" in link.claim] == [
+        ("for:entity", "proven"),
+        ("", "proven"),
+    ]
