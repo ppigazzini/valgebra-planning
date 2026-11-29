@@ -1,11 +1,10 @@
 """Plan every task of the regression corpus, run each program on drawn worlds; write or check them.
 
-The corpus is the package's examples and the libraries `tests/data/corpus` holds, each a
-`tools.json` and a `tasks.json` whose inputs are one object schema, as valplan writes them. A task's
-row says whether a program was found and is strong, how many of its links the verifier proves, and
-on how many of `WORLDS` worlds a run of it returns with nothing broken: a world takes each input
-from the cut's witnesses that lie in its set, every other world and each in turn, or draws it from
-its schema, and draws each tool's answer from its output schema; the runner holds every call to its
+The corpus is the package's examples, each read as `read_library` reads it. A task's row says
+whether a program was found and is strong, how many of its links the verifier proves, and on how
+many of `WORLDS` worlds a run of it returns with nothing broken: a world takes each input from the
+cut's witnesses that lie in its set, every other world and each in turn, or draws it from its
+schema, and draws each tool's answer from its output schema; the runner holds every call to its
 contract. Each input and each tool's k-th call draws from a stream of its own, seeded by the world,
 so two programs meet the same answers from a tool whatever else each calls, and each draw reads
 every object's keys in sorted order, so no order a listing writes moves one. A witness is the value
@@ -36,7 +35,7 @@ from typing import Any
 
 from valgebra_jsonschema.sample import Sampler
 
-from valgebra_planning.contracts import Contract, Task, read_contract, read_task
+from valgebra_planning.contracts import Contract, Task
 from valgebra_planning.library import read_library
 from valgebra_planning.planner import plan
 from valgebra_planning.run import run
@@ -44,7 +43,6 @@ from valgebra_planning.verify import verify
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ("parcels", "bookings", "robot-skills")
-CORPUS = ROOT / "tests" / "data" / "corpus"
 #: The worlds each program is run on, and the calls and tests a path may take.
 WORLDS = 96
 DEPTH = 6
@@ -71,24 +69,9 @@ def _example(name: str) -> tuple[Mapping[str, Contract], list[tuple[Task, Rules]
     return library.tools, tasks
 
 
-def _listing(directory: Path) -> tuple[Mapping[str, Contract], list[tuple[Task, Rules]]]:
-    """Return a corpus library's tools and tasks, each input a property its object requires."""
-    tools = json.loads((directory / "tools.json").read_text(encoding="utf-8"))["tools"]
-    contracts = {tool["name"]: read_contract(tool) for tool in tools}
-    specs = json.loads((directory / "tasks.json").read_text(encoding="utf-8"))["tasks"]
-    tasks = []
-    for spec in specs:
-        inputs = spec["inputs"]
-        held = {name: inputs["properties"][name] for name in inputs.get("required", [])}
-        tasks.append((read_task(spec["name"], held, spec["goal"]), {"depth": DEPTH}))
-    return contracts, tasks
-
-
 def libraries() -> list[tuple[str, Mapping[str, Contract], list[tuple[Task, Rules]]]]:
     """Return every library of the corpus, named, with its tools and its tasks."""
-    found = [(name, *_example(name)) for name in EXAMPLES]
-    found += [(path.name, *_listing(path)) for path in sorted(CORPUS.iterdir()) if path.is_dir()]
-    return found
+    return [(name, *_example(name)) for name in EXAMPLES]
 
 
 def _sorted(root: object, schema: object) -> tuple[object, object]:

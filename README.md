@@ -66,10 +66,9 @@ link valgebra proves, from 3 of 3 to 24 of 24.
 
 ## Prior work
 
-The method starts from valplan
-([doi:10.5281/zenodo.23686600](https://doi.org/10.5281/zenodo.23686600)), predicate
-abstraction over a Boolean algebra of JSON Schema sets with strong planning over the cells.
-This package is written anew on the valgebra ecosystem and shares no code with it.
+The method is predicate abstraction (Graf and Saidi 1997) over a Boolean algebra of JSON
+Schema sets, with weak and strong planning over the cells (Cimatti et al. 2003; Bertoli et al.
+2006): [the references](https://ppigazzini.github.io/valgebra-planning/references/) give each.
 
 ## License
 

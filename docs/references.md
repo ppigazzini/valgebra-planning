@@ -140,6 +140,3 @@ directions.
   a tool's `inputSchema`, `outputSchema` and annotations, and a result's `isError`.
 - [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12), read by
   [valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema).
-- valplan, [doi:10.5281/zenodo.23686600](https://doi.org/10.5281/zenodo.23686600):
-  predicate abstraction over a Boolean algebra of JSON Schema sets with strong planning
-  over the cells, the method this package starts from. Its code is not in this tree.

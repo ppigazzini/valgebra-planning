@@ -43,7 +43,6 @@ an upstream release adds follows it, in this order:
 2. valgebra-jsonschema moves its floor to it where it needs it, relocks, reruns its studies and
    releases.
 3. This package moves the floors it needs, relocks, reruns its studies and releases.
-4. Each consumer moves its pins: valplan relocks, fishtest re-pins.
 
 The `Upstream` workflow of valgebra-jsonschema and of this repository runs each suite and study
 on the `main` of what it depends on, each Monday and on a dispatch, so a change that moves a

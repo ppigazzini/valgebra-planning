@@ -25,7 +25,7 @@ from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
 from valgebra_planning.planner import Uncovered, plan, predicates
 from valgebra_planning.policy import read_policy
-from valgebra_planning.program import Block, Branch, Ref, Return, Stop, render, steps
+from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
 
@@ -2168,3 +2168,38 @@ def test_an_optional_field_the_companion_refuses_apart_is_no_slot() -> None:
     get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
     assert get.result().declared() == ("opt",)
     assert planner._optional_fields(get) == []
+
+
+def test_an_optional_field_whose_set_misses_the_goal_is_tested_for_no_key() -> None:
+    # `id` may hold an integer and `note` may not: the key test is written for `id` alone.
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "note": {"type": "string"}},
+            },
+        }
+    )
+    found = plan({"get": get}, read_task("an id", {}, {"type": "integer"}))
+    assert found.program is not None
+    written = render(found.program)
+    assert '"id" in c1' in written
+    assert "note" not in written
+
+
+def test_the_stops_of_two_sides_alike_are_paired_through_their_errors_and_branches() -> None:
+    # Two sides a tidied test collapses into one program pair their stops in turn: through each
+    # call's error block, a call without one skipped, and through each side of a branch. No
+    # example plans a test whose sides hold both, so the call pairs two such blocks directly.
+    def side() -> tuple[Block, list[Stop]]:
+        caught, then, otherwise = Stop(Ref("c2")), Stop(Ref("c1")), Stop(Ref("c2"))
+        calls = (Call("a", (), "c1"), Call("b", (), "c2", on_error=Block((), caught)))
+        branch = Branch(Ref("c1"), "t", "x", Block((), then), Block((), otherwise))
+        return Block(calls, branch), [caught, then, otherwise]
+
+    (first, ends), (second, theirs) = side(), side()
+    stops = {id(stop): frozenset({index}) for index, stop in enumerate(theirs)}
+    planner._pair_stops(first, second, stops)
+    assert [stops[id(stop)] for stop in ends] == [{0}, {1}, {2}]

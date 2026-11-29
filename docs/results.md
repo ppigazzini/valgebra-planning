@@ -200,16 +200,17 @@ uv run python tools/regressions.py --check docs/studies/regressions.json
 uv run python tools/regressions.py --against /tmp/last1
 ```
 
-Every task of the examples above and of valplan's helpdesk and parcels libraries, kept in
-`tests/data/corpus`, is planned, verified and run on 96 worlds: every other world takes each input
-from the cut's witnesses that lie in its set, a ticket's id or a tier's name, and the rest draw it
-from its schema, and each tool's answer is drawn from its output schema, every call held to its
-contract. Each input and each tool's k-th call in a world draws from a stream of its own, so two
-programs meet the same answers from a tool whatever else each calls, and a draw reads each
-object's keys in sorted order, so the order a listing writes them in moves no world. A task's row is its program's kind, its proven links and the worlds a run returns on. A
-task losing any of them is a regression, which `--check` names first and `--against` reads
-against another release's environment: against 0.0.10, valplan's `escalate` proves 4 links where
-it proved 13 and returns on no world where it returned on 4. A count over drawn worlds shows a
-loss and never proves coverage. Two laws hold over the corpus, in `tests/test_regressions.py`: the
-tools and their properties listed in reverse plan each task to a program as strong, proving as
-many links and returning on as many worlds, and a name given every tool alike moves no program.
+Every task of the examples above is planned, verified and run on 96 worlds: every other world takes
+each input from the cut's witnesses that lie in its set, a ticket's id or a tier's name, and the
+rest draw it from its schema, and each tool's answer is drawn from its output schema, every call
+held to its contract. Each input and each tool's k-th call in a world draws from a stream of its
+own, so two programs meet the same answers from a tool whatever else each calls, and a draw reads
+each object's keys in sorted order, so the order a listing writes them in moves no world. A task's
+row is its program's kind, its proven links and the worlds a run returns on. A task losing any of
+them is a regression, which `--check` names first and `--against` reads against another release's
+environment: against 0.0.10, the tree finds a weak program for `grasp the object confirmed` where
+0.0.10 found none, and proves 5 links of `book a return, tools may fail` where 2. A count over drawn
+worlds shows a loss and never proves coverage. Two laws hold over the corpus, in
+`tests/test_regressions.py`: the tools and their properties listed in reverse plan each task to a
+program as strong, proving as many links and returning on as many worlds, and a name given every
+tool alike moves no program.

@@ -11,19 +11,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A stub's docstring opens with its tool's title and description, as the server lists them, and
   says the tool is read-only or idempotent where its annotations do, which the preamble's retry
   rule reads; a backslash or three quotes in the description stay as they are, and the stub
-  parses. The stubs wrote a signature and two schemas, so over fishtest's tools a model never
-  read their paging rules, the event log's resumption rule or `get_elo`'s refusals, and no stub
-  said which tools a retry may call: they now take 47,919 characters where they took 45,430.
-  `Contract` gains `description` and `title`.
+  parses. The stubs wrote a signature and two schemas, so a model never read a tool's own words,
+  its paging rule or its refusals, and no stub said which tools a retry may call. `Contract` gains
+  `description` and `title`.
 
 - A draw from a schema is kept by the path its stream took to it, where the stream began and what
   it drew before, and read again where the path recurs: a stream's state is its seed's and its
   draws', so no answer moves. The cells' candidates, a walk's templates and draws and the values
   `vacuities` reads each drew a string bounded at 5,120 characters again on every call, at up to
-  4,096 characters: over fishtest's tools a critique took 98 ms, a plan 190 ms and `vacuities`
-  366 ms, warm, and they take 5.7 ms, 5.1 ms and 2.5 ms. Counted by tools/perf.py, sixty programs
-  with mistakes take 0.66 of the instructions and the parcels and bookings plans 0.84 and 0.77,
-  over repeated calls, and a first call 1.00 to 1.01.
+  4,096 characters. Counted by tools/perf.py, sixty programs with mistakes take 0.66 of the
+  instructions and the parcels and bookings plans 0.84 and 0.77, over repeated calls, and a first
+  call 1.00 to 1.01.
 
 ### Added
 
@@ -40,18 +38,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
   which raises `ValueError` for a name the server does not list. `Contract.refuses` was a
   library's alone, so a server's agent set it with `dataclasses.replace`, which no page names.
 - A run ends a retry's attempts at a refusal: `refusal_texts`, a rule of `run`, `arun` and
-  `run_on_server`, and a library's `"refusalTexts"` in `tools.json`, give the JSON Schema a
-  tool's refusal text lies in, and an error there is not made again, the same arguments being
-  refused again; `Refusal.refused` says so, and `blame` names the refusal where the fairness a
-  retry assumes was named. Over fishtest, a retry of `get_spsa` on a run that is no tune took 8
-  calls and 11.31 s of waits. A refusal text names only a tool whose contract `refuses`, else
-  a `ValueError`: the walk proves a bare retry of any other.
+  `run_on_server`, and a library's `"refusalTexts"` in `tools.json`, give the JSON Schema a tool's
+  refusal text lies in, and an error there is not made again, the same arguments being refused
+  again; `Refusal.refused` says so, and `blame` names the refusal where the fairness a retry
+  assumes was named. A retry of a tool that refuses its arguments made every attempt it was
+  allowed, waiting between them. A refusal text names only a tool whose contract `refuses`, else a
+  `ValueError`: the walk proves a bare retry of any other.
+
 - `verify(..., ties=True)` names, in `Verification.tied`, each return at which another value the
   program holds lies in the goal, as `Tie(where, returned, others)`, and `plan` on the command
-  line prints each: a return is the first value inside the goal by the order the values were
-  read, which no set makes. A field is counted where it is shown present on every value. Over
-  fishtest's `get_run`, the task for its optional `deleted` returns `c1.approved`, and
-  `c1.finished` ties.
+  line prints each: a return is the first value inside the goal by the order the values were read,
+  which no set makes. A field is counted where it is shown present on every value. A record of
+  several booleans returns the first read, and each other the goal holds is a tie.
+
 - `contracts.failed` yields each failure of a value outside a set, its path, keyword, the
   keyword's location and valgebra's code, as `Failure`, for a caller writing its own refusal;
   a key the contract does not name is `*` there as in `failures`.
@@ -129,21 +128,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
   though every customer lacking a `name` reaches it: the result is held there under no cell.
 
 - A string one character past each bound a schema sets on a string's length is a candidate the
-  cells are read against, so the strings longer than every bound, which a predicate with no
-  bound holds, are a cell shown inhabited. A name of at least one character beside a subject of
-  at most 200 and an email pattern left that cell undecided, and so did the cut of every
-  helpdesk task reading a customer's `name`, valplan's planners study counting one undecided
-  cell on `ticket` and on `escalate`.
+  cells are read against, so the strings longer than every bound, which a predicate with no bound
+  holds, are a cell shown inhabited. A name of at least one character beside a subject of at most
+  200 and an email pattern left that cell undecided.
 
 - An input the task requires read is written into the optional argument whose set holds it, the
-  narrowest first, before one whose set only meets it, whatever order the tool lists its
-  arguments in. The planner took the first argument in the listed order whose set met the input's,
-  so over fishtest's tools "the workers playing a run" planned `list_active_workers(username=run_id)`
-  as strong, a username being any string, and a listing with its keys sorted planned otherwise
-  than the same listing served; a tool listing `owner`, `run` and `area` gave an owner no program
-  in two of three orders. Two arguments holding the input alike, a `username` and a `branch` of
-  one set, are a choice no set makes: the first listed is written and `Plan.assumed` names it,
-  `username -> list_runs.username, of username and branch, sets alike`.
+  narrowest first, before one whose set only meets it, whatever order the tool lists its arguments
+  in. The planner took the first argument in the listed order whose set met the input's, so a task
+  holding a run's id planned a call writing it into a `username`, a username being any string, as
+  strong, and a listing with its keys sorted planned otherwise than the same listing served; a
+  tool listing `owner`, `run` and `area` gave an owner no program in two of three orders. Two
+  arguments holding the input alike, a `username` and a `branch` of one set, are a choice no set
+  makes: the first listed is written and `Plan.assumed` names it, `username -> list_runs.username,
+  of username and branch, sets alike`.
+
 - `spelled_out` returns None for a tool pydantic cannot write out, nested past its
   serializer's depth, which on Windows is no deeper than the deepest constant valgebra reads,
   where it raised pydantic's `ValueError` and a proxy listing the tool failed.
