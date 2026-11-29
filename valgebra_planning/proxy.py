@@ -607,23 +607,22 @@ class Gate:
         A preempting call overtaking the call in flight is also read where it acts before that
         call (`Gate.ahead`).
         """
-        watched = self.watching()
-        states = [monitor.snapshot() for monitor in watched]
+        before = [(monitor, monitor.snapshot()) for monitor in self.watching()]
         overtaking = self._window is not None and tool in self.preempts
         orders: list[tuple[Monitor, Snapshot]] = []
-        for monitor in watched:
+        for monitor, _ in before:
             refused = monitor.observe(tool, arguments, hints)
             if not refused and overtaking:
                 refused, order = self.ahead(monitor, tool, arguments, hints)
                 orders += [] if order is None else [(monitor, order)]
             if refused:
-                for kept, snapshot in zip(watched, states, strict=True):
+                for kept, snapshot in before:
                     kept.restore(snapshot)
                 # Name the calls that move the policy on from where the refusal leaves it, so an
                 # agent reads what admits the call, not the state alone.
                 ways = monitor.ways_out(tool, hints, arguments)
                 return "; ".join([monitor.violations[-1], *ways])
-        self.opened(tool, arguments, hints, list(zip(watched, states, strict=True)))
+        self.opened(tool, arguments, hints, before)
         for monitor, order in orders:
             monitor.join(order)
         return None
@@ -750,15 +749,14 @@ class Gate:
         it came first is held too (`Gate.overtaken`), and a bad state only that order reaches
         refuses the result as one the result steps into does.
         """
-        watched = self.watching()
-        held = [monitor.held() for monitor in watched]
-        for monitor in watched:
+        held = [(monitor, monitor.held()) for monitor in self.watching()]
+        for monitor, _ in held:
             if monitor.returned(tool, arguments, value, hints):
                 self.overtaken(tool, "result", arguments, value)
                 return monitor.violations[-1]
         if not self.overtaken(tool, "result", arguments, value):
             return None
-        for monitor, before in zip(watched, held, strict=True):
+        for monitor, before in held:
             if bad := sorted((monitor.held() - before) & monitor.policy.bad):
                 message = f"{monitor.policy.name}: {tool} may have returned into {bad[0]}"
                 monitor.violations.append(message)

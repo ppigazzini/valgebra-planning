@@ -2375,3 +2375,179 @@ def test_a_format_is_an_annotation_unless_the_caller_asks_it_asserted() -> None:
     assert spelled_out(_formatted("made-up")) is not None
     with pytest.raises(Unsupported, match="'made-up', which is not asserted here"):
         spelled_out(_formatted("made-up"), assert_format=True)
+
+
+def test_a_call_that_may_act_is_counted_and_a_preempting_one_held_in_flight() -> None:
+    # The counts are read where a preempting call overtakes one in flight, an order no one
+    # session draws at will: each is read here as the gate keeps it.
+    gate = Gate(TOOLS, [], [], preempts=frozenset({"find_parcel", "close_case"}))
+    assert gate.made("find_parcel") == (0, False)
+    assert gate.made("book_return") == (1, False)
+    assert gate.made("book_return") == (2, False)
+    assert gate.made("close_case") == (3, True)
+    assert gate.arrived() == 1
+    assert gate.made("close_case") == (4, True)
+    assert gate.arrived() == 2
+    gate.landed("close_case")
+    assert gate.made("book_return") == (5, True)
+    # A read-only preempting call never held the gate in flight, so its landing frees none.
+    gate.landed("find_parcel")
+    gate.landed("close_case")
+    ticket = gate.made("book_return")
+    assert ticket == (6, False)
+    assert gate.current(ticket)
+    gate.landed("book_return")
+    assert gate.current(ticket)
+    # A tool the proxy lacks is read as one that may act.
+    assert Gate(TOOLS, [], []).made("no_such_tool") == (1, False)
+
+
+def test_a_gate_whose_policies_read_no_clock_reads_the_time_as_zero() -> None:
+    assert Gate(TOOLS, [Monitor(FREIGHT)], []).now() == (0.0, 0.0)
+
+
+def test_a_principal_s_policy_is_stepped_on_each_principal_s_instance_alone() -> None:
+    mine = read_policy(
+        {
+            "name": "mine",
+            "initial": "start",
+            "bad": ["violated"],
+            "scope": "principal",
+            "transitions": [{"from": "start", "tool": "approve_freight", "to": "violated"}],
+        }
+    )
+    shared = Monitor(FREIGHT)
+    assert Gate(TOOLS, [Monitor(mine), shared], []).everyone() == [shared]
+
+
+def test_a_call_holds_its_place_in_order_where_a_fresh_rule_reads_it() -> None:
+    fresh = read_flow(
+        {
+            "name": "fresh notices",
+            "sources": ["find_parcel"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": True,
+        }
+    )
+    gate = Gate(TOOLS, [], [fresh])
+    # The source and the sink, and a call that may act, which withdraws what was read; a
+    # read-only call and a tool the proxy lacks withdraw nothing.
+    assert {tool: gate.ordered(tool) for tool in TOOLS} == {
+        "find_parcel": True,
+        "book_return": True,
+        "book_freight_return": True,
+        "open_claim": True,
+        "redirect": True,
+        "close_case": True,
+        "customs_form": True,
+        "approve_freight": True,
+        "verify_contact": False,
+        "notify": True,
+    }
+    assert not gate.ordered("no_such_tool")
+    named = read_flow(
+        {
+            "name": "an approval withdraws",
+            "sources": ["verify_contact"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": ["approve_freight"],
+        }
+    )
+    withdrawn = Gate(TOOLS, [], [named])
+    assert {tool for tool in TOOLS if withdrawn.ordered(tool)} == {
+        "approve_freight",
+        "verify_contact",
+        "notify",
+    }
+
+
+#: A policy reading a call by its annotations: no call to an idempotent tool.
+NO_IDEMPOTENT = read_policy(
+    {
+        "name": "no idempotent call",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [{"from": "start", "hint": "idempotentHint", "to": "violated"}],
+    }
+)
+#: A policy reading a result by its tool's annotations: no approval an idempotent tool returns.
+NO_APPROVAL = read_policy(
+    {
+        "name": "no approval returned",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "start",
+                "hint": "idempotentHint",
+                "result": {"required": ["approval_id"]},
+                "to": "violated",
+            }
+        ],
+    }
+)
+APPROVAL = ("approve_freight", {"parcel_id": "pcl_1"})
+LOOKUP = ("find_parcel", {"tracking": "AB123456789IT"})
+
+
+def _texts(answers: list[Any]) -> list[str]:
+    return ["".join(block.text for block in answer.content) for answer in answers]
+
+
+def test_a_policy_reads_a_call_and_its_result_by_the_tool_s_annotations() -> None:
+    made, answers = _session([APPROVAL, LOOKUP], policies=[NO_IDEMPOTENT])
+    assert made == ["find_parcel"]
+    assert _texts(answers)[0] == "refused: no idempotent call: approve_freight reached violated"
+    assert not answers[1].is_error
+    made, answers = _session([APPROVAL, LOOKUP], policies=[NO_APPROVAL])
+    assert made == ["approve_freight"]
+    assert _texts(answers) == [
+        "refused: no approval returned: approve_freight returned into violated",
+        "refused: no approval returned holds violated: no call is made after it",
+    ]
+    # A result the client refuses is read as any the call may return, the approval among them.
+    answers_given = dict(ANSWERS, approve_freight={"approval": 1})
+    made, answers = _session([APPROVAL, LOOKUP], answers=answers_given, policies=[NO_APPROVAL])
+    assert made == ["approve_freight"]
+    assert _texts(answers)[1] == (
+        "refused: no approval returned holds violated: no call is made after it"
+    )
+
+
+def test_a_refusal_names_a_format_a_contract_asserts() -> None:
+    mail = read_contract(
+        {
+            "name": "mail",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"to": {"type": "string", "format": "email"}},
+                "required": ["to"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"to": {"type": "string", "format": "email"}},
+                "required": ["to"],
+            },
+        },
+        assert_format=True,
+    )
+    gate = Gate({"mail": mail}, [], [])
+    assert gate.before("mail", {"to": "nobody"}) == "mail refuses its arguments (to: format)"
+    assert gate.after("mail", {"to": "nobody"}) == (
+        "mail returned a value outside its contract (to: format)"
+    )
+
+
+def test_a_policy_reads_a_call_by_its_tool_or_its_annotations_and_no_tool_the_proxy_lacks() -> None:
+    gate = Gate(TOOLS, [Monitor(FREIGHT), Monitor(NO_IDEMPOTENT)], [])
+    assert {tool for tool in TOOLS if gate.policed(tool)} == {
+        "book_freight_return",
+        "approve_freight",
+        "open_claim",
+        "redirect",
+        "close_case",
+        "customs_form",
+    }
+    assert not gate.policed("no_such_tool")
