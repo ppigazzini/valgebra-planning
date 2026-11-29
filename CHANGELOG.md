@@ -13,6 +13,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `break`: a loop runs over every item of its array". Each was refused as "a block ends in a
   return, a stop or a test", or, before a block's last statement, as one the block does not hold,
   which named a rule the program met. The code-mode page states the limit.
+- A call's argument record is refuted by the examples `verify` is given for the references its
+  arguments are bound to, keyed as the program writes each, as a link on one argument is. The
+  record's witness search asked them under each argument's name, which no reference of the
+  program writes, so `examples={"r.a": ["x"], "r.b": ["y"]}` left undecided a record of `a=r.a`
+  and `b=r.b` its input schema refuses at `{"a": "x", "b": "y"}`. A constant's argument offers the
+  constant, so a record refuted with one in it shows its counterexample.
 
 ## [0.0.12] - 2026-11-29
 

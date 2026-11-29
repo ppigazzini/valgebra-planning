@@ -1324,7 +1324,15 @@ class _Walk:
         found: tuple[Any, ...] = ()
         if verdict != "proven":
             refs = dict(call.bindings)
-            choices = [self.candidates(_ref(name), held)[:3] for name, held in bound.items()]
+            # A constant's argument holds the constant alone; any other is asked by the
+            # reference it is bound to, which the examples given name as the program writes it,
+            # as `inclusion` asks.
+            choices = [
+                [ref.value]
+                if isinstance(ref := refs[name], Const)
+                else self.candidates(ref, held)[:3]
+                for name, held in bound.items()
+            ]
             for values in itertools.islice(itertools.product(*choices), 64):
                 value = dict(zip(bound, values, strict=True))
                 if not contract.accepts.is_valid(value) and self.jointly(env, refs, value):

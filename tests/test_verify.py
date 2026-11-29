@@ -20,7 +20,14 @@ from valgebra_planning._valgebra import (
     nothing,
 )
 from valgebra_planning.codemode import repair
-from valgebra_planning.contracts import inside, read_contract, read_postcondition, read_task, sides
+from valgebra_planning.contracts import (
+    Contract,
+    inside,
+    read_contract,
+    read_postcondition,
+    read_task,
+    sides,
+)
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.planner import plan
@@ -838,6 +845,104 @@ def test_a_call_s_record_inside_its_input_schema_is_proven(meta: dict[str, Any])
     task = read_task("send", {"x": {"type": "string"}}, {"type": "boolean"})
     program = read_program("c1 = read()\nc2 = send(meta=c1.meta, text=x)\nreturn c2.ok\n")
     assert verify(program, _passing(meta, **asked), task).proven
+
+
+def test_an_argument_record_is_refuted_by_the_examples_its_references_are_given() -> None:
+    """A record of two arguments read from one value is refuted by an example of each read."""
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
+                "required": ["a", "b"],
+            },
+        }
+    )
+    both = {"properties": {"a": {"const": "x"}, "b": {"const": "y"}}, "required": ["a", "b"]}
+    send = read_contract(
+        {
+            "name": "send",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
+                "required": ["a", "b"],
+                "not": both,
+            },
+        }
+    )
+    program = read_program("r = get()\ns = send(a=r.a, b=r.b)\nreturn s\n")
+    tools, task = {"get": get, "send": send}, read_task("send", {}, {})
+    given = verify(program, tools, task, examples={"r.a": ["x"], "r.b": ["y"]})
+    (record,) = [link for link in given.links if "input schema" in link.claim]
+    assert (record.verdict, record.counterexample) == ("refuted", ({"a": "x", "b": "y"},))
+    (drawn,) = [link for link in verify(program, tools, task).links if "input schema" in link.claim]
+    assert drawn.verdict == "undecided"
+
+
+def _forbidding(names: str, refused: dict[str, str]) -> tuple[dict[str, Contract], Block]:
+    """Return `get` giving one record of string ``names``, `send` refusing ``refused`` alone, and
+    a program passing each field of the one record to `send`'s argument of the same name."""
+    fields = {name: {"type": "string"} for name in names}
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": fields, "required": list(names)},
+        }
+    )
+    pinned = {name: {"const": value} for name, value in refused.items()}
+    send = read_contract(
+        {
+            "name": "send",
+            "inputSchema": {
+                "type": "object",
+                "properties": fields,
+                "required": list(names),
+                "not": {"properties": pinned, "required": list(refused)},
+            },
+        }
+    )
+    passed = ", ".join(f"{name}=r.{name}" for name in names)
+    return {"get": get, "send": send}, read_program(f"r = get()\ns = send({passed})\nreturn s\n")
+
+
+def _record_verdict(names: str, refused: dict[str, str], examples: dict[str, list[str]]) -> str:
+    tools, program = _forbidding(names, refused)
+    found = verify(program, tools, read_task("send", {}, {}), examples=examples)
+    (record,) = [link for link in found.links if "input schema" in link.claim]
+    return record.verdict
+
+
+def test_a_constant_s_argument_offers_the_constant_to_its_record_s_witness() -> None:
+    # A constant is the one value its argument holds, so the record's witness carries it: a
+    # draw from the argument's slot rarely equals it.
+    tools, _ = _forbidding("ab", {"a": "x", "b": "y"})
+    program = read_program('r = get()\ns = send(a="x", b=r.b)\nreturn s\n')
+    found = verify(program, tools, read_task("send", {}, {}), examples={"r.b": ["y"]})
+    (record,) = [link for link in found.links if "input schema" in link.claim]
+    assert (record.verdict, record.counterexample) == ("refuted", ({"a": "x", "b": "y"},))
+
+
+def test_a_record_s_witness_search_reads_three_values_an_argument_first() -> None:
+    # Each argument offers its first three values, examples before draws: a witness only a
+    # fourth value of one argument carries is not met, and the record reads undecided.
+    examples = {"r.a": ["p", "q", "x"], "r.b": ["y"]}
+    assert _record_verdict("ab", {"a": "x", "b": "y"}, examples) == "refuted"
+    examples["r.a"].insert(0, "o")
+    assert _record_verdict("ab", {"a": "x", "b": "y"}, examples) == "undecided"
+
+
+@pytest.mark.parametrize(("place", "verdict"), [(63, "refuted"), (64, "undecided")])
+def test_a_record_s_witness_search_tries_sixty_four_records(place: int, verdict: str) -> None:
+    # Four arguments of three values each make 81 records, tried in their product's order; the
+    # one refused is the record at ``place``, met within the first 64 and not past them.
+    values = {name: [f"{name}0", f"{name}1", f"{name}2"] for name in "abcd"}
+    digits = [place // 27, place // 9 % 3, place // 3 % 3, place % 3]
+    refused = {name: values[name][digit] for name, digit in zip("abcd", digits, strict=True)}
+    examples = {f"r.{name}": listed for name, listed in values.items()}
+    assert _record_verdict("abcd", refused, examples) == verdict
 
 
 def test_a_program_verified_again_asks_no_difference_again() -> None:
