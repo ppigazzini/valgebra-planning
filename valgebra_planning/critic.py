@@ -348,11 +348,27 @@ def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
         and len(last.value.args) == 1
     ):
         return Stop(_ref(last.value.args[0]))
-    raise _fail(last, "a block ends in a return, a stop or a test")
+    raise _fail(last, _unread(last) or "a block ends in a return, a stop or a test")
+
+
+def _unread(statement: ast.stmt) -> str | None:
+    """Return why a program reads no `continue` or `break`, where ``statement`` is one.
+
+    A loop's body ends each iteration where it ends, and the loop runs over every item of its
+    array, so neither statement has a reading; anywhere it stands, it is named.
+    """
+    if isinstance(statement, ast.Continue):
+        return "a program reads no `continue`: a loop's body ends each iteration where it ends"
+    if isinstance(statement, ast.Break):
+        return "a program reads no `break`: a loop runs over every item of its array"
+    return None
 
 
 def _misplaced(statement: ast.stmt, number: int) -> str:
     """Return what a statement standing before a block's last one should be written as."""
+    unread = _unread(statement)
+    if unread is not None:
+        return unread
     if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
         called = statement.value.func
         if isinstance(called, ast.Name) and called.id == "stop":

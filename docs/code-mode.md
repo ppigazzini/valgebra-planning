@@ -186,5 +186,10 @@ answer from a tool its library names under `"forwardsElicitation"` ([limits](met
   the program holds ([the verifier](method.md#the-verifier)); a fixed number of pages, each a
   constant, plans, and a listing that returns its next page as a field gives a program a held
   value to pass.
+- **A loop runs over every item.** A loop's body ends each iteration where it ends, so a program
+  reads no `continue` and no `break`, and the critic names either where it stands (`_unread` in
+  `valgebra_planning/critic.py`): an item is passed over under a test's other side, and a path
+  leaves a loop by its return or its stop alone. A handler ends its path, so a call refused on
+  one item ends the program there.
 - **The runner is the only interpreter.** A program proven here and run anywhere else, a
   sandbox included, carries none of the checks above.

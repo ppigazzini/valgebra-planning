@@ -108,6 +108,9 @@ def test_a_construct_the_reader_does_not_read_is_refused_by_line() -> None:
 
 
 _FOUND = "c1 = find_parcel(tracking=tracking)\n"
+#: Why a program reads no `continue` and no `break`, wherever one stands.
+_CONTINUE = "a program reads no `continue`: a loop's body ends each iteration where it ends"
+_BREAK = "a program reads no `break`: a loop runs over every item of its array"
 
 
 def _tested(test: str) -> str:
@@ -146,6 +149,41 @@ def _caught(handler: str) -> str:
             f"{_FOUND}if c1.parcel.state in ('lost',):\n    return c1\n",
             "line 2: a block ends in a return, a stop or a test",
         ),
+        (
+            f"{_FOUND}for e in c1.parcel.events:\n    continue\nreturn c1\n",
+            f"line 3: {_CONTINUE}",
+        ),
+        (
+            f"{_FOUND}for e in c1.parcel.events:\n    break\nreturn c1\n",
+            f"line 3: {_BREAK}",
+        ),
+        (
+            (
+                f"{_FOUND}for e in c1.parcel.events:\n    try:\n"
+                "        c2 = notify(tracking=tracking)\n"
+                "    except ToolError:\n        continue\n    return c2\nreturn c1\n"
+            ),
+            f"line 6: {_CONTINUE}",
+        ),
+        (
+            (
+                f"{_FOUND}for e in c1.parcel.events:\n    continue\n"
+                "    c2 = notify(tracking=tracking)\nreturn c1\n"
+            ),
+            f"line 3: {_CONTINUE}",
+        ),
+        (f"{_FOUND}return\n", "line 2: a block ends in a return, a stop or a test"),
+        (
+            f"{_FOUND}c1.parcel\nreturn c1\n",
+            (
+                "line 2: before a block's last statement come calls, each bound to a name, a "
+                "`try` around one, and loops"
+            ),
+        ),
+        (
+            f"tools.find_parcel(tracking=tracking)\n{_FOUND}return c1\n",
+            "line 1: a call's result is bound to a name: `c1 = tool(...)`",
+        ),
     ],
     ids=[
         "another-error",
@@ -159,6 +197,13 @@ def _caught(handler: str) -> str:
         "an-order",
         "a-call-last",
         "an-if-running-out",
+        "a-continue",
+        "a-break",
+        "a-continue-in-a-handler",
+        "a-continue-before-the-last",
+        "a-bare-return",
+        "a-constant-before-the-last",
+        "an-attribute-call-unbound",
     ],
 )
 def test_a_form_the_reader_does_not_read_is_refused_at_its_line(source: str, refused: str) -> None:

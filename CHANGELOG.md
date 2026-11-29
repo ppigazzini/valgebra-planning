@@ -6,6 +6,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A `continue` or a `break` is refused naming the statement, anywhere it stands: "a program reads
+  no `continue`: a loop's body ends each iteration where it ends", and "a program reads no
+  `break`: a loop runs over every item of its array". Each was refused as "a block ends in a
+  return, a stop or a test", or, before a block's last statement, as one the block does not hold,
+  which named a rule the program met. The code-mode page states the limit.
+
 ## [0.0.12] - 2026-11-29
 
 A release of the stubs a model reads, retries that end at a refusal, ties named where no set picks a
