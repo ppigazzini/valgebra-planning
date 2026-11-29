@@ -608,7 +608,8 @@ class Gate:
         call (`Gate.ahead`).
         """
         before = [(monitor, monitor.snapshot()) for monitor in self.watching()]
-        overtaking = self._window is not None and tool in self.preempts
+        # With no call in flight `Gate.ahead` reads none, and a preempting call steps as any.
+        overtaking = tool in self.preempts
         orders: list[tuple[Monitor, Snapshot]] = []
         for monitor, _ in before:
             refused = monitor.observe(tool, arguments, hints)

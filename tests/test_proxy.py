@@ -2742,3 +2742,20 @@ def test_serve_http_serves_its_proxy_on_the_host_and_port_named_to_scoped_client
     assert (unscoped, origin) == (403, 403)
     assert allowed not in (401, 403, 421)
     assert served == {"host": "::1", "port": 8123, "level": "warning"}
+
+
+def test_a_preempting_call_a_policy_refuses_with_no_call_in_flight_is_refused() -> None:
+    gate = Gate(TOOLS, [Monitor(FREIGHT)], [], preempts=frozenset({"book_freight_return"}))
+    assert gate.before(*BOOKING) == (
+        "freight approved first: book_freight_return reached violated; "
+        "from start, approve_freight leads to approved"
+    )
+
+
+def test_a_preempting_call_s_unread_outcome_holds_every_state_its_result_may_reach() -> None:
+    # With no call in flight a preempting call opens no window, so the gate reads its outcome
+    # unread itself, by the tool's annotations.
+    gate = Gate(TOOLS, [Monitor(NO_APPROVAL)], [], preempts=frozenset({"approve_freight"}))
+    assert gate.before(*APPROVAL) is None
+    gate.unread(*APPROVAL)
+    assert gate.before(*LOOKUP) == "no approval returned holds violated: no call is made after it"

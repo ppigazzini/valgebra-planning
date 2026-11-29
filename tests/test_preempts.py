@@ -461,3 +461,11 @@ def test_a_stop_is_not_refused_by_a_deadline_the_walk_may_yet_meet() -> None:
     clock.now = 1
     assert gate.before("stop", {}) is None
     assert "violated" not in monitor.held()
+
+
+def test_each_policy_holds_the_order_a_stop_overtaking_the_walk_may_take() -> None:
+    # Both policies read the walk, so each keeps the order where the stop acts first.
+    _, (_, grasped) = _overtaken("walk_to", GRASP, policies=[MOVING, IN_ORDER], preempts=["stop"])
+    assert _refused(grasped) == (
+        "refused: no grasp while moving: grasp reached violated; from moving, stop leads to still"
+    )
