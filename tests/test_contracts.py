@@ -36,10 +36,13 @@ from valgebra_planning.contracts import (
     _properties,
     apart,
     contract_names,
+    declared,
     failed,
     failures,
     field_slot,
+    fixes,
     inside,
+    keys_read,
     listed,
     meet,
     read_contract,
@@ -47,6 +50,8 @@ from valgebra_planning.contracts import (
     read_task,
     record_of,
     sides,
+    unclashed,
+    unread,
 )
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.library import asserts_format, read_library, reads_closed
@@ -1471,3 +1476,170 @@ def test_a_postcondition_naming_what_the_listing_lacks_is_refused_naming_itself(
     with pytest.raises(ValueError, match=r"^postcondition of ") as refused:
         read_postcondition(spec, MAILERS)
     assert str(refused.value).startswith(said)
+
+
+def test_a_sink_s_tool_is_named_up_to_its_last_dot() -> None:
+    # MCP allows a dot in a tool's name: `g1.grasp.distance` is `g1.grasp`'s.
+    assert read_task("t", {}, {}, constants={"g1.grasp.distance": 1}).constants == (
+        ("g1.grasp", "distance", 1),
+    )
+    for sink in (".x", "x.", "x"):
+        with pytest.raises(ValueError, match=r"a constant names `tool\.argument`") as refused:
+            read_task("t", {}, {}, constants={sink: 1})
+        assert str(refused.value) == f"task 't': a constant names `tool.argument`, not {sink!r}"
+
+
+def test_a_key_no_reader_reads_is_refused_naming_each_and_every_key_read() -> None:
+    with pytest.raises(ValueError, match="is no key it reads") as refused:
+        keys_read({"a": 1, "b": 2, "k": 3}, frozenset({"k", "m"}), "rule r")
+    assert str(refused.value) == "rule r: 'a', 'b' is no key it reads; it reads k, m"
+
+
+def test_a_task_fixing_or_reading_fresh_what_the_tools_lack_is_refused_by_name() -> None:
+    contracts = {"mail": read_contract(MAILER)}
+    two = read_task("t", {}, {}, constants={"a.x": 1, "b.y": 2})
+    with pytest.raises(ValueError, match="not listed") as refused:
+        fixes(two, contracts)
+    assert str(refused.value) == "task 't' fixes an argument of a tool not listed: a, b"
+    fresh = read_task("t", {}, {}, fresh=["send.to"])
+    with pytest.raises(ValueError, match="fresh") as refused:
+        fixes(fresh, contracts)
+    assert str(refused.value) == "task 't' reads send.to fresh, which is no argument of a tool"
+
+
+def test_a_task_s_constants_are_held_to_each_tool_given_past_one_left_out() -> None:
+    contracts = {"mail": read_contract(MAILER)}
+    task = read_task("t", {}, {}, constants={"send.to": 1, "mail.to": 2})
+    with pytest.raises(ValueError, match="outside its set") as refused:
+        unclashed(task, contracts)
+    assert str(refused.value) == "task 't' fixes mail.to to a value outside its set"
+    # A tool given as no contract holds no argument to fix.
+    with pytest.raises(ValueError, match="no argument") as refused:
+        unclashed(read_task("t", {}, {}, constants={"mail.to": 2}), {"mail": object()})
+    assert str(refused.value) == "task 't' fixes mail.to, which is no argument of a tool"
+    clashing = read_task("t", {"mail": {}, "send": {}}, {})
+    with pytest.raises(ValueError, match="as a tool") as refused:
+        unclashed(clashing, {"mail": object(), "send": object()})
+    assert str(refused.value) == "task 't' names an input as a tool: mail, send"
+
+
+def test_a_contract_names_an_argument_or_a_result_it_lacks_as_its_key() -> None:
+    contract = read_contract(MAILER)
+    with pytest.raises(KeyError) as missing:
+        contract.argument("cc")
+    assert missing.value.args == ("cc",)
+    with pytest.raises(KeyError) as missing:
+        contract.result("to", "domain")
+    assert missing.value.args == ("to.domain",)
+    assert contract.description == ""
+
+
+def test_a_schema_declares_the_names_its_properties_and_its_required_list_name() -> None:
+    assert declared(
+        {"properties": {"a": {}}, "required": ["b"], "dependentRequired": {"c": []}}
+    ) == {
+        "a",
+        "b",
+        "c",
+    }
+    assert declared({"items": {"type": "string"}, "enum": ["x"], "properties": ["y"]}) == set()
+
+
+#: Every keyword a plain input schema may hold, its annotations among them.
+EVERY_PLAIN = {
+    "type": "object",
+    "properties": {"a": {"type": "string"}},
+    "required": ["a"],
+    "additionalProperties": False,
+    "$comment": "c",
+    "$defs": {},
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$vocabulary": {},
+    "contentEncoding": "base64",
+    "contentMediaType": "text/plain",
+    "contentSchema": {},
+    "default": {},
+    "definitions": {},
+    "deprecated": False,
+    "description": "d",
+    "examples": [],
+    "format": "email",
+    "readOnly": False,
+    "title": "t",
+    "writeOnly": False,
+}
+
+
+def test_an_input_schema_holding_every_plain_keyword_is_plain() -> None:
+    assert read_contract({"name": "t", "inputSchema": EVERY_PLAIN}).plain
+    assert not read_contract({"name": "t", "inputSchema": EVERY_PLAIN | {"minProperties": 1}}).plain
+
+
+def test_an_input_schema_of_an_older_draft_is_read_as_that_draft() -> None:
+    older = {
+        "$schema": "http://json-schema.org/draft-04/schema#",
+        "type": "object",
+        "properties": {"n": {"type": "number", "maximum": 5, "exclusiveMaximum": True}},
+        "required": ["n"],
+    }
+    [n] = read_contract({"name": "t", "inputSchema": older}).arguments
+    assert (n.values.is_valid(5), n.values.is_valid(4.5)) == (False, True)
+
+
+def test_a_failure_below_an_item_is_written_from_the_item_s_index() -> None:
+    schema = {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}
+    values = compile_schema(schema)
+    assert failures(values, [{"a": 1}], frozenset({"a"}), schema) == "[0].a: type"
+
+
+#: An address record whose field is defined once and referred to.
+REFERRED = {
+    "type": "object",
+    "properties": {"to": {"$ref": "#/$defs/address"}},
+    "$defs": {"address": EMAIL},
+}
+
+
+def _slot(*, asserted: bool) -> Slot:
+    """Return an optional slot holding an address record, read with ``asserted``."""
+    return Slot(
+        "mail",
+        ("note",),
+        REFERRED,
+        compile_schema(REFERRED, assert_format=asserted),
+        required=False,
+        root=REFERRED,
+        asserted=asserted,
+    )
+
+
+def test_a_slot_left_unread_takes_any_value_where_it_stood() -> None:
+    slot = _slot(asserted=True)
+    left = unread(slot)
+    assert (left.tool, left.path, left.schema, left.root) == ("mail", ("note",), True, REFERRED)
+    assert (left.required, left.asserted) == (False, True)
+    assert left.required is False
+    assert left.asserted is True
+    assert left.values.is_valid([1, {"any": None}])
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_field_below_a_slot_is_read_against_its_root_as_the_slot_reads(*, asserted: bool) -> None:
+    slot = _slot(asserted=asserted)
+    to = slot.below("to")
+    assert (to.tool, to.path, to.root) == ("mail", ("note", "to"), REFERRED)
+    assert to.required is True
+    assert to.asserted is asserted
+    assert to.values.is_valid("nobody") is not asserted
+    undeclared = slot.below("cc")
+    assert undeclared.schema is True
+    assert undeclared.values.is_valid({"any": 1})
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_postcondition_s_field_is_read_against_what_it_shows(*, asserted: bool) -> None:
+    spec = CHECKED | {"shows": REFERRED}
+    post = read_postcondition(spec, MAILERS, assert_format=asserted)
+    assert post.field(()) is post.shows
+    assert post.field(("to",)).is_valid("nobody") is not asserted
+    assert post.field(("to", "[]", "x")).is_valid([1])
