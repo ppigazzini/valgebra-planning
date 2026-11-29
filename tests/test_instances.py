@@ -11,7 +11,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning import _instances as instances
+from valgebra_planning import verify as verifier
 from valgebra_planning._instances import Instances
+from valgebra_planning._valgebra import Validator, nothing
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
@@ -580,3 +582,51 @@ def test_each_case_of_a_split_result_is_the_value_its_call_returned() -> None:
         for other in (0, 1)
         for claim, verdict in ((read, "proven"), (held, "undecided"))
     }
+
+
+@pytest.mark.parametrize(
+    ("confirmed", "grasped"),
+    [('"obj_1"', '"obj_2"'), ("None", '"obj_2"'), ('"obj_2"', "None")],
+    ids=["two-objects", "null-then-an-object", "an-object-then-null"],
+)
+def test_two_literals_json_tells_apart_are_two_objects(confirmed: str, grasped: str) -> None:
+    source = f"c1 = confirm(object_id={confirmed})\nc2 = grasp(object_id={grasped})\nreturn first\n"
+    assert set(_verdicts(source).values()) == {"refuted"}
+
+
+#: Three keys, two inputs and a literal: three pairs.
+THREE_KEYS = (
+    "c1 = confirm(object_id=first)\nc2 = confirm(object_id=second)\n"
+    'c3 = confirm(object_id="obj_1")\nc4 = grasp(object_id=second)\n'
+    "c5 = grasp(object_id=first)\nreturn first\n"
+)
+#: Two keys, met in one order on one side of a test and in the other order on the other.
+EITHER_ORDER = (
+    'if first in ("obj_1",):\n'
+    "    c1 = confirm(object_id=first)\n    c2 = grasp(object_id=second)\n    return first\n"
+    "c3 = confirm(object_id=second)\nc4 = grasp(object_id=first)\nreturn first\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "questions"),
+    [(THREE_KEYS, 3), (EITHER_ORDER, 1)],
+    ids=["three-keys", "two-keys-in-either-order"],
+)
+def test_a_walk_asks_whether_two_keys_hold_two_values_once_for_each_pair(
+    monkeypatch: pytest.MonkeyPatch, source: str, questions: int
+) -> None:
+    """Two keys' sets are asked apart once a walk, whichever key it met first: three keys are
+    three pairs, and two keys met in either order on two sides are one."""
+    asked: list[Validator[Any]] = []
+    inside = verifier.inside
+
+    def counted(values: Validator[Any], target: Validator[Any]) -> str:
+        if target is nothing:
+            asked.append(values)
+        return inside(values, target)
+
+    monkeypatch.setattr(verifier, "inside", counted)
+    verdicts = _verdicts(source)
+    assert set(verdicts.values()) == {"undecided"}
+    assert len(asked) == questions
