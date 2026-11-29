@@ -14,7 +14,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning import contracts as contracts_module
 from valgebra_planning._valgebra import (
+    Compiler,
     Sampler,
     Unsupported,
     ValidationError,
@@ -410,11 +412,14 @@ def _bound(output: object, source: str) -> dict[str, tuple[str, tuple[object, ..
     return {link.claim: (link.verdict, link.counterexample) for link in links}
 
 
-def test_a_result_slot_the_whole_schema_refuses_is_no_slot() -> None:
-    # The walk resolves `#/$defs/T` from the root, a string `k`; the resource's own is integer.
+def test_a_result_field_through_its_resource_s_own_definitions_is_a_slot_of_that_set() -> None:
+    # `a`'s `#/$defs/T` is its resource's, an integer `k`, where the root's holds a string: the
+    # walk resolves it against the base of the schema holding it, and `k` is the integers' slot.
     output = _embedded({"$ref": "#/$defs/T"}, required=True)
     get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
-    assert ("a", "k") not in [slot.path for slot in get.results]
+    assert ("a", "k") in [slot.path for slot in get.results]
+    assert get.result("a", "k").values.is_valid(1)
+    assert not get.result("a", "k").values.is_valid("x")
     verdict, found = _bound(output, "r = get()\nu = use(k=r.a.k)\nreturn r")["r.a.k <= use.k"]
     assert verdict == "refuted"
     assert all(isinstance(value, int) for value in found)
@@ -1017,9 +1022,9 @@ def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() ->
     value = {"x": 1, "y": 2, "run_id": 3}
     named = frozenset({"run_id"})
     assert failures(values, value, named, schema) == "run_id: type; *: additionalProperties"
-    extra = Failure(("*",), "additionalProperties", "#/additionalProperties", "extra_forbidden")
+    extra = Failure(("*",), "additionalProperties", "/additionalProperties", "extra_forbidden")
     assert list(failed(values, value, named, schema)) == [
-        Failure(("run_id",), "type", "#/properties/run_id/type", "string_type"),
+        Failure(("run_id",), "type", "/properties/run_id/type", "string_type"),
         extra,
         extra,
     ]
@@ -1076,28 +1081,30 @@ def _chained(links: int) -> dict[str, Any]:
     return {**_record_schema(a={"$ref": "#/$defs/r1"}), "$defs": defs}
 
 
-def test_a_field_behind_more_bare_references_than_the_walk_follows_is_one_slot() -> None:
-    # The walk follows a bounded chain of bare references: past its bound the field is a slot
-    # of its own set, and a field below it takes any value, as one no property declares.
+def test_a_field_behind_any_chain_of_bare_references_is_a_slot_of_its_set() -> None:
+    # The walk follows bare references as far as the companion's `read_tool` does, any length to
+    # a cycle: twelve deep, the record's field is a slot as two deep, holding its own set.
     near, far = _returning(_chained(2)), _returning(_chained(12))
     assert [slot.path for slot in near.results] == [(), ("a",), ("a", "id")]
-    assert [slot.path for slot in far.results] == [(), ("a",)]
+    assert [slot.path for slot in far.results] == [(), ("a",), ("a", "id")]
     assert far.result("a").values.is_valid({"id": "x"})
     assert not far.result("a").values.is_valid({"id": 5})
     assert not field_slot(near.result("a"), "id").values.is_valid(5)
-    assert field_slot(far.result("a"), "id").values.is_valid(5)
+    assert not field_slot(far.result("a"), "id").values.is_valid(5)
 
 
-def test_a_field_the_companion_refuses_apart_from_its_resource_is_no_slot() -> None:
-    # `k` names `#/$defs/K` of the resource `a` sits in, which the whole schema reads and a field
-    # compiled apart from it does not: `k` is no slot, and `n` beside it is one.
+def test_a_field_naming_its_own_resource_s_definitions_is_a_slot_of_that_set() -> None:
+    # `k` names `#/$defs/K` of the resource `a` sits in, which the companion reads under that
+    # resource's base, compiled whole or apart: `k` is a slot of the integers, beside `n`.
     inner = {
         "$id": "https://example.com/inner",
         **_record_schema(k={"$ref": "#/$defs/K"}, n={"type": "string"}),
         "$defs": {"K": {"type": "integer"}},
     }
     look = _returning(_record_schema(a=inner))
-    assert [slot.path for slot in look.results] == [(), ("a",), ("a", "n")]
+    assert [slot.path for slot in look.results] == [(), ("a",), ("a", "k"), ("a", "n")]
+    assert look.result("a", "k").values.is_valid(1)
+    assert not look.result("a", "k").values.is_valid("x")
     assert look.result().values.is_valid({"a": {"k": 1, "n": "x"}})
     assert not look.result().values.is_valid({"a": {"k": "x", "n": "x"}})
 
@@ -1149,17 +1156,14 @@ def _referenced(count: int) -> dict[str, Any]:
     return {"$ref": "#/$defs/r0", "$defs": defs}
 
 
-@pytest.mark.parametrize("count", [7, 8, 9])
+@pytest.mark.parametrize("count", [7, 8, 9, 40])
 def test_an_input_object_is_read_through_as_many_references_as_the_companion_follows(
     count: int,
 ) -> None:
-    # The companion reads a tool through eight bare references, and the arguments were listed
-    # through seven: one eight deep passed its read and was refused as listing no properties.
+    # The companion's `read_tool` reads a tool through any chain of bare references, and the
+    # arguments are listed through the same: one past a bound the two did not share would pass
+    # the companion's read and be refused as listing no properties.
     listing = {"name": "t", "inputSchema": _referenced(count)}
-    if count > 8:
-        with pytest.raises(Unsupported, match="names no object"):
-            read_contract(listing)
-        return
     assert [slot.name for slot in read_contract(listing).arguments] == ["t.a"]
 
 
@@ -1185,3 +1189,111 @@ def test_a_tool_whose_input_object_the_walk_cannot_find_is_refused(
     said = "tool 'find_order' has an inputSchema whose properties cannot be listed"
     with pytest.raises(Unsupported, match=f"^{said}$"):
         read_contract(LOOKUP)
+
+
+def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return an output whose `a` and `b`, two resources, hold one object, and that object.
+
+    The object is `{"$ref": "#/$defs/U"}`, each resource's `U` an integer and the root holding
+    none: the whole schema reads it under each resource's base, and compiled apart it reads
+    from the root's, since one object held under two bases has no one base of its own, and is
+    refused. No JSON text holds one object twice; a caller building the listing in Python can.
+    """
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+    resources = []
+    for name in ("one", "two"):
+        resource: dict[str, Any] = {
+            "$id": f"https://example.com/{name}",
+            "$defs": {"U": {"type": "integer"}},
+        }
+        if shape == "record":
+            resource |= {"type": "object", "properties": {"k": shared}}
+            resource |= {"required": ["k"]} if required else {}
+        else:
+            resource |= {"type": "array", "items": shared}
+        resources.append(resource)
+    output = {
+        "$id": "https://example.com/root",
+        "type": "object",
+        "properties": {"a": resources[0], "b": resources[1]},
+        "required": ["a"],
+    }
+    return output, shared
+
+
+def test_a_result_field_the_companion_refuses_apart_is_no_slot() -> None:
+    # The field `k` is one object held under two resources' bases: the whole schema reads it,
+    # compiled apart it is refused, and the walk lists no slot for it.
+    output, _ = _held_twice("record", required=True)
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
+    assert [slot.path for slot in get.results] == [(), ("a",)]
+    assert get.result().values.is_valid({"a": {"k": 1}})
+    assert not get.result().values.is_valid({"a": {"k": "x"}})
+
+
+def test_a_field_the_companion_refuses_apart_takes_any_value_read_under_a_key_test() -> None:
+    output, _ = _held_twice("record", required=False)
+    source = 'r = get()\nif "k" in r.a:\n    u = use(k=r.a.k)\n    return r\nreturn r'
+    verdict, found = _bound(output, source)["r.a.k <= use.k"]
+    assert verdict != "proven"
+    assert all(isinstance(value, int) for value in found)
+
+
+def test_items_the_companion_refuses_apart_are_asked_of_the_array() -> None:
+    # The array's items are one object held under two bases, refused apart: the walk's reading
+    # is dropped, and the array is asked, whose items are integers, none a string.
+    output, _ = _held_twice("array", required=False)
+    links = _bound(output, "r = get()\nfor k in r.a:\n    u = use(k=k)\nreturn r")
+    verdict, found = links["k <= use.k"]
+    assert verdict == "refuted"
+    assert all(isinstance(value, int) for value in found)
+
+
+def test_the_members_of_a_field_the_companion_refuses_apart_are_none() -> None:
+    # No JSON listing holds one object twice, so the call names the guard directly.
+    output, _ = _held_twice("record", required=False)
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
+    assert contracts_module._members_of(get.result("a"), "k") == ()
+
+
+def test_a_chain_of_bare_references_meeting_one_twice_names_no_object() -> None:
+    # `read_contract` compiles first, and the companion refuses such a cycle as not contractive,
+    # so no listing reaches the walk with one: the call hands it one, and the walk ends on it.
+    cycle = {"$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"$ref": "#/$defs/a"}}, "$ref": "#/$defs/a"}
+    assert contracts_module._object_node(Compiler(cycle), cycle) is None
+
+
+def test_the_slot_below_one_the_companion_refuses_takes_any_value_and_is_present() -> None:
+    # A field or an element the companion refuses compiled apart is read so: the step below its
+    # holder, any value, present, under the holder's tool, root and format reading.
+    root = {"type": "object", "properties": {"a": {"type": "object"}}}
+    origin = Slot(
+        "get", ("a",), {"type": "object"}, anything, required=False, root=root, asserted=True
+    )
+    below = contracts_module.unread_below(origin, "k")
+    assert (below.tool, below.path, below.schema) == ("get", ("a", "k"), True)
+    assert below.values is anything
+    assert below.required is True
+    assert below.root is root
+    assert below.asserted is True
+
+
+def test_an_element_items_alone_does_not_bound_takes_any_value_and_is_refuted() -> None:
+    # `items` names strings and `prefixItems` an integer first: valgebra does not prove every
+    # element a string, so the walk's reading of `items` is dropped and the element is asked
+    # of the array, whose first element is an integer.
+    output = {
+        "type": "object",
+        "properties": {
+            "a": {
+                "type": "array",
+                "prefixItems": [{"type": "integer"}],
+                "items": {"type": "string"},
+            }
+        },
+        "required": ["a"],
+    }
+    links = _bound(output, "r = get()\nfor k in r.a:\n    u = use(k=k)\nreturn r")
+    verdict, found = links["k <= use.k"]
+    assert verdict == "refuted"
+    assert found == (0,)

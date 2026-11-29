@@ -58,6 +58,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A tool's root reference is followed as valgebra-jsonschema's `read_tool` follows it, through any
+  chain of bare references to a cycle and beside a keyword asserting nothing, an `x-` key or an
+  `$anchor`, where a chain past eight references, or one beside such a key, listed no argument.
+- A reference inside an embedded resource is resolved against the base of the schema object
+  holding it, in the object a root names and in the places the string note reads, as the companion
+  compiles it: a tool whose input schema declares an absolute `$id` beside local `#/$defs`
+  references is read, where it was refused.
 - A guard a policy reads off a call's result is taken surely where every value its field may
   hold meets it, and no test is written: read without the result, its transition was taken only
   possibly, and a test needed a result on each side, so where a tool's answer is always a yes,
@@ -140,6 +147,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `spelled_out` returns None for a tool pydantic cannot write out, nested past its
   serializer's depth, which on Windows is no deeper than the deepest constant valgebra reads,
   where it raised pydantic's `ValueError` and a proxy listing the tool failed.
+
+### Security
+
+- valgebra-jsonschema's floor is 0.0.10, which reads a subschema under the base it sits under
+  (GHSA-jpf7-3hw3-c69v): a tool's argument or result field inside an embedded resource was a slot
+  of the set the root's definitions name, where the tool's own schema names its resource's, so a
+  link could rest on a set the tool does not take.
 
 ## [0.0.11] - 2026-11-28
 

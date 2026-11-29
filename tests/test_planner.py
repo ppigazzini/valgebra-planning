@@ -1865,9 +1865,9 @@ def test_the_other_first_tools_are_tried_only_within_the_expansions_ranking_spen
     assert spent.ties == ()
 
 
-def test_a_field_the_companion_reads_only_in_its_own_resource_is_cut_into_no_cell() -> None:
-    # The record is a resource of its own whose `k` refers to its own `$defs`: read apart from
-    # it, against the document's root, `k` names nothing, and is held by no key test.
+def test_a_field_reading_its_own_resource_s_definitions_is_cut_as_any_field() -> None:
+    # The record is a resource of its own whose `k` refers to its own `$defs`: read under the
+    # resource's base, as the companion compiles it, `k` is the strings of `^u_`, cut as `n` is.
     record = {
         "$id": "https://example.com/record",
         "type": "object",
@@ -1881,7 +1881,7 @@ def test_a_field_the_companion_reads_only_in_its_own_resource_is_cut_into_no_cel
         )
     }
     for goal, cut in (
-        ({"type": "string", "pattern": "^u_"}, []),
+        ({"type": "string", "pattern": "^u_"}, ["result:get.k"]),
         ({"type": "integer"}, ["result:get.n"]),
     ):
         names = [name for p in predicates(get, read_task("a field", {}, goal)) for name in p.names]
@@ -2149,3 +2149,22 @@ def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
     assert found.strong
     assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
     assert verify(found.program, tools, task, policies=[answered]).proven
+
+
+def test_an_optional_field_the_companion_refuses_apart_is_no_slot() -> None:
+    # The root names the resource `one`, whose optional `opt` is one object it shares with the
+    # resource `two`: compiled apart it reads from the root's base and is refused, so it is no
+    # optional slot. No JSON listing holds one object twice, so the call names the guard.
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+    defs = {"U": {"type": "integer"}}
+    one = {
+        "$id": "https://example.com/one",
+        "$defs": defs,
+        "type": "object",
+        "properties": {"opt": shared},
+    }
+    two = {"$id": "https://example.com/two", "$defs": defs, "properties": {"opt": shared}}
+    output = {"$id": "https://example.com/root", "$ref": "one", "$defs": {"one": one, "two": two}}
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
+    assert get.result().declared() == ("opt",)
+    assert planner._optional_fields(get) == []

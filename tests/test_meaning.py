@@ -281,7 +281,7 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
                     }
                 },
             },
-            ["read.a.n"],
+            ["read.a.k", "read.a.n"],
         ),
     ],
     ids=[
@@ -298,7 +298,7 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
         "a-true-branch-puts-no-value",
         "a-true-alternative-bounds-nothing",
         "ref-through-an-array",
-        "refused-apart-left-out",
+        "a-resource-s-own-defs",
     ],
 )
 def test_the_string_note_reads_every_place_a_string_may_sit(
@@ -309,9 +309,8 @@ def test_the_string_note_reads_every_place_a_string_may_sit(
     Every place the output schema puts a value is read, required or not, at any depth, in an
     item or under a key no property names; an ``allOf`` branch bounds a place the others name,
     an ``anyOf`` branch frees it, and a reference is followed once, through an array's items as
-    through a record's keys. A ``true`` branch puts a value nowhere, and a place the companion
-    will not compile apart from its resource, as ``k`` naming the ``$defs`` of the one it sits
-    in, is left out, as the planner's slots leave it.
+    through a record's keys. A ``true`` branch puts a value nowhere, and ``k`` naming the
+    ``$defs`` of the resource it sits in reads that resource's, as the companion compiles it.
     """
     assert _noted(output) == noted
 
@@ -430,14 +429,138 @@ def test_a_reference_is_followed_as_the_companion_resolves_it(output: dict[str, 
     assert _noted(output) == ["read.label"]
 
 
-def test_a_reference_the_companion_does_not_resolve_names_no_place_below_its_holder() -> None:
-    # `resolve` reads a reference from the document's root, where `#/$defs/x`, written in a
-    # resource of its own `$id`, names nothing, though the companion's whole read resolves it in
-    # that resource. The guard keeps the refusal from raising out of the note: `a` is read by
-    # its own set, a string, and no place below it is followed.
+def test_a_reference_resolves_within_its_holder_and_one_refused_names_no_place() -> None:
+    # `#/$defs/x`, written in a resource of its own `$id`, names that resource's `x`, as the
+    # companion reads it under the base of the schema holding it; a reference the companion
+    # refuses names no place, the guard keeping the refusal from raising out of the note.
     inner = {"$id": "https://example.com/a", "$defs": {"x": _S}, "$ref": "#/$defs/x"}
     output = {"type": "object", "properties": {"a": inner}}
     assert _noted(output) == ["read.a"]
     listing = {"name": "read", "inputSchema": {"type": "object"}, "outputSchema": output}
     read = meaning._Read(read_contract(listing).result(), {})
-    assert read.target("#/$defs/x") is None
+    assert read.target("#/$defs/x", inner) is _S
+    assert read.target("#/$defs/nothing", inner) is None
+
+
+def test_a_place_the_companion_refuses_apart_is_left_out_of_the_note() -> None:
+    # `k` is one object held under two resources' bases, each naming `U` a string: the whole
+    # schema reads it, compiled apart it reads from the root's base and is refused, so the note
+    # leaves it out, as the planner's slots do. No JSON text holds one object twice.
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+    resource = {"$defs": {"U": _S}, "type": "object", "properties": {"k": shared}}
+    output = {
+        "$id": "https://example.com/root",
+        "type": "object",
+        "properties": {
+            "a": {"$id": "https://example.com/one", **resource},
+            "b": {"$id": "https://example.com/two", **resource},
+        },
+    }
+    assert _noted(output) == []
+
+
+_R_STRING = {"type": "object", "properties": {"s": _S}}
+
+
+@pytest.mark.parametrize(
+    ("output", "noted"),
+    [
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"type": "array", "prefixItems": [_S, {"type": "integer"}]}},
+            },
+            ["read.a.[]"],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "a": {
+                        "oneOf": [
+                            {"type": "object", "properties": {"x": _S}},
+                            {"type": "object", "properties": {"y": {"type": "integer"}}},
+                        ]
+                    }
+                },
+            },
+            ["read.a.x"],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"allOf": [{"$ref": "#/$defs/R"}]}},
+                "$defs": {"R": _R_STRING},
+            },
+            ["read.a.s"],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"anyOf": [{"$ref": "#/$defs/R"}, True]}},
+                "$defs": {"R": _R_STRING},
+            },
+            ["read.a", "read.a.s"],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "a": {
+                        "$id": "https://example.com/r",
+                        "type": "object",
+                        "properties": {"x": {"$ref": "#/$defs/R"}},
+                        "$defs": {"R": _R_STRING},
+                    }
+                },
+                "$defs": {"R": {"type": "object", "properties": {"s": {"type": "integer"}}}},
+            },
+            ["read.a.x.s"],
+        ),
+    ],
+    ids=[
+        "prefix-items",
+        "one-of-branch",
+        "ref-in-all-of",
+        "ref-in-any-of",
+        "ref-within-its-resource",
+    ],
+)
+def test_the_note_reads_each_keyword_that_places_a_value(
+    output: dict[str, Any], noted: list[str]
+) -> None:
+    # A `prefixItems` entry and a `oneOf` branch place a value as `items` and `anyOf` do; a
+    # reference inside a branch is followed as one beside it; and a reference inside an embedded
+    # resource names that resource's definition, an object of a string `s` where the root's
+    # holds an integer.
+    assert _noted(output) == noted
+
+
+def test_the_note_names_how_surely_a_place_holds_any_string() -> None:
+    contract = read_contract(
+        {
+            "name": "read",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"a": _S, "b": {"type": "string", "maxLength": 3}},
+            },
+        }
+    )
+    assert meaning._open_strings(contract) == {("a",): "proven"}
+
+
+def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -> None:
+    # `k`, one object held under two bases, is refused compiled apart and left out; `n` after it
+    # is read all the same.
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+    resource = {"$defs": {"U": _S}, "type": "object", "properties": {"k": shared, "n": _S}}
+    output = {
+        "$id": "https://example.com/root",
+        "type": "object",
+        "properties": {
+            "a": {"$id": "https://example.com/one", **resource},
+            "b": {"$id": "https://example.com/two", **resource},
+        },
+    }
+    assert _noted(output) == ["read.a.n", "read.b.n"]

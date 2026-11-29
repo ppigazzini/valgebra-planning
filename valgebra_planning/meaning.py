@@ -82,9 +82,9 @@ def _open_strings(contract: Contract) -> dict[tuple[str, ...], Certainty]:
     property names: each subschema of ``properties``, ``patternProperties``,
     ``additionalProperties``, ``items`` and ``prefixItems``, through ``allOf``, whose branches
     constrain one value together, ``anyOf`` and ``oneOf``, whose branches are alternatives, and
-    ``$ref``, each reference followed once, resolved as the companion resolves it from the
-    document's root. A place the companion will not compile apart is left out, as the
-    planner's slots leave it.
+    ``$ref``, each target followed once, the reference resolved as the companion resolves it
+    against the base URI of the schema object holding it. A place the companion will not compile
+    apart is left out, as the planner's slots leave it.
     """
     whole = next((slot for slot in contract.results if not slot.path), None)
     if whole is None:
@@ -126,29 +126,34 @@ class _Read:
             self.compiler = Compiler(self.whole.root, assert_format=self.whole.asserted)
         return self.compiler
 
-    def target(self, reference: str) -> object:
+    def target(self, reference: str, within: object) -> object:
         """Return the subschema ``reference`` names, as valgebra-jsonschema resolves it, or None.
 
-        A pointer, an anchor and a resource's absolute URI each resolve from the document's root,
-        as the companion's `Compiler.resolve` reads them; one it refuses names no place.
+        The reference resolves against the base URI of ``within``, the schema object holding it,
+        as the companion's `Compiler.resolve` reads it and compiles the result; one it refuses
+        names no place.
         """
         try:
-            return self.compiling().resolve(reference)
+            return self.compiling().resolve(reference, within=within)
         except Unsupported:
             return None
 
 
-def _places(read: _Read, schema: object, followed: frozenset[str]) -> _Places:
-    """Return the set of each place below ``schema`` a value may sit, by its path below it."""
+def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
+    """Return the set of each place below ``schema`` a value may sit, by its path below it.
+
+    A reference is followed once to each target: one string names two targets under two bases,
+    so the target, not the string, is what the walk has followed.
+    """
     if not isinstance(schema, dict):
         return {}
     found: _Places = {}
     _meet(found, _own(read, schema, followed))
     reference = schema.get("$ref")
-    if isinstance(reference, str) and reference not in followed:
-        target = read.target(reference)
-        if target is not None:
-            _meet(found, _places(read, target, followed | {reference}))
+    if isinstance(reference, str):
+        target = read.target(reference, schema)
+        if target is not None and id(target) not in followed:
+            _meet(found, _places(read, target, followed | {id(target)}))
     for branch in schema.get("allOf") or []:
         _meet(found, _places(read, branch, followed))
     for key in ("anyOf", "oneOf"):
@@ -157,7 +162,7 @@ def _places(read: _Read, schema: object, followed: frozenset[str]) -> _Places:
     return found
 
 
-def _own(read: _Read, schema: dict[str, Any], followed: frozenset[str]) -> _Places:
+def _own(read: _Read, schema: dict[str, Any], followed: frozenset[int]) -> _Places:
     """Return the places a schema's own keywords put a value, and the places below each."""
     subs: list[tuple[str, object]] = [
         *((name, sub) for name, sub in (schema.get("properties") or {}).items()),

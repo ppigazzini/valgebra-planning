@@ -20,6 +20,8 @@ from typing import Any, NamedTuple
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
+    REFUSED,
+    SUPPORTED,
     Compiler,
     Sampler,
     Unsupported,
@@ -295,8 +297,9 @@ class Contract:
 def _members_of(record: Slot, key: str) -> Sequence[Any]:
     """Return the members a record's field lists, none where the companion cannot read it.
 
-    A field resolving only inside its own embedded resource is refused read apart from it, and
-    the walk reads it as any value (`valgebra_planning.verify._Walk.field`): no member is known.
+    A field the companion refuses compiled apart from the document, as one object the document
+    holds under two bases, which has no one base of its own, is read by the walk as any value
+    (`valgebra_planning.verify._Walk.field`): no member is known.
     """
     try:
         return record.below(key).members()
@@ -445,22 +448,28 @@ def _root(schema: object) -> object:
     return upgrade(schema, draft) if draft is not None else schema
 
 
-#: How many bare references a root is followed through to its object, as valgebra-jsonschema's
-#: `read_tool` follows a tool's: the node past the last is read as the object.
-_BARE_REFS = 8
+#: The keywords a schema asserts with or that refuse it, but those that only name a place or a
+#: resource: beside one of them a root's `$ref` is not bare, as valgebra-jsonschema's `read_tool`
+#: reads one. A keyword the compiler does not read is no assertion, nor is an annotation.
+_ASSERTING = (SUPPORTED | REFUSED) - {"$ref", "$id", "$anchor", "$dynamicAnchor"}
 
 
 def _object_node(compiler: Compiler, schema: object) -> dict[str, Any] | None:
-    """Return the object schema a root names, following bare references, or None."""
+    """Return the object schema a root names, following bare references, or None.
+
+    A root is followed through as many bare references as valgebra-jsonschema's `read_tool`
+    follows, each resolved against the base URI of the schema object holding it, as the
+    companion compiles it: under an embedded resource, ``#/$defs/x`` names the resource's. A
+    chain meeting a schema object twice names none; the companion refuses such a cycle first.
+    """
     here = schema
-    for _ in range(_BARE_REFS + 1):
-        if not isinstance(here, dict):
+    followed: set[int] = set()
+    while isinstance(here, dict) and "$ref" in here and not set(here) & _ASSERTING:
+        if id(here) in followed:
             return None
-        if "$ref" in here and not set(here) - ANNOTATIONS - _HOLDERS - {"$ref"}:
-            here = compiler.resolve(here["$ref"])
-            continue
-        return here
-    return None
+        followed.add(id(here))
+        here = compiler.resolve(here["$ref"], within=here)
+    return here if isinstance(here, dict) else None
 
 
 def _properties(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
@@ -506,8 +515,9 @@ def _result_slots(
         try:
             slots.extend(_result_slots(tool, compiler, properties[name], (*path, name)))
         except Unsupported:
-            # The walk compiles a field apart from the resource it sits in, which the
-            # companion may refuse though it reads the whole schema: such a field is no slot.
+            # The walk compiles a field apart from the document, which the companion may
+            # refuse though it reads the whole schema, as one object held under two bases:
+            # such a field is no slot.
             continue
     return slots
 
@@ -983,6 +993,23 @@ def unread(slot: Slot) -> Slot:
     )
 
 
+def unread_below(origin: Slot, step: str) -> Slot:
+    """Return the slot one ``step`` below ``origin`` taking any JSON value, and present.
+
+    What the walk reads of a field or an element the companion refuses compiled apart: the step
+    is there, as the key test or the iteration reading it says, and holds any value.
+    """
+    return Slot(
+        origin.tool,
+        (*origin.path, step),
+        schema=True,
+        values=anything,
+        required=True,
+        root=origin.root,
+        asserted=origin.asserted,
+    )
+
+
 #: The keywords of a schema document whose keys or items name properties: the names a refusal
 #: may print, since the document publishes them.
 _NAMING = frozenset({"properties", "dependentRequired", "dependentSchemas"})
@@ -1144,8 +1171,8 @@ class Failure(NamedTuple):
     path: tuple[str | int, ...]
     #: The keyword of the schema that refuses the value there, where one is found.
     keyword: str | None
-    #: The keyword's location in the schema, as a fragment, `#/properties/run_id/type`, where
-    #: one is found.
+    #: The keyword's location in the schema, a JSON pointer, `/properties/run_id/type`, as
+    #: valgebra-jsonschema's `located` writes it, where one is found.
     location: str | None
     #: Valgebra's code for the failure.
     code: str

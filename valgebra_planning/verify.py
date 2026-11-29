@@ -62,6 +62,7 @@ from valgebra_planning.contracts import (
     sides,
     unclashed,
     unread,
+    unread_below,
     within,
 )
 from valgebra_planning.flows import Flow
@@ -661,13 +662,13 @@ class _Walk:
     def element(self, held: _Held) -> Slot:
         """Return the slot of an element of the array ``held``, as far as valgebra proves it.
 
-        The walk reads ``items`` itself, so what it reads is kept only where valgebra proves
-        every array held there holds its elements inside it. An element it does not read, as
-        under ``prefixItems`` or an ``items`` an ``allOf`` or a ``$ref`` beside other keywords
-        declares, one the companion refuses apart from its resource, and one valgebra does not
-        prove takes any value: every question that set leaves open is asked of the value holding
-        the array, `_Walk.asked`, so a link on the element is decided as exactly, and only the
-        proof from the element's own set and the witness drawn from its schema are lost.
+        The walk reads ``items`` itself, so what it reads is kept only where valgebra proves every
+        array held there holds its elements inside it. An element it does not read, as under
+        ``prefixItems`` or an ``items`` an ``allOf`` or a ``$ref`` beside other keywords declares,
+        one the companion refuses compiled apart, held under two bases, and one valgebra does not
+        prove takes any value: every question that set leaves open is asked of the value holding the
+        array, `_Walk.asked`, so a link on the element is decided as exactly, and only the proof
+        from the element's own set and the witness drawn from its schema are lost.
         """
         try:
             items = item_slots(held.origin)
@@ -677,17 +678,7 @@ class _Walk:
             "subset"
         ):
             return items[0]
-        origin = held.origin
-        path = (*origin.path, "[]")
-        return Slot(
-            origin.tool,
-            path,
-            schema=True,
-            values=anything,
-            required=True,
-            root=origin.root,
-            asserted=origin.asserted,
-        )
+        return unread_below(held.origin, "[]")
 
     def iterate(
         self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
@@ -1482,22 +1473,13 @@ class _Walk:
         """Return the slot of field ``key`` of the record ``held``, as far as valgebra proves it.
 
         The walk reads the record's schema itself, so what it reads is kept only where valgebra
-        proves the record's values carry the key nowhere outside it; a reading it does not
-        prove, or one the companion refuses apart from its resource, takes any value.
+        proves the record's values carry the key nowhere outside it; a reading it does not prove, or
+        one the companion refuses compiled apart, held under two bases, takes any value.
         """
         try:
             slot = field_slot(held.origin, key)
         except Unsupported:
-            path = (*held.origin.path, key)
-            return Slot(
-                held.origin.tool,
-                path,
-                schema=True,
-                values=anything,
-                required=True,
-                root=held.origin.root,
-                asserted=held.origin.asserted,
-            )
+            return unread_below(held.origin, key)
         if held.values.relation_to(within((key,), slot.values)) != "subset":
             return unread(slot)
         return slot
