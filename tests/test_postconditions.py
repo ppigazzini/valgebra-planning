@@ -908,3 +908,9 @@ def test_a_record_names_each_value_it_rests_on_and_each_postcondition() -> None:
         "proven",
         ("the output of detect_object read closed", NAMED),
     )
+
+
+def test_a_record_naming_a_literal_rests_on_the_postconditions_of_its_values_alone() -> None:
+    source = DIRECT.replace("grasp(object_id=c1.object_id,", 'grasp(object_id="obj_1",')
+    (record,) = _links(source, "the arguments of grasp <= its input schema", POST)
+    assert (record.verdict, record.assumed) == ("proven", (NAMED,))

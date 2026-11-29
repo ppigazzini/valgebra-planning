@@ -1146,3 +1146,88 @@ def test_an_argument_a_task_fixes_is_read_off_an_item_s_field() -> None:
         ("for:entity", "entity.name <= notify.name", "proven"),
         ("for:entity", "notify.name is the task's 'a'", "refuted"),
     ]
+
+
+#: Rules on two sinks: a fresh one first, then literals and tests on the alert's message.
+RULES = [
+    {"name": "notices", "sources": ["search"], "sink": "notify.name", "only": True}
+    | {"fresh": True, "endorsed": {"enum": ["a"]}},
+    {"name": "alerts", "sources": ["search"], "sink": "alert.message", "only": True}
+    | {"endorsed": {"type": "string", "maxLength": 3}},
+    {"name": "tested", "sources": ["search", "query"], "sink": "alert.message", "implicit": True},
+    {"name": "searched", "sources": ["search"], "sink": "alert.message", "implicit": True},
+    {"name": "raw", "sources": ["search"], "sink": "alert.message"},
+]
+ALERTED = """\
+if query in ("q",):
+    c1 = search(query=query)
+    for entity in c1.entities:
+        if c1.count in (0,):
+            c2 = alert(message="ok")
+            c3 = alert(message="none")
+            c4 = alert(message=query)
+            c5 = alert(message=c1.count)
+            c6 = notify(name=entity.name)
+            stop(query)
+        stop(query)
+    stop(query)
+stop(query)"""
+
+
+def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> None:
+    """Each rule on a call's sink reads it, past a rule on another sink: a literal by the
+    endorsed set, a value from a source by it or refuted where none is endorsed, a test by
+    the sources the rule names, and a value a call that may act came after by its set."""
+    checked = verify(read_program(ALERTED), TOOLS, TASK, flows=[*map(read_flow, RULES)])
+    tested = "flow tested: alert runs under a test on query, search"
+    searched = "flow searched: alert runs under a test on search"
+    assert [(link.claim, link.verdict, link.counterexample) for link in checked.links] == [
+        ("query <= search.query", "proven", ()),
+        ("flow alerts: the literal 'ok' reaches alert.message", "proven", ()),
+        (tested, "refuted", ()),
+        (searched, "refuted", ()),
+        ("'ok' <= alert.message", "proven", ()),
+        ("flow alerts: the literal 'none' reaches alert.message", "refuted", ("none",)),
+        (tested, "refuted", ()),
+        (searched, "refuted", ()),
+        ("'none' <= alert.message", "proven", ()),
+        ("flow alerts: query from query reaches alert.message", "proven", ()),
+        (tested, "refuted", ()),
+        ("flow tested: query from query reaches alert.message", "refuted", ()),
+        (searched, "refuted", ()),
+        ("query <= alert.message", "proven", ()),
+        (tested, "refuted", ()),
+        ("flow tested: c1.count from search reaches alert.message", "refuted", ()),
+        (searched, "refuted", ()),
+        ("flow searched: c1.count from search reaches alert.message", "refuted", ()),
+        ("flow raw: c1.count from search reaches alert.message", "refuted", ()),
+        ("c1.count <= alert.message", "refuted", ()),
+        ("flow notices: entity.name from search reaches notify.name", "undecided", ()),
+        ("entity.name <= notify.name", "proven", ()),
+    ]
+    assert {link.where for link in checked.links[1:]} == {"then.for:entity.then"}
+
+
+def test_a_stop_on_an_item_or_on_no_value_is_no_stop_a_task_tolerates() -> None:
+    """The task tolerates a stop on any whole result of `search`, and an item is none, nor is a
+    name the program never bound; a return of such a name is read from no input."""
+    task = read_task(
+        "count",
+        {"query": {"type": "string"}},
+        {"type": "integer"},
+        stops={"search": True},
+        reads=["query"],
+    )
+    stopped = "c1 = search(query=query)\nfor entity in c1.entities:\n    stop(entity)\nstop(c1)\n"
+    gaps = verify(read_program(stopped), TOOLS, task).gaps
+    assert [(gap.where, gap.ref, gap.tolerated) for gap in gaps] == [
+        ("for:entity", "entity", False),
+        ("", "c1", True),
+    ]
+    unbound = verify(read_program("stop(c9)\n"), TOOLS, task).gaps
+    assert [(gap.ref, gap.tolerated) for gap in unbound] == [("c9", False)]
+    returned = verify(read_program("return c9\n"), TOOLS, task).links
+    assert [(link.claim, link.verdict) for link in returned] == [
+        ("c9 is a value the program holds", "refuted"),
+        ("return c9 is read from query", "refuted"),
+    ]
