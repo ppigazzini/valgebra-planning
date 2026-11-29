@@ -227,42 +227,49 @@ def _run(
     """Plan a task over a live server's tools and run the program against it, in one session."""
     from valgebra_planning.servers import connect, read_server, run_on_server  # noqa: PLC0415
 
-    async def ran() -> dict[str, Any]:
+    async def ran() -> dict[str, Any] | Exception:
         async with connect(server, read_timeout_seconds=timeout) as client:
-            served = await read_server(
-                client,
-                assert_format=asserts_format(directory),
-                closed_results=reads_closed(directory),
-            )
-            library = read_library(directory, served)
-            problem = library.problem(name)
-            row, found = _planned(library, problem, depth)
-            if found.program is None:
-                return row
-            result = await run_on_server(
-                found.program,
-                library.tools,
-                problem.task,
-                inputs,
-                client,
-                policies=problem.policies,
-                postconditions=problem.postconditions,
-                flows=problem.flows,
-                error_texts=error_texts(directory),
-                refusal_texts=refusal_texts(directory),
-            )
-            return row | {
-                "outcome": result.outcome,
-                "ok": result.ok,
-                "value": result.value,
-                "stopped": result.stopped,
-                "refused": result.refused,
-                "error": result.error,
-                "broken": list(result.broken),
-                "blame": blame(result, library.tools, proven=row["proven"]),
-            }
+            # A refusal raised in the session reaches `main` inside the exception groups its
+            # task groups raise, which `main` does not read: it is raised once the session ends.
+            try:
+                served = await read_server(
+                    client,
+                    assert_format=asserts_format(directory),
+                    closed_results=reads_closed(directory),
+                )
+                library = read_library(directory, served)
+                problem = library.problem(name)
+                row, found = _planned(library, problem, depth)
+                if found.program is None:
+                    return row
+                result = await run_on_server(
+                    found.program,
+                    library.tools,
+                    problem.task,
+                    inputs,
+                    client,
+                    policies=problem.policies,
+                    postconditions=problem.postconditions,
+                    flows=problem.flows,
+                    error_texts=error_texts(directory),
+                    refusal_texts=refusal_texts(directory),
+                )
+                return row | {
+                    "outcome": result.outcome,
+                    "ok": result.ok,
+                    "value": result.value,
+                    "stopped": result.stopped,
+                    "refused": result.refused,
+                    "error": result.error,
+                    "broken": list(result.broken),
+                    "blame": blame(result, library.tools, proven=row["proven"]),
+                }
+            except (KeyError, TypeError, ValueError) as refused:
+                return refused
 
     row = asyncio.run(ran())
+    if isinstance(row, Exception):
+        raise row
     if as_json:
         print(json.dumps(row, indent=2))
     elif row["program"] is None:

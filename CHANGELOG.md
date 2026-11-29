@@ -57,6 +57,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `run` names a library's refusal and exits 2, as every command reading a library does: a task
+  the library does not name, or a key it reads holding no rule, refused within the session with
+  the server, ended the command in a traceback.
 - A tool's root reference is followed as valgebra-jsonschema's `read_tool` follows it, through any
   chain of bare references to a cycle and beside a keyword asserting nothing, an `x-` key or an
   `$anchor`, where a chain past eight references, or one beside such a key, listed no argument.

@@ -1219,3 +1219,17 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
     assert waited == [30]
     assert main(["plan", library, "--task", "settle a parcel", "--server", SERVER, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["strong"] is True
+
+
+def test_run_refuses_an_unknown_task_and_a_library_it_cannot_read_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Each is refused within the session with the server, and named once it is closed.
+    unknown = ["--task", "no such task", "--inputs", "{}", "--server", SERVER]
+    assert main(["run", PARCELS, *unknown]) == 2
+    assert capsys.readouterr().err == f"{PARCELS}: no task named 'no such task'\n"
+    library = _library(tmp_path, refusalTexts={"find_parcel": {"pattern": "^no parcel "}})
+    assert main(["run", library, *SETTLE, "--server", SERVER]) == 2
+    assert capsys.readouterr().err == (
+        f"{library}: tools.json: 'refusalTexts' names a tool 'refuses' does not: ['find_parcel']\n"
+    )
