@@ -406,7 +406,8 @@ class Gate:
                 if isinstance(form, types.ElicitRequestFormParams)
                 else None
             )
-        state = json.dumps({"state": result.request_state, "asked": asked}, sort_keys=True)
+        # Minted once and read back byte for byte, the state is parsed alone (`_answered_input`).
+        state = json.dumps({"state": result.request_state, "asked": asked})
         self._rounds[state] = [(m, stepped, m.snapshot()) for m, stepped in made]
         return types.InputRequiredResult(input_requests=result.input_requests, request_state=state)
 
@@ -751,11 +752,11 @@ class Gate:
         refuses the result as one the result steps into does.
         """
         held = [(monitor, monitor.held()) for monitor in self.watching()]
-        for monitor, _ in held:
-            if monitor.returned(tool, arguments, value, hints):
-                self.overtaken(tool, "result", arguments, value)
-                return monitor.violations[-1]
-        if not self.overtaken(tool, "result", arguments, value):
+        stepped_bad = next((m for m, _ in held if m.returned(tool, arguments, value, hints)), None)
+        closed = self.overtaken(tool, "result", arguments, value)
+        if stepped_bad is not None:
+            return stepped_bad.violations[-1]
+        if not closed:
             return None
         for monitor, before in held:
             if bad := sorted((monitor.held() - before) & monitor.policy.bad):

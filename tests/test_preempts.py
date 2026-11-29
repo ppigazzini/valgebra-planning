@@ -469,3 +469,48 @@ def test_each_policy_holds_the_order_a_stop_overtaking_the_walk_may_take() -> No
     assert _refused(grasped) == (
         "refused: no grasp while moving: grasp reached violated; from moving, stop leads to still"
     )
+
+
+#: The walk's answer, read as an arrival only where it is a record saying so.
+ARRIVED = {
+    "from": "moving",
+    "tool": "walk_to",
+    "result": {
+        "type": "object",
+        "required": ["arrived"],
+        "properties": {"arrived": {"const": True}},
+    },
+    "to": "arrived",
+}
+
+
+def test_a_result_only_the_order_where_the_stop_came_second_takes_to_a_bad_state_is_recorded() -> (
+    None
+):
+    # Stopping once arrived is the violation: the walk's own result, read in the order where it
+    # came before the stop, arrives, and the refusal is the monitor's last violation.
+    gate, monitor = _gate(
+        _Clock(),
+        WALK_MOVES,
+        ARRIVED,
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "arrived", "tool": "stop", "to": "violated"},
+    )
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.after("stop", {"stopped": True}, {}) is None
+    refused = gate.after("walk_to", {"arrived": True}, {})
+    assert refused == "p: walk_to may have returned into violated"
+    assert monitor.violations[-1] == refused
+    # A walk answering no arrival takes neither order to it.
+    gate, _ = _gate(
+        _Clock(),
+        WALK_MOVES,
+        ARRIVED,
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "arrived", "tool": "stop", "to": "violated"},
+    )
+    gate.before("walk_to", {})
+    gate.before("stop", {})
+    gate.after("stop", {"stopped": True}, {})
+    assert gate.after("walk_to", {"arrived": False}, {}) is None

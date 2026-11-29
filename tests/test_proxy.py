@@ -27,7 +27,7 @@ from mcp.server.lowlevel import Server
 from mcp.shared.memory import create_client_server_memory_streams
 from pydantic import TypeAdapter
 
-from valgebra_planning._valgebra import Unsupported
+from valgebra_planning._valgebra import Unsupported, compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
@@ -2759,3 +2759,161 @@ def test_a_preempting_call_s_unread_outcome_holds_every_state_its_result_may_rea
     assert gate.before(*APPROVAL) is None
     gate.unread(*APPROVAL)
     assert gate.before(*LOOKUP) == "no approval returned holds violated: no call is made after it"
+
+
+def test_a_result_with_no_structured_content_the_client_refuses_names_its_tool() -> None:
+    # mcp's client refuses a result whose tool lists an output schema and that holds no
+    # structured content, naming the tool.
+    bare = types.CallToolResult(content=[types.TextContent(text="{}")])
+    _, answers = _session([LOOKUP], answers=ANSWERS | {"find_parcel": bare})
+    assert _texts(answers) == [
+        "refused: find_parcel returned a value outside its contract, refused by the client"
+    ]
+
+
+def test_a_value_a_result_holds_as_text_alone_is_answered_as_that_text() -> None:
+    # The upstream's client refuses a tool listing an output schema that answers no structured
+    # content, so the value read from text alone reaches `Gate.answered` only from here.
+    written = types.CallToolResult(content=[types.TextContent(text="a parcel")])
+    answered = Gate(TOOLS, [], []).answered("find_parcel", written, "a parcel")
+    assert _texts([answered]) == ["a parcel"]
+
+
+def test_an_error_s_text_is_read_whole_across_its_blocks() -> None:
+    texts = {"find_parcel": compile_schema({"const": "no parcel AB123456789IT"})}
+    gate = Gate(TOOLS, [], [], error_texts=texts)
+    blocks = [types.TextContent(text="no parcel "), types.TextContent(text="AB123456789IT")]
+    erred = gate.erred("find_parcel", types.CallToolResult(content=blocks, is_error=True))
+    assert _texts([erred]) == ["no parcel AB123456789IT"]
+
+
+#: A request for a person's answer, as a form.
+CONFIRM = types.ElicitRequest(
+    params=types.ElicitRequestFormParams(
+        message="Confirm?",
+        requested_schema={"type": "object", "properties": {"confirmed": {"type": "boolean"}}},
+    )
+)
+#: A request for a person's answer, as a URL.
+SIGN_IN = types.ElicitRequest(
+    params=types.ElicitRequestURLParams(
+        message="Sign in", url="https://auth.example/login", elicitation_id="e1"
+    )
+)
+CLOSING = ("close_case", {"parcel_id": "pcl_1", "state": "returned"})
+
+
+def test_a_forwarded_request_names_what_each_request_asked_under_and_resumes_any_round() -> None:
+    asked = types.InputRequiredResult(input_requests={"confirm": CONFIRM, "login": SIGN_IN})
+    # A state no round holds, as one resumed twice, resumes a first round.
+    forwarded = Gate(TOOLS, [], []).forwarded("find_parcel", asked, resumed="no such round")
+    assert isinstance(forwarded, types.InputRequiredResult)
+    assert forwarded.request_state is not None
+    form = {"type": "object", "properties": {"confirmed": {"type": "boolean"}}}
+    assert json.loads(forwarded.request_state) == {
+        "state": None,
+        "asked": {"confirm": form, "login": None},
+    }
+
+
+def test_a_forwarded_call_in_flight_ends_its_window_as_an_error_does() -> None:
+    # The approval may not have acted: the stop after it steps from either state, and the
+    # order where the stop came first, which reaches the bad state, is no longer held.
+    ordered = read_policy(
+        {
+            "name": "an approval before a closing",
+            "initial": "start",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "start", "tool": "approve_freight", "to": "approved"},
+                {"from": "approved", "tool": "close_case", "to": "approved"},
+                {"from": "start", "tool": "close_case", "to": "closed"},
+                {"from": "closed", "tool": "approve_freight", "to": "bad"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(ordered)], [], preempts=frozenset({"close_case"}))
+    assert gate.before(*APPROVAL) is None
+    gate.made("approve_freight")
+    gate.forwarded("approve_freight", types.InputRequiredResult(input_requests={"c": CONFIRM}))
+    assert gate.before(*CLOSING) is None
+    assert gate.before(*LOOKUP) is None
+
+
+def test_a_preempting_call_overtaking_one_in_flight_is_read_by_each_tool_s_annotations() -> None:
+    # The policy reads read-only calls by their annotations, so each replay of the two orders
+    # reads the stop's annotations and those of the call in flight.
+    reading = read_policy(
+        {
+            "name": "reads are noted",
+            "initial": "start",
+            "bad": ["bad"],
+            "transitions": [
+                # First, so each call read from `start` is read by its annotations.
+                {"from": "start", "hint": "readOnlyHint", "to": "start"},
+                {"from": "start", "tool": "approve_freight", "to": "approved"},
+                {"from": "approved", "tool": "close_case", "to": "approved"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(reading)], [], preempts=frozenset({"close_case"}))
+    assert gate.before(*APPROVAL) is None
+    assert gate.before(*CLOSING) is None
+
+
+def test_a_refusal_names_no_way_out_the_refused_call_itself_takes() -> None:
+    # Read by its annotations, the lookup itself takes the way to `ok`, so none is named.
+    looked = read_policy(
+        {
+            "name": "no lookup",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "find_parcel", "to": "violated"},
+                {"from": "start", "hint": "readOnlyHint", "to": "ok"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(looked)], [])
+    assert gate.before(*LOOKUP) == "no lookup: find_parcel reached violated"
+    unread = read_policy(
+        {
+            "name": "freight approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "book_freight_return", "to": "violated"},
+                {"from": "start", "hint": "readOnlyHint", "to": "start"},
+            ],
+        }
+    )
+    assert Gate(TOOLS, [Monitor(unread)], []).before(*BOOKING) == (
+        "freight approved first: book_freight_return reached violated; "
+        "from start, a call setting readOnlyHint leads to start"
+    )
+
+
+def test_a_refusal_names_the_ways_out_of_the_instance_the_refused_call_steps() -> None:
+    # The second parcel's instance never left `start`: the closing out of the first parcel's
+    # approval is no way out for it.
+    per_parcel = read_policy(
+        {
+            "name": "approved first, by parcel",
+            "initial": "start",
+            "bad": ["violated"],
+            "per": "parcel_id",
+            "transitions": [
+                {"from": "start", "tool": "approve_freight", "to": "approved"},
+                {"from": "start", "tool": "book_freight_return", "to": "violated"},
+                {"from": "approved", "tool": "book_freight_return", "to": "booked"},
+                {"from": "approved", "tool": "close_case", "to": "closed"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(per_parcel)], [])
+    assert gate.before(*APPROVAL) is None
+    second = {"parcel_id": "pcl_2", "state": "delivered", "weight_g": 25000}
+    assert gate.before("book_freight_return", second) == (
+        'approved first, by parcel for parcel_id "pcl_2": book_freight_return reached violated; '
+        "from start, approve_freight leads to approved"
+    )
