@@ -31,6 +31,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `per` takes 0.61 of the instructions, over repeated calls and on a first call, and verifying its
   program 0.61 over repeated calls.
 
+- Whether every value of a record a program holds has a key, and whether the belief a test leaves
+  lies inside a question, are asked through the answers a verification keeps, so a program verified
+  again, as a critic's repair round verifies it, asks neither of valgebra again. No answer moves.
+  Counted by tools/perf.py against 0.0.11, sixty programs with mistakes take 0.36 of the
+  instructions over repeated calls and 0.64 on a first call.
+
 ### Added
 
 - `read_task` reads a task's inputs from one object schema, as an MCP tool's `inputSchema` gives

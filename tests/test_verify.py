@@ -820,6 +820,32 @@ def test_a_program_verified_again_asks_no_difference_again() -> None:
     assert [new.hits - old.hits for new, old in zip(again, asked, strict=True)] == [2, 3]
 
 
+def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
+    """A field read off its record, and off the belief a test leaves, is asked of its sets once."""
+    look = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"kind": {"enum": ["a", "b"]}, "status": {"type": "string"}},
+                "required": ["kind"],
+            },
+        }
+    )
+    task = read_task("look", {}, {"type": "string"})
+    program = read_program(
+        'c1 = look()\nif c1.kind in ("a",):\n    return c1.status\nreturn c1.kind\n'
+    )
+    first = verify(program, {"look": look}, task)
+    assert [link.verdict for link in first.links] == ["refuted", "proven"]
+    asked = inside.cache_info()
+    assert verify(program, {"look": look}, task) == first
+    again = inside.cache_info()
+    assert again.misses == asked.misses
+    assert again.hits - asked.hits == 3
+
+
 @pytest.mark.parametrize(
     "beside",
     [

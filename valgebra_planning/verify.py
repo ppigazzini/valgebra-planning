@@ -1458,7 +1458,7 @@ class _Walk:
                 continue
             for at in range(depth, len(ref.path)):
                 key = ref.path[at]
-                answer = held.values.relation_to(having(key))
+                answer = inside(held.values, having(key))
                 if answer != "subset":
                     known = None if at else answer
                     answer = self.present(env, ref.variable, ref.path[: at + 1], known)
@@ -1525,7 +1525,7 @@ class _Walk:
             answer = inside(held.values, question)
         tested = _tested(env, variable)
         if answer != "subset" and tested:
-            answer = self.belief(env, variable).relation_to(question)
+            answer = inside(self.belief(env, variable), question)
         if answer == "subset" or held.loop is None:
             return answer
         loop, now = held.loop, env if now is None else now

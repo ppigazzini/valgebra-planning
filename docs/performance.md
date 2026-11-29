@@ -135,6 +135,11 @@ unasked, and is named with the code that owns it.
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_nothing`).
+- **A field read is asked once, by its sets.** Whether every value of a record holds a key, and
+  whether the belief a test leaves lies inside a question, are asked through `inside`, so a
+  program verified again, as a repair round verifies it, asks neither again (`resolve` and
+  `asked` in `valgebra_planning/verify.py`,
+  `test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again`).
 - **The walk's records are named tuples.** A held value, a read and a path are made at every call
   and every branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass;
   a reference the walk looks up is made once (`_ref`).
