@@ -143,6 +143,26 @@ def test_a_read_only_call_between_the_call_and_the_read_leaves_it_covered() -> N
     assert link.verdict == "proven"
 
 
+def test_a_read_in_the_error_block_of_a_read_only_call_is_covered_as_after_it() -> None:
+    """A read-only call that answered with an error acted on nothing: the read in its block
+    still follows the walk the postcondition names."""
+    source = DIRECT.replace(
+        "    c3 = estimate_pose(object_id=c1.object_id)\n"
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "    return c4.grasp_id\n",
+        "    try:\n"
+        "        c9 = detect_object(name=name)\n"
+        "    except ToolError:\n"
+        "        c3 = estimate_pose(object_id=c1.object_id)\n"
+        "        c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "        return c4.grasp_id\n"
+        "    stop(c9.object_id)\n",
+    )
+    (link,) = _links(source, CLAIM, POST)
+    assert (link.where, link.verdict) == ("then.error:detect_object", "proven")
+    assert NAMED in link.assumed
+
+
 def test_a_policy_splitting_the_read_s_result_keeps_the_postcondition_named() -> None:
     near = read_policy(
         {
@@ -577,6 +597,14 @@ def test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry() -> 
             "    for n in names:\n        try:\n            c3 = book(parcel_id=parcel_id)\n"
             "        except ToolError:\n            stop(parcel_id)\n    stop(parcel_id)\n",
         ),
+        CHECKED.replace(
+            "    try:\n        c3 = book(parcel_id=parcel_id)\n    except ToolError:\n"
+            "        stop(parcel_id)\n    return c3.label_id\n",
+            "    try:\n        c4 = note(parcel_id=parcel_id)\n    except ToolError:\n"
+            "        try:\n            c3 = book(parcel_id=parcel_id)\n"
+            "        except ToolError:\n            stop(parcel_id)\n"
+            "        return c3.label_id\n    stop(parcel_id)\n",
+        ),
     ],
     ids=[
         "a-read-of-another-call",
@@ -588,11 +616,19 @@ def test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry() -> 
         "another-call-that-may-act",
         "its-name-bound-again",
         "in-a-loop-whose-body-acts",
+        "in-the-error-block-of-a-call-that-may-act",
     ],
 )
 def test_a_call_made_again_where_no_read_shows_it_did_not_act_is_a_retry(source: str) -> None:
     claims = _retries(source, ACTED)
     assert claims[-1] == (REPEATED, "refuted")
+
+
+def test_a_read_only_call_after_the_read_leaves_what_it_shows() -> None:
+    source = CHECKED.replace(
+        "    try:\n        c3", "    c7 = check_address(parcel_id=parcel_id)\n    try:\n        c3"
+    )
+    assert _retries(source, ACTED) == [(RETRIED, "proven")]
 
 
 def test_a_read_that_may_act_shows_nothing_of_the_call_before_it() -> None:

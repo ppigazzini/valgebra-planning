@@ -177,6 +177,22 @@ def test_an_error_block_holds_the_instances_before_the_call_and_after_it() -> No
     assert _verdicts(source) == {"error:confirm": "undecided", "": "proven"}
 
 
+def test_an_error_block_keeps_each_instance_its_call_does_not_carry() -> None:
+    # The confirmation that answered with an error carried another object: the block's grasp is
+    # of the one confirmed before it, whose yes stands on every side.
+    source = (
+        'c1 = confirm(object_id="obj_1")\n'
+        "try:\n"
+        '    c2 = confirm(object_id="obj_2")\n'
+        "except ToolError:\n"
+        '    c3 = grasp(object_id="obj_1")\n'
+        "    return first\n"
+        'c4 = grasp(object_id="obj_1")\n'
+        "return first\n"
+    )
+    assert _verdicts(source) == {"error:confirm": "proven", "": "proven"}
+
+
 @pytest.mark.parametrize(("objects", "verdict"), [(6, "proven"), (7, "undecided")])
 def test_past_six_keys_the_policy_steps_as_one_set_of_states(objects: int, verdict: str) -> None:
     # The keys are bounded, and past the bound the walk forgets them soundly: it reads the
@@ -505,3 +521,62 @@ def test_two_sides_whose_keys_pass_six_together_join_as_one_set_of_states() -> N
     expected = Instances(frozenset({"a", "b", "x", "y"}), weak=True)
     assert instances.joined(one, other, _two_values) == expected
     assert instances.joined(other, one, _two_values) == expected
+
+
+#: Splits a walk at every read-only call's result: one case holding `obj_1`, one any other.
+SPLIT = read_policy(
+    {
+        "name": "a read is split",
+        "initial": "read",
+        "bad": [],
+        "transitions": [
+            {
+                "from": "read",
+                "hint": "readOnlyHint",
+                "result": {"properties": {"object_id": {"const": "obj_1"}}},
+                "to": "read",
+            }
+        ],
+    }
+)
+LOOK = read_contract(
+    {
+        "name": "look",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"object_id": OBJECT_ID},
+            "required": ["object_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"object_id": OBJECT_ID},
+            "required": ["object_id"],
+        },
+        "annotations": {"readOnlyHint": True},
+    }
+)
+
+
+def test_each_case_of_a_split_result_is_the_value_its_call_returned() -> None:
+    """A case of a result a guard splits is the call's own value in one cell: two calls' cases
+    are two values, which a grasp's instance does not take for one, and each is read from the
+    input its call was given."""
+    task = read_task("an object", INPUTS, OBJECT_ID, reads=["first"])
+    source = (
+        "c1 = look(object_id=first)\nc2 = look(object_id=second)\n"
+        "c3 = confirm(object_id=c1.object_id)\nc4 = grasp(object_id=c2.object_id)\n"
+        "return c1.object_id"
+    )
+    checked = verify(read_program(source), {**TOOLS, "look": LOOK}, task, policies=[ASKED, SPLIT])
+    read, held = "return c1.object_id is read from first", "policy a grasp needs its own yes holds"
+    found = {
+        (link.where, link.claim): link.verdict
+        for link in checked.links
+        if link.claim in {read, held}
+    }
+    assert found == {
+        (f"case:c1:{one}.case:c2:{other}", claim): verdict
+        for one in (0, 1)
+        for other in (0, 1)
+        for claim, verdict in ((read, "proven"), (held, "undecided"))
+    }

@@ -2060,3 +2060,48 @@ def test_a_variable_whose_root_the_walk_does_not_hold_is_undecided_and_holds_no_
     assert walk.asked(env, "c1", anything, "subset") == "undecided"
     assert not walk.member(env, "c1", [((), {"a": 1})])
     assert not walk.member(env, "c1", [(("a",), 1)])
+
+
+def test_a_call_of_a_tool_the_library_lacks_is_refuted_where_it_stands() -> None:
+    shipping = Block(
+        (FIND,),
+        Branch(
+            STATUS,
+            "refund",
+            "status",
+            Block((Call("ship", (), "c3"),), Return(Ref("order_id"))),
+            Block((), Stop(STATUS)),
+        ),
+    )
+    links = verify(shipping, TOOLS, TASK).links
+    assert [(link.where, link.verdict) for link in links if link.claim == "ship is a tool"] == [
+        ("then", "refuted")
+    ]
+
+
+def test_a_name_bound_again_holds_none_of_the_fields_its_last_value_held() -> None:
+    rebound = Block(
+        (FIND, Call("refund", (("order_id", Ref("order_id")), ("status", STATUS)), "c1")),
+        Return(STATUS),
+    )
+    claims = {link.claim: link.verdict for link in verify(rebound, TOOLS, TASK).links}
+    assert claims["c1.order.status is a value the program holds"] == "refuted"
+    assert "return c1.order.status <= goal" not in claims
+
+
+def test_an_input_is_read_fresh_only_before_every_call_that_may_act() -> None:
+    """A task input is a reading made before the program ran: a call that may act, as one with
+    no annotations may, comes between it and every call after."""
+    task = read_task(
+        "refund an order",
+        {"order_id": ORDER_ID},
+        {"type": "string", "pattern": "^re_"},
+        fresh=["find_order.order_id", "refund.order_id"],
+    )
+    links = verify(GUARDED, TOOLS, task).links
+    assert [
+        (link.where, link.claim, link.verdict) for link in links if "read after" in link.claim
+    ] == [
+        ("", "find_order.order_id is read after every call before it that may act", "proven"),
+        ("then", "refund.order_id is read after every call before it that may act", "refuted"),
+    ]
