@@ -698,3 +698,134 @@ def test_a_guard_on_a_result_beside_a_policy_with_per_reads_each_case() -> None:
         "case:c1:0": "proven",
         "case:c1:1": "refuted",
     }
+
+
+#: A grasp spends a yes whose result says done, one for each object.
+DONE_YES = read_policy(
+    {
+        "name": "a grasp needs a done yes",
+        "initial": "unasked",
+        "bad": ["violated"],
+        "per": "object_id",
+        "transitions": [
+            {
+                "from": "unasked",
+                "tool": "confirm",
+                "result": {"properties": {"done": {"const": True}}},
+                "to": "yes",
+            },
+            {"from": "unasked", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+
+
+def test_an_instance_steps_on_the_case_of_the_result_its_guard_reads() -> None:
+    source = "c1 = confirm(object_id=first)\nc2 = grasp(object_id=first)\nreturn first\n"
+    assert _verdicts(source, DONE_YES) == {"case:c1:0": "proven", "case:c1:1": "refuted"}
+
+
+#: A confirmation of a name the program does not hold, whose key no reader can name.
+UNNAMED_FIRST = (
+    "c1 = confirm(object_id=c9)\nc2 = confirm(object_id=first)\n"
+    "c3 = grasp(object_id=first)\nreturn first\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "policies", "verdicts"),
+    [
+        (
+            "c1 = confirm(object_id=first)\nc2 = grasp(object_id=first)\nreturn first\n",
+            [SOON, ASKED],
+            ["proven", "proven"],
+        ),
+        (
+            UNNAMED_FIRST,
+            [ASKED, OWED],
+            ["undecided", "proven"],
+        ),
+    ],
+    ids=["a-policy-without-per-first", "a-key-no-reader-names-first"],
+)
+def test_each_policy_with_per_reads_its_own_key_whatever_comes_before_it(
+    source: str, policies: list[Policy], verdicts: list[str]
+) -> None:
+    checked = verify(read_program(source), TOOLS, TASK, policies=policies)
+    assert [link.verdict for link in checked.links if link.claim.startswith("policy")] == verdicts
+
+
+#: A grasp is late once five seconds passed after a yes.
+FAST = read_policy(
+    {
+        "name": "a grasp at once after a yes",
+        "initial": "idle",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "idle", "tool": "confirm", "to": "waiting"},
+            {"from": "waiting", "after_s": 5, "to": "stale"},
+            {"from": "waiting", "tool": "grasp", "to": "done"},
+            {"from": "stale", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+#: A rest that lapses into nothing bad: no proof rests on its timing.
+CALM = read_policy(
+    {
+        "name": "nothing lapses badly",
+        "initial": "idle",
+        "bad": [],
+        "transitions": [
+            {"from": "idle", "tool": "confirm", "to": "resting"},
+            {"from": "resting", "after_s": 9, "to": "idle"},
+        ],
+    }
+)
+SOON_WITHIN = ("the run reaches grasp within 60 s of entering waiting",)
+FAST_WITHIN = ("the run reaches grasp within 5 s of entering waiting",)
+
+
+@pytest.mark.parametrize(
+    ("policies", "looped", "assumed"),
+    [
+        ([SOON, FAST], False, [("", SOON_WITHIN), ("", FAST_WITHIN)]),
+        (
+            [SOON, FAST],
+            True,
+            [("empty:x", ()), ("empty:x", ()), ("items:x", SOON_WITHIN), ("items:x", FAST_WITHIN)],
+        ),
+        ([CALM, SOON], False, [("", ()), ("", SOON_WITHIN)]),
+    ],
+    ids=["two-lapses", "two-lapses-in-a-loop", "a-lapse-after-one-no-proof-rests-on"],
+)
+def test_each_lapsing_policy_names_the_timing_its_own_proof_rests_on(
+    policies: list[Policy], *, looped: bool, assumed: list[tuple[str, tuple[str, ...]]]
+) -> None:
+    grasp = (
+        "for x in xs:\n    c2 = grasp(object_id=x)\n" if looped else "c2 = grasp(object_id=first)\n"
+    )
+    source = f"c1 = confirm(object_id=first)\n{grasp}return first\n"
+    checked = verify(read_program(source), TOOLS, TASK, policies=policies)
+    links = [link for link in checked.links if link.claim.startswith("policy")]
+    assert {link.verdict for link in links} == {"proven"}
+    assert [(link.where, link.assumed) for link in links] == assumed
+
+
+def test_a_lapse_a_loop_s_body_waits_on_is_named_after_the_waits_before_it() -> None:
+    source = (
+        "c1 = confirm(object_id=first)\nc2 = confirm(object_id=second)\n"
+        "for x in xs:\n    c3 = grasp(object_id=x)\nreturn first\n"
+    )
+    checked = verify(read_program(source), TOOLS, TASK, policies=[SOON])
+    assert [
+        (link.where, link.assumed) for link in checked.links if link.claim.startswith("policy")
+    ] == [
+        ("empty:x", ()),
+        (
+            "items:x",
+            (
+                "the run reaches confirm within 60 s of entering waiting",
+                "the run reaches grasp within 60 s of entering waiting",
+            ),
+        ),
+    ]
