@@ -1,15 +1,17 @@
 """Plan every task of the regression corpus, run each program on drawn worlds; write or check them.
 
 The corpus is the package's examples and the libraries `tests/data/corpus` holds, each a
-`tools.json` and a `tasks.json` whose inputs are one object schema, as valplan writes them. A
-task's row says whether a program was found and is strong, how many of its links the verifier
-proves, and on how many of `WORLDS` worlds a run of it returns with nothing broken: a world takes
-each input from the cut's witnesses that lie in its set, every other world and each in turn, or
-draws it from its schema, and draws each tool's answer from its output schema, from one seeded
-stream; the runner holds every call to its contract. A witness is the value a cell was shown
-inhabited by, a ticket's id or a tier's name, which a drawn string almost never is. A count over
-drawn worlds shows a loss and never proves coverage; a task losing its program, a proven link or a
-world is a regression, and `--check` names it before any other difference.
+`tools.json` and a `tasks.json` whose inputs are one object schema, as valplan writes them. A task's
+row says whether a program was found and is strong, how many of its links the verifier proves, and
+on how many of `WORLDS` worlds a run of it returns with nothing broken: a world takes each input
+from the cut's witnesses that lie in its set, every other world and each in turn, or draws it from
+its schema, and draws each tool's answer from its output schema; the runner holds every call to its
+contract. Each input and each tool's k-th call draws from a stream of its own, seeded by the world,
+so two programs meet the same answers from a tool whatever else each calls, and each draw reads
+every object's keys in sorted order, so no order a listing writes moves one. A witness is the value
+a cell was shown inhabited by, a ticket's id or a tier's name, which a drawn string almost never is.
+A count over drawn worlds shows a loss and never proves coverage; a task losing its program, a
+proven link or a world is a regression, and `--check` names it before any other difference.
 
     uv run --no-sync python tools/regressions.py
     uv run --no-sync python tools/regressions.py --json docs/studies/regressions.json
@@ -89,12 +91,50 @@ def libraries() -> list[tuple[str, Mapping[str, Contract], list[tuple[Task, Rule
     return found
 
 
-def _answering(contract: Contract, rng: random.Random) -> Callable[..., Any]:
-    """Return a tool answering each call with a value drawn from its output schema."""
+def _sorted(root: object, schema: object) -> tuple[object, object]:
+    """Return ``root`` and ``schema`` with every object's keys in sorted order.
+
+    A seeded draw consumes its stream in the order an object lists its keys, which a listing's
+    author chooses and the schema's meaning does not hold: drawn from the sorted copy, a world is
+    the same whatever order the listing writes. ``schema`` is the copy of the object ``root``
+    holds, found by identity, so its references resolve in the copy as in the original.
+    """
+    copies: dict[int, object] = {}
+
+    def copy(node: object) -> object:
+        if isinstance(node, dict):
+            copied = {key: copy(node[key]) for key in sorted(node)}
+            copies[id(node)] = copied
+            return copied
+        if isinstance(node, list):
+            return [copy(item) for item in node]
+        return node
+
+    copied_root = copy(root)
+    return copied_root, copies.get(id(schema)) or copy(schema)
+
+
+def _draw(root: object, schema: object, rng: random.Random) -> list[Any]:
+    """Return one value drawn from ``schema``, read in the root it sits in, keys in sorted order."""
+    copied_root, copied = _sorted(root, schema)
+    return Sampler(copied_root, rng).draw(copied, 1)
+
+
+def _answering(contract: Contract, world: str) -> Callable[..., Any]:
+    """Return a tool answering each call with a value drawn from its output schema.
+
+    Its k-th call in a world draws from a stream of its own, seeded by the world, the tool and
+    k: two programs calling the tool meet the same answers whatever else each calls, so a count
+    of worlds compares what they reach, not the order they draw in.
+    """
     whole = contract.result()
+    made = 0
 
     def call(**_: Any) -> Any:
-        drawn = Sampler(whole.root, rng).draw(whole.schema, 1)
+        nonlocal made
+        rng = random.Random(f"{world} {contract.name} {made}")
+        made += 1
+        drawn = _draw(whole.root, whole.schema, rng)
         return drawn[0] if drawn else None
 
     return call
@@ -112,19 +152,20 @@ def worlds(
     ruled = {key: rules[key] for key in ("policies", "flows") if rules.get(key)}
     returned = 0
     for world in range(count):
-        rng = random.Random(f"{task.name} {world}")
+        seed = f"{task.name} {world}"
         inputs = {}
         for var, slots in sorted(task.held.items()):
+            rng = random.Random(f"{seed} {var}")
             fitting = [value for value in witnesses if slots[0].values.is_valid(value)]
             if world % 2 and fitting:
                 inputs[var] = fitting[(world // 2) % len(fitting)]
                 continue
-            drawn = Sampler(slots[0].root, rng).draw(slots[0].schema, 1)
+            drawn = _draw(slots[0].root, slots[0].schema, rng)
             if not drawn:
                 break
             inputs[var] = drawn[0]
         else:
-            tools = {name: _answering(contract, rng) for name, contract in contracts.items()}
+            tools = {name: _answering(contract, seed) for name, contract in contracts.items()}
             returned += run(program, contracts, task, inputs, tools, **ruled).ok
     return returned
 

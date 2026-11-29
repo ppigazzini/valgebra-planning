@@ -8,7 +8,7 @@
       "program": "weak",
       "links": 9,
       "proven": 9,
-      "worlds": 20
+      "worlds": 25
     },
     {
       "library": "parcels",
@@ -24,7 +24,7 @@
       "program": "weak",
       "links": 3,
       "proven": 3,
-      "worlds": 27
+      "worlds": 25
     },
     {
       "library": "parcels",
@@ -120,7 +120,7 @@
       "program": "weak",
       "links": 4,
       "proven": 4,
-      "worlds": 50
+      "worlds": 43
     },
     {
       "library": "robot-skills",
@@ -128,7 +128,7 @@
       "program": "weak",
       "links": 2,
       "proven": 2,
-      "worlds": 49
+      "worlds": 47
     },
     {
       "library": "robot-skills",
@@ -152,7 +152,7 @@
       "program": "weak",
       "links": 8,
       "proven": 8,
-      "worlds": 49
+      "worlds": 46
     },
     {
       "library": "valplan-helpdesk",
@@ -184,7 +184,7 @@
       "program": "weak",
       "links": 3,
       "proven": 3,
-      "worlds": 2
+      "worlds": 1
     },
     {
       "library": "valplan-parcels",
@@ -192,7 +192,7 @@
       "program": "weak",
       "links": 9,
       "proven": 9,
-      "worlds": 20
+      "worlds": 25
     },
     {
       "library": "valplan-parcels",
@@ -208,7 +208,7 @@
       "program": "weak",
       "links": 3,
       "proven": 3,
-      "worlds": 27
+      "worlds": 25
     },
     {
       "library": "valplan-parcels",
