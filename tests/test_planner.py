@@ -1334,6 +1334,19 @@ def test_a_listed_field_lying_in_the_goal_is_returned_with_no_test() -> None:
     )
 
 
+def test_one_state_a_guard_and_a_field_test_leave_outside_is_expanded_once() -> None:
+    # `thank` takes a spoken status, so its guard leaves the status interrupted on its other
+    # side, as the test of the status into the goal does, at the same depth: the strong
+    # search's failure there is one failure, read again rather than searched again.
+    tools = {
+        "say": _closed("say", {"text": {"type": "string"}}, {"status": SAYING}),
+        "thank": _closed("thank", {"status": {"const": "spoken"}}, {"status": {"const": "spoken"}}),
+    }
+    found = plan(tools, SPOKEN, depth=3, weak=False)
+    assert found.program is None
+    assert (found.expanded, found.cut) == (9, 4)
+
+
 SEARCH = read_contract(
     {
         "name": "search_actions",
@@ -2169,6 +2182,161 @@ def test_an_instance_s_step_is_kept_by_the_cells_its_call_s_bindings_hold() -> N
     assert render(found.program) == (
         "c1 = scan(name=name)\nc2 = act(object_id=c1.object_id, mode=c1.mode)\nreturn c2.done"
     )
+
+
+PARCEL = {"type": "string", "pattern": "^pcl_[0-9]+$"}
+SENDER = {"type": "string", "pattern": "^snd_[0-9]+$"}
+LABEL = {"type": "string", "pattern": "^lbl_[0-9]+$"}
+
+
+def test_an_instance_s_step_on_a_constant_is_kept_apart_from_one_on_its_cells() -> None:
+    # The constant the task fixes lies in the cells the parcel input holds, and the policy
+    # refuses a lookup of any other parcel: the lookup on the input, refused, is no lookup on
+    # the constant, which the block after the booking's error makes.
+    booking = _closed("book", {"parcel_id": PARCEL, "sender": SENDER}, {"label_id": LABEL})
+    finding = _closed(
+        "find_booking",
+        {"parcel_id": PARCEL},
+        {"label_id": LABEL},
+        required=[],
+        hints={"readOnlyHint": True},
+    )
+    tools = {"book": booking, "find_booking": finding}
+    acted = read_postcondition(
+        {
+            "after": "book",
+            "when": "acted",
+            "read": "find_booking",
+            "with": {"parcel_id": "parcel_id"},
+            "shows": {"required": ["label_id"]},
+        },
+        tools,
+    )
+    fixed = read_policy(
+        {
+            "name": "only the fixed parcel is looked up",
+            "initial": "fresh",
+            "bad": ["violated"],
+            "per": "parcel_id",
+            "transitions": [
+                {
+                    "from": "fresh",
+                    "tool": "find_booking",
+                    "arguments": {"properties": {"parcel_id": {"not": {"const": "pcl_1"}}}},
+                    "to": "violated",
+                }
+            ],
+        }
+    )
+    task = read_task(
+        "send",
+        {"parcel_id": PARCEL, "sender": SENDER},
+        LABEL,
+        constants={"book.parcel_id": "pcl_1"},
+    )
+    found = plan(tools, task, errors=True, postconditions=[acted], policies=[fixed])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id='pcl_1', sender=sender)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id='pcl_1'))\n"
+        '    if "label_id" in c1:\n'
+        "        return c1.label_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id='pcl_1', sender=sender)\n"
+        "        except ToolError:\n"
+        "            stop(sender)\n"
+        "        return c2.label_id\n"
+        "return c1.label_id"
+    )
+    checked = verify(
+        found.program, tools, task, errors=True, postconditions=[acted], policies=[fixed]
+    )
+    assert all(link.verdict == "proven" for link in checked.links)
+
+
+TOKEN = {"type": "string", "pattern": "^tk_[0-9]+$"}
+FINISHED = {"type": "string", "pattern": "^done_[0-9]+$"}
+
+
+def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_side() -> None:
+    # Six hops tell six values apart, so the clear steps every instance as one set of states.
+    # Read without its result, a refused clear may block the object and the finish is refused;
+    # the test of the answer reads the result, and its side where the clear passed finishes.
+    blocked = read_policy(
+        {
+            "name": "an object a clear refused is never finished",
+            "initial": "fresh",
+            "bad": ["violated"],
+            "per": "object_id",
+            "transitions": [
+                {
+                    "from": "fresh",
+                    "tool": "clear",
+                    "result": {"properties": {"ok": {"const": True}}},
+                    "to": "cleared",
+                },
+                {
+                    "from": "fresh",
+                    "tool": "clear",
+                    "result": {"properties": {"ok": {"const": False}}},
+                    "to": "blocked",
+                },
+                {"from": "blocked", "tool": "finish", "to": "violated"},
+            ],
+        }
+    )
+    tools = {
+        f"hop{i}": _closed(f"hop{i}", {"object_id": _level(i)}, {"object_id": _level(i + 1)})
+        for i in range(6)
+    }
+    tools["clear"] = _closed(
+        "clear", {"object_id": _level(6)}, {"ok": {"type": "boolean"}, "token": TOKEN}
+    )
+    tools["finish"] = _closed(
+        "finish", {"object_id": _level(6), "token": TOKEN}, {"done": FINISHED}
+    )
+    task = read_task("finish", {"object_id": _level(0)}, FINISHED)
+    found = plan(tools, task, depth=9, policies=[blocked])
+    assert found.program is not None
+    chain = "".join(
+        f"c{i + 1} = hop{i}(object_id={'object_id' if i == 0 else f'c{i}.object_id'})\n"
+        for i in range(6)
+    )
+    assert render(found.program) == chain + (
+        "c7 = clear(object_id=c6.object_id)\n"
+        "if c7.ok in (True,):\n"
+        "    c8 = finish(object_id=c6.object_id, token=c7.token)\n"
+        "    return c8.done\n"
+        "else:\n"
+        "    stop(c7.ok)"
+    )
+
+
+def test_a_policy_no_call_steps_costs_the_search_no_work() -> None:
+    # A policy naming no tool of the library leaves each state as it was, so the search
+    # expands and cuts what it does with no policy at all.
+    word = {"type": "string", "pattern": "^[a-z]+$"}
+    tools = {
+        "echo": _closed("echo", {"text": word}, {"text": word}),
+        "finish": _closed("finish", {"text": {"const": "go"}}, {"done": FINISHED}),
+    }
+    erased = read_policy(
+        {
+            "name": "nothing is erased",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [{"from": "start", "tool": "erase", "to": "violated"}],
+        }
+    )
+    task = read_task("finish", {"text": word}, FINISHED)
+    bare = plan(tools, task, depth=3, weak=False)
+    policed = plan(tools, task, depth=3, weak=False, policies=[erased])
+    assert bare.program is None
+    assert policed.program is None
+    assert (policed.expanded, policed.cut) == (bare.expanded, bare.cut)
 
 
 def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_it() -> None:
