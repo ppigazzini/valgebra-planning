@@ -6,13 +6,16 @@ import io
 import json
 import re
 import sys
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
+import anyio
 import httpx2
 import pytest
+import uvicorn
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from mcp import Client, MCPError, types
@@ -21,6 +24,7 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
+from mcp.shared.memory import create_client_server_memory_streams
 from pydantic import TypeAdapter
 
 from valgebra_planning._valgebra import Unsupported
@@ -2551,3 +2555,190 @@ def test_a_policy_reads_a_call_by_its_tool_or_its_annotations_and_no_tool_the_pr
         "customs_form",
     }
     assert not gate.policed("no_such_tool")
+
+
+@asynccontextmanager
+async def _over_stdio(
+    monkeypatch: pytest.MonkeyPatch, upstream: Client, **options: Any
+) -> AsyncGenerator[Any, None]:
+    """Run `serve` in front of ``upstream`` over memory streams in stdio's place: the client's."""
+    async with create_client_server_memory_streams() as (client_streams, server_streams):
+
+        @asynccontextmanager
+        async def stdio() -> AsyncGenerator[Any, None]:
+            yield server_streams
+
+        monkeypatch.setattr("mcp.server.stdio.stdio_server", stdio)
+        async with anyio.create_task_group() as group:
+            group.start_soon(partial(serve, upstream, **options))
+            try:
+                yield client_streams
+            finally:
+                # The end of the client's stream ends the session, and `serve` returns.
+                await client_streams[1].aclose()
+
+
+#: A tool whose argument and result are addresses, read as such only where formats are asserted.
+MAIL = {
+    "name": "mail",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"to": {"type": "string", "format": "email"}},
+        "required": ["to"],
+    },
+    "outputSchema": {
+        "type": "object",
+        "properties": {"to": {"type": "string", "format": "email"}},
+        "required": ["to"],
+    },
+}
+
+
+def _served(monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[list[str], dict[str, Any]]:
+    """Return what reached the parcel server through `serve`, and what its client read."""
+    made: list[str] = []
+    noted = {"parcel": PARCEL, "note": "left at the door"}
+    answers = ANSWERS | {"find_parcel": noted, "mail": {"to": "desk@parcels.example"}}
+
+    async def session() -> dict[str, Any]:
+        async with (
+            Client(_upstream(made, answers, [*LISTING, MAIL])) as upstream,
+            # The handshake a client before the 2026 protocol makes reads the server's own name.
+            Client(_over_stdio(monkeypatch, upstream, **options), mode="legacy") as client,
+        ):
+            listed = {tool.name: tool for tool in (await client.list_tools()).tools}
+            return {
+                "named": None if client.server_info is None else client.server_info.name,
+                "state": listed["open_claim"].input_schema["properties"]["state"],
+                "found": await client.call_tool(*LOOKUP),
+                "mailed": await client.call_tool("mail", {"to": "nobody"}),
+                "approved": await client.call_tool(*APPROVAL),
+            }
+
+    return made, asyncio.run(session())
+
+
+def test_serve_lists_each_tool_as_published_and_holds_no_rule_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made, read = _served(monkeypatch)
+    assert read["named"] == "valgebra-planning proxy"
+    assert made == ["find_parcel", "mail", "approve_freight"]
+    assert "enum" not in read["state"]
+    assert not any(read[call].is_error for call in ("found", "mailed", "approved"))
+
+
+def test_serve_reads_and_lists_each_tool_and_holds_each_rule_it_is_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    options = {"assert_format": True, "closed_results": True, "spell_out": True}
+    made, read = _served(monkeypatch, **options, policies=[NO_IDEMPOTENT])
+    assert made == ["find_parcel"]
+    assert "enum" in read["state"]
+    assert _texts([read["found"], read["mailed"], read["approved"]]) == [
+        "refused: find_parcel returned a key its output schema does not declare, read closed",
+        "refused: mail refuses its arguments (to: format)",
+        "refused: no idempotent call: approve_freight reached violated",
+    ]
+
+
+def test_a_proxy_s_resource_is_an_http_or_https_url_with_a_host() -> None:
+    with pytest.raises(
+        ValueError, match=r"resource is an HTTP URL, not 'ftp://proxy\.example/mcp'"
+    ):
+        http_app(Server("x"), resource="ftp://proxy.example/mcp", issuer=ISSUER, verifier=TOKENS)
+    with pytest.raises(ValueError, match="resource is an HTTP URL, not 'https:///mcp'"):
+        http_app(Server("x"), resource="https:///mcp", issuer=ISSUER, verifier=TOKENS)
+    assert http_app(
+        Server("x"), resource="https://proxy.example/mcp", issuer=ISSUER, verifier=TOKENS
+    )
+
+
+@pytest.mark.parametrize("path", ["/parcels", ""], ids=["a-path", "no-path"])
+def test_a_proxy_over_http_serves_its_resource_s_path_to_its_host_and_origins_alone(
+    path: str,
+) -> None:
+    # Outside localhost, mcp guards no host of its own: the host and the origins are the
+    # proxy's settings alone.
+    resource = f"https://proxy.example{path}"
+    tokens = _Tokens({"agent": _issued("agent", resource)})
+
+    async def session() -> list[int]:
+        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
+            front = await read_proxy(upstream)
+            app = http_app(
+                front,
+                resource=resource,
+                issuer=ISSUER,
+                verifier=tokens,
+                origins=["https://console.example"],
+            )
+            held = {"Authorization": "Bearer agent"}
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+
+            async def posted(base: str, **headers: str) -> int:
+                transport = httpx2.ASGITransport(app)
+                async with httpx2.AsyncClient(transport=transport, base_url=base) as http:
+                    answer = await http.post(path or "/", json=body, headers=held | headers)
+                    return answer.status_code
+
+            async with app.router.lifespan_context(app):
+                return [
+                    await posted("https://proxy.example"),
+                    await posted("https://proxy.example", Origin="https://console.example"),
+                    await posted("https://elsewhere.example"),
+                    await posted("https://proxy.example", Origin="https://elsewhere.example"),
+                ]
+
+    served, allowed, host, origin = asyncio.run(session())
+    assert served not in (401, 403, 404, 421)
+    assert allowed not in (401, 403, 404, 421)
+    assert (host, origin) == (421, 403)
+
+
+def test_serve_http_serves_its_proxy_on_the_host_and_port_named_to_scoped_clients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # uvicorn's server is read in place, so the app it is given is called as a client would.
+    served: dict[str, Any] = {}
+
+    class Serving:
+        def __init__(self, config: uvicorn.Config) -> None:
+            served.update(host=config.host, port=config.port, level=config.log_level)
+            self.app: Any = config.app
+
+        async def serve(self) -> None:
+            app = self.app
+            async with app.router.lifespan_context(app):
+                served["statuses"] = [
+                    (
+                        await _async_post(app, {"Authorization": f"Bearer {token}"} | origin)
+                    ).status_code
+                    for token, origin in (
+                        ("unscoped", {}),
+                        ("agent", {"Origin": "http://localhost:3000"}),
+                        ("agent", {"Origin": "http://evil.example"}),
+                    )
+                ]
+
+    monkeypatch.setattr(uvicorn, "Server", Serving)
+
+    async def session() -> None:
+        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
+            front = await read_proxy(upstream)
+            await serve_http(
+                front,
+                host="::1",
+                port=8123,
+                resource=RESOURCE,
+                issuer=ISSUER,
+                verifier=TOKENS,
+                scopes=["tools"],
+                origins=["http://localhost:3000"],
+            )
+
+    asyncio.run(session())
+    unscoped, allowed, origin = served.pop("statuses")
+    assert (unscoped, origin) == (403, 403)
+    assert allowed not in (401, 403, 421)
+    assert served == {"host": "::1", "port": 8123, "level": "warning"}

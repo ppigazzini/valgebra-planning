@@ -1259,10 +1259,11 @@ def http_app(
             "validate_token_resource": True,
         }
     )
+    # No `host`: mcp reads it only to guard a localhost app given no `transport_security`, and
+    # this app is given its own.
     return server.streamable_http_app(
         streamable_http_path=where.path or "/",
         transport_security=security,
-        host=where.hostname,
         auth=auth,
         token_verifier=verifier,
     )
