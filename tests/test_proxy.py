@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import inspect
 import io
 import json
 import re
 import sys
+import warnings
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
@@ -27,6 +29,7 @@ from mcp.server.lowlevel import Server
 from mcp.shared.memory import create_client_server_memory_streams
 from pydantic import TypeAdapter
 
+from valgebra_planning import proxy as proxy_module
 from valgebra_planning._valgebra import Unsupported, compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import Flow, read_flow
@@ -767,6 +770,9 @@ def test_a_spelling_valgebra_does_not_prove_equal_is_listed_as_published_and_nam
         listed, answers = _listed_through(spell_out=True)
     named = {str(warning.message).split(" ", 1)[0] for warning in caught}
     assert named == {tool["name"] for tool in LISTING} - {"customs_form"}
+    assert {str(warning.message).split(" ", 1)[1] for warning in caught} == {
+        "is listed as published: valgebra does not prove its input schema spelled out equal to it"
+    }
     published = [types.Tool.model_validate(tool) for tool in LISTING]
     assert [tool.input_schema for tool in listed] == [tool.input_schema for tool in published]
     assert all(answer.is_error for answer in answers)
@@ -2916,4 +2922,200 @@ def test_a_refusal_names_the_ways_out_of_the_instance_the_refused_call_steps() -
     assert gate.before("book_freight_return", second) == (
         'approved first, by parcel for parcel_id "pcl_2": book_freight_return reached violated; '
         "from start, approve_freight leads to approved"
+    )
+
+
+ELSEWHERE = {"email": "nobody@else.example"}
+
+
+def test_each_flow_rule_on_a_sink_is_read_and_the_first_it_breaks_refuses_the_call() -> None:
+    rules = [
+        {"name": "booked by lookups", "sources": ["find_parcel"], "sink": "book_return.parcel_id"},
+        {"name": "untrusted approvals", "sources": ["approve_freight"], "sink": "notify.email"},
+        {
+            "name": "fresh addresses",
+            "sources": ["verify_contact"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": True,
+            "endorsed": {"type": "string", "pattern": "@"},
+        },
+        {
+            "name": "read addresses",
+            "sources": ["find_parcel", "verify_contact"],
+            "sink": "notify.email",
+            "only": True,
+        },
+    ]
+    gate = Gate(TOOLS, [], [read_flow(rule) for rule in rules])
+    assert gate.before("notify", ELSEWHERE) == (
+        "flow read addresses: notify.email holds a value none of find_parcel, verify_contact"
+        " returned"
+    )
+
+
+def test_a_value_inside_a_rule_s_endorsed_set_reaches_its_sink_from_anywhere() -> None:
+    rule = {
+        "name": "read addresses",
+        "sources": ["find_parcel"],
+        "sink": "notify.email",
+        "only": True,
+        "endorsed": {"type": "string", "pattern": "@"},
+    }
+    assert Gate(TOOLS, [], [read_flow(rule)]).before("notify", ELSEWHERE) is None
+
+
+def test_a_value_two_untrusted_sources_returned_names_both() -> None:
+    rule = {
+        "name": "untrusted",
+        "sources": ["find_parcel", "verify_contact"],
+        "sink": "notify.email",
+    }
+    gate = Gate(TOOLS, [], [read_flow(rule)])
+    desk = ANSWERS["verify_contact"]
+    assert (
+        gate.after("find_parcel", {"parcel": PARCEL | {"contact": desk["email"]}}, LOOKUP[1])
+        is None
+    )
+    contact = dict(desk)
+    assert gate.after("verify_contact", contact, contact) is None
+    assert gate.before("notify", contact) == (
+        "flow untrusted: notify.email holds a value find_parcel, verify_contact returned"
+    )
+
+
+def test_a_keyed_rule_holds_each_key_s_latest_value_and_a_fresh_one_every_value_read() -> None:
+    keyed = read_flow(
+        {
+            "name": "the parcel's own contact",
+            "sources": ["find_parcel"],
+            "sink": "notify.email",
+            "only": True,
+            "key": "tracking",
+        }
+    )
+    # The notice is keyed by the tracking number its lookup took, which `notify` takes too.
+    notify = _notify_listing()
+    schema = notify["inputSchema"]
+    tracked_by = {**schema, "properties": {**schema["properties"], "tracking": {"type": "string"}}}
+    tools = TOOLS | {"notify": read_contract({**notify, "inputSchema": tracked_by})}
+    gate = Gate(tools, [], [keyed])
+    first, then = dict(PARCEL, contact="ann@shop.example"), dict(PARCEL, contact="bob@shop.example")
+    for parcel in (first, then):
+        assert gate.after("find_parcel", {"parcel": parcel}, LOOKUP[1]) is None
+    tracked = {"tracking": LOOKUP[1]["tracking"]}
+    assert gate.before("notify", {"email": "bob@shop.example", **tracked}) is None
+    assert gate.before("notify", {"email": "ann@shop.example", **tracked}) == (
+        "flow the parcel's own contact: notify.email holds a value none of find_parcel returned"
+        " for this tracking"
+    )
+    fresh = read_flow(
+        {
+            "name": "read addresses",
+            "sources": ["find_parcel"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": True,
+        }
+    )
+    gate = Gate(TOOLS, [], [fresh])
+    for parcel in (first, then):
+        assert gate.after("find_parcel", {"parcel": parcel}, LOOKUP[1]) is None
+    assert gate.before("notify", {"email": "ann@shop.example"}) is None
+
+
+def _notify_listing() -> dict[str, Any]:
+    return next(tool for tool in LISTING if tool["name"] == "notify")
+
+
+def test_a_result_outside_its_contract_holds_every_state_its_call_s_arguments_may_reach() -> None:
+    # The approval of the first parcel alone is the violation: its result, refused, may have
+    # granted it.
+    granted = read_policy(
+        {
+            "name": "no approval of the first parcel",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "approve_freight",
+                    "arguments": {
+                        "properties": {"parcel_id": {"const": "pcl_1"}},
+                        "required": ["parcel_id"],
+                    },
+                    "result": {},
+                    "to": "violated",
+                }
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(granted)], [], preempts=frozenset({"approve_freight"}))
+    assert gate.before(*APPROVAL) is None
+    assert gate.after("approve_freight", {"approval": 1}, APPROVAL[1]) is not None
+    assert gate.before(*LOOKUP) == (
+        "no approval of the first parcel holds violated: no call is made after it"
+    )
+
+
+def _read_through(**options: Any) -> dict[str, Any]:
+    """Return what a client of `read_proxy`'s proxy reads, with the address tool listed too."""
+    noted = {"parcel": PARCEL, "note": "left at the door"}
+    answers = ANSWERS | {"find_parcel": noted, "mail": {"to": "desk@parcels.example"}}
+
+    async def session() -> dict[str, Any]:
+        async with Client(_upstream([], answers, [*LISTING, MAIL])) as upstream:
+            front = await read_proxy(upstream, **options)
+            async with Client(front) as client:
+                listed = {tool.name: tool for tool in (await client.list_tools()).tools}
+                return {
+                    "state": listed["open_claim"].input_schema["properties"]["state"],
+                    "found": await client.call_tool(*LOOKUP),
+                    "mailed": await client.call_tool("mail", {"to": "nobody"}),
+                }
+
+    return asyncio.run(session())
+
+
+def test_read_proxy_lists_each_tool_as_published_and_reads_it_open_by_default() -> None:
+    read = _read_through()
+    assert "enum" not in read["state"]
+    assert not read["found"].is_error
+    assert not read["mailed"].is_error
+
+
+def test_a_tool_is_listed_spelled_out_with_the_formats_the_proxy_asserts() -> None:
+    # Asserted on both sides, `email` lets the spelling be proven equal to the published schema.
+    argument = {"type": "string", "format": "email", "pattern": "^a"}
+    formatted = {"name": "t", "inputSchema": {"type": "object", "properties": {"e": argument}}}
+
+    async def listed() -> types.Tool:
+        async with Client(_upstream([], ANSWERS, [*LISTING, formatted])) as upstream:
+            front = await read_proxy(upstream, spell_out=True, assert_format=True)
+            async with Client(front) as client:
+                return next(t for t in (await client.list_tools()).tools if t.name == "t")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tool = asyncio.run(listed())
+    assert "^a" in tool.input_schema["properties"]["e"]["description"]
+
+
+def test_a_spelling_left_published_is_warned_of_at_the_line_listing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # mutmut calls a mutated function through its trampoline's two frames, which a warning's
+    # level counts: the line the warning names is read where the function is its own.
+    if hasattr(proxy_module._listed, "__wrapped__"):
+        pytest.skip("the trampoline's frames stand between the warning and its caller")
+    monkeypatch.setattr("valgebra_planning.proxy._spelled", _unpatterned)
+    with pytest.warns(UserWarning, match="is listed as published") as caught:
+        _listed_through(spell_out=True)
+    lines, start = inspect.getsourcelines(read_proxy)
+    listing = start + next(at for at, line in enumerate(lines) if "_listed(tool" in line)
+    assert {(Path(w.filename), w.lineno) for w in caught} == {
+        (Path(proxy_module.__file__), listing)
+    }
+    assert str(caught[0].message).endswith(
+        " is listed as published: valgebra does not prove its input schema spelled out equal to it"
     )

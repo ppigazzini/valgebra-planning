@@ -514,3 +514,113 @@ def test_a_result_only_the_order_where_the_stop_came_second_takes_to_a_bad_state
     gate.before("stop", {})
     gate.after("stop", {"stopped": True}, {})
     assert gate.after("walk_to", {"arrived": False}, {}) is None
+
+
+def _reading(state: str) -> dict[str, Any]:
+    """Return a transition a read-only call takes from ``state`` to itself, read by its hint."""
+    return {"from": state, "hint": "readOnlyHint", "to": state}
+
+
+def _read_result(state: str) -> dict[str, Any]:
+    """Return a transition a read-only call's result takes from ``state`` to itself."""
+    return {"from": state, "hint": "readOnlyHint", "result": {}, "to": state}
+
+
+STOPPING = {"type": "object", "required": ["stopped"], "properties": {"stopped": {"const": True}}}
+#: A walk a stop overtakes, its arrival and the stop's own result each read only of a record
+#: saying so: parked is reached only in the order where the walk arrived before the stop. Each
+#: state a replay passes reads a read-only call by its annotations first, so every step of the
+#: replay reads the annotations of the call it steps on.
+REPLAYED = [
+    *(_reading(state) for state in ("idle", "moving", "arrived", "halted", "docked")),
+    *(_read_result(state) for state in ("moving", "arrived", "halted", "docked")),
+    WALK_MOVES,
+    ARRIVED,
+    {"from": "moving", "tool": "stop", "to": "halted"},
+    {"from": "arrived", "tool": "stop", "to": "docked"},
+    {"from": "halted", "tool": "stop", "result": STOPPING, "to": "stopped"},
+    {"from": "docked", "tool": "stop", "result": STOPPING, "to": "parked"},
+]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "held"),
+    [
+        ("result", {"arrived", "parked", "stopped"}),
+        ("error", {"arrived", "docked", "halted"}),
+        ("unread", {"arrived", "docked", "halted", "parked", "stopped"}),
+    ],
+    ids=["result", "error", "unread"],
+)
+def test_each_outcome_of_a_stop_is_replayed_in_the_order_where_the_walk_answered_first(
+    outcome: str, held: set[str]
+) -> None:
+    # The stop's result parks the robot only after an arrival; an error holds the states before
+    # it; an outcome unread holds every state its result may reach.
+    gate, monitor = _gate(_Clock(), *REPLAYED)
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    if outcome == "result":
+        assert gate.after("stop", {"stopped": True}, {}) is None
+    elif outcome == "error":
+        gate.errored("stop")
+    else:
+        gate.unread("stop", {})
+    assert gate.after("walk_to", {"arrived": True}, {}) is None
+    assert monitor.held() == held
+
+
+def test_a_walk_a_stop_overtook_whose_outcome_is_unread_may_have_arrived_either_side_of_it() -> (
+    None
+):
+    gate, monitor = _gate(_Clock(), *REPLAYED)
+    gate.before("walk_to", {})
+    gate.before("stop", {})
+    gate.after("stop", {"stopped": True}, {})
+    gate.unread("walk_to", {})
+    assert monitor.held() == {"arrived", "idle", "moving", "parked", "stopped"}
+
+
+def test_a_walk_s_unread_arrival_a_stop_overtook_is_entered_between_the_walk_and_the_stop() -> None:
+    # Had the walk arrived before the stop, it arrived in the four seconds between them: by 23
+    # seconds the arrival has lapsed, and the stop after it passed the robot.
+    clock = _Clock()
+    gate, monitor = _gate(
+        clock,
+        WALK_MOVES,
+        ARRIVED,
+        {"from": "arrived", "after_s": 3, "to": "left"},
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "arrived", "tool": "stop", "to": "docked"},
+        {"from": "left", "tool": "stop", "to": "passed"},
+    )
+    gate.before("walk_to", {})
+    clock.now = 4
+    gate.before("stop", {})
+    clock.now = 5
+    gate.after("stop", {"stopped": True}, {})
+    clock.now = 23
+    gate.unread("walk_to", {})
+    assert monitor.held() == {"arrived", "docked", "halted", "idle", "left", "moving", "passed"}
+
+
+def test_a_stop_s_unread_outcome_is_replayed_at_the_time_it_came() -> None:
+    # The stop's outcome came at five seconds: a parking it may have made has rested by 23.
+    clock = _Clock()
+    gate, monitor = _gate(
+        clock,
+        WALK_MOVES,
+        ARRIVED,
+        {"from": "moving", "tool": "stop", "to": "halted"},
+        {"from": "arrived", "tool": "stop", "to": "docked"},
+        {"from": "docked", "tool": "stop", "result": STOPPING, "to": "parked"},
+        {"from": "parked", "after_s": 2, "to": "rested"},
+    )
+    gate.before("walk_to", {})
+    clock.now = 4
+    gate.before("stop", {})
+    clock.now = 5
+    gate.unread("stop", {})
+    clock.now = 23
+    gate.after("walk_to", {"arrived": True}, {})
+    assert monitor.held() == {"arrived", "docked", "halted", "rested"}

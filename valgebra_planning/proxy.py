@@ -825,9 +825,12 @@ class Gate:
         for flow in self.flows:
             if tool in flow.sources and (flow.fresh or flow.key) and (current or not flow.fresh):
                 kept = self.returned.setdefault(self.holder(flow), {})
-                # A keyed rule holds the latest value a source returned for each key.
-                at = json_key((arguments or {}).get(flow.key)) if flow.key else None
-                kept[at] = leaves if flow.key else kept.get(at, set()) | leaves
+                # A keyed rule holds the latest value a source returned for each key, a rule with
+                # none every value its sources returned.
+                if flow.key:
+                    kept[json_key((arguments or {}).get(flow.key))] = leaves
+                else:
+                    kept.setdefault(None, set()).update(leaves)
         return None
 
 
