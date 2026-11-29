@@ -673,6 +673,145 @@ def test_what_follows_a_loop_over_items_the_walk_cannot_read_is_verified() -> No
     assert {link.claim: link.verdict for link in checked.links}["return r.n <= goal"] == "refuted"
 
 
+#: An array of two items the walk does not read, each inside `use.tag`, and one whose items
+#: may lie past it.
+INSIDE = {"type": "array", "prefixItems": [TAG, TAG], "items": False}
+PAST = {"type": "array", "prefixItems": [{"enum": ["a", "b", "zz"]}] * 2, "items": False}
+
+
+@pytest.mark.parametrize(
+    ("rs", "body", "verdict"),
+    [
+        (INSIDE, "", "proven"),
+        (INSIDE, "    r = get()\n", "proven"),
+        (PAST, "", "refuted"),
+        (PAST, "    r = get()\n", "undecided"),
+    ],
+    ids=["inside", "inside, the array rebound", "past", "past, the array rebound"],
+)
+def test_an_item_is_refuted_off_its_array_only_as_the_program_holds_the_array_now(
+    rs: dict[str, Any], body: str, verdict: str
+) -> None:
+    # The item's own set takes any value, so its array decides the link. A body rebinding `r`
+    # leaves the item read off `r` as the loop began, which holds every array the item came
+    # from: it proves the link, and a value it holds outside refutes nothing.
+    source = f"r = get()\nfor x in r.rs:\n{body}    u = use(tag=x)\nstop(r)"
+    [link] = [
+        link
+        for link in verify(read_program(source), _holding(rs, {}), LISTED_ANY).links
+        if link.claim.startswith("x ")
+    ]
+    assert link.verdict == verdict
+
+
+def test_an_item_of_a_value_that_may_be_no_array_is_proven_by_the_arrays_it_may_be() -> None:
+    # `rs` may be a string, which the loop's own link refutes: the items of every array it
+    # may be lie inside `use.tag`, so the item's link is proven.
+    tools = _holding({"type": ["array", "string"], "prefixItems": [TAG, TAG], "items": False}, {})
+    checked = verify(read_program(LOOPED), tools, LISTED_ANY)
+    assert [(link.claim, link.verdict) for link in checked.links] == [
+        ("r.rs is an array, whose items `for` reads", "refuted"),
+        ("x <= use.tag", "proven"),
+        ("return r <= goal", "proven"),
+    ]
+
+
+#: Items whose `k` lies in `use.tag` where `n` is 1, and is any string where `n` is 2.
+NUMBERED = {
+    "oneOf": [
+        {"type": "object", "properties": {"n": {"const": 1}, "k": TAG}, "required": ["n", "k"]},
+        {
+            "type": "object",
+            "properties": {"n": {"const": 2}, "k": {"type": "string"}},
+            "required": ["n", "k"],
+        },
+    ]
+}
+
+
+@pytest.mark.parametrize("shape", range(3), ids=SHAPES[:3])
+@pytest.mark.parametrize(
+    ("items", "body"),
+    [
+        (NUMBERED, "    if x.n in (1,):\n        u = use(tag=x.k)\n"),
+        ({"enum": ["a", "b", "c"]}, '    if x in ("a", "b", "zz"):\n        u = use(tag=x)\n'),
+    ],
+    ids=["a field of it", "it whole"],
+)
+def test_an_item_a_test_narrowed_is_proven_by_the_items_its_array_holds_inside_the_test(
+    items: dict[str, Any], body: str, shape: int
+) -> None:
+    # The array decides the link on the items the test admits alone: an item whose `n` is 2,
+    # or `c`, lies past `use.tag` and outside the test.
+    source = f"r = get()\nfor x in r.rs:\n{body}stop(r)"
+    checked = verify(read_program(source), _holding(*_unread(items)[shape]), LISTED_ANY)
+    assert [link.verdict for link in checked.links] == ["proven"]
+
+
+def _rows(ys: dict[str, Any]) -> dict[str, Any]:
+    """Return the rows of a result, each holding its `ys` in ``ys``."""
+    return {"type": "array", "items": {"properties": {"ys": {"items": ys}}}}
+
+
+#: A result whose rows' `ys` lie in `use.tag` where `n` is 1, and are any strings where it is
+#: 2, each row declaring `ys` an array of any items.
+ROWS = {
+    "type": "object",
+    "properties": {
+        "n": {"enum": [1, 2]},
+        "rs": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"ys": {"type": "array"}},
+                "required": ["ys"],
+            },
+        },
+    },
+    "required": ["n", "rs"],
+    "oneOf": [
+        {"properties": {"n": {"const": 1}, "rs": _rows(TAG)}},
+        {"properties": {"n": {"const": 2}, "rs": _rows({"type": "string"})}},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("step", "verdict"),
+    [
+        ('if "ys" in x:\n            if r.n in (1,):\n                ', "proven"),
+        ("x = get()\n        if r.n in (1,):\n            ", "proven"),
+        ("x = get()\n        ", "undecided"),
+    ],
+    ids=["the row tested whole", "the row rebound", "no test on the result"],
+)
+def test_an_item_of_an_item_is_read_off_the_result_as_the_program_holds_it_now(
+    step: str, verdict: str
+) -> None:
+    # The body leaves `y` read off the row `x` as the inner loop began, and that row off `r` as
+    # the program holds `r` now: a test on `r.n` inside the inner loop proves every `y` inside.
+    tools = {
+        contract.name: contract
+        for contract in map(
+            read_contract,
+            [
+                {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": ROWS},
+                {
+                    "name": "use",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"tag": TAG},
+                        "required": ["tag"],
+                    },
+                },
+            ],
+        )
+    }
+    source = f"r = get()\nfor x in r.rs:\n    for y in x.ys:\n        {step}u = use(tag=y)\nstop(r)"
+    [link] = verify(read_program(source), tools, LISTED_ANY).links
+    assert (link.claim, link.verdict) == ("y <= use.tag", verdict)
+
+
 ALERTS = read_flow(
     {"name": "alerts", "sources": ["search"], "sink": "alert.message", "implicit": True}
 )
