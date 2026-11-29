@@ -113,6 +113,7 @@ _TASK_KEYS = frozenset(
         "stops",
         "constants",
         "fresh",
+        "reads",
     }
 )
 

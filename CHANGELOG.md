@@ -57,6 +57,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A task in `tasks.json` names `reads`, the inputs its answer is read from, as the command-line
+  page states: the key was refused as one no reader reads, so no library could name it.
 - `run` names a library's refusal and exits 2, as every command reading a library does: a task
   the library does not name, or a key it reads holding no rule, refused within the session with
   the server, ended the command in a traceback.

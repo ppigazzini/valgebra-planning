@@ -204,3 +204,9 @@ def test_a_task_reads_its_stops_its_fresh_arguments_and_its_mined_types(
     assert library.problem("a label, stopping on a lost parcel").types is None
     mined = library.problem("notify a parcel's contact, types mined from observed calls")
     assert mined.types is not None
+
+
+def test_a_task_names_the_inputs_its_answer_is_read_from(tmp_path: Path) -> None:
+    task = {"name": "t", "inputs": TRACKING, "goal": LABEL, "reads": ["tracking"]}
+    library = read_library(_library(tmp_path, tasks=_tasks(task)))
+    assert library.problem("t").task.reads == frozenset({"tracking"})
