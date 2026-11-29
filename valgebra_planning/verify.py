@@ -2191,10 +2191,9 @@ def _cut(value: str | list[Any]) -> Iterator[Any]:
     The lengths tried close in on a bound by halves: empty, one, then a half, a quarter and on
     to one item fewer, so a witness reaches the shortest that still refutes in few steps.
     """
-    lengths, cut = [0, 1], len(value) // 2
-    while cut:
-        lengths.append(len(value) - cut)
-        cut //= 2
+    whole = len(value)
+    # The cuts halve: `whole >> k` is a half, a quarter and on to one item, for `k` from 1.
+    lengths = [0, 1, *(whole - (whole >> k) for k in range(1, whole.bit_length()))]
     for length in dict.fromkeys(lengths):
         if length < len(value):
             yield value[:length]

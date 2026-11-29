@@ -550,6 +550,24 @@ def test_every_json_value_shrinks_to_values_of_its_kind_nearer_the_smallest(valu
             assert candidate == 0 or (candidate > 0) == (value > 0)
 
 
+def test_a_text_is_cut_to_empty_one_then_by_halves_and_an_array_shrinks_each_item_in_place() -> (
+    None
+):
+    # Eight characters are cut to 0, 1, then 8 less a half, a quarter and an eighth.
+    assert list(_smaller("abcdefgh")) == ["", "a", "abcd", "abcdef", "abcdefg"]
+    # Three items are cut to 0, 1 and 2, then each item is shrunk where it stands.
+    assert list(_smaller(["ab", 4, "c"])) == [
+        [],
+        ["ab"],
+        ["ab", 4],
+        ["", 4, "c"],
+        ["a", 4, "c"],
+        ["ab", 0, "c"],
+        ["ab", 2, "c"],
+        ["ab", 4, ""],
+    ]
+
+
 @pytest.mark.parametrize(
     ("held", "taken"),
     [
