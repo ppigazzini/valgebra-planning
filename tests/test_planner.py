@@ -14,6 +14,7 @@ from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import (
     Contract,
+    Task,
     meet,
     read_contract,
     read_postcondition,
@@ -24,7 +25,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
 from valgebra_planning.planner import Uncovered, plan, predicates
-from valgebra_planning.policy import read_policy
+from valgebra_planning.policy import Policy, read_policy
 from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
@@ -1802,6 +1803,39 @@ def test_past_the_values_a_policy_tells_apart_by_per_the_planner_steps_it_as_one
     else:
         assert found.program is None
         assert verdicts == ["undecided"]
+
+
+def _hops(count: int) -> tuple[dict[str, Contract], Task]:
+    """Return tools each handling an object and giving the next, and the task to the last."""
+    tools = {
+        f"hop{i}": _closed(f"hop{i}", {"object_id": _level(i)}, {"object_id": _level(i + 1)})
+        for i in range(count)
+    }
+    return tools, read_task("the last object", {"object_id": _level(0)}, _level(count))
+
+
+def test_a_search_builds_a_call_s_record_only_for_a_step_it_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A step an instance took before on the same call is kept, so a call whose every step is
+    # kept builds no record: the search builds no more records than the steps it asks.
+    built: list[object] = []
+    asked: list[object] = []
+    record_of, step = planner.record_of, Policy.step
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        built.append(args)
+        return record_of(*args, **kwargs)
+
+    def stepped(self: Policy, *args: Any, **kwargs: Any) -> frozenset[str]:
+        asked.append(args)
+        return step(self, *args, **kwargs)
+
+    monkeypatch.setattr(planner, "record_of", recorded)
+    monkeypatch.setattr(Policy, "step", stepped)
+    tools, task = _hops(6)
+    assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
+    assert 0 < len(built) <= len(asked)
 
 
 def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_it() -> None:

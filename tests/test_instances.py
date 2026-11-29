@@ -10,6 +10,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning import _instances as instances
+from valgebra_planning._instances import Instances
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
@@ -407,3 +409,25 @@ def test_past_six_keys_a_loop_s_iterations_step_the_policy_as_one_set_of_states(
     # tells apart, on one side or on both sides joined, stay within the bound; past it they are
     # forgotten soundly. With no iteration the grasp has no yes.
     assert _verdicts(_confirmed(sides)) == {"empty:x": "refuted", "items:x": verdict}
+
+
+def test_two_sides_that_told_the_same_keys_apart_tell_none_apart_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A key each side told apart is told apart on both already: joining them resolves no key.
+    def never(_: object, __: object) -> bool:
+        return False
+
+    one = instances.resolved(Instances(frozenset({"a"})), "k", never)
+    other = instances.resolved(Instances(frozenset({"b"})), "k", never)
+    expected = instances.joined(one, other, never)
+    resolved: list[object] = []
+    resolve = instances.resolved
+
+    def counted(ones: Instances, key: object, apart: Any) -> Instances:
+        resolved.append(key)
+        return resolve(ones, key, apart)
+
+    monkeypatch.setattr(instances, "resolved", counted)
+    assert instances.joined(one, other, never) == expected
+    assert resolved == []

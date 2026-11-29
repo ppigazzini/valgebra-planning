@@ -13,7 +13,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.contracts import inside, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, read_policy
@@ -1846,3 +1846,31 @@ def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
         }
     )
     assert Monitor(checks).ways_out("walk") == ["from unchecked, check leads to once"]
+
+
+def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
+    # Each state a call steps from asks its record of the same guards, so the answers are kept.
+    checks = read_policy(
+        {
+            "name": "a check by eye",
+            "initial": "unchecked",
+            "bad": ["refused"],
+            "transitions": [
+                {
+                    "from": "unchecked",
+                    "tool": "check",
+                    "arguments": {"properties": {"by": {"const": "eye"}}},
+                    "to": "checked",
+                },
+                {"from": "unchecked", "tool": "check", "to": "refused"},
+            ],
+        }
+    )
+    record = compile_schema(
+        {"type": "object", "properties": {"by": {"type": "string"}}, "required": ["by"]}
+    )
+    first = checks.step(frozenset({"unchecked"}), "check", record)
+    misses, hits = inside.cache_info().misses + meet.cache_info().misses, inside.cache_info().hits
+    assert checks.step(frozenset({"unchecked"}), "check", record) == first
+    assert inside.cache_info().misses + meet.cache_info().misses == misses
+    assert inside.cache_info().hits > hits

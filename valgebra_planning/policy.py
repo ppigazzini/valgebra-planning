@@ -62,7 +62,7 @@ from valgebra_planning._valgebra import (
     nothing,
     union,
 )
-from valgebra_planning.contracts import MCP_HINTS, Contract, keys_read, scope_of
+from valgebra_planning.contracts import MCP_HINTS, Contract, inside, keys_read, meet, scope_of
 
 __all__ = [
     "Lapse",
@@ -353,11 +353,12 @@ def _taken_after(
 
 
 def _taken(record: Validator[Any], guard: Validator[Any]) -> Reach:
-    if record.relation_to(nothing) == "subset":
+    # Each state a call steps from asks its record of the same guards, so the answers are kept.
+    if inside(record, nothing) == "subset":
         return "never"
-    if record.relation_to(guard) == "subset":
+    if inside(record, guard) == "subset":
         return "surely"
-    if intersection(record, guard).relation_to(nothing) == "subset":
+    if meet(record, guard) == "subset":
         return "never"
     return "possibly"
 

@@ -720,8 +720,11 @@ class _Search:
         self, after: _State, contract: Contract, result: str
     ) -> Iterator[tuple[_Guard, Ref, frozenset[int], frozenset[int]]]:
         """Yield each guard a policy reads off a result, with its field, cells and cells inside."""
+        guards = self.guards.get(contract.name, ())
+        if not guards:
+            return
         held = dict(after.refs)
-        for at, guard in enumerate(self.guards.get(contract.name, ())):
+        for at, guard in enumerate(guards):
             ref = Ref(result, guard.path)
             if ref in held:
                 cells = held[ref]
@@ -756,11 +759,15 @@ class _Search:
         """
         if depth < _GUARD:
             return None
-        held = dict(after.refs)
+        # What the state holds is read only for a field that lists its members.
+        held: dict[Ref, frozenset[int]] = {}
         for slot in contract.results:
-            ref = Ref(result, slot.path)
             members = _members(slot.schema)
-            if ref not in held or members is None or held[ref] <= self.goal:
+            if members is None:
+                continue
+            held = held or dict(after.refs)
+            ref = Ref(result, slot.path)
+            if ref not in held or held[ref] <= self.goal:
                 continue
             values = tuple(v for v in members if self.goal_values.is_valid(v))
             cells = held[ref]
@@ -1069,6 +1076,24 @@ class _Search:
         record = record_of({name: self.bound(state, ref) for name, ref in bindings}, closed=True)
         return record.relation_to(contract.accepts) == "subset"
 
+    def argued(
+        self, state: _State, bindings: tuple[tuple[str, Ref], ...]
+    ) -> Callable[[], Validator[Any]]:
+        """Return the record of a call's arguments, built at its first asking.
+
+        A step an instance took before on the same call is kept (`policed`), so most calls ask
+        no step of the record, and it is built for the first that does.
+        """
+        built: list[Validator[Any]] = []
+
+        def record() -> Validator[Any]:
+            if not built:
+                values = {name: self.bound(state, ref) for name, ref in bindings}
+                built.append(record_of(values, closed=True))
+            return built[0]
+
+        return record
+
     def policed(
         self,
         state: _State,
@@ -1084,7 +1109,7 @@ class _Search:
         """
         if not self.policies:
             return state.policed, state.instances
-        record = record_of({name: self.bound(state, ref) for name, ref in bindings}, closed=True)
+        argued = self.argued(state, bindings)
         apart = _apart(state)
         given = dict(bindings)
         # A result set narrows a step to one side of a split, and is no key of the cache.
@@ -1098,7 +1123,7 @@ class _Search:
         for at, (policy, held) in enumerate(zip(self.policies, state.policed, strict=True)):
             ones = state.instances[at] if state.instances else None
             if ones is None:
-                after.append(policy.step(held, contract.name, record, contract.hints, result))
+                after.append(policy.step(held, contract.name, argued(), contract.hints, result))
                 moved.append(None)
                 continue
 
@@ -1109,14 +1134,14 @@ class _Search:
                 found = self.instance_steps.get(cached) if cached else None
                 if found is None:
                     found = policy.step(
-                        states, contract.name, record, contract.hints, result, instance=True
+                        states, contract.name, argued(), contract.hints, result, instance=True
                     )
                     if cached:
                         self.instance_steps[cached] = found
                 return found
 
             def loose(states: frozenset[str], policy: Policy = policy) -> frozenset[str]:
-                return policy.step(states, contract.name, record, contract.hints, result)
+                return policy.step(states, contract.name, argued(), contract.hints, result)
 
             key = given.get(policy.per, instances.NO_VALUE)
             ones = instances.stepped(ones, key, step, loose, apart)
@@ -1470,10 +1495,15 @@ def _reachable(
 
 
 def _apart(state: _State) -> instances.Apart:
-    """Return whether two references a state holds hold two values: their cells meet in none."""
-    held = dict(state.refs)
+    """Return whether two references a state holds hold two values: their cells meet in none.
+
+    What the state holds is read at the first asking, since most steps tell no key apart.
+    """
+    held: dict[Ref, frozenset[int]] = {}
 
     def apart(one: Hashable, other: Hashable) -> bool:
+        if not held:
+            held.update(state.refs)
         mine, theirs = held.get(cast("Ref", one)), held.get(cast("Ref", other))
         return mine is not None and theirs is not None and not mine & theirs
 

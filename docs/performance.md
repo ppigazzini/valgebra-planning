@@ -152,6 +152,20 @@ unasked, and is named with the code that owns it.
   `test_a_constant_the_task_fixes_fills_no_other_argument`). A search under no withdrawing rule,
   or with no failed call, reads neither.
 
+- **A policy's step asks each guard once, by its sets.** A call steps a policy from each state
+  it may be in, and each asks the call's record of the same guards, so `_taken` in
+  `valgebra_planning/policy.py` asks them through `inside` and `meet`
+  (`test_a_step_asked_again_asks_valgebra_nothing_again`).
+- **A call's record is built for the first step that asks it.** A policy with `per` steps each
+  instance once for a call's cells and keeps the step, so most calls a search tries step every
+  instance from a kept one and build no record of their arguments (`_Search.argued` in
+  `valgebra_planning/planner.py`,
+  `test_a_search_builds_a_call_s_record_only_for_a_step_it_asks`).
+- **Two paths join by the keys one of them lacks.** `joined` in
+  `valgebra_planning/_instances.py` tells apart on each side only the keys the other side told
+  apart, since a key both told apart is told apart on each
+  (`test_two_sides_that_told_the_same_keys_apart_tell_none_apart_again`).
+
 ### Reading and writing programs
 
 - **A program's text is shared where it runs on.** A statement after an `if` is read once for both
@@ -197,6 +211,9 @@ and stays out.
   block at a time, a call each; one loop over a stack of blocks counts no fewer.
 - **The objects holding a key, kept by the key.** A key test builds them at each walk; kept, the
   verify cases count no fewer.
+- **The values of a set of cells, kept a search.** A call's record reads each binding's cells as
+  one set, their union; with the record built for the first step asking it, a search builds few
+  of them, and keeping them counts no fewer.
 - **The listed values of every field, found at the first reading.** Each is read off its schema by
   compiling it, and most fields are never asked.
 

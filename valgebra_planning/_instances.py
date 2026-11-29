@@ -161,7 +161,8 @@ def joined(one: Instances | None, other: Instances | None, apart: Apart) -> Inst
         return other if one is None else one
     if one.weak or other.weak:
         return Instances(one.every() | other.every(), weak=True)
-    for key in sorted(one.resolved | other.resolved, key=repr):
+    # A key both sides told apart is told apart on each already, so only the others are read.
+    for key in sorted(one.resolved ^ other.resolved, key=repr):
         one, other = resolved(one, key, apart), resolved(other, key, apart)
     if one.weak or other.weak:
         return Instances(one.every() | other.every(), weak=True)

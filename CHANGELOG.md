@@ -23,6 +23,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   instructions and the parcels and bookings plans 0.84 and 0.77, over repeated calls, and a first
   call 1.00 to 1.01.
 
+- A search asks a policy's guards of a call once for every state the call steps it from, builds the
+  record of a call's arguments only for a step of a policy with `per` it has not taken on the same
+  cells before, and joins two paths by the keys one of them told apart and the other did not; what a
+  state holds is read into a lookup only where a guard, a member a field lists or a key told apart
+  reads it. No answer moves. Counted by tools/perf.py against 0.0.11, a plan under a policy with
+  `per` takes 0.61 of the instructions, over repeated calls and on a first call, and verifying its
+  program 0.61 over repeated calls.
+
 ### Added
 
 - `read_task` reads a task's inputs from one object schema, as an MCP tool's `inputSchema` gives
