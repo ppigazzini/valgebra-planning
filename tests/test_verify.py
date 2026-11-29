@@ -2128,3 +2128,22 @@ def test_an_argument_read_fresh_rests_on_the_annotations_unless_every_server_is_
         Link("then", claim.format("status"), "proven", (), assumed),
         *links[3:],
     ]
+
+
+def test_a_record_proven_inside_its_input_schema_draws_no_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A witness is sought only for a record valgebra does not prove inside the input schema."""
+    draws: list[Any] = []
+    draw = Sampler.draw
+    monkeypatch.setattr(Sampler, "draw", lambda self, *a: draws.append(a) or draw(self, *a))
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    card = read_task("pay", {"card": {"type": "string"}, "iban": {"type": "string"}}, True)
+    one = Block((Call("pay", (("card", Ref("card")),), "c1"),), Stop(Ref("card")))
+    links = verify(one, TOOLS, card).links
+    assert [(link.claim, link.verdict) for link in links] == [
+        ("card <= pay.card", "proven"),
+        ("the arguments of pay <= its input schema", "proven"),
+    ]
+    assert draws == []
