@@ -942,6 +942,26 @@ def test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to(
             assert _first_match(policy, value, outcome) in walked
 
 
+def test_a_result_of_null_takes_the_transition_whose_guard_holds_it() -> None:
+    # A result may be any JSON value (MCP 2026-07-28), `null` among them: a set holding it alone
+    # is no empty one, and it lies inside the guard, so the walk takes the transition surely,
+    # as the monitor does on the value.
+    settles = read_policy(
+        {
+            "name": "an empty answer settles",
+            "initial": "s0",
+            "bad": [],
+            "transitions": [
+                {"from": "s0", "tool": "f", "result": {"type": "null"}, "to": "settled"}
+            ],
+        }
+    )
+    record = compile_schema({"const": {"d": 1}})
+    walked = settles.step(frozenset({"s0"}), "f", record, result=compile_schema({"const": None}))
+    assert walked == {"settled"}
+    assert Monitor(settles).stepped("s0", "f", {"d": 1}, frozenset(), None) == "settled"
+
+
 #: A walk is allowed near the object alone, the rule written first-match: a pose within a
 #: meter to `near`, any pose to `far`, and a walk from `far` a violation.
 NEAR_FIRST = read_policy(
