@@ -314,6 +314,25 @@ def _by_name(kinds: str, rules: Iterable[_Rule]) -> dict[str, _Rule]:
     return named
 
 
+def _held_tasks(specs: list[Any]) -> list[Any]:
+    """Return the tasks ``tasks.json`` lists, each held to the keys a task is read by.
+
+    A key no reader reads is a `ValueError`, and so are a task lacking its name or its inputs,
+    which it is read by, and a depth that is no positive integer.
+    """
+    for spec in specs:
+        where = f"task {spec.get('name')!r}"
+        keys_read(spec, _TASK_KEYS, where)
+        if missing := [key for key in ("name", "inputs") if key not in spec]:
+            message = f"{where} names no {missing[0]!r}"
+            raise ValueError(message)
+        depth = spec.get("depth")
+        if depth is not None and (type(depth) is not int or depth < 1):
+            message = f"{where}: 'depth' is a positive integer, not {depth!r}"
+            raise ValueError(message)
+    return specs
+
+
 def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -> Library:
     """Read a library directory; a rule a task names and the directory lacks is a `KeyError`.
 
@@ -330,13 +349,7 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     ``refuses`` lists is read with its contract's `refuses` set, and a name there that is no
     tool is a `ValueError`.
     """
-    specs = _listed(directory / "tasks.json", "tasks")
-    for spec in specs:
-        keys_read(spec, _TASK_KEYS, f"task {spec.get('name')!r}")
-        depth = spec.get("depth")
-        if depth is not None and (type(depth) is not int or depth < 1):
-            message = f"task {spec.get('name')!r}: 'depth' is a positive integer, not {depth!r}"
-            raise ValueError(message)
+    specs = _held_tasks(_listed(directory / "tasks.json", "tasks"))
     logs = sorted({spec["types"] for spec in specs if "types" in spec})
     observed = [call for log in logs for call in _listed(directory / log, "calls")]
     document = _document(directory / "tools.json", _TOOLS_KEYS)
@@ -402,7 +415,7 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     )
     # A rule naming a tool, a hint or an argument the library lacks reads no call; a flow's
     # source may also be an input a task names.
-    inputs = frozenset(name for spec in specs for name in spec.get("inputs", {}))
+    inputs = frozenset(name for spec in specs for name in spec["inputs"])
     for policy in policies.values():
         check_policy(policy, tools)
     for flow in flows.values():

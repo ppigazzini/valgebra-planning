@@ -210,3 +210,20 @@ def test_a_task_names_the_inputs_its_answer_is_read_from(tmp_path: Path) -> None
     task = {"name": "t", "inputs": TRACKING, "goal": LABEL, "reads": ["tracking"]}
     library = read_library(_library(tmp_path, tasks=_tasks(task)))
     assert library.problem("t").task.reads == frozenset({"tracking"})
+
+
+@pytest.mark.parametrize(
+    ("task", "said"),
+    [
+        ({"name": "t", "goal": LABEL}, "task 't' names no 'inputs'"),
+        ({"inputs": TRACKING, "goal": LABEL}, "task None names no 'name'"),
+        ({"goal": LABEL}, "task None names no 'name'"),
+    ],
+    ids=["no-inputs", "no-name", "neither"],
+)
+def test_a_task_lacking_its_name_or_its_inputs_is_refused_naming_the_key(
+    tmp_path: Path, task: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValueError, match="names no") as raised:
+        read_library(_library(tmp_path, tasks=_tasks(task)))
+    assert str(raised.value) == said

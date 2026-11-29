@@ -57,6 +57,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A task lacking its `name` or its `inputs` is refused naming the key, where the command line
+  read the `KeyError` as no task of that name: "no task named 'inputs'".
 - A task in `tasks.json` names `reads`, the inputs its answer is read from, as the command-line
   page states: the key was refused as one no reader reads, so no library could name it.
 - `run` names a library's refusal and exits 2, as every command reading a library does: a task
