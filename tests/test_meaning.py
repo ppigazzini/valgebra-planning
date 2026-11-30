@@ -564,3 +564,19 @@ def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -
         },
     }
     assert _noted(output) == ["read.a.n", "read.b.n"]
+
+
+def test_each_untyped_constant_is_placed_where_it_is_a_schema_and_no_value_s() -> None:
+    """A `const` with no `type` beside it is found at the root, in a list of schemas, below a
+    property and below `items`; one inside a `const`, an `enum`, a `default` or an `example`
+    is a value, never a schema, and is passed over, as a typed one is."""
+    schema = {
+        "const": {"const": 9},
+        "anyOf": [{"const": 2}, {"type": "integer", "const": 3}],
+        "properties": {"a": {"const": 4}},
+        "default": {"const": 5},
+        "examples": [{"const": 6}],
+        "enum": [{"const": 7}],
+        "items": {"const": 8},
+    }
+    assert list(meaning._untyped_consts(schema)) == ["/", "/anyOf/0", "/properties/a", "/items"]
