@@ -26,6 +26,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `c2 = g(v=c1, w=c1.out)`, which reads `f`'s result where it meant the input, and `verify`
   refuted the program `plan` returned; with a tool named `c1`, it wrote `c1 = c1(v=x)`, which the
   critic refuses, as Python then calls the value the name holds.
+- A plan with no program says a deeper search may find one wherever the bound cut a test short:
+  a call that only a test of a policy's guard on an earlier result allows, and a call whose
+  argument a held value only meets. The planner wrote no guard test with two steps left and
+  counted no cut for one skipped there or for a call under a test with one step left, so at the
+  bound of 2 a plan read "no path reached the bound of 2, so no deeper search finds one" where the
+  bound of 3 found `c1 = ask()`, a test of its answer and `c2 = act()`. A guard test is written
+  where two steps are left, so a weak program of a call and such a test, one side returning and
+  the other stopping, is found at the bound of 2.
 
 ## [0.0.13] - 2026-11-30
 

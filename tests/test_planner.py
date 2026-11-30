@@ -226,6 +226,92 @@ def test_a_plan_bounded_at_no_calls_calls_no_tool() -> None:
         plan(tools, chained, depth=-1)
 
 
+#: A policy allowing `act` only once `ask` has answered yes.
+AGREED = {
+    "name": "agreed first",
+    "initial": "start",
+    "bad": ["violated"],
+    "transitions": [
+        {
+            "from": "start",
+            "tool": "ask",
+            "result": {"properties": {"answer": {"const": "yes"}}},
+            "to": "agreed",
+        },
+        {"from": "start", "tool": "act", "to": "violated"},
+    ],
+}
+
+
+def _asking(answer: dict[str, Any]) -> dict[str, Contract]:
+    """Return `ask`, read-only, its answer in ``answer``, and `act`, which returns a goal."""
+    nothing = {"type": "object", "properties": {}}
+    return _library(
+        {
+            "name": "ask",
+            "inputSchema": nothing,
+            "outputSchema": _record_of("answer", answer),
+            "annotations": {"readOnlyHint": True},
+        },
+        {"name": "act", "inputSchema": nothing, "outputSchema": _record_of("done", NAMED)},
+    )
+
+
+def _record_of(key: str, schema: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": {key: schema}, "required": [key]}
+
+
+def test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so() -> None:
+    # `act` is allowed only on the yes side of a test of `ask`'s answer: a call, a test and a
+    # call, which the bound of 2 cuts.
+    tools, policies = _asking({"enum": ["yes", "no"]}), [read_policy(AGREED)]
+    task = read_task("act", {}, NAMED)
+    bounded = plan(tools, task, policies=policies, depth=2)
+    assert (bounded.program, bounded.cut) == (None, 1)
+    assert bounded.reason is not None
+    assert bounded.reason.startswith(
+        "no program within the bound of 2 calls and tests, which cut paths short of the goal"
+    )
+    found = plan(tools, task, policies=policies, depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask()\nif c1.answer in ('yes',):\n    c2 = act()\n    return c2.done\n"
+        "else:\n    stop(c1.answer)"
+    )
+
+
+def test_a_test_of_a_guard_is_written_where_two_steps_are_left() -> None:
+    # The yes side returns the answer and the other stops: a call and a test, within 2.
+    found = plan(
+        _asking({"type": "string"}),
+        read_task("yes", {}, {"const": "yes"}),
+        policies=[read_policy(AGREED)],
+        depth=2,
+    )
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "c1 = ask()\nif c1.answer in ('yes',):\n    return c1.answer\nelse:\n    stop(c1.answer)"
+    )
+
+
+def test_a_call_under_a_test_of_its_argument_is_cut_by_the_bound_and_said_so() -> None:
+    # `x` only meets `f`'s argument: a test and the call, which the bound of 1 cuts.
+    tools = _library(_passing("f", {"type": "string", "pattern": "^a"}, NAMED))
+    task = read_task("t", {"x": {"type": "string"}}, NAMED)
+    bounded = plan(tools, task, depth=1)
+    assert (bounded.program, bounded.cut) == (None, 1)
+    assert bounded.reason is not None
+    assert bounded.reason.startswith(
+        "no program within the bound of 1 calls and tests, which cut paths short of the goal"
+    )
+    found = plan(tools, task, depth=2)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if x in f.x:\n    c1 = f(x=x)\n    return c1.y\nelse:\n    stop(x)"
+    )
+
+
 def _arrays(*keys: tuple[str, str]) -> dict[str, Any]:
     record = {
         "type": "object",
@@ -1450,14 +1536,15 @@ def test_a_listed_field_lying_in_the_goal_is_returned_with_no_test() -> None:
 def test_one_state_a_guard_and_a_field_test_leave_outside_is_expanded_once() -> None:
     # `thank` takes a spoken status, so its guard leaves the status interrupted on its other
     # side, as the test of the status into the goal does, at the same depth: the strong
-    # search's failure there is one failure, read again rather than searched again.
+    # search's failure there is one failure, read again rather than searched again. Two of the
+    # paths cut are `thank` under a test of the status, with one step left.
     tools = {
         "say": _closed("say", {"text": {"type": "string"}}, {"status": SAYING}),
         "thank": _closed("thank", {"status": {"const": "spoken"}}, {"status": {"const": "spoken"}}),
     }
     found = plan(tools, SPOKEN, depth=3, weak=False)
     assert found.program is None
-    assert (found.expanded, found.cut) == (9, 4)
+    assert (found.expanded, found.cut) == (9, 6)
 
 
 SEARCH = read_contract(

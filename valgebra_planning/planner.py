@@ -455,10 +455,14 @@ class _Search:
             for ref, cells in state.refs
         )
 
-    def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
-        # A value meeting the goal is returned only where it was read from each input required,
-        # and one held under no cells, which no predicate reads, is shown inside no set.
-        goal = next(
+    def returnable(self, state: _State) -> Ref | None:
+        """Return the first value ``state`` holds that a return may name inside the goal, or None.
+
+        A value meeting the goal is returned only where it was read from each input required,
+        one held under no cells, which no predicate reads, is shown inside no set, and a
+        constant the task fixes is written into a call's argument, never returned.
+        """
+        return next(
             (
                 r
                 for r, cells in state.refs
@@ -466,6 +470,9 @@ class _Search:
             ),
             None,
         )
+
+    def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
+        goal = self.returnable(state)
         if goal is not None and (not self.policies or self.settled(state)):
             return Block((), Return(goal))
         key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
@@ -516,7 +523,26 @@ class _Search:
             block = self.direct(state, contract, full, depth, weak=weak)
             if block is not None:
                 return block
+        return self.tested(state, contract, partial, depth, weak=weak)
+
+    def tested(
+        self,
+        state: _State,
+        contract: Contract,
+        partial: dict[str, list[Ref]],
+        depth: int,
+        *,
+        weak: bool,
+    ) -> Block | None:
+        """Return the call made under a test of a value meeting its argument, or None.
+
+        The test and the call each take a step, so where one is left the bound cuts the path,
+        which is counted where such a value is held: a reason reading no cut says no deeper
+        search finds a program, and the call under the test is one it may find.
+        """
         if depth < _GUARD:
+            if any(partial.values()):
+                self.cut += 1
             return None
         for name, refs in partial.items():
             for ref in refs:
@@ -680,9 +706,10 @@ class _Search:
         whole = contract.returns if contract.returns is not None else anything
         for guard, ref, cells, tested in self.cuts(after, contract, result):
             # Every value the field may hold meets the guard, or a test is written within the
-            # depth left: a test's two sides each take a step.
+            # depth left, the call and the test a step each: a side that returns or stops takes
+            # none, and one that calls is cut where no step is left, as `solve` counts it.
             sure = bool(cells) and tested == cells
-            if not sure and depth <= _GUARD:
+            if not sure and self.untestable(after, ref, tested, depth):
                 continue
             sides = []
             for narrowed, meets in (
@@ -718,6 +745,21 @@ class _Search:
             if otherwise is not None:
                 return Block((), Branch(ref, "", "", then, otherwise, guard.values))
         return None
+
+    def untestable(self, after: _State, ref: Ref, tested: frozenset[int], depth: int) -> bool:
+        """Return whether no test of ``ref`` on its ``tested`` cells is written within ``depth``.
+
+        The call and the test take a step each, so a test is written where two are left. With
+        none past it, its yes side only returns: where the side holds no value a return names
+        inside the goal, the bound cuts that path, which is counted before any policy is
+        stepped for it, as `solve` counts it at the bound.
+        """
+        if depth < _GUARD:
+            return True
+        if depth > _GUARD or self.returnable(after.narrowed(ref, tested)):
+            return False
+        self.cut += 1
+        return True
 
     def cuts(
         self, after: _State, contract: Contract, result: str
