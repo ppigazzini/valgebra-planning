@@ -1734,3 +1734,17 @@ def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:
     """No result is read where no output schema is listed, so no value is shown for one."""
     contract = read_contract({"name": "n", "inputSchema": {"type": "object"}})
     assert (contract.results, list(contract.shown())) == ((), [])
+
+
+def test_a_guaranteed_field_after_one_refused_apart_is_still_a_slot() -> None:
+    # `a` guarantees `k`, one object held under two resources' bases, which compiled apart is
+    # refused, and `m` after it, which is read all the same.
+    output, _ = _held_twice("record", required=True)
+    resource = output["properties"]["a"]
+    output["properties"]["a"] = {
+        **resource,
+        "properties": {**resource["properties"], "m": {"type": "string"}},
+        "required": ["k", "m"],
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
+    assert [slot.path for slot in get.results] == [(), ("a",), ("a", "m")]
