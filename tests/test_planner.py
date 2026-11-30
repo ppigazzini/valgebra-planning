@@ -3693,15 +3693,29 @@ def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_
             {"u"},
         ),
         ({"q": {"type": "string"}, "n": {"type": "integer"}}, set()),
+        (
+            {
+                "q": {"type": "string"},
+                "p": {"type": "string", "pattern": "^u[0-9a-z]"},
+                "w": {"type": "string", "pattern": "^u[a-z]"},
+            },
+            {"p"},
+        ),
     ],
-    ids=["the-narrowest-it-lies-inside", "past-a-required-one-alike", "none-its-set-meets"],
+    ids=[
+        "the-narrowest-it-lies-inside",
+        "past-a-required-one-alike",
+        "none-its-set-meets",
+        "inside-none-the-first-listed",
+    ],
 )
 def test_an_input_the_task_requires_read_is_written_into_one_optional_argument(
     arguments: dict[str, Any], written: set[str]
 ) -> None:
     """`b` is written into the narrowest optional argument its set lies inside, never a required
-    one, and into none its set misses; `a`, which no argument reads, is written into none, and
-    `b` past it still."""
+    one, into the first listed where it lies inside none, however many cells each meets, and into
+    none its set misses; `a`, which no argument reads, is written into none, and `b` past it
+    still."""
     output = {"type": "object", "properties": {"r": {"type": "string"}}, "required": ["r"]}
     inputs = {"type": "object", "properties": arguments, "required": ["q"]}
     tool = read_contract({"name": "t", "inputSchema": inputs, "outputSchema": output})
