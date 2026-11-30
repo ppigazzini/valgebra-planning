@@ -835,3 +835,13 @@ def test_a_sink_s_draws_follow_seed_zero_where_they_part_an_endorsed_set() -> No
         }
     )
     assert vacuity._flow(flow, {"send": send}, set()) == []
+
+
+def test_a_schema_s_draws_are_the_same_on_every_reading() -> None:
+    """The values a finding rests on are drawn with a fixed seed: read three times, the draws
+    from a schema of integer arrays are the same, so a finding is the same on every run."""
+    schema = {"type": "array", "items": {"type": "integer"}}
+    first = vacuity._drawn(schema, schema)
+    assert first
+    assert vacuity._drawn(schema, schema) == first
+    assert vacuity._drawn(schema, schema) == first
