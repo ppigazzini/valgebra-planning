@@ -1709,7 +1709,8 @@ def test_a_guard_no_result_of_its_tool_meets_opens_no_path_to_the_call_it_guards
     }
     policy = read_policy(_answered({"properties": {"answer": {"const": "maybe"}}}))
     task = read_task("act", {}, DONE)
-    assert plan(tools, task, policies=[policy]).program is None
+    planned = plan(tools, task, policies=[policy])
+    assert (planned.program, planned.expanded) == (None, 13)
     passed = "answer=c1.answer" if read else ""
     direct = read_program(f"c1 = ask()\nc2 = act({passed})\nreturn c2.done_id\n")
     links = verify(direct, tools, task, policies=[policy]).links
@@ -1841,11 +1842,13 @@ def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_fo
     task = read_task("a notice of a booking", {"parcel_id": PARCEL}, NOTICE)
     sent = "c2 = retry(notify(label_id=c1.label_id))\nreturn c2.notice_id"
     short = plan(tools, task, errors=True, postconditions=[post], depth=3)
+    assert short.expanded == 9
     assert short.program is not None
     assert render(short.program) == (
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
     )
     found = plan(tools, task, errors=True, postconditions=[post], depth=4)
+    assert found.expanded == 17
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -2352,6 +2355,7 @@ def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_s
     )
     task = read_task("finish", {"object_id": _level(0)}, FINISHED)
     found = plan(tools, task, depth=9, policies=[blocked])
+    assert found.expanded == 56
     assert found.program is not None
     chain = "".join(
         f"c{i + 1} = hop{i}(object_id={'object_id' if i == 0 else f'c{i}.object_id'})\n"
@@ -2414,6 +2418,7 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
         }
     )
     found = plan(tools, BOOK, errors=True, policies=[noted])
+    assert found.expanded == 31
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -3851,6 +3856,7 @@ def test_a_stop_after_an_error_takes_a_program_toward_the_next_goal_within_the_b
         "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
     )
     found = plan(_speaking(), ordered, depth=8, errors=True)
+    assert found.expanded == 151
     assert found.program is not None
     assert found.preferred == ("then", "else.error:say.then")
     assert (
