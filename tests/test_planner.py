@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from valgebra_planning import planner
+from valgebra_planning._instances import Instances
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import (
@@ -3348,3 +3349,24 @@ def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> 
         ("c1", (("q", Ref("q1")),)),
     )
     assert planner._State((), frozenset(), 1, given=given).lineage("c2") == {"q1", "q2"}
+
+
+def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() -> None:
+    count = {"type": "integer"}
+    tools = {"f": _reading("f", {"type": "object", "properties": {"a": count}})}
+    search = planner._Search(
+        tools, abstract(predicates(tools, read_task("an a", {}, count))), frozenset()
+    )
+    before = planner._State(
+        (),
+        frozenset(),
+        1,
+        policed=(frozenset({"a"}), frozenset({"p"})),
+        instances=(Instances(frozenset({"a"})), None),
+    )
+    after = ((frozenset({"b"}), frozenset({"q"})), (Instances(frozenset({"b"})), None))
+    either = search.either(before, after)
+    assert either.policed == (frozenset({"a", "b"}), frozenset({"p", "q"}))
+    assert either.instances == (Instances(frozenset({"a", "b"})), None)
+    plain = planner._State((), frozenset(), 1, policed=(frozenset({"a"}),))
+    assert search.either(plain, ((frozenset({"b"}),), ())).policed == (frozenset({"a", "b"}),)
