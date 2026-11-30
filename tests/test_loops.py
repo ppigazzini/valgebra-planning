@@ -1237,3 +1237,39 @@ def test_a_return_on_a_side_no_item_reaches_is_reached_on_no_execution() -> None
     task = read_task("t", {"xs": {"type": "array", "items": {"enum": ["b", "c"]}}}, True)
     source = 'for x in xs:\n    if x in ("a",):\n        return x\nreturn xs\n'
     assert verify(read_program(source), TOOLS, task).returns == ("",)
+
+
+#: A loop whose body makes no call, inside one whose body acts after it.
+AFTER_A_QUIET_LOOP = (
+    'for x in xs:\n    for y in xs:\n        if y in ("a",):\n            stop(y)\n'
+    "    c1 = notify(name=x)\nreturn xs\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "links"),
+    [
+        (
+            "for x in xs:\n    c1 = ship(name=x)\nreturn xs\n",
+            [("for:x", "ship is a tool", "refuted"), ("", "return xs <= goal", "proven")],
+        ),
+        (
+            AFTER_A_QUIET_LOOP,
+            [
+                ("for:x", "x <= notify.name", "proven"),
+                ("for:x", "notify.name is read after every call before it that may act", "refuted"),
+                ("", "return xs <= goal", "proven"),
+            ],
+        ),
+    ],
+    ids=["a-tool-the-library-lacks", "after-a-loop-that-makes-no-call"],
+)
+def test_a_body_may_act_by_any_call_it_makes_at_any_depth(
+    source: str, links: list[tuple[str, str, str]]
+) -> None:
+    """A body may act by a call to a tool no contract names, and by a call after a loop inside
+    it that makes none: its second iteration reads a value held before its act."""
+    names = {"type": "array", "items": NAME}
+    task = read_task("t", {"xs": names}, True, fresh=["notify.name"])
+    checked = verify(read_program(source), TOOLS, task)
+    assert [(link.where, link.claim, link.verdict) for link in checked.links] == links
