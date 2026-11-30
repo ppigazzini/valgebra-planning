@@ -862,3 +862,34 @@ def test_a_key_dropped_is_forgotten_in_what_it_held_resolved_and_called() -> Non
         frozenset({2}),
         frozenset({3}),
     )
+
+
+def test_a_call_carrying_no_value_steps_every_value_never_named() -> None:
+    """A reset carries no object and spends the yes of every object never marked, while the
+    marked one holds no reset's way out: the run ends with each object never named violated,
+    though the one it marked is not."""
+    spent = read_policy(
+        {
+            "name": "a reset needs every object marked",
+            "initial": "idle",
+            "bad": ["violated"],
+            "per": "object_id",
+            "transitions": [
+                {"from": "idle", "tool": "mark", "to": "marked"},
+                {"from": "idle", "tool": "reset", "to": "violated"},
+            ],
+        }
+    )
+    source = "c1 = mark(object_id=first)\nc2 = reset()\nreturn first\n"
+    assert set(_verdicts(source, spent).values()) == {"refuted"}
+
+
+def test_a_call_carrying_no_value_tells_no_key_apart_and_counts_toward_no_bound() -> None:
+    """Five objects are confirmed and a reset takes every yes back; the sixth object is the
+    sixth key told apart, within the bound, so its own yes is held to its grasp."""
+    confirmed = "".join(f'c{i} = confirm(object_id="obj_{i}")\n' for i in range(1, 6))
+    source = (
+        f'{confirmed}c6 = reset()\nc7 = confirm(object_id="obj_6")\n'
+        'c8 = grasp(object_id="obj_6")\nreturn first\n'
+    )
+    assert set(_verdicts(source).values()) == {"proven"}
