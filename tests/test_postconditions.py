@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.library import Library, read_library
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
-from valgebra_planning.program import render
+from valgebra_planning.program import Block, Branch, render
 from valgebra_planning.run import ToolError, blame, run
 from valgebra_planning.vacuity import vacuities
 from valgebra_planning.verify import Link, verify
@@ -675,6 +676,20 @@ def test_an_acted_postcondition_covers_no_read_after_a_call_that_returned() -> N
     assert ended.ok
 
 
+def _key_tests(block: Block) -> list[tuple[str, str, str]]:
+    """Return the tool, the argument and the key of every key test ``block`` holds."""
+    found: list[tuple[str, str, str]] = []
+    for call in block.calls:
+        if call.on_error is not None:
+            found += _key_tests(call.on_error)
+    end = block.end
+    if isinstance(end, Branch):
+        if end.key:
+            found.append((end.tool, end.argument, end.key))
+        found += _key_tests(end.then) + _key_tests(end.otherwise)
+    return found
+
+
 def test_the_planner_reads_the_effect_before_it_makes_a_call_again() -> None:
     # With no postcondition the read shows a booking that exists, and nothing says a booking
     # the read does not show was not made: the error block returns its label, and books no more.
@@ -695,6 +710,8 @@ def test_the_planner_reads_the_effect_before_it_makes_a_call_again() -> None:
     checked = verify(found.program, BOOKING, SEND, errors=True, postconditions=[ACTED])
     assert all(link.verdict == "proven" for link in checked.links)
     assert [gap.ref for gap in checked.gaps] == ["parcel_id"]
+    # Each key test the plan writes reads a key alone, of no tool's argument.
+    assert {(tool, argument) for tool, argument, _ in _key_tests(found.program)} == {("", "")}
 
 
 @pytest.mark.parametrize(
@@ -963,3 +980,14 @@ def test_each_postcondition_is_read_past_one_listed_before_it_that_does_not_appl
     acted = read_postcondition(ARRIVED | {"when": "acted"}, TOOLS)
     (link,) = _links(DIRECT, CLAIM, acted, POST)
     assert (link.verdict, link.assumed) == ("proven", (NAMED,))
+
+
+def test_the_planner_reads_the_effect_once_where_the_read_refuses_what_it_admits() -> None:
+    """A read whose contract refuses some arguments it admits errs whatever happens, so it is
+    made once, never retried, before the booking is made again."""
+    tools = {**BOOKING, "find_booking": replace(BOOKING["find_booking"], refuses=True)}
+    found = plan(tools, SEND, errors=True, postconditions=[ACTED])
+    assert found.program is not None
+    text = render(found.program)
+    assert "    c1 = find_booking(parcel_id=parcel_id)\n" in text
+    assert "retry(" not in text

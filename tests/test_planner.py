@@ -588,7 +588,8 @@ def test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_sto
     assert found.strong
     assert found.uncovered == ()
     assert found.preferred == ("then",)
-    assert found.expanded >= 1
+    # Every expansion of the plan's searches is counted, the ranking's own among them.
+    assert found.expanded == 227
     assert verify(found.program, tools, ordered).proven
 
 
@@ -854,8 +855,23 @@ def test_the_planner_tests_the_answer_a_result_guard_reads() -> None:
             above = [text for text in lines[:index] if "confirmed in (True,)" in text]
             assert above, line
     assert sum("stop(" in line and ".confirmed)" in line for line in lines) >= 1
+    # A test of the answer reads the members the guard lists, of no tool's argument.
+    assert {(test.tool, test.argument) for test in _value_tests(found.program)} == {("", "")}
     checked = verify(found.program, _enumerated(), task, policies=[yes])
     assert all(link.verdict == "proven" for link in checked.links)
+
+
+def _value_tests(block: Block) -> list[Branch]:
+    """Return every test ``block`` holds of a value against members it lists."""
+    found: list[Branch] = []
+    for call in block.calls:
+        if call.on_error is not None:
+            found += _value_tests(call.on_error)
+    end = block.end
+    if isinstance(end, Branch):
+        found += [end] if end.values else []
+        found += _value_tests(end.then) + _value_tests(end.otherwise)
+    return found
 
 
 @pytest.mark.parametrize(
@@ -2983,7 +2999,8 @@ def test_a_strong_plan_toward_the_first_of_ordered_goals_names_where_it_returns_
     assert found.program is not None
     assert render(found.program) == "c1 = say(text=name)\nreturn c1.utterance_id"
     assert (found.strong, found.preferred) == (True, ("",))
-    assert found.expanded >= 1
+    # Found at the first bound tried, a bound of one call.
+    assert found.expanded == 1
 
 
 def test_a_task_no_program_reaches_is_planned_as_none_with_its_abstraction() -> None:
@@ -3635,3 +3652,108 @@ def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_
     assert search.withdrawn(state, tools["act"]) == (("r", frozenset({"old", "p", "q"})),)
     assert search.repeats(state, tools["act"], (("a", Ref("p")),))
     assert not search.repeats(state, tools["act"], (("a", Ref("q")),))
+
+
+@pytest.mark.parametrize(
+    ("arguments", "written"),
+    [
+        (
+            {
+                "q": {"type": "string"},
+                "w": {"type": "string"},
+                "u": {"type": "string", "pattern": "^u"},
+            },
+            {"u"},
+        ),
+        (
+            {"q": {"type": "string", "pattern": "^u"}, "u": {"type": "string", "pattern": "^u"}},
+            {"u"},
+        ),
+        ({"q": {"type": "string"}, "n": {"type": "integer"}}, set()),
+    ],
+    ids=["the-narrowest-it-lies-inside", "past-a-required-one-alike", "none-its-set-meets"],
+)
+def test_an_input_the_task_requires_read_is_written_into_one_optional_argument(
+    arguments: dict[str, Any], written: set[str]
+) -> None:
+    """`b` is written into the narrowest optional argument its set lies inside, never a required
+    one, and into none its set misses; `a`, which no argument reads, is written into none, and
+    `b` past it still."""
+    output = {"type": "object", "properties": {"r": {"type": "string"}}, "required": ["r"]}
+    inputs = {"type": "object", "properties": arguments, "required": ["q"]}
+    tool = read_contract({"name": "t", "inputSchema": inputs, "outputSchema": output})
+    held = {
+        "q": {"type": "string"},
+        "a": {"type": "boolean"},
+        "b": {"type": "string", "pattern": "^u"},
+    }
+    task = read_task("t", held, {"type": "string"}, reads=["a", "b"])
+    search = planner._Search({"t": tool}, abstract(predicates({"t": tool}, task)), frozenset())
+    refs = tuple(
+        (Ref(var, slot.path), search.cells_of(planner._held_name(slot)))
+        for var, slots in task.held.items()
+        for slot in slots
+        if search.holds(planner._held_name(slot))
+    )
+    state = planner._State(refs, frozenset(), 1, reading=frozenset({"a", "b"}))
+    assert search.reading(state, tool, frozenset({"a", "b"})) == written
+
+
+def test_the_sets_a_plan_reads_are_named_in_order_a_guard_s_listing_its_members() -> None:
+    """A policy's guard on a result lists its members as a schema of its own, which the cut draws
+    members from, and every set is read in the order of its name."""
+    status = {
+        "type": "object",
+        "properties": {"status": {"enum": ["yes", "no"]}},
+        "required": ["status"],
+    }
+    ask = read_contract({"name": "ask", "inputSchema": {"type": "object"}, "outputSchema": status})
+    guard = {"properties": {"status": {"enum": ["yes"]}}, "required": ["status"]}
+    asked = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "transitions": [{"from": "s", "tool": "ask", "result": guard, "to": "s"}],
+        }
+    )
+    found = predicates({"ask": ask}, read_task("t", {}, {"type": "object"}), [asked])
+    assert [(p.names, p.schema, p.root) for p in found] == [
+        (("goal",), {"type": "object"}, {"type": "object"}),
+        (("guard:ask:0",), {"enum": ["yes"]}, {"enum": ["yes"]}),
+        (("result:ask",), status, status),
+        (("result:ask.status",), {"enum": ["yes", "no"]}, status),
+    ]
+
+
+def test_a_key_test_opens_the_field_meeting_the_goal_past_those_that_do_not() -> None:
+    """`look` declares a flag nothing reads, a count `use` reads that misses the goal, and a
+    label meeting it: the plan tests the label's key, and stops on the result without it."""
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    fields = {"aux": {"type": "boolean"}, "count": {"type": "integer"}, "label": goal}
+    look = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": fields},
+        }
+    )
+    count = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    ok = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    use = read_contract({"name": "use", "inputSchema": count, "outputSchema": ok})
+    found = plan({"look": look, "use": use}, read_task("g", {}, goal))
+    tested = Branch(
+        Ref("c1"),
+        "",
+        "",
+        Block((), Return(Ref("c1", ("label",)))),
+        Block((), Stop(Ref("c1"))),
+        key="label",
+    )
+    assert found.program == Block((Call("look", (), "c1"),), tested)
+
+
+def test_ordered_goals_no_tool_reaches_are_planned_as_none() -> None:
+    found = plan({}, read_task("pick, else say", {}, GRASPED, fallbacks=[UTTERED]), depth=2)
+    assert found.program is None
+    assert found.reason is not None
