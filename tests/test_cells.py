@@ -271,3 +271,44 @@ def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
     assert asked == [intersection(KINDS["array"], values)]
     (inside,) = [cell for cell in cut.cells if cell.inside]
     assert (inside.kind, inside.status, inside.witness) == ("array", "undecided", ())
+
+
+#: Every multiple of 0.9 is one of 0.3, an emptiness valgebra leaves open on these floats.
+_EMPTY = {"type": "number", "multipleOf": 0.9, "not": {"multipleOf": 0.3}}
+
+
+def _read(*schemas: dict[str, Any], **seeded: int) -> Abstraction:
+    predicates = [Predicate((str(at),), compile_schema(s), s, s) for at, s in enumerate(schemas)]
+    return abstract(predicates, **seeded)
+
+
+def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None:
+    held = {"type": "integer", "minimum": 0}
+    read = _read(_EMPTY, held)
+    statuses = [cell.status for cell in read.cells]
+    assert statuses == [
+        "inhabited",
+        "inhabited",
+        "undecided",
+        "undecided",
+        "inhabited",
+        "inhabited",
+        "undecided",
+        "inhabited",
+        "inhabited",
+        "inhabited",
+        "inhabited",
+    ]
+    assert read.undecided(frozenset(range(len(read.cells)))) == 3
+    assert read.asked == 3
+
+
+def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
+    pattern = {"type": "string", "pattern": "^q[a-z]{5}$"}
+
+    def members(read: Abstraction) -> list[tuple[Any, ...]]:
+        return [read.members(cell) for cell in range(len(read.cells))]
+
+    unseeded = members(_read(_EMPTY, pattern))
+    assert unseeded == members(_read(_EMPTY, pattern, seed=0))
+    assert unseeded != members(_read(_EMPTY, pattern, seed=1))
