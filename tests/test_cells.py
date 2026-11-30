@@ -13,6 +13,7 @@ from valgebra_planning._valgebra import Validator, compile_schema, intersection
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
+    SUBSETS,
     Abstraction,
     Predicate,
     _pool,
@@ -312,3 +313,49 @@ def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
     unseeded = members(_read(_EMPTY, pattern))
     assert unseeded == members(_read(_EMPTY, pattern, seed=0))
     assert unseeded != members(_read(_EMPTY, pattern, seed=1))
+
+
+def test_the_pool_holds_the_edges_a_string_past_each_bound_each_listed_value_and_merges() -> None:
+    """Past the edges: a string one character past `maxLength`, each listed value beside the
+    draws that also hold it, each pair of drawn records merged, and the seeded subsets of all."""
+    schemas = [
+        {"type": "string", "maxLength": 3},
+        {"enum": ["x", "y"]},
+        *(
+            {"type": "object", "properties": {key: {"const": at}}, "required": [key]}
+            for at, key in enumerate("abc", start=1)
+        ),
+    ]
+    predicates = [Predicate((str(at),), compile_schema(s), s, s) for at, s in enumerate(schemas)]
+    pool = _pool(predicates, random.Random(0))
+    assert pool[: len(EDGES)] == list(EDGES)
+    assert pool[len(EDGES)] == "aaaa"
+    assert (pool.count("x"), pool.count("y")) == (2, 2)
+    pairs = [{"a": 1, "b": 2}, {"a": 1, "c": 3}, {"b": 2, "c": 3}]
+    merged = len(pool) - SUBSETS
+    assert pool[merged - 3 : merged] == pairs
+    # Each key holds one value, so a merged record is named by its keys.
+    assert ["".join(sorted(record)) for record in pool[merged:]] == _SUBSETS_SEEDED_ZERO.split()
+
+
+#: The keys of the 64 records the seeded subsets merge, in order, from seed zero.
+_SUBSETS_SEEDED_ZERO = """
+abc ac abc ac abc ac ac abc ab abc ac abc abc abc bc bc ac ab bc abc bc ab bc ac ac ab bc bc abc
+abc ab ab abc ab ab ab abc abc abc ac ab abc ab abc abc ab ab abc ab ac abc ac bc abc bc ac abc abc
+abc ac bc ab ac abc
+"""
+
+
+@pytest.mark.parametrize(("records", "merged"), [(1, 0), (2, SUBSETS)])
+def test_seeded_subsets_merge_two_drawn_records_or_more_and_one_alone_merges_none(
+    records: int, merged: int
+) -> None:
+    schemas = [
+        {"type": "object", "properties": {key: {"const": at}}, "required": [key]}
+        for at, key in enumerate("ab"[:records], start=1)
+    ]
+    predicates = [Predicate((str(at),), compile_schema(s), s, s) for at, s in enumerate(schemas)]
+    pool = _pool(predicates, random.Random(0))
+    assert sum(len(value) == records for value in pool if isinstance(value, dict)) >= merged
+    if records == 1:
+        assert pool.count({"a": 1}) == 1
