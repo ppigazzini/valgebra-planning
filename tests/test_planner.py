@@ -4604,3 +4604,42 @@ def test_a_held_value_the_task_reads_from_no_input_gives_way_to_a_weak_program()
     assert render(found.program) == (
         'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
     )
+
+
+def test_a_guard_taken_surely_is_followed_by_a_weak_program_in_a_weak_search() -> None:
+    """Every answer is a yes, so the guard is taken surely, and `act` may lack its id: past the
+    ask the search goes on weak, and the program tests the id it returns, stopping where none
+    is."""
+    done = {"type": "string", "pattern": "^done_[0-9]+$"}
+    asking = _required("ask", {}, {"answer": {"const": "yes"}}, {"readOnlyHint": True})
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {"type": "object", "properties": {"done_id": done}},
+        }
+    )
+    answered = read_policy(
+        {
+            "name": "the user answers before an action",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"answer": {"const": "yes"}}},
+                    "to": "agreed",
+                },
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(
+        {"ask": asking, "act": act}, read_task("act", {}, done), policies=[answered], depth=3
+    )
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        'c1 = ask()\nc2 = act()\nif "done_id" in c2:\n    return c2.done_id\nelse:\n    stop(c2)'
+    )
