@@ -992,6 +992,7 @@ def test_a_rule_holds_every_origin_it_names_and_admits_its_endorsed_set() -> Non
         "flow untrusted: c1.distance_m from estimate_pose reaches grasp.distance_m"
     )
     assert _held(plain.format("d"), flows=[untrusted]).value == "g_1"
+    assert _held(plain.format("0.4"), flows=[untrusted]).value == "g_1"
 
 
 def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
