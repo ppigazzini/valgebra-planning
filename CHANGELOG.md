@@ -6,6 +6,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-11-30
+
+A release of two fixes, to what a refused program is told and to what refutes an argument record,
+tested on valgebra 0.0.38 and valgebra-jsonschema 0.0.12. A `continue` or a `break` is refused
+naming the statement and why a program reads none, where 0.0.12 named a rule the program met. An
+argument record is searched with the examples `verify` is given, keyed by the reference each
+argument is bound to, and a constant's argument offers the constant, so a record whose input schema
+refuses the values the examples give is refuted with them as its counterexample, where 0.0.12 read
+it undecided. Counted by tools/perf.py against 0.0.12, every case reads within the spread of two
+environments of 0.0.12. A record holding a constant takes 8% fewer instructions and 19% less time,
+its constant drawn no more; a record its examples refute takes 7% more time than 0.0.12 took to
+leave it undecided, for the proof that one value of the program carries the refused pair.
+
 ### Fixed
 
 - A `continue` or a `break` is refused naming the statement, anywhere it stands: "a program reads
@@ -1630,7 +1643,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...HEAD
+[0.0.13]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.9...v0.0.10
