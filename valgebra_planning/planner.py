@@ -2152,18 +2152,18 @@ def _lacking(end: Branch, search: _Search, made: Mapping[str, str], where: str) 
     side = end.otherwise
     if not end.key or side.calls or not isinstance(side.end, Stop) or side.end.ref != end.ref:
         return None
-    contract = search.contracts.get(made.get(end.ref.variable, ""))
-    shown = None
-    if contract is not None:
-        root = contract.result()
-        shown = next(
-            (
-                value
-                for value in contract.shown()
-                if isinstance(value, dict) and end.key not in value and root.values.is_valid(value)
-            ),
-            None,
-        )
+    # A key test the search writes tests a call's own result (`_Search.present`,
+    # `_Search.checked`), so the tested value's tool is one the path made.
+    contract = search.contracts[made[end.ref.variable]]
+    root = contract.result()
+    shown = next(
+        (
+            value
+            for value in contract.shown()
+            if isinstance(value, dict) and end.key not in value and root.values.is_valid(value)
+        ),
+        None,
+    )
     examples = () if shown is None else (shown,)
     return Uncovered(where, str(side.end.ref), examples, 0, lacks=end.key)
 

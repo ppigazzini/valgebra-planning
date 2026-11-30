@@ -3025,10 +3025,9 @@ def test_an_address_naming_no_part_of_a_block_changes_nothing() -> None:
         assert planner._without(returning, ((side, 0), ("call", 0))) == returning
 
 
-def test_a_key_test_on_a_value_no_call_made_stops_with_no_record_lacking_the_key() -> None:
-    # The search tests a key only of a call's result, so no plan reaches this: a key test on a
-    # value no call made has no contract to show a value without the key, and its stop names
-    # the key with no example, where one on a call's result shows the record lacking it.
+def test_a_key_test_s_stop_shows_the_record_its_call_returns_lacking_the_key() -> None:
+    # The search tests a key only of a call's result, so the stop of the side lacking the key
+    # shows the record of that call's contract lacking it.
     count = {"type": "integer"}
     tools = {"f": _reading("f", {"type": "object", "properties": {"a": count}})}
     task = read_task("an a", {}, count, stops={"f": {}})
@@ -3044,7 +3043,6 @@ def test_a_key_test_on_a_value_no_call_made_stops_with_no_record_lacking_the_key
     assert planner._lacking(keyed, search, {"c1": "f"}, "else") == Uncovered(
         "else", "c1", ({},), 0, lacks="a"
     )
-    assert planner._lacking(keyed, search, {}, "else") == Uncovered("else", "c1", (), 0, lacks="a")
 
 
 def _required(
@@ -3753,12 +3751,6 @@ def test_each_stop_a_program_leaves_is_named_with_what_it_leaves_wherever_it_sta
     )
     for side in (Block((), Return(Ref("c1"))), Block((Call("f", (), "c2"),), Stop(Ref("c1")))):
         assert planner._lacking(keyed(side), search, {"c1": "f"}, "else") is None
-    # A value no call made has no contract, whatever any tool is named.
-    named = {"XXXX": _reading("XXXX", {"type": "object", "properties": {"a": count}})}
-    anyone = planner._Search(named, abstract(predicates(named, task)), frozenset())
-    assert planner._lacking(keyed(), anyone, {}, "else") == Uncovered(
-        "else", "c1", (), 0, lacks="a"
-    )
 
 
 def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> None:
