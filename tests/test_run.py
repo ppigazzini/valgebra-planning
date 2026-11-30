@@ -26,6 +26,7 @@ from valgebra_planning.program import Block, Call, Next, Ref, Return
 from valgebra_planning.run import (
     CanceledRunError,
     Refusal,
+    RefusedResultError,
     Run,
     RunRules,
     ToolError,
@@ -469,7 +470,7 @@ def _picking(made: list[str]) -> dict[str, Callable[..., Any]]:
 
 
 @pytest.mark.parametrize(
-    ("task", "source", "refused", "made"),
+    ("task", "source", "refused", "made", "tool"),
     [
         (
             read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"]),
@@ -479,12 +480,14 @@ def _picking(made: list[str]) -> dict[str, Callable[..., Any]]:
             ),
             "grasp.distance reads c1.distance, returned before walk_to",
             ["pose", "walk_to"],
+            "grasp",
         ),
         (
             read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"]),
             'c3 = grasp(distance=0.4, hand="left")\nreturn c3.status\n',
             "grasp.distance is a constant, no reading",
             [],
+            "grasp",
         ),
         (
             read_task("pick", OBJECT, PICKED, constants={"grasp.hand": "left"}),
@@ -494,17 +497,19 @@ def _picking(made: list[str]) -> dict[str, Callable[..., Any]]:
             ),
             "grasp.hand is not the task's 'left'",
             ["pose"],
+            "grasp",
         ),
         (
             read_task("pick", OBJECT, PICKED, reads=["object_id"]),
             'c1 = pose()\nc3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n',
             "return c3.status is not read from object_id",
             ["pose", "grasp"],
+            None,
         ),
     ],
 )
 def test_a_run_holds_the_rules_its_task_names(
-    task: Task, source: str, refused: str, made: list[str]
+    task: Task, source: str, refused: str, made: list[str], tool: str | None
 ) -> None:
     # The critic refutes each program on the same rule, and a run holds it on the values.
     program = read_program(source)
@@ -513,7 +518,8 @@ def test_a_run_holds_the_rules_its_task_names(
     ended = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls))
     assert ended.refused == refused
     assert ended.why is not None
-    assert ended.why.check == "task"
+    # A call breaking a rule names its tool; a return breaking one is no call's.
+    assert (ended.why.check, ended.why.tool) == ("task", tool)
     assert calls == made
     calls.clear()
     awaited = asyncio.run(arun(program, PICKING, task, {"object_id": "mug"}, _picking(calls)))
@@ -1753,3 +1759,35 @@ def test_a_zero_pause_between_tries_takes_no_turn_of_the_event_loop() -> None:
     ended = asyncio.run(both())
     assert [one.outcome for one in ended] == ["returned", "returned"]
     assert made == ["a", "a", "a", "b", "b", "b"]
+
+
+def test_a_result_its_caller_refused_is_the_run_s_one_broken_check() -> None:
+    def find_parcel(**_: Any) -> Any:
+        tool = "find_parcel"
+        raise RefusedResultError(tool)
+
+    ended = run(RETRIED, TOOLS, AN_ID, INPUTS, {"find_parcel": find_parcel}, pause=lambda _: 0)
+    refused = "find_parcel returned a value outside its contract, refused by its caller"
+    assert (ended.refused, ended.broken) == (refused, (refused,))
+    assert ended.why == Refusal("result", "find_parcel")
+
+
+def test_a_run_names_the_format_an_argument_breaks_where_its_contract_asserts_formats() -> None:
+    email = {"type": "string", "format": "email"}
+    send = read_contract(
+        {
+            "name": "send",
+            "inputSchema": {"type": "object", "properties": {"to": email}, "required": ["to"]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"ok": {"type": "boolean"}},
+                "required": ["ok"],
+            },
+        },
+        assert_format=True,
+    )
+    task = read_task("send", {"to": {"type": "string"}}, {"type": "boolean"})
+    program = read_program("c1 = send(to=to)\nreturn c1.ok\n")
+    ended = run(program, {"send": send}, task, {"to": "plain"}, {"send": lambda **_: {"ok": True}})
+    assert ended.refused == "send refuses its arguments (to: format)"
+    assert ended.why == Refusal("arguments", "send")

@@ -12,7 +12,7 @@ from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
-from valgebra_planning.run import ToolError, blame, run
+from valgebra_planning.run import ToolError, UnansweredError, blame, run
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
 TOOLS = {
@@ -196,3 +196,22 @@ def test_a_refusal_text_is_named_only_for_a_tool_whose_contract_refuses() -> Non
     # The walk proves a bare retry of a tool refusing nothing, so a refusal there would break it.
     with pytest.raises(ValueError, match="does not refuse: \\['find_parcel'\\]"):
         run(LOOKUP, TOOLS, FOUND, INPUTS, {"find_parcel": _raising}, refusal_texts=NO_PARCEL)
+
+
+def test_a_call_no_result_answered_is_no_refusal_whatever_its_message() -> None:
+    """The client's message for a lost answer is no text of the tool's, though it reads as a
+    refusal: the retry outlasts it and returns."""
+    whole = TOOLS["find_parcel"].result()
+    parcel = Sampler(whole.root, random.Random(0)).draw(whole.schema, 1)[0]
+    made = [0]
+
+    def call(**_: Any) -> Any:
+        made[0] += 1
+        if made[0] == 1:
+            message = "no parcel has this tracking number"
+            raise UnansweredError(message)
+        return parcel
+
+    tools = {"find_parcel": call}
+    ran = run(LOOKUP, REFUSING, FOUND, INPUTS, tools, refusal_texts=NO_PARCEL, pause=lambda _: 0.0)
+    assert (made, ran.ok) == ([2], True)
