@@ -1712,3 +1712,19 @@ def test_a_slot_lists_what_its_root_s_definitions_leave_and_a_true_one_declares_
         {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
     )
     assert (contract.result("k").listed(), contract.result("x").declared()) == (("a",), ())
+
+
+def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_alone() -> None:
+    """A set reading formats as annotations is refused by the length alone, and its failure is
+    named so where no format flag is given; with no schema, only valgebra's code names it."""
+    schema = {
+        "type": "object",
+        "properties": {"to": {"type": "string", "format": "email", "minLength": 10}},
+        "required": ["to"],
+    }
+    values, short, names = compile_schema(schema), {"to": "plain"}, frozenset({"to"})
+    assert list(failed(values, short, names, schema)) == [
+        Failure(("to",), "minLength", "/properties/to/minLength", "too_short")
+    ]
+    assert failures(values, short, names, schema) == "to: minLength"
+    assert list(failed(values, short, names)) == [Failure(("to",), None, None, "too_short")]
