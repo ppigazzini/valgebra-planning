@@ -4139,3 +4139,63 @@ def test_a_key_test_is_written_for_the_field_meeting_the_goal_past_one_that_does
     assert found.program is not None
     assert render(found.program) == 'c1 = f()\nif "b" in c1:\n    return c1.b\nelse:\n    stop(c1)'
     assert found.preferred == ("then",)
+
+
+def _reading_bookings() -> dict[str, Contract]:
+    """Return the booking tools, `book` taking a note it is never given, and three reads that
+    return a label as a number: `lookup` paired on the note, `lookup2` requiring a reference
+    no pair gives, and `lookup3`, which a policy forbids."""
+    specs = json.loads(json.dumps(BOOKING))
+    specs["book"]["inputSchema"]["properties"]["note"] = {"type": "string"}
+    for name, extra in (("lookup", None), ("lookup2", "ref"), ("lookup3", None)):
+        spec = json.loads(json.dumps(specs["find_booking"]))
+        spec["name"] = name
+        spec["outputSchema"]["properties"]["label_id"] = {"type": "integer"}
+        if extra:
+            spec["inputSchema"]["properties"][extra] = {"type": "string"}
+            spec["inputSchema"]["required"] = [*spec["inputSchema"]["required"], extra]
+        specs[name] = spec
+    specs["lookup"]["inputSchema"]["properties"]["note"] = {"type": "string"}
+    return {name: read_contract(spec) for name, spec in specs.items()}
+
+
+@pytest.mark.parametrize(
+    ("read", "pairs", "forbidden"),
+    [
+        ("lookup", {"parcel_id": "parcel_id", "note": "note"}, False),
+        ("lookup2", {"parcel_id": "parcel_id"}, False),
+        ("lookup3", {"parcel_id": "parcel_id"}, True),
+    ],
+    ids=["paired-on-a-value-not-given", "lacking-a-required-argument", "forbidden-by-a-policy"],
+)
+def test_a_booking_is_read_back_past_a_postcondition_whose_read_cannot_be_made(
+    read: str, pairs: dict[str, str], *, forbidden: bool
+) -> None:
+    """Listed first, a postcondition pairs the read on a note the booking is not given, or
+    leaves a required argument of its read unpaired, or reads with a call a policy forbids: the
+    planner passes it over, and reads the booking back as the booking's own postcondition says."""
+    tools = _reading_bookings()
+    booked = read_postcondition(BOOKED, tools)
+    first = read_postcondition(
+        {
+            "after": "book",
+            "when": "acted",
+            "read": read,
+            "with": pairs,
+            "shows": {"required": ["label_id"]},
+        },
+        tools,
+    )
+    rule = {"name": "no lookup3", "initial": "s", "bad": ["b"]}
+    policies = [read_policy({**rule, "transitions": [{"from": "s", "tool": "lookup3", "to": "b"}]})]
+    alone = plan(tools, BOOK, errors=True, postconditions=[booked])
+    found = plan(
+        tools,
+        BOOK,
+        errors=True,
+        postconditions=[first, booked],
+        policies=policies if forbidden else [],
+    )
+    assert alone.program is not None
+    assert found.program is not None
+    assert render(found.program) == render(alone.program)
