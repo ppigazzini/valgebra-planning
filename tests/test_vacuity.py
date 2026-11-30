@@ -788,3 +788,32 @@ def test_a_set_holding_null_alone_is_no_empty_one() -> None:
         tools,
     )
     assert vacuity._postcondition(post, tools) == []
+
+
+def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_definitions() -> None:
+    """`x` is a multiple of 0.3 and none of 0.9, written as a definition the input schema holds,
+    which valgebra leaves open: a record drawn from the schema shows the guard met."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    inputs = {
+        "type": "object",
+        "$defs": {"n": sparse},
+        "properties": {"x": {"$ref": "#/$defs/n"}},
+        "required": ["x"],
+    }
+    tools = {"v": read_contract({"name": "v", "inputSchema": inputs})}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "v",
+                    "arguments": {"properties": {"x": {"type": "number"}}, "required": ["x"]},
+                    "to": "b",
+                }
+            ],
+        }
+    )
+    assert vacuity._policy(policy, tools) == []
