@@ -4556,3 +4556,26 @@ def test_a_delivery_reads_each_read_back_and_booking_by_its_own_name() -> None:
         "c4 = retry(deliver(carrier=c2.carrier, ship_id=c3.ship_id, label_id=c1.label_id))\n"
         "return c4.done_id"
     )
+
+
+def test_a_tool_whose_value_is_mined_apart_hides_no_tie_past_it() -> None:
+    """`ask`, `ask1` and `ask2` return one schema, and the observations type the value `ask` and
+    `ask2` return as `act`'s argument and `ask1`'s apart from it: the program calls `ask`, and
+    `ask2`, which reaches the goal as `ask` does, is its tie, though `ask1` reaches none."""
+    specs = {
+        "act": TWINS["act"],
+        "ask": {**TWINS["ask"], "outputSchema": TWIN_RESULT},
+        "ask1": {**TWINS["other"], "name": "ask1", "outputSchema": TWIN_RESULT},
+        "ask2": {**TWINS["ask"], "name": "ask2", "outputSchema": TWIN_RESULT},
+    }
+    tools = {name: read_contract(spec) for name, spec in specs.items()}
+    calls = [
+        {"tool": "ask", "arguments": {}, "result": {"v": "k1"}},
+        {"tool": "ask2", "arguments": {}, "result": {"v": "k1"}},
+        {"tool": "act", "arguments": {"x": "k1"}, "result": {"id": "id_1"}},
+        {"tool": "ask1", "arguments": {}, "result": {"v": "z9"}},
+    ]
+    found = plan(tools, ACTED, depth=2, types=mine(calls, tools))
+    assert found.program is not None
+    assert render(found.program) == "c1 = ask()\nc2 = act(x=c1.v)\nreturn c2.id"
+    assert found.ties == ("ask2",)
