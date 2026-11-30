@@ -1537,3 +1537,61 @@ def test_a_null_item_is_the_witness_where_a_loop_passes_items_for_a_string() -> 
     assert [link for link in found.links if link.verdict != "proven"] == [
         Link("for:x", "x <= use.tag", "refuted", (None,))
     ]
+
+
+#: A number on two multiples within [7, 8]: 7.7 alone, which the sampler draws no value of and
+#: valgebra proves inside it, though it leaves open whether the set holds any value at all.
+TWO_MULTIPLES = {
+    "type": "number",
+    "allOf": [{"multipleOf": 0.7}, {"multipleOf": 1.1}],
+    "minimum": 7,
+    "maximum": 8,
+}
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        [{"w": 7.7, "rs": []}],
+        [*({"w": float(w), "rs": []} for w in range(1, 5)), {"w": 7.7, "rs": []}],
+    ],
+    ids=["one in the set", "past four outside it"],
+)
+def test_an_array_s_holder_is_templated_on_a_value_given_for_it_inside_its_set(
+    given: list[dict[str, Any]],
+) -> None:
+    """`get` returns `w` on two multiples, which leaves valgebra the emptiness of its result
+    open, and lists records whose `k` `use` may refuse. A record of the result given in its
+    set, after any number given outside it, is the template the array of such records is
+    placed in, so `x.k` is refuted with a witness."""
+    item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"w": TWO_MULTIPLES, "rs": {"type": "array", "items": item}},
+                    "required": ["w", "rs"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"tag": {"type": "string", "pattern": "^t"}},
+                    "required": ["tag"],
+                },
+                "outputSchema": {"type": "object", "properties": {}},
+            }
+        ),
+    }
+    source = "r = get()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)"
+    found = verify(read_program(source), tools, read_task("tag", {}, {}), examples={"r": given})
+    assert [link for link in found.links if link.verdict != "proven"] == [
+        Link("for:x", "x.k <= use.tag", "refuted", ("",))
+    ]
