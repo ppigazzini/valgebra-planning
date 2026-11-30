@@ -817,3 +817,21 @@ def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_defin
         }
     )
     assert vacuity._policy(policy, tools) == []
+
+
+def test_a_sink_s_draws_follow_seed_zero_where_they_part_an_endorsed_set() -> None:
+    """valgebra leaves open whether a multiple of 0.3 and none of 0.9 lies between -500 and
+    -200; seed zero's draws from the sink hold -469.5 and -276, which show the endorsed set
+    met, and -24, which shows it does not hold every value."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    inputs = {"type": "object", "properties": {"to": sparse}, "required": ["to"]}
+    send = read_contract({"name": "send", "inputSchema": inputs})
+    flow = read_flow(
+        {
+            "name": "f",
+            "sources": ["send"],
+            "sink": "send.to",
+            "endorsed": {"type": "number", "minimum": -500, "maximum": -200},
+        }
+    )
+    assert vacuity._flow(flow, {"send": send}, set()) == []
