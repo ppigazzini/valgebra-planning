@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from valgebra_planning.codemode import PREAMBLE, repair, stub, stubs
+from valgebra_planning.codemode import PREAMBLE, feedback, repair, stub, stubs
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.library import read_library
@@ -681,3 +681,101 @@ def test_a_stub_says_what_its_tool_does_and_whether_a_retry_may_call_it() -> Non
         exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
         said = f"Elo of a run\n\n{words}\n\n{kind}Arguments, as JSON Schema:"
         assert inspect.cleandoc(namespace["get_elo"].__doc__).startswith(said)
+
+
+def _schema_line(prefix: str, schema: dict[str, Any]) -> str:
+    return f"    {prefix}, as JSON Schema: {json.dumps(schema, sort_keys=True)}\n"
+
+
+_FOUND_IN = {
+    "type": "object",
+    "properties": {"q": {"type": "string"}, "from": {"type": "integer"}},
+    "required": ["q", "from"],
+}
+_FOUND_IN["properties"] |= {"limit": {"type": "integer"}, "x": {}}
+_FOUND_OUT = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+_UNSPELLED_IN = {
+    "type": "object",
+    "properties": {"class": {"type": "boolean"}, "to-do": {"type": "number"}},
+    "required": ["class"],
+}
+
+
+@pytest.mark.parametrize(
+    ("spec", "written"),
+    [
+        (
+            {
+                "name": "find-it",
+                "description": "Find a thing.\nIt is \\ found.",
+                "inputSchema": _FOUND_IN,
+                "outputSchema": _FOUND_OUT,
+            },
+            "def find_it(*, q: str, limit: int = ..., x: Any = ..., **named: Any)"
+            " -> dict[str, Any]:\n"
+            '    """Passed by name in a dictionary, as **{"from": x}: "from".\n'
+            "\n"
+            "    The tool 'find-it', called by this name.\n"
+            "\n"
+            "    Find a thing.\n"
+            "    It is \\\\ found.\n"
+            "\n"
+            + _schema_line("Arguments", _FOUND_IN)
+            + "\n"
+            + _schema_line("Returns", _FOUND_OUT)
+            + '    """\n'
+            "    ...\n",
+        ),
+        (
+            {"name": "ping", "inputSchema": {"type": "object"}},
+            (
+                "def ping() -> Any:\n"
+                '    """Arguments, as JSON Schema: {"type": "object"}\n'
+                "\n"
+                "    Returns no value a program can read.\n"
+                '    """\n'
+                "    ...\n"
+            ),
+        ),
+        (
+            {"name": "look", "description": "Look at   it.  ", "inputSchema": _UNSPELLED_IN},
+            "def look(**named: Any) -> Any:\n"
+            '    """Passed by name in a dictionary, as **{"class": x}: "class", "to-do".\n'
+            "\n"
+            "    Look at   it.\n"
+            "\n" + _schema_line("Arguments", _UNSPELLED_IN) + "\n"
+            "    Returns no value a program can read.\n"
+            '    """\n'
+            "    ...\n",
+        ),
+    ],
+    ids=["found", "bare", "unspelled"],
+)
+def test_a_stub_writes_each_argument_by_its_kind_and_each_schema_whole(
+    spec: dict[str, Any], written: str
+) -> None:
+    """Required arguments come first, an optional one defaulting to `...`; an argument Python
+    does not spell is passed by name in a dictionary and named first in the docstring; the
+    description is kept, escaped, its spaces at each line's end cut; and a tool returning no
+    output set says so."""
+    assert stub(read_contract(spec)) == written
+
+
+def test_an_argument_typed_by_a_list_of_kinds_is_hinted_as_any() -> None:
+    maybe = {
+        "type": "object",
+        "properties": {"v": {"type": ["string", "null"]}},
+        "required": ["v"],
+    }
+    written = stub(read_contract({"name": "maybe", "inputSchema": maybe}))
+    assert written.startswith("def maybe(*, v: Any) -> Any:\n")
+
+
+def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> None:
+    task = read_task("send", {"x": {"type": "string"}}, {"type": "string"})
+    assert feedback(critique("return x\n", {}, task)) == "accepted"
+    noted = critique('if x in ("a",):\n    return y\nreturn z\n', {}, task)
+    assert feedback(noted) == (
+        "refuted: y is a value the program holds (at then)\n"
+        "refuted: z is a value the program holds (at else)"
+    )
