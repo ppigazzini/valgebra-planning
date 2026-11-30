@@ -2450,9 +2450,64 @@ def test_a_record_lacking_a_field_shrinks_only_to_records_the_program_may_hold()
         ],
     }
     source = 'c1 = look()\nif c1.status in ("x",):\n    return c1.at.total\nstop(c1)\n'
-    (link,) = verify(read_program(source), _looked(record), read_task("t", {}, True)).links
-    assert (link.claim, link.verdict, link.counterexample) == (
-        "c1.at.total is a value the program holds",
-        "refuted",
-        ({"kind": "a"},),
+    # Past the places of kind `b` given first, which no run with status `x` holds, every value
+    # given is tried, the record holding no loop's item.
+    places = {"c1.at": [{"kind": "b", "e": n} for n in range(5)] + [{"kind": "a", "e": 9}]}
+    for examples in ({}, places):
+        task = read_task("t", {}, True)
+        (link,) = verify(read_program(source), _looked(record), task, examples=examples).links
+        assert (link.claim, link.verdict, link.counterexample) == (
+            "c1.at.total is a value the program holds",
+            "refuted",
+            ({"kind": "a"},),
+        )
+
+
+def test_a_witness_is_sought_among_the_first_eight_values_outside_the_target() -> None:
+    """A run whose status is `x` holds a place of kind `a`: eight examples of kind `b` the
+    program holds no value with fill the values tried, so the `a` after them is not tried, and
+    valgebra refutes the link with no witness; drawn, `a` is the witness."""
+    place = {
+        "type": "object",
+        "properties": {"kind": {"enum": ["a", "b"]}, "total": {"type": "integer"}},
+        "required": ["kind"],
+    }
+    record = {
+        "type": "object",
+        "properties": {"status": {"enum": ["x", "y"]}, "at": place},
+        "required": ["status", "at"],
+        "oneOf": [
+            {
+                "properties": {
+                    "status": {"const": "x"},
+                    "at": {"properties": {"kind": {"const": "a"}}},
+                }
+            },
+            {"properties": {"status": {"const": "y"}}},
+        ],
+    }
+    take = read_contract(
+        {
+            "name": "take",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"const": "z"}},
+                "required": ["k"],
+            },
+        }
     )
+    tools = {**_looked(record), "take": take}
+    source = (
+        'c1 = look()\nif c1.status in ("x",):\n    c2 = take(k=c1.at.kind)\n    stop(c1)\n'
+        "stop(c1)\n"
+    )
+    examples = {"c1.at.kind": ["b"] * 8 + ["a"]}
+    for tried, witness in (({}, ("a",)), (examples, ())):
+        (link,) = verify(
+            read_program(source), tools, read_task("t", {}, True), examples=tried
+        ).links
+        assert (link.claim, link.verdict, link.counterexample) == (
+            "c1.at.kind <= take.k",
+            "refuted",
+            witness,
+        )
