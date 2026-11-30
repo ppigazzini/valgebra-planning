@@ -2595,3 +2595,24 @@ def test_a_template_through_a_value_that_is_no_record_opens_a_record_of_the_path
     template = verifier._template(7, ("x", "y"), listed([1]))
     assert template.is_valid({"x": {"y": 1}})
     assert not template.is_valid({"x": {"y": 2}})
+
+
+def test_each_field_a_reference_defines_is_drawn_with_its_definitions_resolved() -> None:
+    """Both fields are read through a reference into the output schema's definitions: past
+    the first slot's draws, the walk's stream draws the second with them resolved, and each
+    link is refuted with a witness."""
+    counted = {"type": "integer", "minimum": 0, "maximum": 9}
+    looked = {
+        "type": "object",
+        "$defs": {"n": counted},
+        "properties": {"a": {"$ref": "#/$defs/n"}, "b": {"$ref": "#/$defs/n"}},
+        "required": ["a", "b"],
+    }
+    taking = {"type": "object", "properties": {"x": {"const": 99}}, "required": ["x"]}
+    tools = {**_looked(looked), "take": read_contract({"name": "take", "inputSchema": taking})}
+    source = "c1 = look()\nc2 = take(x=c1.a)\nc3 = take(x=c1.b)\nstop(c1)\n"
+    links = verify(read_program(source), tools, read_task("t", {}, True)).links
+    assert [(link.claim, link.verdict, link.counterexample) for link in links] == [
+        ("c1.a <= take.x", "refuted", (0,)),
+        ("c1.b <= take.x", "refuted", (0,)),
+    ]
