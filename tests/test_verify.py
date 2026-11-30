@@ -2616,3 +2616,26 @@ def test_each_field_a_reference_defines_is_drawn_with_its_definitions_resolved()
         ("c1.a <= take.x", "refuted", (0,)),
         ("c1.b <= take.x", "refuted", (0,)),
     ]
+
+
+def test_a_value_found_shows_no_side_a_test_narrowed_to_values_no_member_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`c1.x` is tested to `zzz`, which no known member of the field is: no value found holds
+    the field there, a null in its place lying outside the set the test left, so the belief
+    is asked whether the side is reached."""
+    asked = []
+    belief = verifier._Walk.belief
+    monkeypatch.setattr(
+        verifier._Walk, "belief", lambda self, *a: asked.append(a[1]) or belief(self, *a)
+    )
+    looked = {
+        "type": "object",
+        "properties": {"x": {"type": ["string", "null"]}, "n": {"type": "integer"}},
+        "required": ["x", "n"],
+    }
+    source = 'c1 = look()\nif c1.x in ("zzz",):\n    return c1.n\nstop(c1)\n'
+    task = read_task("t", {}, {"type": "integer"})
+    links = verify(read_program(source), _looked(looked), task).links
+    assert [(link.where, link.verdict) for link in links] == [("then", "proven")]
+    assert asked == ["c1"]
