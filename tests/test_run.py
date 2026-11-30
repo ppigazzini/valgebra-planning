@@ -6,6 +6,7 @@ import json
 import random
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -1549,3 +1550,72 @@ def test_a_result_outside_its_contract_is_refused_by_each_keyword_at_its_place(
     task = read_task("get one", {"id": {"type": "string"}}, {"type": "string"})
     ran = run(program, {"get": GET}, task, {"id": "abc"}, {"get": lambda **_: result})
     assert ran.refused == f"get returned a value outside its contract ({detail})"
+
+
+def test_a_fresh_rule_naming_what_withdraws_names_it_in_its_refusal() -> None:
+    """Under a rule naming `walk_to` as what withdraws a reading, a grasp at a reading made
+    before a walk is refused for the walk the rule names, not for a call that may act."""
+    problem = ROBOT.problem("pick, measured")
+    named = [
+        replace(flow, withdrawn_by=frozenset({"walk_to"})) if flow.fresh else flow
+        for flow in problem.flows
+    ]
+    source = (
+        "c1 = estimate_pose(object_id=o)\nc2 = walk_to(object_id=o)\n"
+        "c4 = grasp(object_id=o, distance_m=c1.distance_m)\nreturn c4.grasp_id\n"
+    )
+    ran = _held(source, flows=named)
+    assert ran.refused == (
+        "flow measured: c1.distance_m from estimate_pose was returned before walk_to, "
+        "which the rule names"
+    )
+
+
+@pytest.mark.parametrize(
+    ("inputs", "asserted", "refused"),
+    [
+        ({"a": {"k": "x"}, "b": "s"}, False, "the input a lies outside the task's (k: type)"),
+        ({"a": "not-mail", "b": "s"}, True, "the input a lies outside the task's (format)"),
+        ({"a": {"k": 1}, "b": 5}, False, "the input b lies outside the task's (type)"),
+    ],
+    ids=["a-field-of-another-type", "a-format-asserted", "past-an-input-inside"],
+)
+def test_an_input_outside_the_task_s_set_is_refused_by_each_keyword_at_its_place(
+    inputs: dict[str, Any], *, asserted: bool, refused: str
+) -> None:
+    held = {"type": "object", "properties": {"k": {"type": "integer"}}}
+    first = {"type": "string", "format": "email"} if asserted else held
+    task = read_task(
+        "t", {"a": first, "b": {"type": "string"}}, {"type": "string"}, assert_format=asserted
+    )
+    assert run(read_program("return b\n"), {}, task, inputs, {}).refused == refused
+
+
+def test_a_run_holds_each_fresh_argument_of_each_call_past_those_of_other_tools() -> None:
+    """`pose`'s fresh argument is another tool's at the grasp, and the distance was read
+    before the walk; the hand passed is the task's own constant, which breaks nothing."""
+    task = read_task(
+        "pick",
+        OBJECT,
+        PICKED,
+        constants={"grasp.hand": "left"},
+        fresh=["pose.object_id", "grasp.distance"],
+    )
+    program = read_program(
+        "c1 = pose(object_id=object_id)\nc2 = walk_to()\n"
+        'c3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n'
+    )
+    calls: list[str] = []
+    ran = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls), enforce=False)
+    assert ran.broken == ("grasp.distance reads c1.distance, returned before walk_to",)
+
+
+def test_each_fresh_argument_a_call_passes_a_constant_is_named_no_reading() -> None:
+    task = read_task("pick", OBJECT, PICKED, fresh=["grasp.distance", "grasp.hand"])
+    program = read_program('c3 = grasp(distance=0.4, hand="left")\nreturn c3.status\n')
+    calls: list[str] = []
+    ran = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls), enforce=False)
+    assert ran.broken == (
+        "grasp.distance is a constant, no reading",
+        "grasp.hand is a constant, no reading",
+    )
