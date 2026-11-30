@@ -1090,3 +1090,21 @@ def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -
         ("error:book.else", ""),
         22,
     )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"after": "note"}, {"read": "note", "shows": {"required": ["noted"]}}],
+    ids=["of-another-call", "read-by-a-call-that-may-act"],
+)
+def test_a_postcondition_no_retry_reads_is_passed_over_for_one_that_does(
+    change: dict[str, Any],
+) -> None:
+    """Listed first, a postcondition of another call, or one read by a call that may act, makes
+    no read before the booking is made again: the one after it does."""
+    first = read_postcondition({**BOOKED, **change}, BOOKING)
+    alone = plan(BOOKING, SEND, errors=True, postconditions=[ACTED], depth=4)
+    found = plan(BOOKING, SEND, errors=True, postconditions=[first, ACTED], depth=4)
+    assert alone.program is not None
+    assert found.program == alone.program
+    assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in render(found.program)
