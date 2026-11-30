@@ -830,3 +830,35 @@ def test_a_lapse_a_loop_s_body_waits_on_is_named_after_the_waits_before_it() -> 
             ),
         ),
     ]
+
+
+def test_a_program_starts_with_the_base_instance_of_each_policy_with_per_alone() -> None:
+    per = read_policy(
+        {
+            "name": "per",
+            "initial": "s",
+            "bad": ["b"],
+            "per": "object_id",
+            "transitions": [{"from": "s", "tool": "t", "to": "b"}],
+        }
+    )
+    plain = read_policy(
+        {
+            "name": "plain",
+            "initial": "q",
+            "bad": ["b"],
+            "transitions": [{"from": "q", "tool": "t", "to": "b"}],
+        }
+    )
+    assert instances.initial([per, plain]) == (Instances(frozenset({"s"})), None)
+
+
+def test_a_key_dropped_is_forgotten_in_what_it_held_resolved_and_called() -> None:
+    held = frozenset({(frozenset({1, 2}), frozenset({"a"}))})
+    ones = Instances(frozenset({"s"}), held, frozenset({1, 2}), frozenset({1, 3}))
+    assert ones.dropped(lambda key: key == 1) == Instances(
+        frozenset({"s"}),
+        frozenset({(frozenset({2}), frozenset({"a"}))}),
+        frozenset({2}),
+        frozenset({3}),
+    )
