@@ -296,3 +296,30 @@ def test_a_boolean_result_is_shaped_as_a_boolean_and_no_integer() -> None:
             "required": ["ok"],
         }
     }
+
+
+def test_small_integers_two_inputs_hold_are_each_typed_alone() -> None:
+    types = mine([{"inputs": {"page": 3, "limit": 3, "size": 7}}], TOOLS)
+    assert types.typed(("input", "page"), ("input", "limit"))
+    assert len({types.of[("input", name)] for name in ("page", "limit", "size")}) == 3
+
+
+def test_a_value_of_an_untyped_slot_agrees_with_any_argument() -> None:
+    """A result never observed is no task input: it may fill an argument a result was seen in."""
+    types = mine([{"tool": "notify", "arguments": {}, "result": {"notice_id": "ntc_1"}}], TOOLS)
+    seen = ("result", "notify.notice_id")
+    assert types.of[seen] in types.returned
+    assert types.agree(("result", "find_parcel.parcel.contact"), seen)
+    assert not types.agree(("input", "contact"), seen)
+
+
+def test_an_array_seen_only_empty_is_shaped_with_no_items() -> None:
+    listing = [{"name": "ls", "inputSchema": {"type": "object"}}]
+    observed = [{"tool": "ls", "arguments": {}, "result": {"names": []}}]
+    assert infer_outputs(observed, listing) == {
+        "ls": {
+            "type": "object",
+            "properties": {"names": {"type": "array"}},
+            "required": ["names"],
+        }
+    }
