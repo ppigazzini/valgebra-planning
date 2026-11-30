@@ -3262,3 +3262,33 @@ def test_an_answer_with_no_structured_content_is_read_as_its_text_blocks_joined(
     results = asyncio.run(session())
     assert made == ["approve_freight", "book_freight_return"]
     assert [result.is_error for result in results] == [False, False]
+
+
+def test_a_principal_s_monitor_of_a_lapsing_policy_reads_the_clock_once_when_it_is_made() -> None:
+    """The principal's instance of a policy whose initial state lapses reads the clock when it
+    is made, to time its entry, and is held from then on: three reads of the monitors watching a
+    call make it once."""
+    reads: list[float] = []
+
+    def clock() -> float:
+        reads.append(float(len(reads)))
+        return reads[-1]
+
+    lapsing = read_policy(
+        {
+            "name": "lapsing",
+            "initial": "s",
+            "bad": ["b"],
+            "scope": "principal",
+            "transitions": [
+                {"from": "s", "tool": "notify", "to": "b"},
+                {"from": "s", "after_s": 5, "to": "t"},
+                {"from": "t", "tool": "notify", "to": "b"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(lapsing, clock=clock)], [])
+    made = len(reads)
+    watched = [gate.watching()[0] for _ in range(3)]
+    assert len(reads) == made + 1
+    assert all(monitor is watched[0] for monitor in watched)
