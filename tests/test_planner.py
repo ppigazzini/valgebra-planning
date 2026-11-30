@@ -4387,3 +4387,48 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
         "    stop(c2)"
     )
     assert found.expanded == expanded
+
+
+def test_a_read_back_s_other_field_is_read_where_its_key_test_holds() -> None:
+    """`find_booking` shows the carrier beside the label, and `ship` takes both: where the read
+    back after a failed booking holds the label, the return is shipped on the label and the
+    carrier that one read shows, both read from it by the name it is given."""
+    specs = json.loads(json.dumps(BOOKING))
+    carrier = {"type": "string", "pattern": "^car_[0-9]+$"}
+    label = specs["book"]["outputSchema"]["properties"]["label_id"]
+    ship_id = {"type": "string", "pattern": "^shp_[0-9]+$"}
+    specs["find_booking"]["outputSchema"]["properties"]["carrier"] = carrier
+    specs["find_booking"]["outputSchema"]["required"] = ["carrier"]
+    specs["ship"] = {
+        "name": "ship",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"carrier": carrier, "label_id": label},
+            "required": ["carrier", "label_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ship_id": ship_id},
+            "required": ["ship_id"],
+        },
+        "annotations": {"readOnlyHint": False, "idempotentHint": True},
+    }
+    tools = {name: read_contract(spec) for name, spec in specs.items()}
+    task = read_task("ship a return", {"parcel_id": PARCEL}, ship_id)
+    found = plan(tools, task, errors=True, postconditions=[read_postcondition(BOOKED, tools)])
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        c2 = retry(ship(carrier=c1.carrier, label_id=c1.label_id))\n"
+        "        return c2.ship_id\n"
+        "    else:\n        try:\n            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n            stop(parcel_id)\n"
+        "        c3 = retry(ship(carrier=c1.carrier, label_id=c2.label_id))\n"
+        "        return c3.ship_id\n"
+        "c2 = retry(find_booking(parcel_id=parcel_id))\n"
+        "c3 = retry(ship(carrier=c2.carrier, label_id=c1.label_id))\n"
+        "return c3.ship_id"
+    )
