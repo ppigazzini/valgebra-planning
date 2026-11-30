@@ -1120,3 +1120,75 @@ def test_a_read_is_held_to_its_own_postcondition_past_one_of_another_read() -> N
     assert [(link.verdict, link.assumed) for link in links if link.claim == CLAIM] == [
         ("proven", (NAMED,))
     ]
+
+
+def test_a_read_is_held_to_the_postcondition_its_values_pair_past_one_they_do_not() -> None:
+    """Two postconditions of the walk on the pose differ in their pairs: listed first, the one
+    pairing the pose's object with the walk's side is not this read's, and the pose is read
+    under the one pairing each argument with its own."""
+    side = {"enum": ["left", "right"]}
+    distance = {"type": "number", "minimum": 0, "maximum": 20}
+    specs = [
+        _spec("detect_object", {"name": {"type": "string"}}, {"object_id": OBJECT}, SEEING),
+        _spec(
+            "walk_to", {"object_id": OBJECT, "side": side}, {"arrived": {"type": "boolean"}}, None
+        ),
+        _spec("pose", {"object_id": OBJECT, "side": side}, {"distance": distance}, SEEING),
+        _spec("grasp", {"object_id": OBJECT, "distance": REACH}, {"grasp_id": GRASPED}, None),
+    ]
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    base = {
+        "after": "walk_to",
+        "when": {"properties": {"arrived": {"const": True}}, "required": ["arrived"]},
+        "read": "pose",
+        "shows": {"properties": {"distance": REACH}, "required": ["distance"]},
+    }
+    paired = read_postcondition({**base, "with": {"object_id": "object_id", "side": "side"}}, tools)
+    crossed = read_postcondition(
+        {**base, "with": {"object_id": "side", "side": "object_id"}}, tools
+    )
+    task = read_task("pick", {"name": {"type": "string"}, "s": side}, GRASPED)
+    source = (
+        "c1 = detect_object(name=name)\nc2 = walk_to(object_id=c1.object_id, side=s)\n"
+        "if c2.arrived == True:\n    c3 = pose(object_id=c1.object_id, side=s)\n"
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n    return c4.grasp_id\n"
+        "stop(c2.arrived)\n"
+    )
+    links = verify(read_program(source), tools, task, postconditions=[crossed, paired]).links
+    assert [(link.verdict, link.assumed) for link in links if link.claim == CLAIM] == [
+        ("proven", ("the postcondition of walk_to on pose",))
+    ]
+
+
+def test_a_read_that_may_answer_null_shows_no_call_did_not_act() -> None:
+    """`find_booking` may answer null, which `shows`, a key a record requires, admits: the side
+    lacking the label still holds a null that may show the booking acted, so booking again
+    is a retry no read proves safe."""
+    specs = json.loads(json.dumps(BOOKING_SPECS))
+    specs[3]["outputSchema"]["type"] = ["object", "null"]
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    acted = read_postcondition(BOOKED, tools)
+    checked = verify(read_program(CHECKED), tools, SEND, errors=True, postconditions=[acted])
+    assert [
+        (link.claim, link.verdict) for link in checked.links if link.claim in {RETRIED, REPEATED}
+    ] == [(REPEATED, "refuted")]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"read": "point_at", "shows": {"required": ["pointed"]}},
+        {"when": {"properties": {"arrived": {"const": False}}, "required": ["arrived"]}},
+    ],
+    ids=["another-read", "a-walk-it-does-not-cover"],
+)
+def test_a_run_holds_a_read_to_its_postcondition_past_one_not_covering_it(
+    change: dict[str, Any],
+) -> None:
+    """Listed first, a postcondition read by another call, or one of a walk that did not
+    arrive, covers no pose here: the pose is held to the next, which refuses it by its key."""
+    first = read_postcondition({**ARRIVED, **change}, TOOLS)
+    inputs = {"name": "cup", "names": [], "objects": []}
+    tools = _tools(arrived=True, distance=5.0)
+    far = run(read_program(DIRECT), TOOLS, TASK, inputs, tools, postconditions=[first, POST])
+    assert far.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum)"
