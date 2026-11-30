@@ -8,8 +8,11 @@ from typing import Any
 
 import pytest
 
+from valgebra_planning import vacuity
+from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
+from valgebra_planning.policy import read_policy
 from valgebra_planning.vacuity import vacuities
 
 PARCELS = Path(__file__).parent.parent / "examples" / "parcels"
@@ -363,3 +366,54 @@ def test_a_flow_whose_sink_is_no_tool_s_argument_guards_nothing(sink: str) -> No
         ("flow unread", "no task is held to it", "proven"),
         ("flow unread", f"sink {sink} is no tool's argument", "proven"),
     }
+
+
+def test_a_rule_naming_what_no_library_holds_is_found_where_no_reader_refused_it() -> None:
+    """A library built past `read_library`, which refuses either, holds a flow whose source and
+    a policy whose transition name nothing it lists: each is a finding, proven, by its place."""
+    library = read_library(PARCELS)
+    loose = read_flow({"name": "loose", "sources": ["nope"], "sink": "notify.email"})
+    naming = read_policy(
+        {
+            "name": "naming",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [{"from": "s", "tool": "nothere", "to": "b"}],
+        }
+    )
+    first = library.problems[0]
+    built = replace(
+        library,
+        problems=(
+            replace(first, flows=(*first.flows, loose), policies=(*first.policies, naming)),
+            *library.problems[1:],
+        ),
+        flows={**library.flows, loose.name: loose},
+        policies={**library.policies, naming.name: naming},
+    )
+    found = {(f.where, f.finding, f.certainty) for f in vacuities(built)}
+    assert ("policy naming, transition 0 (s -> b)", "names nothere, no tool", "proven") in found
+    assert ("flow loose", "source nope names no tool and no task input", "proven") in found
+
+
+_TENTHS = {"type": "number", "multipleOf": 0.3}
+_NINTHS = {"type": "number", "multipleOf": 0.9}
+
+
+@pytest.mark.parametrize(
+    ("subject", "target", "candidates", "certainty"),
+    [
+        ({"type": "integer"}, {"type": "number"}, [1], "proven"),
+        (_NINTHS, _TENTHS, [], "undecided"),
+        (_TENTHS, _NINTHS, [0.3], None),
+        ({"type": "integer"}, {"type": "string"}, [], None),
+    ],
+    ids=["proven", "undecided", "parted-by-a-candidate", "parted-by-valgebra"],
+)
+def test_a_set_lies_in_another_as_surely_as_valgebra_says_unless_a_candidate_parts_them(
+    subject: dict[str, Any], target: dict[str, Any], candidates: list[Any], certainty: str | None
+) -> None:
+    """A candidate in the first set and outside the second parts them, whatever valgebra
+    leaves open; otherwise the inclusion is valgebra's answer."""
+    found = vacuity._below(compile_schema(subject), compile_schema(target), candidates)
+    assert found == certainty
