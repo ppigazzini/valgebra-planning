@@ -4329,9 +4329,15 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
     )
 
 
-def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to() -> None:
-    """The policy refuses a shipment no booking or read booking came before: past a booking made
-    again the plan ships, the booking having stepped the policy, as the expansions read."""
+@pytest.mark.parametrize(
+    ("per", "expanded"), [(None, 36), ("label_id", 37)], ids=["one-policy", "per-label"]
+)
+def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
+    per: str | None, expanded: int
+) -> None:
+    """The policy, one or one per label, refuses a shipment no booking or read booking came
+    before: past a booking made again the plan ships, the booking having stepped the policy or
+    the label's instance, as the expansions read."""
     tools, posts, task = _shipping()
     after_booking = read_policy(
         {
@@ -4349,6 +4355,7 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to() -> None
                 {"from": "s0", "tool": "find_ship", "to": "violated"},
             ],
         }
+        | ({"per": per} if per else {})
     )
     found = plan(tools, task, errors=True, postconditions=posts, policies=[after_booking])
     assert found.program is not None
@@ -4379,4 +4386,4 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to() -> None
         "else:\n"
         "    stop(c2)"
     )
-    assert found.expanded == 36
+    assert found.expanded == expanded
