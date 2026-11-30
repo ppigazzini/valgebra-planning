@@ -26,6 +26,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import (
+    Plan,
     Uncovered,
     _alike,
     _assumed,
@@ -3834,6 +3835,8 @@ def test_a_stop_after_an_error_takes_a_program_toward_the_next_goal_within_the_b
         "    try:\n        c2 = say(text=name)\n    except ToolError:\n"
         "        c2 = retry(detect_object(name=name))\n"
     ) in render(found.program)
+    # The stop the next goal's search writes holds its cells where the first's are read.
+    assert found.uncovered == (Uncovered("else.error:say.else", "c2.confidence", (0,), 0),)
 
 
 def test_the_side_a_guard_leaves_outside_reaches_the_next_goal_within_the_bound_left() -> None:
@@ -3900,3 +3903,135 @@ def test_a_tool_feeding_one_found_to_matter_on_a_later_pass_still_matters() -> N
         ("argument:c.v", "result:b.v"),
         ("goal", "result:a.v"),
     ]
+
+
+def test_a_test_of_the_answer_takes_a_step_of_the_bound_as_each_call_does() -> None:
+    """The detection, the confirmation, the test of its answer and the grasp take four steps:
+    within three no program is found, and within four the test's other side stops."""
+    yes = read_policy(YES_FIRST)
+    task = read_task("pick", {"name": {"type": "string"}, "hand": SIDES}, GRASPED, constants=INTENT)
+    assert plan(_enumerated(), task, depth=3, policies=[yes]).program is None
+    found = plan(_enumerated(), task, depth=4, policies=[yes])
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = detect_object(name=name)\n"
+        "c2 = confirm_with_user(action='grasp', purpose='pick_up', object_id=c1.object_id)\n"
+        "if c2.confirmed in (True,):\n"
+        "    c3 = grasp(object_id=c1.object_id, hand=hand)\n"
+        "    return c3.grasp_id\n"
+        "else:\n"
+        "    stop(c2.confirmed)"
+    )
+    assert (found.strong, found.expanded) == (False, 29)
+
+
+def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the_bound() -> None:
+    """Within four steps, the test of the name, the confirmation and the test of its answer
+    leave one for each side: the grasp inside the answer, and `say` toward the next goal
+    outside it."""
+    yes = read_policy(YES_FIRST)
+    tools = {**_enumerated(), "say": _speaking()["say"]}
+    task = read_task(
+        "pick, else say",
+        {"name": {"type": "string"}, "hand": SIDES},
+        GRASPED,
+        constants=INTENT,
+        fallbacks=[UTTERED],
+    )
+    found = plan(tools, task, depth=4, policies=[yes])
+    assert found.program is not None
+    assert render(found.program) == (
+        "if name in confirm_with_user.object_id:\n"
+        "    c1 = confirm_with_user(action='grasp', purpose='pick_up', object_id=name)\n"
+        "    if c1.confirmed in (True,):\n"
+        "        c2 = grasp(object_id=name, hand=hand)\n"
+        "        return c2.grasp_id\n"
+        "    else:\n"
+        "        c2 = say(text=name)\n"
+        "        return c2.utterance_id\n"
+        "else:\n"
+        "    c1 = say(text=name)\n"
+        "    return c1.utterance_id"
+    )
+    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 51)
+
+
+def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
+    """A policy on idempotent calls keeps every callable tool annotated idempotent, whether its
+    result leads to the goal or not, and no other: `y`'s argument is a set the plan reads, and
+    `z`'s, annotated destructive, is not."""
+    g, q, w = ({"type": "string", "pattern": f"^{p}_[0-9]+$"} for p in "gqw")
+
+    def tool(name: str, gives: dict[str, Any], annotations: dict[str, bool]) -> Contract:
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": {"q": q}},
+                "outputSchema": {"type": "object", "properties": {"v": gives}, "required": ["v"]},
+                "annotations": annotations,
+            }
+        )
+
+    tools = {
+        "a": tool("a", g, {"readOnlyHint": True}),
+        "y": tool("y", w, {"idempotentHint": True}),
+        "z": tool("z", w, {"destructiveHint": True}),
+    }
+    once = read_policy(
+        {
+            "name": "idempotent calls once",
+            "initial": "s",
+            "bad": ["twice"],
+            "transitions": [
+                {"from": "s", "hint": "idempotentHint", "to": "once"},
+                {"from": "once", "hint": "idempotentHint", "to": "twice"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("g", {}, g), policies=[once])
+    assert found.program is not None
+    assert render(found.program) == "c1 = a()\nreturn c1.v"
+    names = {name for p in found.abstraction.predicates for name in p.names}
+    assert "argument:y.q" in names
+    assert "argument:z.q" not in names
+
+
+def test_the_members_a_plan_draws_its_cells_from_follow_its_seed_zero_unless_given() -> None:
+    task = read_task("pick", {"name": {"type": "string"}}, GRASPED)
+
+    def drawn(found: Plan) -> list[tuple[Any, ...]]:
+        cells = range(len(found.abstraction.cells))
+        return [found.abstraction.members(cell) for cell in cells]
+
+    unseeded = drawn(plan(_speaking(), task, depth=8))
+    assert unseeded == drawn(plan(_speaking(), task, depth=8, seed=0))
+    assert unseeded != drawn(plan(_speaking(), task, depth=8, seed=1))
+
+
+def test_a_plan_bounded_at_no_call_returns_an_input_lying_in_the_goal() -> None:
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    found = plan({}, read_task("t", {"x": goal}, goal), depth=0)
+    assert found.program == Block((), Return(Ref("x")))
+    assert found.uncovered == ()
+
+
+def test_a_first_call_reaching_the_goal_only_weakly_is_no_tie() -> None:
+    """`b` may return the goal, and a key test on it stops where it does not: within the two
+    calls the strong program takes, a program calling `b` first reaches the goal on some paths
+    alone, and a tie is a strong program."""
+    x, g = ({"type": "string", "pattern": f"^{p}_[0-9]+$"} for p in "xg")
+
+    def tool(name: str, takes: dict[str, Any] | None, gives: dict[str, Any]) -> Contract:
+        inputs: dict[str, Any] = {"type": "object"}
+        if takes is not None:
+            inputs |= {"properties": {"v": takes}, "required": ["v"]}
+        result: dict[str, Any] = {"type": "object", "properties": {"v": gives}}
+        if name != "b":
+            result["required"] = ["v"]
+        return read_contract({"name": name, "inputSchema": inputs, "outputSchema": result})
+
+    tools = {"a": tool("a", x, g), "b": tool("b", None, g), "s": tool("s", None, x)}
+    found = plan(tools, read_task("g", {}, g))
+    assert found.program is not None
+    assert render(found.program) == "c1 = s()\nc2 = a(v=c1.v)\nreturn c2.v"
+    assert (found.strong, found.ties) == (True, ())
