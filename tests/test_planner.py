@@ -4847,3 +4847,41 @@ def test_a_weak_program_whose_stop_leaves_fewer_cells_is_chosen_over_an_earlier_
     assert render(found.program) == (
         'c1 = bfind(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
     )
+
+
+def test_a_tie_past_many_failed_first_calls_is_found_within_the_ranking_budget() -> None:
+    """Fourteen tools each return a value of their own, which `d` turns into a `g`, and each
+    leaves an obligation no call settles; `m0` to `m4` reach a `g` in a chain, and `z0` starts
+    the same chain. The plan is the chain from `m0`, and `z0` is its tie: the first calls the
+    search found failing are not searched again where ties are sought, so the expansions the
+    ties may spend reach `z0`."""
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    steps = [{"type": "string", "pattern": f"^s{i}_[0-9]+$"} for i in range(4)]
+    values = [{"type": "string", "pattern": f"^v{i:02d}_[0-9]+$"} for i in range(14)]
+    tools = {
+        f"f{i:02d}": _required(f"f{i:02d}", {}, {"v": value}) for i, value in enumerate(values)
+    }
+    tools["d"] = _required("d", {"a": {"anyOf": values}}, {"g": goal})
+    tools["m0"] = _required("m0", {}, {"s": steps[0]})
+    for i in range(1, 4):
+        tools[f"m{i}"] = _required(f"m{i}", {"s": steps[i - 1]}, {"s": steps[i]})
+    tools["m4"] = _required("m4", {"s": steps[3]}, {"g": goal})
+    tools["z0"] = _required("z0", {}, {"s": steps[0]})
+    owed = read_policy(
+        {
+            "name": "a value of its own is never settled",
+            "initial": "s0",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "s0", "tool": name, "to": "owed"} for name in tools if name[0] == "f"
+            ],
+        }
+    )
+    found = plan(tools, read_task("a g", {}, goal), depth=5, policies=[owed])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = m0()\nc2 = m1(s=c1.s)\nc3 = m2(s=c2.s)\nc4 = m3(s=c3.s)\nc5 = m4(s=c4.s)\nreturn c5.g"
+    )
+    assert found.ties == ("z0",)
