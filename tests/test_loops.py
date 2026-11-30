@@ -1502,3 +1502,38 @@ def test_an_item_named_as_its_holder_reads_the_outer_holder_as_the_program_holds
     [link] = [link for link in found.links if link.claim == "x.k <= use.tag"]
     assert link.verdict != "refuted"
     assert link.counterexample == ()
+
+
+def test_a_null_item_is_the_witness_where_a_loop_passes_items_for_a_string() -> None:
+    """`get` lists strings and nulls, and `use` takes a string: the loop passes each item to
+    it, and an array holding a null is one `get` may return, so the null is the witness."""
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"rs": {"type": "array", "items": {"type": ["string", "null"]}}},
+                    "required": ["rs"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"tag": {"type": "string"}},
+                    "required": ["tag"],
+                },
+                "outputSchema": {"type": "object", "properties": {}},
+            }
+        ),
+    }
+    source = "r = get()\nfor x in r.rs:\n    u = use(tag=x)\nstop(r)"
+    found = verify(read_program(source), tools, read_task("tag", {}, {}))
+    assert [link for link in found.links if link.verdict != "proven"] == [
+        Link("for:x", "x <= use.tag", "refuted", (None,))
+    ]
