@@ -1643,3 +1643,39 @@ def test_a_postcondition_s_field_is_read_against_what_it_shows(*, asserted: bool
     assert post.field(()) is post.shows
     assert post.field(("to",)).is_valid("nobody") is not asserted
     assert post.field(("to", "[]", "x")).is_valid([1])
+
+
+def _argument(schema: dict[str, Any]) -> Slot:
+    """Return the slot of a tool's one required argument ``v``, of ``schema``."""
+    spec = {"type": "object", "properties": {"v": schema}, "required": ["v"]}
+    return read_contract({"name": "t", "inputSchema": spec}).arguments[0]
+
+
+@pytest.mark.parametrize(
+    ("schema", "members"),
+    [
+        ({"type": "integer", "minimum": 2, "maximum": 8}, [(2, int), (8, int), (5, int), (2, int)]),
+        (
+            {"type": "number", "minimum": 0.5, "maximum": 2.5},
+            [(0.5, float), (2.5, float), (1, int), (1, int), (2, int), (0.5, float), (1.5, float)],
+        ),
+    ],
+    ids=["integer-ends", "fractional-ends"],
+)
+def test_a_range_s_members_are_its_ends_as_written_and_its_middle(
+    schema: dict[str, Any], members: list[tuple[Any, type]]
+) -> None:
+    """A bound written whole is an integer and one with a fraction a float, before the middle
+    and the edges the range holds."""
+    found = _argument(schema).members()
+    assert [(value, type(value)) for value in found] == members
+
+
+def test_a_slot_holding_no_record_declares_no_key() -> None:
+    assert _argument({"type": "string"}).declared() == ()
+
+
+def test_a_slot_whose_schema_names_no_member_holds_the_first_value_seed_zero_draws() -> None:
+    """A pattern names no value of its own: the slot's one member is the first draw of the
+    stream seed zero starts, the same on every run."""
+    assert _argument({"type": "string", "pattern": "^q[a-z]{5}$"}).members() == ("qsgqej",)
