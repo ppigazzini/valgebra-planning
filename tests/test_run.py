@@ -1619,3 +1619,80 @@ def test_each_fresh_argument_a_call_passes_a_constant_is_named_no_reading() -> N
         "grasp.distance is a constant, no reading",
         "grasp.hand is a constant, no reading",
     )
+
+
+def test_a_fresh_argument_of_one_tool_holds_no_call_to_another_taking_one_of_its_name() -> None:
+    """`pose.x` is read fresh; `take` takes an `x` too, which the task reads at no time, so a
+    take on a reading made before the act breaks nothing."""
+    tools = {
+        "look": _robot_call("look", {}, {"v": {"type": "string"}}, acts=False),
+        "act": _robot_call("act", {}, {"done": {"type": "boolean"}}, acts=True),
+        "pose": _robot_call(
+            "pose", {"x": {"type": "string"}}, {"d": {"type": "number"}}, acts=False
+        ),
+        "take": _robot_call(
+            "take", {"x": {"type": "string"}}, {"ok": {"type": "boolean"}}, acts=True
+        ),
+    }
+    answers = {"look": {"v": "a"}, "act": {"done": True}, "pose": {"d": 1.0}, "take": {"ok": True}}
+    drivers = {name: (lambda name=name, **_: answers[name]) for name in answers}
+    task = read_task("t", {}, {"type": "boolean"}, fresh=["pose.x"])
+    program = read_program("c1 = look()\nc2 = act()\nc3 = take(x=c1.v)\nreturn c3.ok\n")
+    ran = run(program, tools, task, {}, drivers, enforce=False)
+    assert (ran.outcome, ran.broken) == ("returned", ())
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="3.11 and 3.12 raise the cancel itself")
+@pytest.mark.parametrize(
+    ("named", "left"),
+    [
+        ((), "no obligation left pending"),
+        (
+            ("every notice is answered", "every notice is read"),
+            "every notice is answered may hold owed; every notice is read may hold owed",
+        ),
+    ],
+    ids=["no-policy", "two-policies"],
+)
+def test_a_cancel_names_each_obligation_it_leaves_pending_or_none(
+    named: tuple[str, ...], left: str
+) -> None:
+    task = TASKS["settle a parcel"]
+    program = read_program(
+        "c1 = find_parcel(tracking=tracking)\n"
+        "c2 = notify(email=c1.parcel.contact)\n"
+        "return c2.notice_id\n"
+    )
+
+    async def find_parcel(**_: Any) -> Any:
+        return {"parcel": PARCEL}
+
+    async def canceled() -> BaseException:
+        asked = asyncio.Event()
+
+        async def notify(**_: Any) -> Any:
+            asked.set()
+            await asyncio.sleep(3600)
+
+        drivers = {"find_parcel": find_parcel, "notify": notify}
+        inputs = {"tracking": "AB123456789IT"}
+        policies = [replace(OWED, name=name) for name in named]
+        running = asyncio.create_task(
+            arun(program, TOOLS, task, inputs, drivers, policies=policies)
+        )
+        await asked.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError) as stopped:
+            await running
+        return stopped.value
+
+    cancel = asyncio.run(canceled())
+    assert isinstance(cancel, CanceledRunError)
+    assert cancel.run.stopped == f"canceled at notify: {left}"
+
+
+def test_a_lapse_reached_at_the_run_s_end_is_the_caller_s_timing() -> None:
+    ended = Run(None, None, (), "a lapse came due", Refusal("policy", None, lapsed=True))
+    assert blame(ended, TOOLS, proven=True) == (
+        "the run reached its end after the lapse its proof assumed: the caller's timing"
+    )
