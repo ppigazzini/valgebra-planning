@@ -2328,3 +2328,39 @@ def test_a_per_value_instance_restored_from_a_snapshot_keeps_its_value() -> None
     restored = Monitor.at(once, monitor.snapshot(), lambda: 0.0)
     assert restored.observe("t", {"obj": {"a": 1, "b": 2}}, frozenset())
     assert restored.violations == ['once per object for obj {"a": 1, "b": 2}: t reached twice']
+
+
+def _hinted(lapse_to: str, ask_to: str) -> Policy:
+    """Return a policy refusing `act` while waiting, where `cool` refuses any destructive call."""
+    return read_policy(
+        {
+            "name": "p",
+            "initial": "waiting",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "waiting", "tool": "act", "to": "violated"},
+                {"from": "waiting", "tool": "ask", "to": ask_to},
+                {"from": "waiting", "after_s": 5, "to": lapse_to},
+                {"from": "ready", "tool": "act", "to": "ready"},
+                {"from": "cool", "hint": "destructiveHint", "to": "violated"},
+                {"from": "cool", "after_s": 9, "to": "ready"},
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("lapse_to", "ask_to", "ways"),
+    [
+        ("cool", "ready", ["from waiting, ask leads to ready"]),
+        ("ready", "cool", ["from waiting, 5 s lead to ready"]),
+    ],
+    ids=["the-lapse-into-a-hint-s-refusal", "the-ask-into-a-hint-s-refusal"],
+)
+def test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named(
+    lapse_to: str, ask_to: str, ways: list[str]
+) -> None:
+    """`act` is destructive, and `cool` refuses every destructive call: the way into `cool`
+    admits no `act`, so the way into `ready` is named alone."""
+    monitor = Monitor(_hinted(lapse_to, ask_to), clock=lambda: 0.0)
+    assert monitor.ways_out("act", frozenset({"destructiveHint"})) == ways
