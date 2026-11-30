@@ -4696,3 +4696,28 @@ def test_a_key_test_s_other_side_past_an_owed_call_takes_no_step_past_the_bound(
     assert render(found.program) == (
         "c1 = find(q=q)\nc2 = ack()\nc3 = slow1(token=c1.token)\nc4 = slow2(x=c3.x)\nreturn c4.id"
     )
+
+
+def test_the_next_goal_s_weak_search_reuses_its_strong_search_s_failures() -> None:
+    """No tool returns a `zz`, so the plan falls to the id, and `find` may lack it: the program
+    is weak. Toward the id the search fails strong first, and the weak search, testing the key,
+    searches its other side strong, where the failures the strong search found stand: within 3
+    calls and tests it spends 12 expansions."""
+    echo = _required("echo", {"q": QUERY}, {"q": QUERY}, {"readOnlyHint": True})
+    find = read_contract(
+        {
+            "name": "find",
+            "inputSchema": {"type": "object", "properties": {"q": QUERY}, "required": ["q"]},
+            "outputSchema": {"type": "object", "properties": {"id": FOUND_ID}},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    unreached = {"type": "string", "pattern": "^zz_[0-9]+$"}
+    task = read_task("a zz, else an id", {"q": QUERY}, unreached, fallbacks=[FOUND_ID])
+    found = plan({"echo": echo, "find": find}, task, depth=3)
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
+    )
+    assert found.expanded == 12
