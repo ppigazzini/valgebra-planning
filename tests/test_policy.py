@@ -3,7 +3,10 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import os
 import random
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -2619,3 +2622,47 @@ def test_a_result_guard_an_earlier_one_leaves_nothing_to_is_never_taken() -> Non
         ("return c1.v <= goal", "proven"),
         ("policy a reading is a multiple holds", "proven"),
     ]
+
+
+#: A policy held in a bad state and in one a call moves on, stepped on that call: its states as
+#: JSON, run in this process and in a child under each hash seed.
+STEPPED = """
+import json
+from valgebra_planning._valgebra import compile_schema
+from valgebra_planning.policy import read_policy
+
+
+def stepped():
+    policy = read_policy(
+        {
+            "name": "a call moves on",
+            "initial": "s0",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "s0", "tool": "t", "to": "s1"},
+                {"from": "s1", "tool": "u", "to": "violated"},
+            ],
+        }
+    )
+    states = policy.step(frozenset({"violated", "s0"}), "t", compile_schema(True))
+    return json.dumps(sorted(states))
+"""
+
+
+def test_a_policy_s_step_does_not_depend_on_the_hash_seed() -> None:
+    """The states a policy may be in are a set, iterated in an order the hash seed decides: a
+    bad state is kept, and every other is stepped, so from `violated` and `s0` a call to `t`
+    leaves `s1` and `violated` under every seed."""
+    scope: dict[str, Any] = {}
+    exec(STEPPED, scope)  # noqa: S102 - a fixed program, the one each child runs
+    here = scope["stepped"]()
+    assert json.loads(here) == ["s1", "violated"]
+    for seed in range(6):
+        child = subprocess.run(  # noqa: S603 - this interpreter, a fixed program
+            [sys.executable, "-c", STEPPED + "\nprint(stepped())\n"],
+            capture_output=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            check=True,
+        )
+        assert child.stdout.strip() == here, seed
