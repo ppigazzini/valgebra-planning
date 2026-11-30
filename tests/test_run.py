@@ -1940,3 +1940,101 @@ def test_a_return_is_read_from_an_input_through_each_call_that_read_it() -> None
     assert run(program, PICKING, task, {"object_id": "mug"}, _picking([])).outcome == "returned"
     echo = read_task("echo", {"x": {"type": "string"}}, {"type": "string"}, reads=["x"])
     assert run(read_program("return x\n"), {}, echo, {"x": "hi"}, {}).value == "hi"
+
+
+def test_a_keyed_value_from_a_call_given_no_key_is_returned_for_no_key_the_sink_takes() -> None:
+    """`detect` reads a label and takes no object: what it returned was returned for no
+    object, so the grasp the rule keys by its object refuses it."""
+    keyed = read_flow(
+        {
+            "name": "found",
+            "sources": ["detect"],
+            "sink": "grasp.object_id",
+            "only": True,
+            "key": "object_id",
+        }
+    )
+    source = (
+        "c1 = detect(label=a)\nc2 = grasp(object_id=c1.object_id, distance_m=d)\n"
+        "return c2.grasp_id\n"
+    )
+    assert _held(source, flows=[keyed]).refused == (
+        "flow found: c1.object_id from detect was returned for another object_id than grasp takes"
+    )
+
+
+def test_what_follows_a_loop_runs_under_each_test_any_iteration_took() -> None:
+    """Only the first item is near enough to detect under a test; the grasp after the loop
+    runs under that test too, as under the scan's."""
+    steered = read_flow(
+        {
+            "name": "steered",
+            "sources": ["detect", "scan"],
+            "sink": "grasp.object_id",
+            "implicit": True,
+        }
+    )
+    tools = _robot()
+    tools["scan"] = lambda **_: {
+        "items": [
+            {"object_id": "obj_1", "distance_m": 0.25},
+            {"object_id": "obj_2", "distance_m": 0.5},
+        ]
+    }
+    source = (
+        "c1 = scan(object_id=o)\nfor it in c1.items:\n    if it.distance_m in (0.25,):\n"
+        "        c2 = detect(label=a)\n        if c2.found in (True,):\n"
+        "            c4 = estimate_pose(object_id=o)\n"
+        "c3 = grasp(object_id=o, distance_m=d)\nreturn c3.grasp_id\n"
+    )
+    task = ROBOT.problem("pick, measured").task
+    ran = run(read_program(source), ROBOT.tools, task, GIVEN, tools, flows=[steered])
+    assert ran.refused == "flow steered: grasp runs under a test on detect, scan"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="3.11 and 3.12 raise the cancel itself")
+def test_a_cancel_reads_the_canceled_call_s_hints_into_what_it_leaves() -> None:
+    """`notify` sets no annotation, so it is destructive: its outcome unread, the policy reading
+    that hint on a result may hold the obligation the cancel then names."""
+    hinted = read_policy(
+        {
+            "name": "a destructive result is answered",
+            "initial": "s",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "s", "hint": "destructiveHint", "result": {"type": "object"}, "to": "owed"}
+            ],
+        }
+    )
+    program = read_program(
+        "c1 = find_parcel(tracking=tracking)\nc2 = notify(email=c1.parcel.contact)\n"
+        "return c2.notice_id\n"
+    )
+
+    async def find_parcel(**_: Any) -> Any:
+        return {"parcel": PARCEL}
+
+    async def canceled() -> BaseException:
+        asked = asyncio.Event()
+
+        async def notify(**_: Any) -> Any:
+            asked.set()
+            await asyncio.sleep(3600)
+
+        drivers = {"find_parcel": find_parcel, "notify": notify}
+        task, inputs = TASKS["settle a parcel"], {"tracking": "AB123456789IT"}
+        running = asyncio.create_task(
+            arun(program, TOOLS, task, inputs, drivers, policies=[hinted])
+        )
+        await asked.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError) as stopped:
+            await running
+        return stopped.value
+
+    cancel = asyncio.run(canceled())
+    assert isinstance(cancel, CanceledRunError)
+    assert cancel.run.stopped == (
+        "canceled at notify: a destructive result is answered may hold owed"
+    )
