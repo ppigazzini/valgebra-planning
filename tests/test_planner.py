@@ -3536,3 +3536,20 @@ def test_a_call_s_error_leaves_its_reads_to_make_again_and_its_acts_stale() -> N
         {"old", "x"},
         (("r", {"x"}),),
     )
+
+
+def test_a_source_s_value_is_current_where_its_rule_reads_when_it_was_returned() -> None:
+    """A value from no source of a keyed rule is the rest of the rule's; a value of a rule the
+    walk withdraws nothing of yet is current; and a keyed source is current only where its call
+    took, at the key, the reference the sink's call takes there."""
+    keyed = read_flow({"name": "k", "sources": ["s"], "sink": "t.a", "only": True, "key": "id"})
+    listed = read_flow({"name": "l", "sources": ["s"], "sink": "t.a", "only": True, "fresh": ["t"]})
+    took = planner._State((), frozenset(), 1, given=(("v", (("id", Ref("k1")),)),))
+    current = planner._Search.current
+    assert current(planner._State((), frozenset(), 1), keyed, (), Ref("v"), "elsewhere")
+    assert current(planner._State((), frozenset(), 1), listed, (), Ref("v"), "s")
+    assert not current(
+        planner._State((), frozenset(), 1), keyed, (("id", Ref("k1")),), Ref("v"), "s"
+    )
+    assert current(took, keyed, (("id", Ref("k1")),), Ref("v"), "s")
+    assert not current(took, keyed, (("id", Ref("k2")),), Ref("v"), "s")
