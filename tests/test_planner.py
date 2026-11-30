@@ -1744,6 +1744,8 @@ def test_a_key_test_is_written_toward_the_goal_its_field_meets() -> None:
     assert found.preferred == ()
     assert not found.strong
     assert [(gap.where, gap.ref, gap.lacks) for gap in found.uncovered] == [("else", "c1", "a")]
+    # Toward the next goal a strong program is searched before a weak one, in 12 expansions.
+    assert found.expanded == 12
 
 
 BOOKINGS = json.loads(
