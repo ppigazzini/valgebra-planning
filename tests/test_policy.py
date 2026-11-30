@@ -1990,3 +1990,35 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
     assert checks.step(frozenset({"unchecked"}), "check", record) == first
     assert inside.cache_info().misses + meet.cache_info().misses == misses
     assert inside.cache_info().hits > hits
+
+
+def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
+    """Two policies guard a result by one set, whose emptiness valgebra leaves open for a
+    number's halves: the second guard splits neither case again, each lying inside it or
+    outside it, which valgebra decides."""
+    measure = read_contract(
+        {
+            "name": "measure",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"x": {"type": "number"}},
+                "required": ["x"],
+            },
+        }
+    )
+    halves = {"properties": {"x": {"multipleOf": 0.5}}}
+    policies = [
+        read_policy(
+            {
+                "name": f"halves {n}",
+                "initial": "s",
+                "bad": [],
+                "transitions": [{"from": "s", "tool": "measure", "result": halves, "to": "s"}],
+            }
+        )
+        for n in (1, 2)
+    ]
+    program = read_program("c1 = measure()\nreturn c1\n")
+    checked = verify(program, {"measure": measure}, read_task("t", {}, True), policies=policies)
+    assert sorted({link.where for link in checked.links}) == ["case:c1:0", "case:c1:1"]
