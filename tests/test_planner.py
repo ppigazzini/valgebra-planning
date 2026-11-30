@@ -15,6 +15,7 @@ from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import (
     Contract,
+    Postcondition,
     Task,
     meet,
     read_contract,
@@ -4268,10 +4269,9 @@ def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to(per: str
     )
 
 
-def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> None:
-    """The return is shipped on the label, and `find_ship` may lack the shipment: after a
-    booking made again, the rest reads the shipment under a key test whose other side stops,
-    a weak program, as the read-back block's first side does."""
+def _shipping() -> tuple[dict[str, Contract], list[Postcondition], Task]:
+    """Return the booking tools with `ship`, which ships a return on its label and may act, and
+    `find_ship`, which reads the shipment back; both postconditions; and the task to ship."""
     specs = json.loads(json.dumps(BOOKING))
     label = specs["book"]["outputSchema"]["properties"]["label_id"]
     ship_id = {"type": "string", "pattern": "^shp_[0-9]+$"}
@@ -4302,6 +4302,14 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
     }
     posts = [read_postcondition(BOOKED, tools), read_postcondition(shipped, tools)]
     task = read_task("ship a return", {"parcel_id": PARCEL}, ship_id)
+    return tools, posts, task
+
+
+def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> None:
+    """The return is shipped on the label, and `find_ship` may lack the shipment: after a
+    booking made again, the rest reads the shipment under a key test whose other side stops,
+    a weak program, as the read-back block's first side does."""
+    tools, posts, task = _shipping()
     found = plan(tools, task, errors=True, postconditions=posts)
     assert found.program is not None
     assert render(found.program) == (
@@ -4319,3 +4327,56 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
         "c2 = retry(find_ship(label_id=c1.label_id))\n"
         'if "ship_id" in c2:\n    return c2.ship_id\nelse:\n    stop(c2)'
     )
+
+
+def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to() -> None:
+    """The policy refuses a shipment no booking or read booking came before: past a booking made
+    again the plan ships, the booking having stepped the policy, as the expansions read."""
+    tools, posts, task = _shipping()
+    after_booking = read_policy(
+        {
+            "name": "a shipment follows a booking",
+            "initial": "s0",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "s0", "tool": "book", "to": "booked"},
+                {
+                    "from": "s0",
+                    "tool": "find_booking",
+                    "result": {"required": ["label_id"]},
+                    "to": "booked",
+                },
+                {"from": "s0", "tool": "find_ship", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, task, errors=True, postconditions=posts, policies=[after_booking])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        try:\n"
+        "            c2 = ship(label_id=c1.label_id)\n"
+        "        except ToolError:\n"
+        "            stop(c1.label_id)\n"
+        "        return c2.ship_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        "            stop(parcel_id)\n"
+        "        try:\n"
+        "            c3 = ship(label_id=c2.label_id)\n"
+        "        except ToolError:\n"
+        "            stop(c2.label_id)\n"
+        "        return c3.ship_id\n"
+        "c2 = retry(find_ship(label_id=c1.label_id))\n"
+        'if "ship_id" in c2:\n'
+        "    return c2.ship_id\n"
+        "else:\n"
+        "    stop(c2)"
+    )
+    assert found.expanded == 36
