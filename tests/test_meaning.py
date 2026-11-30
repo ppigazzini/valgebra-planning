@@ -724,3 +724,78 @@ def test_a_lapse_out_of_an_obligation_into_none_is_named_as_ending_it() -> None:
     )
     found = meaning._discharged(_parcels_with([], [owed]))
     assert [(f.where, f.finding, f.certainty) for f in found] == [("policy owed", ended, "proven")]
+
+
+def test_each_finding_of_a_tool_carries_the_certainty_it_is_proven_with() -> None:
+    """`a` reads a format as an annotation, writes a `const` with no type, returns a record
+    meeting `s.cfg` only through a key it does not declare, and a string with no bound; `g`
+    acts, and its flag meets `t.flag` alone. valgebra proves each."""
+    a = read_contract(
+        {
+            "name": "a",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"to": {"type": "string", "format": "email"}, "k": {"const": "x"}},
+                "required": ["to", "k"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"note": {"type": "string"}},
+                "required": ["note"],
+            },
+        }
+    )
+    s = read_contract(
+        {
+            "name": "s",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"cfg": {"type": "object", "required": ["zzz"]}},
+                "required": ["cfg"],
+            },
+        }
+    )
+    g = read_contract(
+        {
+            "name": "g",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"ok": {"type": "boolean"}},
+                "required": ["ok"],
+                "additionalProperties": False,
+            },
+            "annotations": {"destructiveHint": True, "readOnlyHint": False},
+        }
+    )
+    t = read_contract(
+        {
+            "name": "t",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"flag": {"type": "boolean"}},
+                "required": ["flag"],
+            },
+        }
+    )
+    library = replace(
+        read_library(EXAMPLES / "parcels"),
+        tools={"a": a, "s": s, "g": g, "t": t},
+        flows={},
+        policies={},
+    )
+    gate = (
+        "it is destructive, and its results meet only arguments taking one value or a boolean,"
+        " and no goal: a plan calls it only to fill a gate"
+    )
+    assert [(f.where, f.finding, f.certainty) for f in findings(library)] == [
+        ("tool a", "a.to takes every string: its `format` is read as an annotation", "proven"),
+        ("tool a", "the input schema's `const` at /properties/k has no `type` beside it", "proven"),
+        (
+            "tool a",
+            "its result meets s.cfg only through keys its output schema does not declare",
+            "proven",
+        ),
+        ("tool a", "a.note may return any string: an agent reads it unbounded", "proven"),
+        ("tool g", gate, "proven"),
+    ]
