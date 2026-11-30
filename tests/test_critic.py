@@ -1142,3 +1142,77 @@ def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_
             f"refuted: c1.n <= take.k; {witness} lies outside; {remedy}",
             "uncovered: c1 (at top)",
         )
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [
+        (
+            'c1 = f()\nif "" in c1:\n    return c1\nreturn c1\n',
+            "line 2: a key is tested by its name, and an empty one is none",
+        ),
+        (
+            "c1 = f()\nc2 = g()\nif c1.x == c2.y:\n    return c1\nreturn c1\n",
+            "line 3: a value is compared for equality with a constant",
+        ),
+        ("c1 = f(1)\nreturn c1\n", "line 1: a call passes every argument by name"),
+        (
+            "try:\n    c1 = f()\n    c2 = g()\nexcept ToolError:\n    return x\nreturn c1\n",
+            "line 1: a try holds one call and one `except ToolError:`",
+        ),
+        ("", "line ?: a block ends in a return, a stop or a test"),
+        (
+            'c1 = f(x={"a": (1, 2)})\nreturn c1\n',
+            "line 1: a constant is a JSON value: no tuple, set, bytes or complex number",
+        ),
+        (
+            "c1 = f(x={1: 2})\nreturn c1\n",
+            "line 1: a constant is a JSON value: no tuple, set, bytes or complex number",
+        ),
+        (
+            (
+                "c0 = f()\nif c0.x in (1,):\n    try:\n        return c0\n    except ToolError:\n"
+                "        return c0\nreturn c0\n"
+            ),
+            "line 3: a try holds one call and one `except ToolError:`",
+        ),
+    ],
+    ids=[
+        "an-empty-key",
+        "two-values-compared",
+        "a-positional-argument",
+        "two-calls-tried",
+        "empty",
+        "a-record-holding-a-tuple",
+        "a-key-no-text",
+        "a-try-returning-under-a-test",
+    ],
+)
+def test_a_test_a_call_or_a_try_python_would_read_otherwise_is_refused_at_its_line(
+    source: str, refused: str
+) -> None:
+    with pytest.raises(ProgramError) as raised:
+        read_program(source)
+    assert str(raised.value) == refused
+
+
+def test_a_try_whose_call_answers_runs_on_into_what_follows_its_test() -> None:
+    """The side's last statement is a try: its call answering, control runs out of it, so
+    the return after the test is the side's too, whatever its handler does."""
+    source = (
+        "c0 = f()\nif c0.x in (1,):\n    try:\n        c1 = g()\n    except ToolError:\n"
+        "        return c0\nreturn c1\n"
+    )
+    assert render(read_program(source)) == (
+        "c0 = f()\nif c0.x in (1,):\n    try:\n        c1 = g()\n    except ToolError:\n"
+        "        return c0\n    return c1\nelse:\n    return c1"
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "levels"),
+    [(5, 0), ([], 1), ({"a": [[1]], "b": [2]}, 3)],
+    ids=["a-scalar", "an-empty-list", "the-deepest-sibling"],
+)
+def test_a_constant_nests_as_deep_as_its_deepest_item(value: Any, levels: int) -> None:
+    assert critic._nesting(value) == levels
