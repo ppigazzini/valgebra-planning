@@ -281,6 +281,13 @@ def test_mined_types_are_notes_and_decide_nothing() -> None:
     assert checked.notes == (
         "assumed: the observed calls show c1.parcel.contact and notify.email as two types",
     )
+    # The notes of the mined types follow those of the verification, which they keep.
+    errors = critique(DIRECT_NOTICE, TOOLS, task, errors=True, types=mine(OBSERVED, TOOLS))
+    assert [note.split(";")[0] for note in errors.notes] == [
+        "uncovered: an error of find_parcel",
+        "uncovered: an error of notify",
+        "assumed: the observed calls show c1.parcel.contact and notify.email as two types",
+    ]
 
 
 def test_a_sink_called_under_a_test_on_an_untrusted_value_is_moved_out_of_the_branch() -> None:
@@ -693,6 +700,10 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
         (
             "f = h()\nc2 = f(x=1)\nc3 = f(x=2)\nreturn c3.n\n",
             "line 2: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            "f = h()\nif f.n in (1,):\n    c2 = f(x=1)\n    return c2.n\nreturn f.n\n",
+            "line 3: f is a name the program binds, so Python calls the value it holds",
         ),
         (
             "def plan(x):\n    stop = f(x=x)\n    stop(stop)\n",
@@ -1276,3 +1287,46 @@ def test_a_binding_crossing_the_observed_types_in_an_error_block_is_noted(end: s
     source = "c1 = f()\ntry:\n    c2 = g()\nexcept ToolError:\n    c3 = h(y=c1.v)\n    return c3\n"
     notes = critic._crossed(read_program(source + end), {}, types, frozenset())
     assert notes == ["assumed: the observed calls show c1.v and h.y as two types"]
+
+
+def test_a_link_s_remedy_reads_no_contracts_where_none_are_given() -> None:
+    """With no contracts, no retried tool is read as refusing: its retry's remedy is the plain
+    one."""
+    link = Link("w", "c1.x <= t.y", "refuted")
+    assert critic._remedy(link, {}) == "test `if c1.x in t.y:` and make the call in that branch"
+    retried = Link("w", "find_parcel may be retried", "refuted")
+    assert critic._remedy(retried, {}) == (
+        "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` "
+        "block"
+    )
+
+
+def test_a_text_python_cannot_parse_at_any_line_is_refused_as_at_none() -> None:
+    with pytest.raises(ProgramError) as refused:
+        read_program("c1 = f()\x00")
+    assert str(refused.value) == "line ?: source code string cannot contain null bytes"
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("c1 = f()\nfor x in c1.xs:\n    c2 = g(v=x)\n", 2),
+        ("c1 = f()\ntry:\n    c2 = g()\nexcept ToolError:\n    pass\n", 4),
+    ],
+    ids=["after-a-loop", "a-handler-passing"],
+)
+def test_a_block_holding_nothing_is_refused_at_the_statement_it_follows(
+    source: str, line: int
+) -> None:
+    """Nothing follows the loop, and the handler holds a `pass` alone with nothing after it: the
+    block that ends neither is named by the line of the statement it belongs to."""
+    with pytest.raises(ProgramError) as refused:
+        read_program(source)
+    assert str(refused.value) == f"line {line}: a block ends in a return, a stop or a test"
+
+
+def test_a_task_input_s_field_crossing_the_observed_types_is_noted() -> None:
+    """The observations type the field `k` of the input `o` apart from `h.y`, which it fills."""
+    types = Types({("input", "o.k"): 0, ("argument", "h.y"): 1})
+    notes = critic._crossed(read_program("c1 = h(y=o.k)\nreturn c1\n"), {}, types, frozenset({"o"}))
+    assert notes == ["assumed: the observed calls show o.k and h.y as two types"]
