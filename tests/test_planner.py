@@ -3848,3 +3848,55 @@ def test_the_side_a_guard_leaves_outside_reaches_the_next_goal_within_the_bound_
         "else:\n    c2 = say(text=name)\n    return c2.utterance_id"
     )
     assert found.preferred == ("then",)
+
+
+def test_a_tool_callable_only_on_a_result_named_after_it_is_still_reached() -> None:
+    """`b` takes what `c` returns and `c` what `a` returns: read in the order of their names,
+    `b` is found callable on the pass after `c`'s, and the plan calls all three."""
+    x, y, g = ({"type": "string", "pattern": f"^{p}_[0-9]+$"} for p in "xyg")
+
+    def tool(name: str, takes: dict[str, Any] | None, gives: dict[str, Any]) -> Contract:
+        inputs = {"type": "object", "properties": {"v": takes}, "required": ["v"]} if takes else {}
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": inputs or {"type": "object"},
+                "outputSchema": {"type": "object", "properties": {"v": gives}, "required": ["v"]},
+            }
+        )
+
+    tools = {"a": tool("a", None, x), "b": tool("b", y, g), "c": tool("c", x, y)}
+    found = plan(tools, read_task("g", {}, g))
+    assert found.program is not None
+    assert render(found.program) == "c1 = a()\nc2 = c(v=c1.v)\nc3 = b(v=c2.v)\nreturn c3.v"
+
+
+def test_a_tool_feeding_one_found_to_matter_on_a_later_pass_still_matters() -> None:
+    """`a` returns the goal on an optional `x`, `c` returns an `x` on a `y`, and `b` returns a
+    `y`: `c` is found to matter past `b`, which matters on the next pass, so its result is one
+    of the sets the plan cuts, though the plan calls `a` alone."""
+    x, y, g = ({"type": "string", "pattern": f"^{p}_[0-9]+$"} for p in "xyg")
+
+    def tool(name: str, takes: dict[str, Any] | None, gives: dict[str, Any]) -> Contract:
+        inputs: dict[str, Any] = {"type": "object"}
+        if takes is not None:
+            inputs["properties"] = {"v": takes}
+        if takes is not None and name != "a":
+            inputs["required"] = ["v"]
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": inputs,
+                "outputSchema": {"type": "object", "properties": {"v": gives}, "required": ["v"]},
+            }
+        )
+
+    tools = {"a": tool("a", x, g), "b": tool("b", None, y), "c": tool("c", y, x)}
+    found = plan(tools, read_task("g", {}, g))
+    assert found.program is not None
+    assert render(found.program) == "c1 = a()\nreturn c1.v"
+    assert [p.names for p in found.abstraction.predicates] == [
+        ("argument:a.v", "result:c.v"),
+        ("argument:c.v", "result:b.v"),
+        ("goal", "result:a.v"),
+    ]
