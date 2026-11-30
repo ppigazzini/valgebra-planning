@@ -4236,10 +4236,11 @@ def test_a_sure_guard_is_taken_past_an_unsure_one_the_bound_leaves_no_test_for()
     assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
 
 
-def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to() -> None:
-    """The policy refuses a second booking not read first: the read-back block reads the
-    booking, which steps the policy past that refusal, and books again where the read lacks
-    the label."""
+@pytest.mark.parametrize("per", [None, "parcel_id"], ids=["one-policy", "per-parcel"])
+def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to(per: str | None) -> None:
+    """The policy, one or one per parcel, refuses a second booking not read first: the
+    read-back block reads the booking, which steps the policy past that refusal, and books
+    again where the read lacks the label."""
     tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
     read_first = read_policy(
         {
@@ -4253,6 +4254,7 @@ def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to() -> Non
                 {"from": "s2", "tool": "book", "to": "s3"},
             ],
         }
+        | ({"per": per} if per else {})
     )
     post = read_postcondition(BOOKED, tools)
     found = plan(tools, BOOK, errors=True, postconditions=[post], policies=[read_first])
