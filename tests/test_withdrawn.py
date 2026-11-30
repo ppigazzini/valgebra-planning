@@ -309,3 +309,26 @@ def test_a_fresh_rule_rests_on_the_annotations_unless_every_server_is_trusted(
     assert [link for link in links if link.claim == claim] == [
         Link("", claim, "proven", (), assumed)
     ]
+
+
+#: A reading, a walk, speech the list leaves out, then the grasp.
+SPOKEN_AFTER_A_WALK = (
+    "c1 = estimate_pose(object_id=o)\nc2 = walk_to(object_id=o)\nc3 = say(text=a)\n"
+    "c4 = grasp(object_id=o, distance_m=c1.distance_m)\nreturn c4.grasp_id"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "c1 = walk_to(object_id=o)\nc2 = grasp(object_id=o, distance_m=d)\nreturn c2.grasp_id",
+        SPOKEN_AFTER_A_WALK,
+    ],
+    ids=["an-input", "a-reading-then-speech"],
+)
+def test_a_walk_withdraws_every_value_held_before_it_until_the_sink(source: str) -> None:
+    """A walk the list names withdraws a distance the task holds and one read before it, and a
+    call the list leaves out between it and the grasp withdraws nothing back."""
+    rule = read_flow({**MEASURED, "sources": ["estimate_pose", "d"], "fresh": ["walk_to"]})
+    links = verify(read_program(source), LIBRARY.tools, LIBRARY.problem("pick").task, flows=[rule])
+    assert [link.verdict for link in links.links if "after every call" in link.claim] == ["refuted"]

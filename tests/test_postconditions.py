@@ -605,6 +605,11 @@ def test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry() -> 
             "        except ToolError:\n            stop(parcel_id)\n"
             "        return c3.label_id\n    stop(parcel_id)\n",
         ),
+        CHECKED.replace(
+            "    try:\n        c3",
+            "    for c2 in names:\n        c9 = check_address(parcel_id=parcel_id)\n"
+            "    try:\n        c3",
+        ),
     ],
     ids=[
         "a-read-of-another-call",
@@ -617,6 +622,7 @@ def test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry() -> 
         "its-name-bound-again",
         "in-a-loop-whose-body-acts",
         "in-the-error-block-of-a-call-that-may-act",
+        "its-name-a-loop-s-item",
     ],
 )
 def test_a_call_made_again_where_no_read_shows_it_did_not_act_is_a_retry(source: str) -> None:
