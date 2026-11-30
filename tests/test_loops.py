@@ -14,7 +14,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
 from valgebra_planning.run import run
-from valgebra_planning.verify import verify
+from valgebra_planning.verify import Link, verify
 
 NAME = {"type": "string", "pattern": "^[a-z]+$"}
 TOOLS = {
@@ -1392,4 +1392,52 @@ def test_a_record_holding_a_loop_s_item_is_refuted_only_by_a_record_its_values_c
     links = verify(read_program(source), {"get": get, "use": use}, task).links
     assert [(link.verdict, link.counterexample) for link in links if link.claim == RECORD] == [
         ("undecided", ())
+    ]
+
+
+def test_an_item_s_record_given_in_another_key_order_is_tried_once() -> None:
+    """Where `r.n` is 1 every item of `r.rs` has `t` "x", and an item may lack `k`. The examples
+    give the item one record no item takes there, `t` "y", spelled in four key orders, and then
+    `{"t": "x"}`: the four are one record, tried once, so the walk reaches the fifth within the
+    records it tries for an item, and it is the witness that `x.k` may be absent."""
+    item = {
+        "type": "object",
+        "properties": {"t": {"enum": ["x", "y"]}, "k": {"type": "string"}},
+        "required": ["t"],
+    }
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"n": {"enum": [1, 2]}, "rs": {"type": "array", "items": item}},
+                    "required": ["n", "rs"],
+                    "if": {"properties": {"n": {"const": 1}}},
+                    "then": {
+                        "properties": {"rs": {"items": {"properties": {"t": {"const": "x"}}}}}
+                    },
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"tag": {"type": "string"}},
+                    "required": ["tag"],
+                },
+                "outputSchema": {"type": "object", "properties": {}},
+            }
+        ),
+    }
+    source = "r = get()\nif r.n in (1,):\n    for x in r.rs:\n        u = use(tag=x.k)\nstop(r)"
+    spelled = itertools.permutations([("t", "y"), ("a", 1), ("b", 2)])
+    examples = {"x": [*(dict(order) for order in itertools.islice(spelled, 4)), {"t": "x"}]}
+    found = verify(read_program(source), tools, read_task("tag", {}, {}), examples=examples)
+    assert [link for link in found.links if link.verdict != "proven"] == [
+        Link("then.for:x", "x.k is a value the program holds", "refuted", ({"t": "x"},))
     ]
