@@ -799,3 +799,15 @@ def test_each_finding_of_a_tool_carries_the_certainty_it_is_proven_with() -> Non
         ("tool a", "a.note may return any string: an agent reads it unbounded", "proven"),
         ("tool g", gate, "proven"),
     ]
+
+
+def test_an_argument_of_the_schema_true_holds_no_finding() -> None:
+    """`true` writes no `format`, no bound and no `const`: it is no object to read them in."""
+    u = read_contract(
+        {
+            "name": "u",
+            "inputSchema": {"type": "object", "properties": {"x": True}, "required": ["x"]},
+        }
+    )
+    library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
+    assert findings(library) == []
