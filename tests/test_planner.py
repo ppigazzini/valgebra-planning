@@ -2734,6 +2734,12 @@ def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
     assert found.strong
     assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
     assert verify(found.program, tools, task, policies=[answered]).proven
+    # Taken surely, the guard costs no step of the bound: within two the ask and the act are
+    # found, after four expansions over the bounds of one call and of two.
+    within = plan(tools, task, policies=[answered], depth=2)
+    assert within.program == found.program
+    assert (within.strong, within.expanded) == (True, 4)
+    assert plan(tools, task, policies=[answered], depth=1).program is None
 
 
 LAUNCHER = {"type": "string", "pattern": "^nm_"}
