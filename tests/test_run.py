@@ -1926,3 +1926,16 @@ def test_a_return_outside_the_goal_names_the_key_its_goal_declares() -> None:
     program = read_program("c1 = read()\nreturn c1\n")
     ended = run(program, {"read": read}, task, {}, {"read": lambda **_: {"k": "x"}})
     assert ended.refused == "returned a value outside the goal (k: type)"
+
+
+def test_a_return_is_read_from_an_input_through_each_call_that_read_it() -> None:
+    """The task requires its return read from the object, and the status is: `grasp` read the
+    distance `pose` read off the object. An input returned as it is was read from itself."""
+    task = read_task("pick", OBJECT, PICKED, reads=["object_id"])
+    program = read_program(
+        'c1 = pose(object_id=object_id)\nc3 = grasp(distance=c1.distance, hand="left")\n'
+        "return c3.status\n"
+    )
+    assert run(program, PICKING, task, {"object_id": "mug"}, _picking([])).outcome == "returned"
+    echo = read_task("echo", {"x": {"type": "string"}}, {"type": "string"}, reads=["x"])
+    assert run(read_program("return x\n"), {}, echo, {"x": "hi"}, {}).value == "hi"

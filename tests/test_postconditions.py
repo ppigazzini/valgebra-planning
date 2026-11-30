@@ -1160,6 +1160,19 @@ def test_a_read_is_held_to_the_postcondition_its_values_pair_past_one_they_do_no
     assert [(link.verdict, link.assumed) for link in links if link.claim == CLAIM] == [
         ("proven", ("the postcondition of walk_to on pose",))
     ]
+    # Run, the pose is held to the postcondition pairing each argument with its own, past the
+    # one whose pairs its values do not meet, and refused for a distance out of reach.
+    answers = {
+        "detect_object": lambda **_: {"object_id": "obj_1"},
+        "walk_to": lambda **_: {"arrived": True},
+        "pose": lambda **_: {"distance": 5.0},
+        "grasp": lambda **_: {"grasp_id": "grs_1"},
+    }
+    inputs = {"name": "cup", "s": "left"}
+    ran = run(read_program(source), tools, task, inputs, answers, postconditions=[crossed, paired])
+    assert ran.refused == (
+        "pose returned a value outside the postcondition of walk_to on pose (distance: maximum)"
+    )
 
 
 def test_a_read_that_may_answer_null_shows_no_call_did_not_act() -> None:
