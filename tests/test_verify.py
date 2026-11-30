@@ -2819,3 +2819,52 @@ def test_no_counterexample_is_built_past_a_test_no_known_member_meets() -> None:
         Link("then.then.then", "c1.amt <= use.amt", "proven"),
         Link("then.then.then", "return c2.ok <= goal", "proven"),
     )
+
+
+def test_a_case_valgebra_proves_empty_is_walked_on_no_path() -> None:
+    """`get`'s `v` is "a", "ab", "b", 1 or null, and a policy reads two guards on it: a string of
+    at most two characters, and a string. Every string `v` holds meets both and the others
+    neither, so the result splits into two cases; the values outside the first guard that meet
+    the second, which valgebra proves none while leaving open the inclusion that is, are walked
+    as no third case."""
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"v": {"enum": ["a", "ab", "b", 1, None]}},
+                "required": ["v"],
+            },
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    read = read_policy(
+        {
+            "name": "a value is read",
+            "initial": "s0",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s0",
+                    "tool": "get",
+                    "result": {"properties": {"v": {"type": "string", "maxLength": 2}}},
+                    "to": "short",
+                },
+                {
+                    "from": "s0",
+                    "tool": "get",
+                    "result": {"properties": {"v": {"type": "string"}}},
+                    "to": "text",
+                },
+            ],
+        }
+    )
+    program = read_program("c1 = get()\nreturn c1.v\n")
+    found = verify(program, {"get": get}, read_task("a value", {}, True), policies=[read])
+    assert [(link.where, link.claim, link.verdict) for link in found.links] == [
+        ("case:c1:0", "return c1.v <= goal", "proven"),
+        ("case:c1:0", "policy a value is read holds", "proven"),
+        ("case:c1:1", "return c1.v <= goal", "proven"),
+        ("case:c1:1", "policy a value is read holds", "proven"),
+    ]
