@@ -21,6 +21,7 @@ from valgebra_planning.cells import (
     abstract,
     gather,
 )
+from valgebra_planning.contracts import read_contract
 
 SCHEMAS: dict[str, object] = {
     "order_id": {"type": "string", "pattern": "^ord_[0-9]+$"},
@@ -366,3 +367,38 @@ def test_seeded_subsets_merge_two_drawn_records_or_more_and_one_alone_merges_non
     assert sum(len(value) == records for value in pool if isinstance(value, dict)) >= merged
     if records == 1:
         assert pool.count({"a": 1}) == 1
+
+
+def test_a_slot_s_cell_lists_what_its_root_s_definitions_leave_under_either_name() -> None:
+    """`k` lists `a` and `b`, and a definition the result's root holds takes `b` out; read under
+    two names, the slot is one predicate, its cell holding `a` alone."""
+    output = {
+        "type": "object",
+        "$defs": {"notb": {"not": {"const": "b"}}},
+        "properties": {"k": {"enum": ["a", "b"], "$ref": "#/$defs/notb"}},
+        "required": ["k"],
+    }
+    spec = {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    k = read_contract(spec).result("k")
+    cut = abstract(gather([(name, k.values, k.schema, k.root) for name in ("k", "again")]))
+    assert [predicate.names for predicate in cut.predicates] == [("k", "again")]
+    inside = [(cell.status, cut.members(i)) for i, cell in enumerate(cut.cells) if cell.inside]
+    assert inside == [("inhabited", ("a",))]
+
+
+def test_a_cell_only_a_draw_against_the_root_finds_a_member_of_is_inhabited() -> None:
+    """valgebra leaves open whether an integer that is a multiple of 0.3 and none of 0.9
+    exists, and no edge is one; a draw from the slot's schema, read against the result's root,
+    finds one."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    output = {
+        "type": "object",
+        "$defs": {"n": sparse},
+        "properties": {"k": {"$ref": "#/$defs/n"}},
+        "required": ["k"],
+    }
+    spec = {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    k = read_contract(spec).result("k")
+    cut = abstract(gather([("k", k.values, k.schema, k.root)]))
+    statuses = {cell.kind: cell.status for cell in cut.cells if cell.inside}
+    assert statuses == {"integer": "inhabited", "fraction": "inhabited"}
