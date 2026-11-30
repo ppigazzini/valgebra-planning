@@ -13,6 +13,7 @@ from mcp import Client, StdioServerParameters, types
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 
+from valgebra_planning import servers
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -408,6 +409,8 @@ def test_a_tool_the_caller_names_is_read_refusing_and_a_name_no_tool_holds_is_re
     assert [name for name, contract in live.items() if contract.refuses] == ["find_parcel"]
     refused = asyncio.run(listed({"find_parcels"}))
     assert refused == "refuses names no tool the server lists: 'find_parcels'"
+    twice = asyncio.run(listed({"find_parcels", "book_returns"}))
+    assert twice == "refuses names no tool the server lists: 'book_returns', 'find_parcels'"
 
 
 def test_a_listing_running_past_its_page_bound_is_refused_once_that_many_pages_are_read() -> None:
@@ -519,3 +522,12 @@ def test_anything_but_a_url_is_a_stdio_command_split_as_a_shell_splits_it() -> N
     parameters = connect("python -m 'my server'").server
     assert isinstance(parameters, StdioServerParameters)
     assert (parameters.command, parameters.args) == ("python", ["-m", "my server"])
+
+
+def test_an_answer_is_read_as_its_structured_content_or_its_text_blocks_joined() -> None:
+    image = types.ImageContent(type="image", data="aGVsbG8=", mime_type="image/png")
+    texts = [types.TextContent(type="text", text="pcl_"), types.TextContent(type="text", text="1")]
+    answered = types.CallToolResult(content=[texts[0], image, texts[1]])
+    assert servers._value(answered) == "pcl_1"
+    structured = types.CallToolResult(content=texts, structured_content={"id": "pcl_1"})
+    assert servers._value(structured) == {"id": "pcl_1"}
