@@ -4885,3 +4885,39 @@ def test_a_tie_past_many_failed_first_calls_is_found_within_the_ranking_budget()
         "c1 = m0()\nc2 = m1(s=c1.s)\nc3 = m2(s=c2.s)\nc4 = m3(s=c3.s)\nc5 = m4(s=c4.s)\nreturn c5.g"
     )
     assert found.ties == ("z0",)
+
+
+def test_a_field_the_goal_needs_after_one_refused_apart_is_tested() -> None:
+    """`find`'s result is a reference to a resource whose `a` is one object another resource
+    holds too, which compiled apart is refused, and whose `id`, after it, the goal needs and
+    `find` may lack: the plan tests the id all the same."""
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+
+    def resource(name: str, properties: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "$id": f"https://example.com/{name}",
+            "$defs": {"U": {"type": "integer"}},
+            "type": "object",
+            "properties": properties,
+        }
+
+    output = {
+        "$ref": "#/$defs/R1",
+        "$defs": {
+            "R1": resource("one", {"a": shared, "id": FOUND_ID}),
+            "R2": resource("two", {"x": shared}),
+        },
+    }
+    find = read_contract(
+        {
+            "name": "find",
+            "inputSchema": {"type": "object", "properties": {"q": QUERY}, "required": ["q"]},
+            "outputSchema": output,
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    found = plan({"find": find}, read_task("an id", {"q": QUERY}, FOUND_ID), depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
+    )
