@@ -1043,3 +1043,81 @@ def test_a_name_a_program_binds_calls_or_returns_is_read_as_python_reads_it(
     with pytest.raises(ProgramError) as raised:
         read_program(source, inputs)
     assert str(raised.value) == refused
+
+
+_TESTED = "test `if {} in {}:` and make the call in that branch"
+_APART = "no value c1.x may hold lies in t.a: pass another value"
+
+
+@pytest.mark.parametrize(
+    ("claim", "counterexample", "apart", "written", "remedy"),
+    [
+        ("c1.x <= t.a", (), False, {}, _TESTED.format("c1.x", "t.a")),
+        ("c1.x <= t.a", (), False, {"t.a": "t_a"}, _TESTED.format("c1.x", "t_a")),
+        ("X1.v <= t.a", (), False, {}, _TESTED.format("X1.v", "t.a")),
+        ("'v' <= t.a", (), False, {}, "write a constant t.a admits"),
+        ("True <= t.a", (), False, {}, "write a constant t.a admits"),
+        ("False <= t.a", (), False, {}, "write a constant t.a admits"),
+        ("None <= t.a", (), False, {}, "write a constant t.a admits"),
+        ("c1.x <= t.a", ([1],), True, {}, _APART + ", or pass an item, `for item in c1.x:`"),
+        ("c1.x <= t.a", (5,), True, {}, _APART),
+        ("c1.x <= t.a", (), True, {}, _APART),
+        ("return x <= goal", (), False, {}, None),
+        ("return c1.x <= t.a", (), False, {}, None),
+        ("c1.x <= goal", (), False, {}, None),
+        ("c1.x", (), False, {}, None),
+    ],
+)
+def test_a_binding_s_remedy_tests_it_in_writes_a_constant_or_passes_another_value(
+    claim: str,
+    counterexample: tuple[Any, ...],
+    *,
+    apart: bool,
+    written: dict[str, str],
+    remedy: str | None,
+) -> None:
+    link = Link("then", claim, "refuted", counterexample)
+    assert critic._guard(link, written, apart=apart) == remedy
+    if not apart:
+        assert critic._guard(link, written) == remedy
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [
+        (
+            "c1 = f()\nfor a, b in c1.xs:\n    c2 = g()\nreturn c1\n",
+            "line 2: a loop names one item and has no `else`",
+        ),
+        (
+            "c1 = f()\nfor a in c1.xs:\n    c2 = g()\nelse:\n    c3 = g()\nreturn c1\n",
+            "line 2: a loop names one item and has no `else`",
+        ),
+        ("c1 = f()\nreturn c1.x.y()\n", "line 2: a value is a variable and the fields below it"),
+        ("c1 = f(**{'a': 1}, **x)\nreturn c1\n", "line 1: a call passes every argument by name"),
+        ("c1 = f(*x)\nreturn c1\n", "line 1: a call passes every argument by name"),
+        ("c1 = f(**{1: 2})\nreturn c1\n", "line 1: a call passes every argument by name"),
+        (
+            "c1 = f()\nreturn c1[0]\n",
+            (
+                "line 2: a field is read by its name, as `c1.items`, and an array's items by a "
+                "loop, `for item in c1.items:`"
+            ),
+        ),
+    ],
+    ids=[
+        "two-items",
+        "an-else",
+        "a-call-on-a-field",
+        "an-unpacked-name",
+        "a-starred-list",
+        "a-key-no-name",
+        "an-index",
+    ],
+)
+def test_a_loop_a_value_or_a_call_python_would_read_otherwise_is_refused_at_its_line(
+    source: str, refused: str
+) -> None:
+    with pytest.raises(ProgramError) as raised:
+        read_program(source)
+    assert str(raised.value) == refused
