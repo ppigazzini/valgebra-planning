@@ -4432,3 +4432,127 @@ def test_a_read_back_s_other_field_is_read_where_its_key_test_holds() -> None:
         "c3 = retry(ship(carrier=c2.carrier, label_id=c1.label_id))\n"
         "return c3.ship_id"
     )
+
+
+def test_a_delivery_reads_each_read_back_and_booking_by_its_own_name() -> None:
+    """A return is booked, shipped on its label and delivered on the booking's carrier, the
+    shipment and the label: every booking and shipment may fail, and each is read back before
+    it is made again. Where a read-back and a call made again lie past another on one path, the
+    delivery reads each value from the call that made it, by that call's own name."""
+    specs = json.loads(json.dumps(BOOKING))
+    carrier = {"type": "string", "pattern": "^car_[0-9]+$"}
+    label = specs["book"]["outputSchema"]["properties"]["label_id"]
+    ship_id = {"type": "string", "pattern": "^shp_[0-9]+$"}
+    done = {"type": "string", "pattern": "^dlv_[0-9]+$"}
+    specs["find_booking"]["outputSchema"]["properties"]["carrier"] = carrier
+    specs["find_booking"]["outputSchema"]["required"] = ["carrier"]
+    taking = {"type": "object", "properties": {"label_id": label}, "required": ["label_id"]}
+    specs["ship"] = {
+        "name": "ship",
+        "inputSchema": taking,
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ship_id": ship_id},
+            "required": ["ship_id"],
+        },
+        "annotations": {"destructiveHint": True, "idempotentHint": False},
+    }
+    specs["find_ship"] = {
+        "name": "find_ship",
+        "inputSchema": taking,
+        "outputSchema": {"type": "object", "properties": {"ship_id": ship_id}},
+        "annotations": {"readOnlyHint": True},
+    }
+    fields = {"carrier": carrier, "ship_id": ship_id, "label_id": label}
+    specs["deliver"] = {
+        "name": "deliver",
+        "inputSchema": {"type": "object", "properties": fields, "required": [*fields]},
+        "outputSchema": {
+            "type": "object",
+            "properties": {"done_id": done},
+            "required": ["done_id"],
+        },
+        "annotations": {"readOnlyHint": False, "idempotentHint": True},
+    }
+    tools = {name: read_contract(spec) for name, spec in specs.items()}
+    shipped = {
+        "after": "ship",
+        "when": "acted",
+        "read": "find_ship",
+        "with": {"label_id": "label_id"},
+        "shows": {"required": ["ship_id"]},
+    }
+    posts = [read_postcondition(BOOKED, tools), read_postcondition(shipped, tools)]
+    task = read_task("deliver a return", {"parcel_id": PARCEL}, done)
+    found = plan(tools, task, depth=10, errors=True, postconditions=posts)
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        try:\n"
+        "            c2 = ship(label_id=c1.label_id)\n"
+        "        except ToolError:\n"
+        "            c2 = retry(find_ship(label_id=c1.label_id))\n"
+        '            if "ship_id" in c2:\n'
+        "                c3 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c2.ship_id, label_id=c1.label_id))\n"
+        "                return c3.done_id\n"
+        "            else:\n"
+        "                try:\n"
+        "                    c3 = ship(label_id=c1.label_id)\n"
+        "                except ToolError:\n"
+        "                    stop(c1.label_id)\n"
+        "                c4 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c3.ship_id, label_id=c1.label_id))\n"
+        "                return c4.done_id\n"
+        "        c3 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c2.ship_id, label_id=c1.label_id))\n"
+        "        return c3.done_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        "            stop(parcel_id)\n"
+        "        try:\n"
+        "            c3 = ship(label_id=c2.label_id)\n"
+        "        except ToolError:\n"
+        "            c3 = retry(find_ship(label_id=c2.label_id))\n"
+        '            if "ship_id" in c3:\n'
+        "                c4 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c3.ship_id, label_id=c2.label_id))\n"
+        "                return c4.done_id\n"
+        "            else:\n"
+        "                try:\n"
+        "                    c4 = ship(label_id=c2.label_id)\n"
+        "                except ToolError:\n"
+        "                    stop(c2.label_id)\n"
+        "                c5 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c4.ship_id, label_id=c2.label_id))\n"
+        "                return c5.done_id\n"
+        "        c4 = retry(deliver(carrier=c1.carrier,"
+        " ship_id=c3.ship_id, label_id=c2.label_id))\n"
+        "        return c4.done_id\n"
+        "c2 = retry(find_booking(parcel_id=parcel_id))\n"
+        "try:\n"
+        "    c3 = ship(label_id=c1.label_id)\n"
+        "except ToolError:\n"
+        "    c3 = retry(find_ship(label_id=c1.label_id))\n"
+        '    if "ship_id" in c3:\n'
+        "        c4 = retry(deliver(carrier=c2.carrier,"
+        " ship_id=c3.ship_id, label_id=c1.label_id))\n"
+        "        return c4.done_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c4 = ship(label_id=c1.label_id)\n"
+        "        except ToolError:\n"
+        "            stop(c1.label_id)\n"
+        "        c5 = retry(deliver(carrier=c2.carrier,"
+        " ship_id=c4.ship_id, label_id=c1.label_id))\n"
+        "        return c5.done_id\n"
+        "c4 = retry(deliver(carrier=c2.carrier, ship_id=c3.ship_id, label_id=c1.label_id))\n"
+        "return c4.done_id"
+    )
