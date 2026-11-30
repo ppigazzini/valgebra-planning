@@ -3425,3 +3425,51 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
     assert planner._Search(tools, abstraction, frozenset()).read(state) is None
     ruled = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
     assert ruled.read(state) == {(frozenset({1}), (False,), None, (Ref("k"),), None)}
+
+
+def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
+    """A state is keyed on its cells and policy states, each instance, the stale values' cells
+    where staleness is read, the cells each withdrawing rule names, and the values read from
+    every input required."""
+    one, two = frozenset({1}), frozenset({2})
+    state = planner._State(
+        ((Ref("v"), one), (Ref("w"), two)),
+        frozenset(),
+        1,
+        policed=(frozenset({"s"}), frozenset({"t"})),
+        stale=frozenset({"v"}),
+        withdrawn=(("r", frozenset({"w"})),),
+        given=(("v", (("a", Ref("q")),)),),
+        reading=frozenset({"q"}),
+        instances=(Instances(frozenset({"s"})), None),
+    )
+    common = (
+        frozenset({one, two}),
+        (frozenset({"s"}), frozenset({"t"})),
+        ((frozenset({"s"}), frozenset(), False), None),
+        frozenset(),
+    )
+    for stale, old in ((True, frozenset({one})), (False, frozenset())):
+        assert state.signature(stale=stale) == (
+            *common,
+            old,
+            (frozenset({two}),),
+            frozenset(),
+            frozenset({one}),
+        )
+
+
+def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
+    """A reference the state holds is narrowed as that one, though another it holds is equal to
+    it, and testing it reads it for a task requiring it read, and tests its origin."""
+    mine, equal = Ref("x"), Ref("x")
+    state = planner._State(
+        ((mine, frozenset({1})), (equal, frozenset({2}))),
+        frozenset(),
+        1,
+        origins=(("x", "look"),),
+        reading=frozenset({"x", "q"}),
+    )
+    narrowed = state.narrowed(mine, frozenset({9}))
+    assert narrowed.refs == ((mine, frozenset({9})), (equal, frozenset({2})))
+    assert (narrowed.read, narrowed.tested) == (frozenset({"x"}), frozenset({"look"}))
