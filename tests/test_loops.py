@@ -1313,3 +1313,46 @@ def test_a_case_of_a_result_holding_null_alone_reaches_the_side_null_takes() -> 
     task = read_task("t", {}, True)
     checked = verify(read_program(source), {"peek": peek}, task, policies=[split])
     assert checked.returns == ("case:c1:0.then", "case:c1:1.else")
+
+
+def _listed_array(output: dict[str, Any]) -> Any:
+    """Return the slot of the field `xs` of a result shaped by ``output``."""
+    contract = read_contract(
+        {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    return contract.result("xs")
+
+
+def test_an_array_of_listed_places_has_no_item_slot() -> None:
+    record = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    places = {"type": "array", "prefixItems": [{"type": "string"}], "items": record}
+    output = {"type": "object", "properties": {"xs": places}, "required": ["xs"]}
+    assert item_slots(_listed_array(output)) == ()
+
+
+def test_an_item_a_reference_defines_is_read_against_the_result_s_root() -> None:
+    record = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    output = {
+        "type": "object",
+        "$defs": {"it": record},
+        "properties": {"xs": {"type": "array", "items": {"$ref": "#/$defs/it"}}},
+        "required": ["xs"],
+    }
+    assert [slot.path for slot in item_slots(_listed_array(output))] == [
+        ("xs", "[]"),
+        ("xs", "[]", "a"),
+    ]
+
+
+def test_an_array_a_reference_defines_has_the_item_slots_of_the_array_it_names() -> None:
+    record = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    output = {
+        "type": "object",
+        "$defs": {"listed": {"type": "array", "items": record}},
+        "properties": {"xs": {"$ref": "#/$defs/listed"}},
+        "required": ["xs"],
+    }
+    assert [slot.path for slot in item_slots(_listed_array(output))] == [
+        ("xs", "[]"),
+        ("xs", "[]", "a"),
+    ]
