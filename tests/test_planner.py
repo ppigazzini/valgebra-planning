@@ -3601,3 +3601,37 @@ def test_the_reason_names_a_field_no_record_guarantees_of_every_tool() -> None:
     found = plan(tools, read_task("g", {}, goal), depth=2, weak=False)
     assert found.reason is not None
     assert "; each of h.r.p, k.r.q meets the goal where present" in found.reason
+
+
+def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_path() -> None:
+    """A rule naming the calls withdrawing it reads its own list, not staleness, and a call it
+    leaves out withdraws nothing back; a call repeats one that failed on the path unless at some
+    argument both take their cells are disjoint."""
+    count = {"type": "integer"}
+
+    def tool(name: str) -> Contract:
+        spec = {"type": "object", "properties": {"a": count}, "required": ["a"]}
+        return read_contract({"name": name, "inputSchema": spec, "outputSchema": spec})
+
+    tools = {name: tool(name) for name in ("act", "look")}
+    abstraction = abstract(predicates(tools, read_task("n", {"x": count}, count)))
+    listed = read_flow(
+        {"name": "r", "sources": ["look"], "sink": "act.a", "only": True, "fresh": ["act"]}
+    )
+    plain = read_flow(
+        {"name": "p", "sources": ["look"], "sink": "act.a", "only": True, "fresh": True}
+    )
+    assert not planner._Search(tools, abstraction, frozenset(), flows=(listed,)).reads_staleness()
+    assert planner._Search(tools, abstraction, frozenset(), flows=(plain,)).reads_staleness()
+    search = planner._Search(tools, abstraction, frozenset(), flows=(listed,))
+    state = planner._State(
+        ((Ref("p"), frozenset({1})), (Ref("q"), frozenset({2}))),
+        frozenset(),
+        3,
+        withdrawn=(("r", frozenset({"old"})),),
+        failed=(("act", (("a", frozenset({1})),)),),
+    )
+    assert search.withdrawn(state, tools["look"]) == (("r", frozenset({"old"})),)
+    assert search.withdrawn(state, tools["act"]) == (("r", frozenset({"old", "p", "q"})),)
+    assert search.repeats(state, tools["act"], (("a", Ref("p")),))
+    assert not search.repeats(state, tools["act"], (("a", Ref("q")),))
