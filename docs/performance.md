@@ -171,6 +171,10 @@ unasked, and is named with the code that owns it.
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block
   is searched, so a task allowing no error, and a tool retried, build none
   (`test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches`).
+- **The calls a failure could still make are read where it is compared.** A failure under a
+  policy answers a later state by the calls of each tool the policy reads both may still make;
+  most failures are never compared, so each reads its own at its first comparison, and which
+  arguments a set of cells meets is read once a search (`_Search.available`).
 - **Two paths join by the keys one of them lacks.** `joined` in
   `valgebra_planning/_instances.py` tells apart on each side only the keys the other side told
   apart, since a key both told apart is told apart on each

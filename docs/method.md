@@ -170,11 +170,15 @@ planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being a
 (Bertoli et al. 2006). The search deepens on the calls and tests along a
 path, so the first strong program is a shallowest one. A state that fails is remembered by what
 every rule reads of it, each value's cells and, under a flow rule or mined types, its origin, and,
-where a fresh argument or a fresh flow rule reads it, which values a call that may act left stale,
-so a failure through one origin is never taken for a state another origin reaches; and, under a
-policy, the calls made to each tool it reads, by the cells of each value given, as a call made is
-not made again: a state that has tagged one value is never taken for one that tagged another and
-may still make the call the policy needs. Where none exists, one search at the full
+where a fresh argument or a fresh flow rule reads it, the cells of the values no call that may act
+has left stale, so a failure through one origin is never taken for a state another origin reaches.
+Under a policy, a failure answers a state alike only where that state can make no call it could
+not, as a call made is not made again: the calls of each tool the policy reads it may still make,
+counted by the cells of the values they take, are no more of any class than the failure's, or than
+it had of a class it had more of where its search never ran out of one, a value more of such a
+class being one more alike to try. A state that has tagged one value is not taken for one that
+tagged another and may still make the call the policy needs, nor one holding two values of a set,
+one tagged, for one holding one, tagged. Where none exists, one search at the full
 bound lets a branch stop once its sibling returns, and each stop names the values it leaves
 uncovered. The tools are tried in their names' order, so a server listing them in another order
 gets the same program; a weak program is searched for each tool the start may call first, until

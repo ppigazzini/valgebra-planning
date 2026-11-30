@@ -26,6 +26,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -283,16 +284,14 @@ class _State(NamedTuple):
         ones = tuple(None if i is None else (i.base, i.held, i.weak) for i in self.instances)
         return held, self.policed, ones, self.tested, new, listed, self.read, fed
 
-    def calls_made(self, tools: frozenset[str]) -> frozenset[tuple[str, tuple[Any, ...]]]:
+    def calls_made(self, tools: frozenset[str]) -> Counter[tuple[str, tuple[Any, ...]]]:
         """Return each call made to one of ``tools``, by its tool and each value's cells.
 
-        A call made is not made again (`_Search.direct`), so beside the signature the failure
-        memo reads the calls made to each tool a policy reads (`_Search.reads_calls`), as the
-        held values are read, by their cells.
+        A call made is not made again (`_Search.direct`), so the calls a state may still make
+        (`_Search.available`) are the bindings its values allow less those made, each by its
+        tool and its values' cells, as many times as each was made.
         """
-        if not tools:
-            return frozenset()
-        return frozenset(
+        return Counter(
             (tool, tuple((name, self.cells(ref)) for name, ref in given))
             for tool, given in self.made
             if tool in tools
@@ -331,9 +330,10 @@ class _Search:
     policies: tuple[Policy, ...] = ()
     flows: tuple[Flow, ...] = ()
     types: Types | None = None
-    failed: dict[tuple[object, object, int, bool], list[frozenset[Any]]] = field(
-        default_factory=dict
-    )
+    #: Each failure under its key: the calls of each tool a policy reads its state could still
+    #: make, read at its first comparison, the classes of call the search below it ran out of,
+    #: and the state.
+    failed: dict[tuple[object, object, int, bool], list[list[Any]]] = field(default_factory=dict)
     expanded: int = 0
     #: How many paths the depth bound cut in the search last run, short of the goal.
     cut: int = 0
@@ -370,6 +370,14 @@ class _Search:
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
     recalled: frozenset[str] | None = None
+    #: The classes of calls a search below the expansion in progress found every binding of made.
+    exhausted: set[Any] = field(default_factory=set)
+    #: Each tool a policy reads, with the arguments a call of it fills (`recalled_slots`).
+    slots_read: list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]] | None = None
+    #: The cells each of those arguments takes, in their order, and the ones each set of cells
+    #: meets, read once a search (`available`).
+    flat_slots: list[frozenset[int]] = field(default_factory=list)
+    fits: dict[frozenset[int], tuple[int, ...]] = field(default_factory=dict)
     #: The cells inside each guard a policy reads off a tool's result, by the tool and the guard's
     #: place among its guards (`inside_of`).
     insides: dict[tuple[str, int], frozenset[int]] = field(default_factory=dict)
@@ -519,24 +527,92 @@ class _Search:
         if goal is not None and (not self.policies or self.settled(state)):
             return Block((), Return(goal))
         key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
-        # A state failed before fails again where it has made each call that one had: a call
-        # made is not made again, so it makes no call the failed one could not.
+        tools = self.reads_calls()
+        left: Counter[Any] | None = None
+        # A failure answers a state under its key that can make no call it could not. Beside the
+        # key, that is read off the calls of each tool a policy reads the two may still make, by
+        # cells (`available`), a call made being made no more: the state may make no class of
+        # call the failure could not, and no more of a class the search below the failure made
+        # every binding of (`direct`); of another class a value more is one more binding alike,
+        # which the failed search had the like of to try. A search no policy reads keeps none.
         if (failures := self.failed.get(key)) is not None:
-            made = state.calls_made(self.reads_calls())
-            if any(failed <= made for failed in failures):
+            if not tools:
                 return None
+            left = self.available(state, depth)
+            for failure in failures:
+                had, ran_out, failed = failure
+                if had is None:
+                    # A failure's calls left are read at its first comparison: most are never
+                    # compared.
+                    had = failure[0] = self.available(failed, depth)
+                if all(c in had and (c not in ran_out or n <= had[c]) for c, n in left.items()):
+                    self.exhausted |= ran_out
+                    return None
         if depth == 0:
             self.cut += 1
             return None
         self.expanded += 1
+        outer, self.exhausted = self.exhausted, set()
         # Past the goal a path goes on only to settle an obligation, so the calls that may
         # settle one are tried first, and no call another branch needed pads this one.
         for contract in self.contracts.values() if goal is None else self.settling(state):
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
+                self.exhausted = outer
                 return found
-        self.failed.setdefault(key, []).append(state.calls_made(self.reads_calls()))
+        ran_out = frozenset(self.exhausted)
+        self.failed.setdefault(key, []).append([left, ran_out, state])
+        outer |= ran_out
+        self.exhausted = outer
         return None
+
+    def available(self, state: _State, depth: int) -> Counter[Any]:
+        """Return how many calls of each tool a policy reads the state may still make, by cells."""
+        made = state.calls_made(self.reads_calls())
+        recalled = self.recalled_slots()
+        # Which slots a value's cells meet is read once a search for each set of cells.
+        counts: list[Counter[frozenset[int]]] = [Counter() for _ in self.flat_slots]
+        for _, cells in self.held(state):
+            if cells not in self.fits:
+                self.fits[cells] = tuple(
+                    at for at, taken in enumerate(self.flat_slots) if cells & taken
+                )
+            for at in self.fits[cells]:
+                counts[at][cells] += 1
+        left: Counter[Any] = Counter()
+        at = 0
+        for name, slots in recalled:
+            choices = []
+            for arg, constant, _ in slots:
+                if constant is not None:
+                    choices.append([(arg, state.cells(constant), 1)])
+                else:
+                    choices.append([(arg, cells, many) for cells, many in counts[at].items()])
+                at += 1
+            for picked in itertools.product(*choices):
+                cells = tuple((arg, one) for arg, one, _ in picked)
+                count = 1
+                for _, _, many in picked:
+                    count *= many
+                count -= made[name, cells]
+                if count > 0:
+                    left[name, cells] = min(count, depth)
+        return left
+
+    def recalled_slots(self) -> list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]]:
+        """Return each tool a policy reads with the arguments a call of it fills, read once."""
+        if self.slots_read is None:
+            self.slots_read = []
+            for name in sorted(self.reads_calls()):
+                contract = self.contracts[name]
+                slots = []
+                for slot in contract.arguments:
+                    constant = self.fixed.get((name, slot.path[0]))
+                    if constant is not None or slot.required:
+                        slots.append((slot.path[0], constant, self.taken(contract, slot)))
+                self.slots_read.append((name, slots))
+            self.flat_slots = [taken for _, slots in self.slots_read for _, _, taken in slots]
+        return self.slots_read
 
     def call(self, state: _State, contract: Contract, depth: int, *, weak: bool) -> Block | None:
         # An argument the task fixes is written whether the tool requires it or not: left out,
@@ -671,12 +747,13 @@ class _Search:
         weak: bool,
     ) -> Block | None:
         names = list(choices)
+        tally: dict[Any, list[int]] | None = {} if contract.name in self.reads_calls() else None
         for picked in itertools.islice(itertools.product(*choices.values()), MAX_BINDINGS):
             bindings = tuple(zip(names, picked, strict=True))
-            if (
-                (contract.name, bindings) in state.made
-                or self.repeats(state, contract, bindings)
-                or not self.record(state, contract, bindings)
+            if self.made_before(state, contract, bindings, tally):
+                continue
+            if self.repeats(state, contract, bindings) or not self.record(
+                state, contract, bindings
             ):
                 continue
             policed = self.policed(state, contract, bindings)
@@ -691,7 +768,25 @@ class _Search:
             rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
+        if tally:
+            self.exhausted.update(cells for cells, (tried, made) in tally.items() if made == tried)
         return None
+
+    def made_before(
+        self,
+        state: _State,
+        contract: Contract,
+        bindings: tuple[tuple[str, Ref], ...],
+        tally: dict[Any, list[int]] | None,
+    ) -> bool:
+        """Return whether the call was made on the path, tallying each class of bindings tried."""
+        made = (contract.name, bindings) in state.made
+        if tally is not None:
+            cells = (contract.name, tuple((name, state.cells(ref)) for name, ref in bindings))
+            counts = tally.setdefault(cells, [0, 0])
+            counts[0] += 1
+            counts[1] += made
+        return made
 
     def rest(
         self,

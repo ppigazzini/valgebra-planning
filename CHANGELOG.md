@@ -54,6 +54,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   and read anew was taken for one holding it stale alone, where no value fills the argument: with
   `t.v` fresh, `c1 = t(v=p); c2 = w(); c3 = t(v=c2.o)` was planned weak at the bound of 3 and not
   at all with `weak=False`, at 3 or 4. A state is kept by the cells of the values not stale.
+- A program that makes a call a policy reads on a second value of a set it made it on is found.
+  The search kept a failed state by the sets the values' cells lie in, not by how many values lie
+  in each, so a state holding two `^a` values, `t` made on one, was taken for one holding one, `t`
+  made on it, where `t` may not be made on an `^a` value again: `c1 = t(v=p); c2 = w(); c3 =
+  t(v=c2.o)` was not planned under a policy taking `t` on an `^a` value twice. A failure answers a
+  state only where it can make no more calls of a tool a policy reads, counted by the cells of the
+  values they take, and no more of a class its search ran out of.
 - `Verification.lacking` and `Verification.apart` name the link each hint was made for after a
   loop a policy is held over. The walk reads a loop's body to a fixpoint of the policy's states
   before it records the body's links, and that first walk wrote its hints at its own links'

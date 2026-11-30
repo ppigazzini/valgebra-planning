@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from collections import Counter
 from typing import Any
 from unittest import mock
 
@@ -115,3 +116,120 @@ def test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
     found = plan(TOOLS | {"w": reader}, task, depth=3, policies=[stepped], weak=False)
     assert found.program is not None
     assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"
+
+
+def test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again() -> None:
+    """The policy takes `t` on an `a` value twice, and `t` is not made again on one value: `w`
+    reads a second. A state holding two `a` values, `t` made on one, is one the second step is
+    reached from, and one holding one, `t` made on it, is not."""
+    reader = read_contract(
+        {
+            "name": "w",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {"type": "object", "properties": {"o": STARTS_A}, "required": ["o"]},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    twice = read_policy(
+        {
+            "name": "two steps on an a value",
+            "initial": "s0",
+            "bad": ["bad"],
+            "pending": ["s0", "s1"],
+            "transitions": [
+                {
+                    "from": "s0",
+                    "tool": "t",
+                    "to": "s1",
+                    "arguments": {"properties": {"v": STARTS_A}},
+                },
+                {
+                    "from": "s1",
+                    "tool": "t",
+                    "to": "s2",
+                    "arguments": {"properties": {"v": STARTS_A}},
+                },
+            ],
+        }
+    )
+    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL)
+    found = plan(TOOLS | {"w": reader}, task, depth=3, policies=[twice], weak=False)
+    assert found.program is not None
+    assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"
+
+
+def _bindings_left(search: Any, state: Any, depth: int) -> dict[Any, int]:
+    """Return the bindings of each class of call a policy reads that ``state``'s values allow,
+    less those made and at most ``depth``: every value a binding of each argument its cells
+    meet, enumerated one by one."""
+    made = state.calls_made(search.reads_calls())
+    left = {}
+    for name, slots in search.recalled_slots():
+        choices = [
+            [state.cells(constant)]
+            if constant is not None
+            else [cells for _, cells in search.held(state) if cells & taken]
+            for _, constant, taken in slots
+        ]
+        args = [arg for arg, _, _ in slots]
+        bindings = Counter(
+            tuple(zip(args, picked, strict=True)) for picked in itertools.product(*choices)
+        )
+        for cells, many in bindings.items():
+            if many > made[name, cells]:
+                left[name, cells] = min(many - made[name, cells], depth)
+    return left
+
+
+def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made() -> (
+    None
+):
+    """`pair` takes any string and an `a` value, and the policy takes it four times: each count
+    the memo compares holds, for each class of call, the bindings the state's values allow less
+    those made, as an enumeration of every pair of values does. A `b` value fills no `v`, a class
+    every binding of which was made is no call left, and two `a` values make four bindings."""
+    pair = read_contract(
+        {
+            "name": "pair",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"u": {"type": "string"}, "v": STARTS_A},
+                "required": ["u", "v"],
+            },
+            "outputSchema": {"type": "object", "properties": {"r": GOAL}, "required": ["r"]},
+            "annotations": {"readOnlyHint": False, "idempotentHint": False},
+        }
+    )
+    reader = read_contract(
+        {
+            "name": "w",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {"type": "object", "properties": {"o": STARTS_A}, "required": ["o"]},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    four = read_policy(
+        {
+            "name": "four pairs",
+            "initial": "s0",
+            "bad": ["bad"],
+            "pending": ["s1", "s2", "s3"],
+            "transitions": [
+                {"from": f"s{at}", "tool": "pair", "to": f"s{at + 1}"} for at in range(4)
+            ],
+        }
+    )
+    available = planner._Search.available
+    seen: list[tuple[dict[Any, int], dict[Any, int]]] = []
+
+    def counted(search: Any, state: Any, depth: int) -> dict[Any, int]:
+        found = available(search, state, depth)
+        seen.append((found, _bindings_left(search, state, depth)))
+        return found
+
+    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL)
+    with mock.patch.object(planner._Search, "available", counted):
+        plan({"pair": pair, "w": reader}, task, depth=4, policies=[four], weak=False)
+    assert seen
+    assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]
+    assert any(many > 1 for found, _ in seen for many in found.values())
