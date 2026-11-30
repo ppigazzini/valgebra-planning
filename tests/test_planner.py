@@ -24,9 +24,36 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
-from valgebra_planning.planner import Uncovered, _alike, _without, plan, predicates
+from valgebra_planning.planner import (
+    Uncovered,
+    _alike,
+    _assumed,
+    _carry,
+    _changed,
+    _pair_stops,
+    _prune,
+    _sinkable,
+    _stopped,
+    _sunk,
+    _unread,
+    _without,
+    plan,
+    predicates,
+)
 from valgebra_planning.policy import Policy, read_policy
-from valgebra_planning.program import Block, Branch, Call, Const, Ref, Return, Stop, render, steps
+from valgebra_planning.program import (
+    Block,
+    Branch,
+    Call,
+    Const,
+    For,
+    Next,
+    Ref,
+    Return,
+    Stop,
+    render,
+    steps,
+)
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
 
@@ -556,6 +583,7 @@ def test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_sto
     assert found.strong
     assert found.uncovered == ()
     assert found.preferred == ("then",)
+    assert found.expanded >= 1
     assert verify(found.program, tools, ordered).proven
 
 
@@ -2942,3 +2970,250 @@ def test_a_call_left_out_keeps_every_other_part_of_the_program() -> None:
             (erring,),
             Branch(test.ref, test.tool, test.argument, left, test.otherwise, key=test.key),
         )
+
+
+def test_a_strong_plan_toward_the_first_of_ordered_goals_names_where_it_returns_there() -> None:
+    task = read_task("say, else pick", {"name": {"type": "string"}}, UTTERED, fallbacks=[GRASPED])
+    found = plan(_speaking(), task, depth=8)
+    assert found.program is not None
+    assert render(found.program) == "c1 = say(text=name)\nreturn c1.utterance_id"
+    assert (found.strong, found.preferred) == (True, ("",))
+    assert found.expanded >= 1
+
+
+def test_a_task_no_program_reaches_is_planned_as_none_with_its_abstraction() -> None:
+    task = read_task("pick", {"name": {"type": "string"}}, GRASPED)
+    found = plan({"say": _speaking()["say"]}, task, depth=3)
+    assert found.program is None
+    assert (found.strong, found.uncovered) == (False, ())
+    assert found.abstraction is not None
+
+
+@pytest.mark.parametrize(
+    ("inputs", "constants", "written"),
+    [
+        (
+            {
+                "o": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                    "required": ["name"],
+                }
+            },
+            {},
+            "o.name",
+        ),
+        ({}, {"say.text": "hi"}, "'hi'"),
+    ],
+    ids=["an-input-s-field", "a-constant-the-task-fixes"],
+)
+def test_a_plan_writes_an_input_s_field_and_a_constant_where_the_argument_takes_them(
+    inputs: dict[str, Any], constants: dict[str, Any], written: str
+) -> None:
+    task = read_task("say", inputs, UTTERED, constants=constants)
+    found = plan({"say": _speaking()["say"]}, task)
+    assert found.program is not None
+    assert render(found.program) == f"c1 = say(text={written})\nreturn c1.utterance_id"
+
+
+def test_each_binding_and_retry_a_program_rests_on_is_named_wherever_it_stands() -> None:
+    """A field of a result read closed rests on that reading wherever the call taking it stands,
+    in an error block and on each side of a test, and each retry rests on its annotations."""
+    look = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"x": {"type": "string"}},
+                "required": ["x"],
+            },
+        },
+        closed_results=True,
+    )
+    take = read_contract(
+        {
+            "name": "t",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "required": ["a"],
+            },
+            "annotations": {"idempotentHint": True},
+        }
+    )
+    x = (("a", Ref("c1", ("x",))),)
+
+    def taking(result: str) -> Block:
+        return Block((Call("t", x, result),), Stop(Ref("q")))
+
+    block = Block(
+        (
+            Call("look", (), "c1"),
+            Call("t", x, "c2", retry=True),
+            Call("t", x, "c3", retry=True, on_error=taking("c4")),
+        ),
+        Branch(Ref("c1"), "", "", taking("c5"), taking("c6"), values=("v",)),
+    )
+    read = "c1.x -> t.a, from the output of look read closed"
+    retried = [
+        "retry t: the annotations of t, a hint its server gives",
+        "retry t: an error of t is transient within 8 attempts",
+    ]
+    assert _assumed(block, None, {"look": look, "t": take}) == [
+        read,
+        *retried,
+        read,
+        *retried,
+        read,
+        read,
+        read,
+    ]
+
+
+def test_the_stops_a_program_leaves_are_counted_apart_on_paths_an_error_took() -> None:
+    """A stop counts the cells it leaves, one where it names none; in an error block, a test's
+    sides inside it among them, it counts as a path an error took."""
+    then = Stop(Ref("p"))
+    sided = Branch(Ref("x"), "", "", Block((), Stop(Ref("a"))), Block((), Stop(Ref("b"))))
+    program = Block(
+        (
+            Call("t", (), "c1", on_error=Block((), sided)),
+            Call("t", (), "c2", on_error=Block((), Stop(Ref("z")))),
+        ),
+        Branch(Ref("x"), "", "", Block((), then), Block((), Stop(Ref("w"))), values=("v",)),
+    )
+    assert _stopped(program, {id(then): frozenset({1, 2, 3})}) == (4, 3)
+
+
+def test_a_stop_holding_no_cells_hands_none_to_the_stop_beside_it() -> None:
+    """A renumbered copy's stops hold what the original's held, none for one that held none, and
+    a stop paired with one holding none keeps its own."""
+    covered, bare = Stop(Ref("a")), Stop(Ref("b"))
+    erred, copied = Block((), covered), Block((), Stop(Ref("a")))
+    new = Block((Call("t", (), "c1", on_error=copied),), Stop(Ref("b")))
+    stops = {id(covered): frozenset({1})}
+    _carry(Block((Call("t", (), "c9", on_error=erred),), bare), new, stops)
+    assert [stops[id(copied.end)], stops[id(new.end)]] == [frozenset({1}), frozenset()]
+    paired = {id(covered): frozenset({2})}
+    _pair_stops(erred, Block((), Stop(Ref("a"))), paired)
+    assert paired[id(covered)] == frozenset({2})
+
+
+def _bare(result: str) -> Call:
+    return Call("t", (), result)
+
+
+def test_each_call_whose_result_nothing_reads_is_found_wherever_it_stands() -> None:
+    sides = Branch(
+        Ref("x"),
+        "",
+        "",
+        Block((_bare("c6"),), Return(Ref("x"))),
+        Block((_bare("c7"),), Return(Ref("x"))),
+        values=("v",),
+    )
+    erring = Call("t", (), "c2", on_error=Block((_bare("c3"),), Return(Ref("x"))))
+    looped = For(Ref("xs"), "x", Block((_bare("c4"),), Next()), Block((_bare("c5"),), sides))
+    assert _unread(Block((_bare("c1"), erring), looped)) == [
+        (("call", 0),),
+        (("call", 1),),
+        (("error", 1), ("call", 0)),
+        (("body", 0), ("call", 0)),
+        (("after", 0), ("call", 0)),
+        (("after", 0), ("then", 0), ("call", 0)),
+        (("after", 0), ("else", 0), ("call", 0)),
+    ]
+
+
+def test_a_pruned_program_drops_each_call_nothing_reads_and_keeps_a_retry_s_parts() -> None:
+    """The last call nothing reads is dropped too; a retry keeps its flag and its error block,
+    whose two equal sides are joined, their stops paired."""
+    stop_a, stop_b = Stop(Ref("q")), Stop(Ref("q"))
+    sides = Branch(Ref("x"), "", "", Block((), stop_a), Block((), stop_b), values=("v",))
+    retried = Call("t", (), "c1", retry=True, on_error=Block((), sides))
+    stops = {id(stop_a): frozenset({1}), id(stop_b): frozenset({2})}
+    pruned = _prune(Block((retried, _bare("c2")), Return(Ref("c1"))), stops, frozenset())
+    joined = Call("t", (), "c1", retry=True, on_error=Block((), stop_a))
+    assert pruned == Block((joined,), Return(Ref("c1")))
+    assert stops[id(stop_a)] == frozenset({1, 2})
+
+
+def _reads_of(result: str, *reads: str) -> Call:
+    return Call("t", tuple((f"a{at}", Ref(read)) for at, read in enumerate(reads)), result)
+
+
+def _on_x(then: Block, otherwise: Block, key: str = "") -> Branch:
+    return Branch(Ref("x"), "", "", then, otherwise, values=() if key else ("v",), key=key)
+
+
+def test_a_call_before_a_test_may_move_into_the_branch_alone_reading_it() -> None:
+    """A call a later call reads stays, as one both branches read does; one only a branch reads
+    may move into it, and one nothing reads into either."""
+    then = Block((_reads_of("d1", "c1", "c3", "c4"),), Return(Ref("x")))
+    block = Block(
+        (_reads_of("c1"), _reads_of("c2", "c1"), _reads_of("c3"), _reads_of("c4")),
+        _on_x(then, Block((_reads_of("d2", "c3"),), Return(Ref("x")))),
+    )
+    assert _sinkable(block) == [
+        ((("call", 1),), "then"),
+        ((("call", 1),), "else"),
+        ((("call", 3),), "then"),
+    ]
+
+
+def test_a_call_may_move_into_a_branch_wherever_its_test_stands() -> None:
+    inner = Block(
+        (_reads_of("c9"),),
+        _on_x(Block((_reads_of("d9", "c9"),), Return(Ref("x"))), Block((), Return(Ref("x")))),
+    )
+    block = Block(
+        (_reads_of("c0"), Call("t", (), "c1", on_error=inner)),
+        _on_x(Block((), For(Ref("xs"), "y", inner, inner)), inner),
+    )
+    assert _sinkable(block) == [
+        ((("call", 0),), "then"),
+        ((("call", 0),), "else"),
+        ((("call", 1),), "then"),
+        ((("call", 1),), "else"),
+        ((("error", 1), ("call", 0)), "then"),
+        ((("then", 0), ("body", 0), ("call", 0)), "then"),
+        ((("then", 0), ("after", 0), ("call", 0)), "then"),
+        ((("else", 0), ("call", 0)), "then"),
+    ]
+    looped = Block((Call("t", (), "c1", on_error=inner),), For(Ref("xs"), "y", inner, inner))
+    assert _sinkable(looped) == [
+        ((("error", 0), ("call", 0)), "then"),
+        ((("body", 0), ("call", 0)), "then"),
+        ((("after", 0), ("call", 0)), "then"),
+    ]
+
+
+def test_a_call_moved_into_a_branch_keeps_the_test_by_its_key() -> None:
+    block = Block(
+        (_reads_of("c1"),),
+        _on_x(Block((_reads_of("d1", "c1"),), Return(Ref("x"))), Block((), Return(Ref("x"))), "k"),
+    )
+    moved = Block(
+        (),
+        _on_x(
+            Block((_reads_of("c1"), _reads_of("d1", "c1")), Return(Ref("x"))),
+            Block((), Return(Ref("x"))),
+            "k",
+        ),
+    )
+    assert _changed(block, (("call", 0),), _sunk("then")) == moved
+
+
+def test_a_tool_a_later_tool_s_result_makes_callable_is_reached_past_one_called_already() -> None:
+    """`beta` needs what `gamma` returns, and comes before it by name, past `alpha`, which the
+    first pass already found callable: the next pass reaches it, and the plan calls it."""
+    ys = {"type": "string", "pattern": "^y"}
+    tools = {
+        "alpha": _closed("alpha", {}, {"x": {"type": "integer"}}),
+        "beta": _closed("beta", {"y": ys}, {"g": GRASPED}),
+        "gamma": _closed("gamma", {}, {"y": ys}),
+    }
+    found = plan(tools, read_task("g", {}, GRASPED))
+    assert found.program is not None
+    assert render(found.program) == "c1 = gamma()\nc2 = beta(y=c1.y)\nreturn c2.g"
