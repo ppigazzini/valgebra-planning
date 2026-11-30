@@ -1273,3 +1273,12 @@ def test_a_body_may_act_by_any_call_it_makes_at_any_depth(
     task = read_task("t", {"xs": names}, True, fresh=["notify.name"])
     checked = verify(read_program(source), TOOLS, task)
     assert [(link.where, link.claim, link.verdict) for link in checked.links] == links
+
+
+def test_a_link_on_an_item_s_field_it_may_lack_names_the_key_its_item_lacks() -> None:
+    checked = verify(read_program(LOOP.replace("name=entity.name", "name=entity.id")), TOOLS, TASK)
+    assert [(link.claim, link.verdict) for link in checked.links][1] == (
+        "entity.id is a value the program holds",
+        "refuted",
+    )
+    assert checked.lacking == {1: ("id",)}
