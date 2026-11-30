@@ -32,6 +32,7 @@ from valgebra_planning.planner import (
     _carry,
     _changed,
     _guards,
+    _literal,
     _needed,
     _pair_stops,
     _prune,
@@ -3553,3 +3554,50 @@ def test_a_source_s_value_is_current_where_its_rule_reads_when_it_was_returned()
     )
     assert current(took, keyed, (("id", Ref("k1")),), Ref("v"), "s")
     assert not current(took, keyed, (("id", Ref("k2")),), Ref("v"), "s")
+
+
+def test_a_constant_written_as_its_literal_keeps_every_other_part_of_the_program() -> None:
+    """A reference a constant is held under is written as its literal in a call under a test by
+    a tool's argument, in an error block and in a loop, every other part as it was."""
+    fixed = Ref("_fixed0")
+    erring = Call("t", (("a", fixed),), "c2", retry=True, on_error=Block((), Stop(Ref("x"))))
+    looped = For(
+        Ref("xs"),
+        "y",
+        Block((Call("t", (("a", fixed),), "c3"),), Next()),
+        Block((), Return(Ref("x"))),
+    )
+    block = Block(
+        (), Branch(Ref("x"), "t", "a", Block((erring,), looped), Block((), Return(Ref("x"))))
+    )
+    hi = Const.of("hi")
+    written = Block(
+        (),
+        Branch(
+            Ref("x"),
+            "t",
+            "a",
+            Block(
+                (Call("t", (("a", hi),), "c2", retry=True, on_error=Block((), Stop(Ref("x")))),),
+                For(
+                    Ref("xs"),
+                    "y",
+                    Block((Call("t", (("a", hi),), "c3"),), Next()),
+                    Block((), Return(Ref("x"))),
+                ),
+            ),
+            Block((), Return(Ref("x"))),
+        ),
+    )
+    assert _literal(block, {fixed: "hi"}) == written
+
+
+def test_the_reason_names_a_field_no_record_guarantees_of_every_tool() -> None:
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    tools = {
+        name: _closed(name, {}, {"r": {"type": "object", "properties": {key: goal}}})
+        for name, key in (("h", "p"), ("k", "q"))
+    }
+    found = plan(tools, read_task("g", {}, goal), depth=2, weak=False)
+    assert found.reason is not None
+    assert "; each of h.r.p, k.r.q meets the goal where present" in found.reason
