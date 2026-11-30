@@ -460,3 +460,71 @@ def test_a_rule_whose_sink_names_no_listed_tool_is_refused() -> None:
     with pytest.raises(ValueError, match=re.escape(named)):
         check_flow(misspelled, TOOLS)
     check_flow(VERIFIED, TOOLS)
+
+
+@pytest.mark.parametrize(
+    ("spec", "refused", "message"),
+    [
+        (
+            {"onlyy": True},
+            ValueError,
+            (
+                "'onlyy' is no key it reads; it reads endorsed, fresh, implicit, key, name, only, "
+                "reason, scope, sink, sources"
+            ),
+        ),
+        ({"only": "x"}, TypeError, "'only' is true or false, not str"),
+        ({"implicit": 1}, TypeError, "'implicit' is true or false, not int"),
+        ({"fresh": "x"}, TypeError, "'fresh' is a boolean or a list of tools and hints, not 'x'"),
+        ({"only": True, "key": 1}, TypeError, "'key' is an argument's name, not 1"),
+        (
+            {"fresh": True},
+            ValueError,
+            "'fresh' and 'key' read a value's return, so they need 'only'",
+        ),
+        ({"only": True, "scope": "x"}, ValueError, "'scope' is 'shared' or 'principal', not 'x'"),
+    ],
+    ids=["a-key-it-reads-not", "only", "implicit", "fresh", "key", "fresh-without-only", "scope"],
+)
+def test_a_flow_rule_refused_is_named_in_its_refusal(
+    spec: dict[str, object], refused: type[Exception], message: str
+) -> None:
+    with pytest.raises(refused) as raised:
+        read_flow({**SPELLED, **spec})
+    assert str(raised.value) == f"flow 'grounded': {message}"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "named"),
+    [
+        (frozenset(), "no tool listed"),
+        (frozenset({"tracking"}), "no tool listed and no task's input"),
+    ],
+    ids=["no-input", "inputs"],
+)
+def test_a_rule_whose_source_names_nothing_listed_is_refused_by_what_it_could_name(
+    inputs: frozenset[str], named: str
+) -> None:
+    unsourced = read_flow({"name": "r", "sources": ["find_parcle"], "sink": "notify.email"})
+    with pytest.raises(ValueError, match="the source 'find_parcle' names") as raised:
+        check_flow(unsourced, TOOLS, inputs)
+    assert str(raised.value) == f"flow 'r': the source 'find_parcle' names {named}"
+
+
+def test_a_fresh_value_is_withdrawn_by_a_call_its_annotations_leave_able_to_act() -> None:
+    base = {"name": "r", "sources": ["estimate_pose"], "sink": "grasp.distance_m", "only": True}
+    stale, fresh = read_flow(base), read_flow(base | {"fresh": True})
+    assert not stale.withdraws("walk_to", frozenset())
+    assert fresh.withdraws("walk_to", frozenset())
+    assert fresh.withdraws("walk_to", frozenset({"destructiveHint"}))
+    assert not fresh.withdraws("estimate_pose", frozenset({"readOnlyHint"}))
+
+
+def test_a_format_in_the_endorsed_set_is_an_assertion_only_where_the_flow_is_read_so() -> None:
+    spec = SPELLED | {"endorsed": {"type": "string", "format": "email"}}
+    annotated, asserted = read_flow(spec), read_flow(spec, assert_format=True)
+    assert annotated.endorsed is not None
+    assert asserted.endorsed is not None
+    assert annotated.endorsed.is_valid("AB123")
+    assert not asserted.endorsed.is_valid("AB123")
+    assert asserted.endorsed.is_valid("ann@example.com")
