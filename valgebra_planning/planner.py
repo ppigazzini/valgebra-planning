@@ -2059,7 +2059,7 @@ def _ranked(
     a booking that may not exist does in place of the booking. A tie goes to the earlier tool by
     name.
     """
-    goal = next((ref for ref, cells in start.refs if cells and cells <= search.goal), None)
+    goal = search.returnable(start)
     # A call takes a step of the bound: one tried at the bound of none searches below it, where
     # no path is cut, so `_Search.solve` answers there, the goal held or the path cut.
     if goal is not None or not depth:

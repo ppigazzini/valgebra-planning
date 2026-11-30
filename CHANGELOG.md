@@ -43,6 +43,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   was given, and a state fails as one that failed having made fewer such calls. A search under a
   policy expands more states where calls on different values meet: the robot's confirmed grasp
   1906 where 1543.
+- The weak programs are ranked where the start holds no value a program may return inside the
+  goal. The ranking was passed over for a start holding a task's constant inside the goal, which
+  is written into an argument and never returned, or an input the return is not read from, which
+  `reads` refuses, so with the goal "an id or `'fast'`" and `afind.mode` fixed to `'fast'`, the
+  plan took the first program found, stopping where `afind` found no id, over the one stopping only
+  past `bmake`'s error, which the goal "an id" ranks first.
 
 ## [0.0.13] - 2026-11-30
 

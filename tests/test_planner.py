@@ -690,6 +690,57 @@ def test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned(
     assert (cells(ranked), cells(first)) == (2, 4)
 
 
+#: A request's form, and the two speeds `afind` may be fixed to.
+ASKED, SPEEDS = {"type": "string", "pattern": "^q_[0-9]+$"}, {"enum": ["fast", "slow"]}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "goal", "options"),
+    [
+        ({"q": ASKED}, NAMED, {}),
+        (
+            {"q": ASKED},
+            {"anyOf": [NAMED, {"const": "fast"}]},
+            {"constants": {"afind.mode": "fast"}},
+        ),
+        ({"q": ASKED, "known": NAMED}, NAMED, {"reads": ["q"]}),
+    ],
+    ids=["a-goal", "a-constant-inside-it", "an-input-inside-it-read-from-none"],
+)
+def test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_returns(
+    inputs: dict[str, Any], goal: dict[str, Any], options: dict[str, Any]
+) -> None:
+    # `afind` may lack the value and `bmake` returns one but may fail, having acted: ranked,
+    # the program stopping only past `bmake`'s error comes first. A constant the task fixes is
+    # never returned, and an input the task does not read the return from is not one to return.
+    tools = _library(
+        {
+            "name": "afind",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"q": ASKED, "mode": SPEEDS},
+                "required": ["q"],
+            },
+            "outputSchema": {"type": "object", "properties": {"id": NAMED}},
+            "annotations": {"readOnlyHint": True},
+        },
+        {
+            "name": "bmake",
+            "inputSchema": _record_of("q", ASKED),
+            "outputSchema": _record_of("id", NAMED),
+            "annotations": {"destructiveHint": True, "idempotentHint": False},
+        },
+    )
+    task = read_task("an id", inputs, goal, **options)
+    found = plan(tools, task, depth=4, errors=True)
+    assert found.program is not None
+    mode = ", mode='fast'" if "constants" in options else ""
+    assert render(found.program) == (
+        f"try:\n    c1 = bmake(q=q)\nexcept ToolError:\n    c1 = retry(afind(q=q{mode}))\n"
+        '    if "id" in c1:\n        return c1.id\n    else:\n        stop(c1)\nreturn c1.id'
+    )
+
+
 UTTERED = {"type": "string", "pattern": "^utt_[0-9]+$"}
 
 
