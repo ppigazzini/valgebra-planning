@@ -633,8 +633,13 @@ def test_a_program_past_the_value_bound_is_refused_with_its_count() -> None:
     at = f"c1 = f(x={list(range(MAX_VALUES - 1))})\nreturn c1.n\n"
     assert critique(at, TAKING, COUNT).verification.verified
     past = f"c1 = f(x={list(range(MAX_VALUES))})\nreturn c1.n\n"
-    with pytest.raises(ProgramError, match=f"constants hold {MAX_VALUES + 1} JSON values"):
+    with pytest.raises(
+        ProgramError, match=f"constants hold {MAX_VALUES + 1} JSON values"
+    ) as raised:
         read_program(past)
+    assert str(raised.value).endswith(
+        f"and keys, past {MAX_VALUES}: valgebra compiles each into the sets the verifier asks of"
+    )
 
 
 def test_repair_hands_a_constant_past_the_bound_back_and_goes_on() -> None:
@@ -753,8 +758,13 @@ def test_a_program_past_the_path_bound_is_refused_with_its_count(tests: int, *, 
     if read:
         read_program(source)
     else:
-        with pytest.raises(ProgramError, match=f"runs {2**tests} paths, past {MAX_PATHS}"):
+        with pytest.raises(
+            ProgramError, match=f"runs {2**tests} paths, past {MAX_PATHS}"
+        ) as raised:
             read_program(source)
+        assert str(raised.value).endswith(
+            "each `if` in a row that runs on doubles them; end a side with a return or a stop"
+        )
 
 
 @pytest.mark.parametrize(("calls", "read"), [(MAX_CALLS, True), (MAX_CALLS + 1, False)])
@@ -767,8 +777,12 @@ def test_a_program_past_the_call_bound_is_refused_with_its_count(calls: int, *, 
     if read:
         read_program(source)
     else:
-        with pytest.raises(ProgramError, match=f"writes {calls} calls, past {MAX_CALLS}"):
+        with pytest.raises(ProgramError, match=f"writes {calls} calls, past {MAX_CALLS}") as raised:
             read_program(source)
+        assert str(raised.value).endswith(
+            "the verifier holds what a path returned at each call it walks, so its walk grows "
+            "with the square of a path's calls"
+        )
 
 
 _STALE = (
@@ -886,7 +900,11 @@ def test_a_retry_of_a_tool_refusing_what_it_admits_is_told_to_handle_the_error()
     tools = {"get_elo": read_contract(spec, refuses=True)}
     task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"})
     found = critique("e = retry(get_elo(id=id))\nreturn e\n", tools, task)
-    assert any("get_elo refuses some arguments its contract admits" in note for note in found.notes)
+    told = (
+        "get_elo refuses some arguments its contract admits, and refuses a retry of one again: "
+        "give this call a `try:`/`except ToolError:` block for the error the attempts leave"
+    )
+    assert any(note.endswith(told) for note in found.notes), found.notes
     assert not any("retry only a read-only" in note for note in found.notes)
 
 
@@ -964,3 +982,64 @@ def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test(
     remedy = critic._remedy(named, {})
     assert remedy is not None
     assert remedy.startswith("this path reaches a bad state of the policy")
+
+
+@pytest.mark.parametrize(
+    ("argument", "refused"),
+    [
+        ("(1, 2)", "a constant is a JSON value: no tuple, set, bytes or complex number"),
+        ("{1, 2}", "a constant is a JSON value: no tuple, set, bytes or complex number"),
+        ("1 + 2", "an argument is a value the program holds or a JSON constant"),
+    ],
+    ids=["tuple", "set", "expression"],
+)
+def test_an_argument_no_program_holds_and_no_json_writes_is_refused_by_its_line(
+    argument: str, refused: str
+) -> None:
+    with pytest.raises(ProgramError) as raised:
+        read_program(f"c1 = f(x={argument})\nreturn c1\n")
+    assert str(raised.value) == f"line 1: {refused}"
+
+
+@pytest.mark.parametrize(
+    ("source", "inputs", "refused"),
+    [
+        (
+            "retry = f()\nc1 = retry(g())\nreturn c1\n",
+            None,
+            "line 2: retry is a name the program binds, so Python calls the value it holds",
+        ),
+        ("retry = f()\nc1 = g()\nreturn c1\n", None, None),
+        (
+            "c1 = f()\nfor g in c1.xs:\n    c2 = g()\nreturn c1\n",
+            None,
+            "line 3: g is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            "def program(x):\n    c1 = f(a=x)\n    return y\n",
+            ["x", "y"],
+            "line 3: y is an input the function reads and takes no parameter of",
+        ),
+        (
+            "def program(x):\n    if y in (1,):\n        return x\n    return y\n",
+            ["x", "y"],
+            "line 2: y is an input the function reads and takes no parameter of",
+        ),
+    ],
+    ids=[
+        "retry-bound-and-called",
+        "retry-bound-alone",
+        "a-loop-s-item-called",
+        "an-input-returned",
+        "an-input-read-first-in-a-test",
+    ],
+)
+def test_a_name_a_program_binds_calls_or_returns_is_read_as_python_reads_it(
+    source: str, inputs: list[str] | None, refused: str | None
+) -> None:
+    if refused is None:
+        read_program(source, inputs)
+        return
+    with pytest.raises(ProgramError) as raised:
+        read_program(source, inputs)
+    assert str(raised.value) == refused
