@@ -24,7 +24,7 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
-from valgebra_planning.planner import Uncovered, _alike, plan, predicates
+from valgebra_planning.planner import Uncovered, _alike, _without, plan, predicates
 from valgebra_planning.policy import Policy, read_policy
 from valgebra_planning.program import Block, Branch, Call, Const, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
@@ -2922,3 +2922,23 @@ def test_a_choice_among_arguments_alike_is_named_for_each_input_a_call_writes(
     the call stands: past a literal, in an error block, on each side of a test; a result made
     on the way, the erring call's among them, names none."""
     assert _alike(block, ALIKE) == [f"{name} -> t.a, of a and b, sets alike" for name in named]
+
+
+def test_a_call_left_out_keeps_every_other_part_of_the_program() -> None:
+    """A call left out of an error block or a test's side leaves the call holding the block, its
+    retry among its parts, and the test, by a tool's argument or by a key, as they were."""
+    shown = Block((Call("t", (), "c5"), Call("t", (), "c6")), Return(Ref("c6")))
+    erring = Call("t", (("a", Ref("x")),), "c1", retry=True, on_error=shown)
+    left = Block((Call("t", (), "c6"),), Return(Ref("c6")))
+    for test in (
+        Branch(Ref("c1"), "t", "a", shown, Block((), Return(Ref("c1")))),
+        Branch(Ref("c1"), "", "", shown, Block((), Return(Ref("c1"))), key="k"),
+    ):
+        block = Block((erring,), test)
+        assert _without(block, (("error", 0), ("call", 0))) == Block(
+            (Call("t", (("a", Ref("x")),), "c1", retry=True, on_error=left),), test
+        )
+        assert _without(block, (("then", 0), ("call", 0))) == Block(
+            (erring,),
+            Branch(test.ref, test.tool, test.argument, left, test.otherwise, key=test.key),
+        )
