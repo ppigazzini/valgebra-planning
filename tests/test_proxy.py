@@ -3302,3 +3302,46 @@ def test_a_resumed_call_whose_rounds_the_gate_holds_none_of_completes_as_nothing
     gate.completed(state)
     gate.completed(state)
     assert gate.monitors[0].state == ONCE.initial
+
+
+def test_a_preempting_call_the_upstream_ends_unanswered_is_in_flight_no_more() -> None:
+    """`close_case` preempts and may act; the upstream ends it with an error, and a call made
+    after it overlaps no call in flight."""
+    gate = Gate(TOOLS, [], [], preempts=frozenset({"close_case"}))
+
+    class Down:
+        async def call_tool(self, *_: Any, **__: Any) -> Any:
+            message = "the upstream is down"
+            raise RuntimeError(message)
+
+    arguments = {"parcel_id": "pcl_1", "state": "returned"}
+    params = types.CallToolRequestParams(name="close_case", arguments=arguments)
+    answer = asyncio.run(_checked(gate, cast("Any", Down()), params))
+    assert isinstance(answer, types.CallToolResult)
+    assert answer.is_error
+    ticket = gate.made("book_return")
+    assert ticket == (2, False)
+    assert gate.current(ticket)
+
+
+def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resumes() -> None:
+    """The proxy drives the rounds of a tool forwarding a request for a person's answer: each is
+    sent the call's arguments, and a resumed one the state its first round was answered with."""
+    gate = Gate(ROBOT_TOOLS, [], [], forwards_elicitation=frozenset({QUESTION[0]}))
+    sent: list[tuple[str, Any, dict[str, Any]]] = []
+
+    class Session:
+        async def call_tool(self, name: str, arguments: Any = None, **options: Any) -> Any:
+            sent.append((name, arguments, options))
+            return types.CallToolResult(content=[])
+
+    class Upstream:
+        session = Session()
+
+    params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
+    asyncio.run(_made(gate, cast("Any", Upstream()), params, None))
+    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1",)))
+    assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
+        (QUESTION[0], QUESTION[1], None),
+        (QUESTION[0], QUESTION[1], "s1"),
+    ]
