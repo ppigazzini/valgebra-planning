@@ -1595,3 +1595,50 @@ def test_an_array_s_holder_is_templated_on_a_value_given_for_it_inside_its_set(
     assert [link for link in found.links if link.verdict != "proven"] == [
         Link("for:x", "x.k <= use.tag", "refuted", ("",))
     ]
+
+
+def test_an_input_s_template_is_drawn_through_the_task_s_definitions() -> None:
+    """The task's inputs are one object schema, and `r`'s `w` refers into its `$defs`: a number
+    on halves within [1, 2] but 1.5, which valgebra leaves open whether any value meets, and
+    `r` lists records whose `k` `use` may refuse. `r` is drawn through the task's definitions,
+    and the value drawn is the template the array of such records is placed in, so `x.k` is
+    refuted with a witness."""
+    halves = {
+        "type": "number",
+        "multipleOf": 0.5,
+        "minimum": 1,
+        "maximum": 2,
+        "not": {"const": 1.5},
+    }
+    item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
+    inputs = {
+        "type": "object",
+        "$defs": {"halves": halves},
+        "properties": {
+            "r": {
+                "type": "object",
+                "properties": {
+                    "w": {"$ref": "#/$defs/halves"},
+                    "rs": {"type": "array", "items": item},
+                },
+                "required": ["w", "rs"],
+            }
+        },
+        "required": ["r"],
+    }
+    use = read_contract(
+        {
+            "name": "use",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"tag": {"type": "string", "pattern": "^t"}},
+                "required": ["tag"],
+            },
+            "outputSchema": {"type": "object", "properties": {}},
+        }
+    )
+    source = "for x in r.rs:\n    u = use(tag=x.k)\nstop(r)"
+    found = verify(read_program(source, inputs=["r"]), {"use": use}, read_task("tag", inputs, {}))
+    assert [link for link in found.links if link.verdict != "proven"] == [
+        Link("for:x", "x.k <= use.tag", "refuted", ("",))
+    ]
