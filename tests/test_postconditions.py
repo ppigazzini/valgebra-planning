@@ -1108,3 +1108,15 @@ def test_a_postcondition_no_retry_reads_is_passed_over_for_one_that_does(
     assert alone.program is not None
     assert found.program == alone.program
     assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in render(found.program)
+
+
+def test_a_read_is_held_to_its_own_postcondition_past_one_of_another_read() -> None:
+    """Listed first, a postcondition read by `point_at` says nothing of the pose: the pose is
+    read under its own, and the grasp proven on it."""
+    pointed = read_postcondition(
+        {**ARRIVED, "read": "point_at", "shows": {"required": ["pointed"]}}, TOOLS
+    )
+    links = verify(read_program(DIRECT), TOOLS, TASK, postconditions=[pointed, POST]).links
+    assert [(link.verdict, link.assumed) for link in links if link.claim == CLAIM] == [
+        ("proven", (NAMED,))
+    ]
