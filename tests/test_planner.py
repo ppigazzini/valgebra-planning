@@ -188,6 +188,42 @@ def test_a_result_is_named_past_every_input_and_tool_a_program_reads(
     assert verify(read_program(written), tools, task).verified
 
 
+@pytest.mark.parametrize(("others", "found"), [(15, True), (16, False)])
+def test_a_call_is_tried_with_the_first_bindings_its_bound_allows(
+    others: int, *, found: bool
+) -> None:
+    # The policy allows `use` on the `k` value alone, the last of the inputs: the 16th binding is
+    # tried and the 17th is not, and the reason names the bound.
+    tools = _library(
+        {
+            "name": "use",
+            "inputSchema": _record_of("v", {"type": "string"}),
+            "outputSchema": _record_of("r", NAMED),
+        }
+    )
+    only_k = read_policy(
+        {
+            "name": "k alone",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "use",
+                    "arguments": {"properties": {"v": {"type": "string", "pattern": "^k"}}},
+                    "to": "used",
+                },
+                {"from": "start", "tool": "use", "to": "violated"},
+            ],
+        }
+    )
+    inputs = {f"a{at:02d}": {"type": "string", "pattern": "^a"} for at in range(others)}
+    task = read_task("t", inputs | {"k": {"type": "string", "pattern": "^k"}}, NAMED)
+    bounded = plan(tools, task, policies=[only_k], depth=1)
+    assert (bounded.program is not None) is found
+    assert found or f"from the first {planner.MAX_BINDINGS} bindings" in (bounded.reason or "")
+
+
 def test_the_depth_bounds_the_calls_and_tests_on_a_path() -> None:
     tools = _library(FIND, *SETTLE)
     assert plan(tools, TASK, depth=3, weak=False).program is None
@@ -2297,6 +2333,25 @@ def test_a_search_builds_a_call_s_record_only_for_a_step_it_asks(
     tools, task = _hops(6)
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
     assert 0 < len(built) <= len(asked)
+
+
+@pytest.mark.parametrize(("errors", "built"), [(False, False), (True, True)])
+def test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches(
+    monkeypatch: pytest.MonkeyPatch, *, errors: bool, built: bool
+) -> None:
+    # The state an error of a call leaves holds either set of policy states, and only a block
+    # run on the error starts from it: where no error is answered, none is built.
+    states: list[object] = []
+    either = planner._Search.either
+
+    def joined(self: Any, *args: Any) -> Any:
+        states.append(args)
+        return either(self, *args)
+
+    monkeypatch.setattr(planner._Search, "either", joined)
+    tools, task = _hops(6)
+    assert plan(tools, task, policies=[HANDLED_ONCE], depth=6, errors=errors).program is not None
+    assert bool(states) is built
 
 
 def test_a_search_asks_an_instance_s_step_on_one_call_once(

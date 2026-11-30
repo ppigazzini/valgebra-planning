@@ -166,6 +166,11 @@ unasked, and is named with the code that owns it.
   instance from a kept one and build no record of their arguments (`_Search.argued` in
   `valgebra_planning/planner.py`,
   `test_a_search_builds_a_call_s_record_only_for_a_step_it_asks`).
+- **The state an error leaves is built where a block reads it.** A call that answered with an
+  error may have acted, so the block run then starts from either set of policy states, before
+  the call and after it, each instance joined. `_Search.failure` builds it once it knows a block
+  is searched, so a task allowing no error, and a tool retried, build none
+  (`test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches`).
 - **Two paths join by the keys one of them lacks.** `joined` in
   `valgebra_planning/_instances.py` tells apart on each side only the keys the other side told
   apart, since a key both told apart is told apart on each

@@ -80,8 +80,10 @@ __all__ = ["DEPTH", "Plan", "Uncovered", "plan", "predicates"]
 #: The calls and tests a path may take.
 DEPTH = 6
 
-#: How many bindings of one call are tried; a result's cells do not depend on the binding,
-#: so one that checks stands for the rest.
+#: How many bindings of one call are tried, a search bound as the depth is. A result's cells do
+#: not depend on the binding, but a check may read it, as a policy's guard on an argument does,
+#: so a call whose first 16 bindings each fail such a check is not made with a 17th that passes,
+#: and the plan's reason names the bound.
 MAX_BINDINGS = 16
 
 _GOAL = "goal"
@@ -678,11 +680,8 @@ class _Search:
             policed = self.policed(state, contract, bindings)
             if policed is None or not self.flowing(state, contract, bindings):
                 continue
-            # A tool that answered with an error may still have acted, so the block run then
-            # starts from either set of policy states.
             result = f"c{state.fresh}"
-            failing = self.either(state, policed)
-            call = self.failure(failing, contract, bindings, result, depth, weak=weak)
+            call = self.failure(state, policed, contract, bindings, result, depth, weak=weak)
             if call is None:
                 continue
             stepped = state._replace(policed=policed[0], instances=policed[1])
@@ -927,6 +926,7 @@ class _Search:
     def failure(
         self,
         state: _State,
+        policed: tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]],
         contract: Contract,
         bindings: tuple[tuple[str, Ref], ...],
         result: str,
@@ -940,12 +940,16 @@ class _Search:
         from the state before the call, the call itself excluded, and a weak program may stop
         there on the value the call was given. A tool whose contract `refuses` errs whatever
         ``errors`` says and is never retried, a strong solution being strong of the outcomes
-        the model holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10).
+        the model holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10). ``state`` is the state the
+        call is made from and ``policed`` the policy states its result leaves.
         """
         if not self.errors and not contract.refuses:
             return Call(contract.name, bindings, result)
         if contract.idempotent and not contract.refuses:
             return Call(contract.name, bindings, result, retry=True)
+        # A tool that answered with an error may still have acted, so the block run then starts
+        # from either set of policy states, built here, where a block reads it.
+        state = self.either(state, policed)
         if weak and (checked := self.checked(state, contract, bindings, depth)) is not None:
             return Call(contract.name, bindings, result, on_error=checked)
         without = self.failing(state, contract, bindings)
