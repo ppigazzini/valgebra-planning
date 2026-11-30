@@ -829,3 +829,43 @@ def test_a_field_no_slot_holds_is_read_with_its_result_s_formats() -> None:
     )
     library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
     assert findings(library) == []
+
+
+def test_a_result_read_closed_keeps_its_formats_where_a_target_meets_it() -> None:
+    """`s.cfg` takes a record holding `zz`, which `u` does not declare, or one whose `d` is `x`,
+    which no date is: read closed with its formats asserted, `u`'s result meets it through `zz`
+    alone."""
+    u = read_contract(
+        {
+            "name": "u",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"d": {"type": "string", "format": "date"}},
+            },
+        },
+        assert_format=True,
+    )
+    either = {
+        "anyOf": [
+            {"type": "object", "required": ["zz"]},
+            {
+                "type": "object",
+                "properties": {"d": {"type": "string", "const": "x"}},
+                "required": ["d"],
+            },
+        ]
+    }
+    s = read_contract(
+        {
+            "name": "s",
+            "inputSchema": {"type": "object", "properties": {"cfg": either}, "required": ["cfg"]},
+        }
+    )
+    library = replace(
+        read_library(EXAMPLES / "parcels"), tools={"u": u, "s": s}, flows={}, policies={}
+    )
+    undeclared = "its result meets s.cfg only through keys its output schema does not declare"
+    assert [(f.where, f.finding, f.certainty) for f in findings(library)] == [
+        ("tool u", undeclared, "proven")
+    ]
