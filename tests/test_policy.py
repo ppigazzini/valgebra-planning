@@ -2364,3 +2364,136 @@ def test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named(
     admits no `act`, so the way into `ready` is named alone."""
     monitor = Monitor(_hinted(lapse_to, ask_to), clock=lambda: 0.0)
     assert monitor.ways_out("act", frozenset({"destructiveHint"})) == ways
+
+
+def test_a_result_guard_is_read_past_only_those_whose_call_surely_matched() -> None:
+    """The first transition's call guard may miss the record, so its result guard takes no
+    result from the second, which reads the same one: either may be taken."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "arguments": {"properties": {"x": {"maximum": 5}}, "required": ["x"]},
+                    "result": {"properties": {"ok": {"const": True}}, "required": ["ok"]},
+                    "to": "a",
+                },
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "result": {"properties": {"ok": {"const": True}}, "required": ["ok"]},
+                    "to": "b",
+                },
+            ],
+        }
+    )
+    record = compile_schema(
+        {"type": "object", "properties": {"x": {"type": "integer"}}, "required": ["x"]}
+    )
+    result = compile_schema(
+        {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    )
+    assert policy.step(frozenset({"s"}), "t", record, result=result) == {"s", "a", "b"}
+
+
+def test_a_call_sent_under_a_policy_per_value_is_any_value_s_event() -> None:
+    """Sent and not yet answered, a call of an instance's tool may be another value's event:
+    its transition is taken possibly, the state kept beside the one it reaches."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "per": "x",
+            "transitions": [{"from": "s", "tool": "t", "to": "a"}],
+        }
+    )
+    record = compile_schema(
+        {"type": "object", "properties": {"x": {"type": "integer"}}, "required": ["x"]}
+    )
+    assert policy.sent(frozenset({"s"}), "t", record) == {"s", "a"}
+    assert policy.answered(frozenset({"s"}), "t", record) == {"s"}
+
+
+@pytest.mark.parametrize("reading", ["imaged", "unread"])
+def test_a_lapse_into_a_bad_state_before_an_unread_result_is_flagged(reading: str) -> None:
+    """`s` lapses into `bad` five seconds after it is entered, and the call's result is not
+    read ten seconds on: the lapse came due first, and the reading flags it."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "after_s": 5, "to": "bad"},
+                {"from": "s", "tool": "t", "to": "s"},
+            ],
+        }
+    )
+    clock = [0.0]
+    monitor = Monitor(policy, clock=lambda: clock[0])
+    clock[0] = 10.0
+    assert getattr(monitor, reading)("t", {}, frozenset())
+    assert (monitor.violations, monitor.held()) == (["p: a state lapsed into bad"], {"bad"})
+
+
+def test_a_policy_with_a_lapse_steps_a_call_by_its_hint() -> None:
+    """`s` lapses, so its states hold times, and a destructive call leaves it for `bad`."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "after_s": 5, "to": "idle"},
+                {"from": "s", "hint": "destructiveHint", "to": "bad"},
+            ],
+        }
+    )
+    monitor = Monitor(policy, clock=lambda: 0.0)
+    assert monitor.observe("t", {}, frozenset({"destructiveHint"}))
+    assert (monitor.violations, monitor.held()) == (["p: t reached bad"], {"bad"})
+
+
+@pytest.mark.parametrize("reading", ["imaged", "unread"])
+def test_an_unread_result_steps_the_instance_of_the_value_its_call_carries(reading: str) -> None:
+    """The call carries `x` 1, so the instance of 1 is made and may hold `r`, the state its
+    result may reach; the policy's own instance stays in `s`."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "per": "x",
+            "transitions": [{"from": "s", "tool": "t", "result": {"type": "object"}, "to": "r"}],
+        }
+    )
+    monitor = Monitor(policy)
+    assert not getattr(monitor, reading)("t", {"x": 1}, frozenset())
+    assert (monitor.held(), list(monitor.instances)) == ({"s", "r"}, [("number", 1)])
+
+
+def test_a_lapse_beside_a_bad_state_held_already_flags_nothing_new() -> None:
+    """The lost result may have reached `bad`, which is flagged once; `s` lapsing into `idle`
+    later moves no state into a bad one the policy did not hold."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "after_s": 5, "to": "idle"},
+                {"from": "s", "tool": "t", "result": {"type": "object"}, "to": "bad"},
+            ],
+        }
+    )
+    clock = [0.0]
+    monitor = Monitor(policy, clock=lambda: clock[0])
+    assert monitor.unread("t", {}, frozenset())
+    clock[0] = 10.0
+    assert monitor.held() == {"bad", "idle"}
+    assert monitor.violations == ["p: t may have returned into bad"]
