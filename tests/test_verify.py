@@ -2360,3 +2360,31 @@ def test_a_return_names_each_value_tied_to_it_in_every_result_to_two_fields_down
             ("c1.finished", "c2.approved", "c2.finished", "c3.a.b", "c3.a.e"),
         ),
     )
+
+
+def test_a_walk_s_later_draws_are_kept_by_the_seed_they_follow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every draw past a walk's first follows the state that first draw left: another seed draws
+    its later values anew, where a seed met again reads one of its two draws kept."""
+    draws: list[Any] = []
+    draw = Sampler.draw
+
+    def counted(self: Sampler, schema: Any, tries: int) -> list[Any]:
+        if tries == verifier.DRAWS:
+            draws.append(schema)
+        return draw(self, schema, tries)
+
+    monkeypatch.setattr(Sampler, "draw", counted)
+    monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
+    monkeypatch.setattr("valgebra_planning.contracts._MET", set())
+    task = read_task("look", {}, {"type": "boolean"})
+    program = read_program(
+        "c1 = look()\nif c1.at.total in (3, 9):\n    return c1.status\nreturn c1.note\n"
+    )
+    tools, counts = _looked(_LOOKED), []
+    for seed in (0, 0, 1, 0):
+        draws.clear()
+        verify(program, tools, task, seed=seed)
+        counts.append(len(draws))
+    assert counts == [2, 1, 2, 1]
