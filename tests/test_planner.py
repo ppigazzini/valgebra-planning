@@ -4721,3 +4721,55 @@ def test_the_next_goal_s_weak_search_reuses_its_strong_search_s_failures() -> No
         'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
     )
     assert found.expanded == 12
+
+
+def test_an_unsure_guard_is_tested_past_a_sure_one_whose_side_reaches_nothing() -> None:
+    """`ask` always answers yes, which one policy reads, and says whether the user agrees, which
+    another reads before it allows `act`: past the sure guard the agreement is possible only,
+    and `act` may break the second policy there, so the plan tests the agreement, acting where
+    it is given and stopping where it is not."""
+    done = {"type": "string", "pattern": "^done_[0-9]+$"}
+    ask = _required(
+        "ask", {}, {"answer": {"const": "yes"}, "ok": {"type": "boolean"}}, {"readOnlyHint": True}
+    )
+    act = _required("act", {}, {"done_id": done})
+    heard = read_policy(
+        {
+            "name": "the user is heard",
+            "initial": "start",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"answer": {"const": "yes"}}},
+                    "to": "heard",
+                }
+            ],
+        }
+    )
+    agreed = read_policy(
+        {
+            "name": "the user agrees before an action",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"ok": {"const": True}}},
+                    "to": "agreed",
+                },
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(
+        {"ask": ask, "act": act}, read_task("act", {}, done), depth=3, policies=[heard, agreed]
+    )
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "c1 = ask()\nif c1.ok in (True,):\n    c2 = act()\n    return c2.done_id\n"
+        "else:\n    stop(c1.ok)"
+    )
