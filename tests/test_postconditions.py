@@ -1007,3 +1007,48 @@ def test_a_read_and_the_call_made_again_are_written_only_within_a_bound_they_fit
         "return c1.label_id"
     )
     assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in within[3]
+
+
+def test_a_postcondition_of_another_call_makes_no_call_again_after_a_read() -> None:
+    """A read showing what `note` did says nothing of a booking: the booking's error block
+    reads a label toward the goal, and never books again."""
+    noted = read_postcondition({**BOOKED, "after": "note"}, BOOKING)
+    found = plan(BOOKING, SEND, errors=True, postconditions=[noted], depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n        return c1.label_id\n    else:\n        stop(c1)\n'
+        "return c1.label_id"
+    )
+
+
+def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_left() -> None:
+    """Within four calls, the booking, the read and the booking made again leave one: where the
+    second booking errs too, a check toward the next goal takes the stop's place."""
+    task = read_task(
+        "send, else check", {"parcel_id": PARCEL}, LABEL, fallbacks=[{"type": "boolean"}]
+    )
+    found = plan(BOOKING, task, errors=True, postconditions=[ACTED], depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        return c1.label_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        "            c2 = retry(check_address(parcel_id=parcel_id))\n"
+        "            return c2.ok\n"
+        "        return c2.label_id\n"
+        "return c1.label_id"
+    )
+    assert (found.strong, found.preferred, found.expanded) == (
+        True,
+        ("error:book.then", "error:book.else", ""),
+        18,
+    )
