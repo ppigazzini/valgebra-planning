@@ -4816,3 +4816,34 @@ def test_a_fixed_argument_s_value_outside_the_goal_leaves_the_weak_programs_rank
         '    if "id" in c1:\n        return c1.id\n    else:\n        stop(c1)\n'
         "return c1.id"
     )
+
+
+def test_a_weak_program_whose_stop_leaves_fewer_cells_is_chosen_over_an_earlier_one() -> None:
+    """`afind` and `bfind` may each lack the id; `afind` also returns a note, which `keep`, that
+    may return an id too, reads, so the whole of `afind`'s result lies in two cells, and a stop
+    on it leaves both. `bfind`'s result, closed to any note, lies in one: the plan takes
+    `bfind` though `afind` comes first by name."""
+    note = {"type": "string", "pattern": "^n_[0-9]+$"}
+    kept = {"type": "object", "properties": {"note": {"type": "string", "pattern": "^n_1"}}}
+
+    def reading(name: str, inputs: dict[str, Any], output: dict[str, Any], **more: Any) -> Contract:
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
+                "outputSchema": {"type": "object", "properties": output, **more},
+                "annotations": {"readOnlyHint": True},
+            }
+        )
+
+    tools = {
+        "afind": reading("afind", {"q": QUERY}, {"id": FOUND_ID, "note": note}, required=["note"]),
+        "bfind": reading("bfind", {"q": QUERY}, {"id": FOUND_ID}, additionalProperties=False),
+        "keep": reading("keep", {"rec": {**kept, "required": ["note"]}}, {"id": FOUND_ID}),
+    }
+    found = plan(tools, read_task("an id", {"q": QUERY}, FOUND_ID), depth=3)
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        'c1 = bfind(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
+    )
