@@ -3405,3 +3405,23 @@ def test_the_search_tries_first_the_tools_that_settle_a_held_obligation() -> Non
     search = planner._Search(tools, abstraction, frozenset(), policies=(owed,))
     state = planner._State((), frozenset(), 1, policed=(frozenset({"pend", "idle"}),))
     assert [contract.name for contract in search.settling(state)] == ["b", "d", "a", "c"]
+
+
+def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> None:
+    """With no rule, type or required read, a state's values are read for nothing more; under a
+    keyed rule, each value is read for whether the rule holds its origin to it and for the
+    argument its source call took at the key."""
+    count = {"type": "integer"}
+    tools = {"s": _reading("s", {"type": "object", "properties": {"a": count}})}
+    abstraction = abstract(predicates(tools, read_task("n", {}, count)))
+    rule = read_flow({"name": "r", "sources": ["s"], "sink": "s.a", "only": True, "key": "id"})
+    state = planner._State(
+        ((Ref("v"), frozenset({1})),),
+        frozenset(),
+        1,
+        origins=(("v", "s"),),
+        given=(("v", (("id", Ref("k")),)),),
+    )
+    assert planner._Search(tools, abstraction, frozenset()).read(state) is None
+    ruled = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    assert ruled.read(state) == {(frozenset({1}), (False,), None, (Ref("k"),), None)}
