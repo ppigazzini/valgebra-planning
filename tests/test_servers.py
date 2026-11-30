@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 import pytest
-from mcp import Client, types
+from mcp import Client, StdioServerParameters, types
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 
@@ -508,3 +508,14 @@ def test_a_client_error_that_is_no_refusal_ends_the_run_naming_its_class_alone()
     assert result.why == Refusal("raised", "find_parcel")
     assert result.broken == ("find_parcel raised RuntimeError",)
     assert result.refused == "find_parcel raised RuntimeError"
+
+
+@pytest.mark.parametrize("url", ["http://robot.example/mcp", "https://robot.example/mcp"])
+def test_a_url_of_either_scheme_is_a_server_reached_over_http(url: str) -> None:
+    assert connect(url).server == url
+
+
+def test_anything_but_a_url_is_a_stdio_command_split_as_a_shell_splits_it() -> None:
+    parameters = connect("python -m 'my server'").server
+    assert isinstance(parameters, StdioServerParameters)
+    assert (parameters.command, parameters.args) == ("python", ["-m", "my server"])
