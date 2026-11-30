@@ -1192,3 +1192,37 @@ def test_a_run_holds_a_read_to_its_postcondition_past_one_not_covering_it(
     tools = _tools(arrived=True, distance=5.0)
     far = run(read_program(DIRECT), TOOLS, TASK, inputs, tools, postconditions=[first, POST])
     assert far.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum)"
+
+
+def test_a_run_names_the_format_an_asserted_postcondition_finds_broken() -> None:
+    """Read with formats asserted, the postcondition holds the label to an email, and the run
+    names the format the label `plain` breaks."""
+    place = {"type": "string", "pattern": "^obj_[0-9]+$"}
+    taking = {"type": "object", "properties": {"object_id": place}, "required": ["object_id"]}
+
+    def tool(name: str, result: dict[str, Any]) -> Contract:
+        output = {"type": "object", "properties": result, "required": [*result]}
+        return read_contract({"name": name, "inputSchema": taking, "outputSchema": output})
+
+    tools = {
+        "walk_to": tool("walk_to", {"arrived": {"type": "boolean"}}),
+        "label": tool("label", {"label": {"type": "string"}}),
+    }
+    spec = {
+        "after": "walk_to",
+        "when": {"properties": {"arrived": {"const": True}}, "required": ["arrived"]},
+        "read": "label",
+        "with": {"object_id": "object_id"},
+        "shows": {"properties": {"label": {"format": "email"}}, "required": ["label"]},
+    }
+    post = read_postcondition(spec, tools, assert_format=True)
+    task = read_task("tag", {"object_id": place}, {"type": "string"})
+    source = "c1 = walk_to(object_id=object_id)\nc2 = label(object_id=object_id)\nreturn c2.label\n"
+    answers = {"walk_to": lambda **_: {"arrived": True}, "label": lambda **_: {"label": "plain"}}
+    ran = run(
+        read_program(source), tools, task, {"object_id": "obj_1"}, answers, postconditions=[post]
+    )
+    assert (
+        ran.refused
+        == "label returned a value outside the postcondition of walk_to on label (label: format)"
+    )

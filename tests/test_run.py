@@ -1696,3 +1696,60 @@ def test_a_lapse_reached_at_the_run_s_end_is_the_caller_s_timing() -> None:
     assert blame(ended, TOOLS, proven=True) == (
         "the run reached its end after the lapse its proof assumed: the caller's timing"
     )
+
+
+def test_a_retried_call_no_result_answered_once_may_have_reached_any_state() -> None:
+    """The first grasp times out and the retries are answered with errors: the grasp may have
+    held the object all along, so the stop leaves `holding` owed, which ends the run."""
+    problem = ROBOT.problem("pick")
+    program = read_program(
+        "try:\n    c1 = retry(grasp(object_id=o, distance_m=d))\nexcept ToolError:\n    stop(o)\n"
+        "return c1.grasp_id\n"
+    )
+    errors: list[ToolError] = [UnansweredError("grasp did not answer: timed out")]
+
+    def grasp(**_: Any) -> Any:
+        raise errors.pop() if errors else ToolError("dropped")
+
+    tools = {"grasp": grasp}
+    ran = run(
+        program, ROBOT.tools, problem.task, GIVEN, tools, policies=[RELEASE], pause=lambda _: 0
+    )
+    assert (ran.outcome, ran.why) == ("refused", Refusal("policy"))
+    assert ran.refused == "release what you grasp: the run ended in holding"
+
+
+def test_a_zero_pause_between_tries_takes_no_turn_of_the_event_loop() -> None:
+    """Two runs retry a call with no pause between tries: the first makes all its calls before
+    the second makes any, since a run awaits nothing it is not given to await."""
+    made: list[str] = []
+
+    def busy(name: str) -> Callable[..., Any]:
+        inner = _busy_twice()
+
+        def find_parcel(**arguments: Any) -> Any:
+            made.append(name)
+            return inner(**arguments)
+
+        return find_parcel
+
+    async def both() -> list[Run]:
+        return list(
+            await asyncio.gather(
+                *(
+                    arun(
+                        RETRIED,
+                        TOOLS,
+                        AN_ID,
+                        INPUTS,
+                        {"find_parcel": busy(name)},
+                        pause=lambda _: 0,
+                    )
+                    for name in "ab"
+                )
+            )
+        )
+
+    ended = asyncio.run(both())
+    assert [one.outcome for one in ended] == ["returned", "returned"]
+    assert made == ["a", "a", "a", "b", "b", "b"]
