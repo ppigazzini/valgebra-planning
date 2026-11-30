@@ -4,6 +4,8 @@ import inspect
 import sys
 from typing import Any
 
+import pytest
+
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.privilege import (
@@ -126,3 +128,76 @@ def test_a_rule_the_sampler_runs_out_of_stack_on_is_decided_without_its_draws() 
     finally:
         sys.setrecursionlimit(limit)
     assert found == [Update("t", "expansion", ({"to": "a"},))]
+
+
+def test_an_expansion_is_shown_by_a_call_drawn_past_a_rule_the_sampler_cannot_draw() -> None:
+    # The forbidding rule is drawn from no more under the short stack, and the allowing rule
+    # after it still is: its first draw, from the fixed seed, is a call the old policy refuses.
+    nested = "(" * 200 + "a" + ")" * 200
+    old = read_privileges({"t": [[1, 0, {"to": {"const": "x"}}, 0]]})
+    new = read_privileges({"t": [[1, 1, {"to": nested}, 0], [2, 0, {"to": "q[a-z]{5}$"}, 0]]})
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 200)
+    try:
+        found = updates(old, new)
+    finally:
+        sys.setrecursionlimit(limit)
+    assert found == [Update("t", "expansion", ({"to": "qydtzi"},))]
+
+
+def test_a_rule_is_drawn_from_with_its_references_resolved_in_its_condition() -> None:
+    # `b` is read by `a`'s restriction, a reference into the rule's own condition.
+    old = read_privileges({"t": [[1, 0, {"a": {"const": "x"}, "b": {"const": "x"}}, 0]]})
+    new = read_privileges({"t": [[1, 0, {"a": "q[a-z]{5}$", "b": {"$ref": "#/properties/a"}}, 0]]})
+    assert updates(old, new) == [Update("t", "expansion", ({"a": "qydtzi"},))]
+
+
+def test_the_calls_allowed_are_each_allowing_rule_s_past_every_rule_tried_before_it() -> None:
+    rules = [
+        [1, 1, {"to": {"const": "cy"}}, 0],
+        [1, 1, {"to": {"const": "dee"}}, 0],
+        [2, 0, {"to": {"const": "ann"}}, 0],
+        [2, 0, {"to": {"const": "bob"}}, 0],
+        [3, 0, {}, 0],
+    ]
+    calls = allowed(read_rules(rules))
+    assert [calls.is_valid({"to": to}) for to in ("ann", "bob", "eve", "cy", "dee")] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert not calls.is_valid(None)
+
+
+def test_a_privilege_policy_denies_every_call_to_a_tool_it_names_no_rule_for() -> None:
+    policy = as_policy("least privilege", read_privileges(SEARCHING), ["send_slack_msg"])
+    assert (policy.name, policy.initial, policy.bad) == (
+        "least privilege",
+        "allowed",
+        frozenset({"denied"}),
+    )
+    denied = {t.tool: t for t in policy.transitions}
+    assert [(t.source, t.tool, t.target) for t in policy.transitions] == [
+        ("allowed", "search_emails", "denied"),
+        ("allowed", "send_slack_msg", "denied"),
+    ]
+    assert denied["send_slack_msg"].guard.is_valid({"to": "alice"})
+    assert denied["search_emails"].guard.is_valid({"sender": "bob@x"})
+    assert not denied["search_emails"].guard.is_valid({"sender": "alice@x"})
+
+
+@pytest.mark.parametrize(
+    ("refused", "shown"),
+    [("fkqidt", 't: expansion, allowing {"to": "fkqidt"}'), ("xbrieh", "t: expansion")],
+    ids=["among-the-draws", "past-them"],
+)
+def test_an_expansion_names_a_call_one_of_the_rule_s_24_tries_draws(
+    refused: str, shown: str
+) -> None:
+    # Of six letters, the fixed seed's 24 tries draw `fkqidt` and not `xbrieh`, the 25th: the
+    # old policy refusing either alone, valgebra shows the expansion, and a draw names the call.
+    old = read_privileges({"t": [[1, 0, {"to": {"type": "string", "not": {"const": refused}}}, 0]]})
+    new = read_privileges({"t": [[1, 0, {"to": "[a-z]{6}$"}, 0]]})
+    assert [describe(update) for update in updates(old, new)] == [shown]
