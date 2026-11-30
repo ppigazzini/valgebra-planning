@@ -15,7 +15,7 @@ from valgebra_planning.policy import read_policy
 from valgebra_planning.program import render
 from valgebra_planning.run import ToolError, blame, run
 from valgebra_planning.vacuity import vacuities
-from valgebra_planning.verify import verify
+from valgebra_planning.verify import Link, verify
 
 OBJECT = {"type": "string", "pattern": "^obj_[0-9]+$"}
 GRASPED = {"type": "string", "pattern": "^grs_[0-9]+$"}
@@ -914,3 +914,46 @@ def test_a_record_naming_a_literal_rests_on_the_postconditions_of_its_values_alo
     source = DIRECT.replace("grasp(object_id=c1.object_id,", 'grasp(object_id="obj_1",')
     (record,) = _links(source, "the arguments of grasp <= its input schema", POST)
     assert (record.verdict, record.assumed) == ("proven", (NAMED,))
+
+
+def test_a_retry_no_read_covers_is_refuted_with_no_witness() -> None:
+    links = verify(read_program(CHECKED), BOOKING, SEND, errors=True).links
+    assert [link for link in links if link.claim == REPEATED] == [
+        Link("error:book.else", REPEATED, "refuted")
+    ]
+
+
+def test_a_call_made_again_on_a_literal_is_told_apart_by_every_other_argument() -> None:
+    send = read_contract(
+        {
+            "name": "send",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"to": {"type": "string"}, "parcel_id": PARCEL},
+                "required": ["to", "parcel_id"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"label_id": LABEL},
+                "required": ["label_id"],
+            },
+        }
+    )
+    task = read_task("send", {"other": {"const": "pcl_2"}}, LABEL)
+    source = (
+        'try:\n    c1 = send(to="x", parcel_id="pcl_1")\nexcept ToolError:\n'
+        '    c2 = send(to="x", parcel_id=other)\n    return c2.label_id\nreturn c1.label_id\n'
+    )
+    links = verify(read_program(source), {"send": send}, task).links
+    assert [link for link in links if link.verdict != "proven"] == []
+
+
+def test_each_postcondition_is_read_past_one_listed_before_it_that_does_not_apply() -> None:
+    """A postcondition on a call that returned, listed first, covers no retry, and the one on
+    its acting still does; one on the walk's acting, listed first, shows no read after the
+    walk returned, and the one on its return still does."""
+    returned = read_postcondition(BOOKED | {"when": True}, BOOKING)
+    assert _retries(CHECKED, returned, ACTED) == [(RETRIED, "proven")]
+    acted = read_postcondition(ARRIVED | {"when": "acted"}, TOOLS)
+    (link,) = _links(DIRECT, CLAIM, acted, POST)
+    assert (link.verdict, link.assumed) == ("proven", (NAMED,))

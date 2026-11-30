@@ -2276,3 +2276,69 @@ def test_each_argument_a_task_fixes_is_read_on_each_call_to_its_tool() -> None:
         (task.format("status", "shipped"), "proven", ()),
     ]
     assert {link.where for link in checked.links} == {"then"}
+
+
+def test_a_value_is_read_from_every_input_any_argument_of_its_call_was() -> None:
+    """A call reading one value twice and an input beside it was read from both inputs."""
+    text = {"type": "string"}
+    specs: list[dict[str, Any]] = [
+        {
+            "name": "pick",
+            "inputSchema": {"type": "object", "properties": {"q": text}, "required": ["q"]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"name": text},
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "join",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"a": text, "b": text, "c": text},
+                "required": ["a", "b", "c"],
+            },
+            "outputSchema": {"type": "object"},
+        },
+    ]
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    task = read_task("join", {"q1": text, "q2": text}, True, reads=["q1", "q2"])
+    source = "c1 = pick(q=q1)\nc2 = join(a=q2, b=c1.name, c=c1.name)\nreturn c2\n"
+    links = verify(read_program(source), tools, task).links
+    assert [(link.claim, link.verdict) for link in links if "read from" in link.claim] == [
+        ("return c2 is read from q1", "proven"),
+        ("return c2 is read from q2", "proven"),
+    ]
+
+
+def test_a_return_names_each_value_tied_to_it_in_every_result_to_two_fields_down() -> None:
+    """Each result read from the task's inputs is asked, to two fields down: every flag of both
+    runs and both flags of the tree's record tie, and the flag three fields down is not read."""
+    flag = {"type": "boolean"}
+    branch = {"type": "object", "properties": {"g": flag}, "required": ["g"]}
+    record = {"type": "object", "properties": {"b": flag, "e": flag, "f": branch}}
+    tree = read_contract(
+        {
+            "name": "get_tree",
+            "inputSchema": {"type": "object", "properties": {"run_id": {"type": "string"}}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"a": {**record, "required": ["b", "e", "f"]}},
+                "required": ["a"],
+            },
+        }
+    )
+    tools = {"get_run": RUN_FLAGS, "get_tree": tree}
+    task = read_task("approved", {"run_id": {"type": "string"}}, flag, reads=["run_id"])
+    source = (
+        "c1 = get_run(run_id=run_id)\nc2 = get_run(run_id=run_id)\n"
+        "c3 = get_tree(run_id=run_id)\nreturn c1.approved\n"
+    )
+    checked = verify(read_program(source), tools, task, ties=True)
+    assert checked.tied == (
+        Tie(
+            "",
+            "c1.approved",
+            ("c1.finished", "c2.approved", "c2.finished", "c3.a.b", "c3.a.e"),
+        ),
+    )
