@@ -766,3 +766,25 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
             "proven",
         )
     ]
+
+
+def test_a_set_holding_null_alone_is_no_empty_one() -> None:
+    """Neither call lists an output schema, so the walk may return null, the one value `when`
+    takes: the postcondition covers that read, and is no vacuity."""
+    taking = {
+        "type": "object",
+        "properties": {"object_id": {"type": "string"}},
+        "required": ["object_id"],
+    }
+    tools = {n: read_contract({"name": n, "inputSchema": taking}) for n in ("walk_to", "pose")}
+    post = read_postcondition(
+        {
+            "after": "walk_to",
+            "when": {"type": "null"},
+            "read": "pose",
+            "with": {"object_id": "object_id"},
+            "shows": {"type": "object"},
+        },
+        tools,
+    )
+    assert vacuity._postcondition(post, tools) == []
