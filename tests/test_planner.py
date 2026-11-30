@@ -30,6 +30,8 @@ from valgebra_planning.planner import (
     _assumed,
     _carry,
     _changed,
+    _guards,
+    _needed,
     _pair_stops,
     _prune,
     _sinkable,
@@ -37,6 +39,7 @@ from valgebra_planning.planner import (
     _sunk,
     _unread,
     _without,
+    _written,
     plan,
     predicates,
 )
@@ -3217,3 +3220,131 @@ def test_a_tool_a_later_tool_s_result_makes_callable_is_reached_past_one_called_
     found = plan(tools, read_task("g", {}, GRASPED))
     assert found.program is not None
     assert render(found.program) == "c1 = gamma()\nc2 = beta(y=c1.y)\nreturn c2.g"
+
+
+def test_the_goal_needs_each_tool_whose_result_feeds_a_required_argument_no_input_fills() -> None:
+    """`g` meets the goal; an input fills its `c`, `fx` and `fa` its other required arguments,
+    `fa` twice, and `fb` only an optional one: `g`, `fx` and `fa` are needed, not `fb`."""
+
+    def tool(
+        name: str, inputs: dict[str, Any], required: list[str], output: dict[str, Any]
+    ) -> Contract:
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": inputs, "required": required},
+                "outputSchema": {"type": "object", "properties": output, "required": [*output]},
+            }
+        )
+
+    c, x, a, b, g = ({"type": "string", "pattern": f"^{key}"} for key in "cxabg")
+    arguments = {"c": c, "x": x, "a": a, "a2": a, "b": b}
+    contracts = {
+        "g": tool("g", arguments, ["c", "x", "a", "a2"], {"out": g}),
+        "fx": tool("fx", {}, [], {"x": x}),
+        "fa": tool("fa", {}, [], {"a": a}),
+        "fb": tool("fb", {}, [], {"b": b}),
+        "other": tool("other", {}, [], {"o": {"type": "integer"}}),
+    }
+    assert _needed(contracts, read_task("g", {"c": c}, g)) == {"g", "fx", "fa"}
+
+
+def test_a_guard_a_test_can_read_is_one_a_tool_s_listed_result_takes() -> None:
+    """A transition reading no result, one read by a hint, and one whose result lists no values
+    give no guard; the one past them reading `ask`'s listed status does."""
+    listed = {"properties": {"status": {"enum": ["yes"]}}, "required": ["status"]}
+    policy = read_policy(
+        {
+            "name": "asked",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {"from": "s", "tool": "ask", "to": "s"},
+                {"from": "s", "hint": "readOnlyHint", "result": listed, "to": "s"},
+                {
+                    "from": "s",
+                    "tool": "ask",
+                    "result": {"properties": {"n": {"minimum": 1}}},
+                    "to": "s",
+                },
+                {"from": "s", "tool": "ask", "result": listed, "to": "s"},
+            ],
+        }
+    )
+    found = _guards([policy])
+    assert list(found) == ["ask"]
+    assert [(guard.path, guard.values) for guard in found["ask"]] == [(("status",), ("yes",))]
+
+
+def test_a_test_writes_each_listed_member_but_an_infinity() -> None:
+    assert _written([float("inf"), 1, float("-inf"), "a"]) == (1, "a")
+
+
+def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_unguaranteed() -> None:
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    tools = {
+        "g": _closed(
+            "g",
+            {"a": {"type": "string", "pattern": "^a"}, "b": {"type": "string", "pattern": "^b"}},
+            {"out": goal},
+        ),
+        "h": _closed("h", {}, {"r": {"type": "object", "properties": {"p": goal, "q": goal}}}),
+    }
+    task = read_task("g", {"x": {"type": "string"}, "y": {"type": "string"}}, goal)
+    found = plan(tools, task, depth=3, weak=False)
+    assert found.program is None
+    assert found.reason == (
+        "no program the search writes: no path reached the bound of 3, so no deeper search finds "
+        "one from the first 16 bindings of each call the search tries; no tool's result "
+        "guarantees a value for g.a, g.b, which a task input fills only under a test; each of "
+        "h.r.p, h.r.q meets the goal where present, and no record guarantees it: a program reads "
+        "it under a key test on the field above it, which the search does not write"
+    )
+
+
+def test_each_stop_a_program_leaves_is_named_with_what_it_leaves_wherever_it_stands() -> None:
+    """A key test's side lacking the key names the record lacking it, the result's call being
+    one made before the tests above, and a stop the search holds no cells for leaves none; a
+    side that returns, or calls before it stops, is no stop lacking the key, and a result
+    guaranteeing the key shows no record lacking it."""
+    count = {"type": "integer"}
+    tools = {
+        "f": _reading("f", {"type": "object", "properties": {"a": count}}),
+        "g": _reading("g", {"type": "object", "properties": {"a": count}, "required": ["a"]}),
+    }
+    task = read_task("an a", {}, count, stops={"f": {}})
+    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+
+    def keyed(otherwise: Block | None = None) -> Branch:
+        then = Block((), Return(Ref("c1", ("a",))))
+        return Branch(Ref("c1"), "", "", then, otherwise or Block((), Stop(Ref("c1"))), key="a")
+
+    inner = Branch(Ref("q"), "", "", Block((), keyed()), Block((), Stop(Ref("q"))), values=("v",))
+    outer = Branch(Ref("q"), "", "", Block((), keyed()), Block((), inner), values=("v",))
+    lacking = ({},)
+    assert planner._uncovered(Block((Call("f", (), "c1"),), outer), search) == [
+        Uncovered("then.else", "c1", lacking, 0, lacks="a"),
+        Uncovered("else.then.else", "c1", lacking, 0, lacks="a"),
+        Uncovered("else.else", "q", (), 0),
+    ]
+    assert planner._lacking(keyed(), search, {"c1": "g"}, "else") == Uncovered(
+        "else", "c1", (), 0, lacks="a"
+    )
+    for side in (Block((), Return(Ref("c1"))), Block((Call("f", (), "c2"),), Stop(Ref("c1")))):
+        assert planner._lacking(keyed(side), search, {"c1": "f"}, "else") is None
+    # A value no call made has no contract, whatever any tool is named.
+    named = {"XXXX": _reading("XXXX", {"type": "object", "properties": {"a": count}})}
+    anyone = planner._Search(named, abstract(predicates(named, task)), frozenset())
+    assert planner._lacking(keyed(), anyone, {}, "else") == Uncovered(
+        "else", "c1", (), 0, lacks="a"
+    )
+
+
+def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> None:
+    """`c2` reads `q2` and, twice, `c1`, which reads `q1`: both inputs, the second read of `c1`
+    stopping nothing after it."""
+    given = (
+        ("c2", (("a", Ref("q2")), ("b", Ref("c1")), ("c", Ref("c1")))),
+        ("c1", (("q", Ref("q1")),)),
+    )
+    assert planner._State((), frozenset(), 1, given=given).lineage("c2") == {"q1", "q2"}
