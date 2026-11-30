@@ -3370,3 +3370,38 @@ def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() 
     assert either.instances == (Instances(frozenset({"a", "b"})), None)
     plain = planner._State((), frozenset(), 1, policed=(frozenset({"a"}),))
     assert search.either(plain, ((frozenset({"b"}),), ())).policed == (frozenset({"a", "b"}),)
+
+
+def test_the_search_tries_first_the_tools_that_settle_a_held_obligation() -> None:
+    """`b`, and `d` by its hint, leave the pending state the search holds; `c` leaves one it
+    does not hold, and `a` a held state that owes nothing: those two come after, in order."""
+
+    def tool(name: str, hints: dict[str, bool] | None = None) -> Contract:
+        output = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+        spec: dict[str, Any] = {
+            "name": name,
+            "inputSchema": {"type": "object"},
+            "outputSchema": output,
+        }
+        return read_contract({**spec, "annotations": hints} if hints else spec)
+
+    tools = {name: tool(name) for name in "abc"} | {"d": tool("d", {"idempotentHint": True})}
+    owed = read_policy(
+        {
+            "name": "owed",
+            "initial": "idle",
+            "bad": [],
+            "pending": ["pend", "other"],
+            "transitions": [
+                {"from": "pend", "tool": "b", "to": "idle"},
+                {"from": "pend", "hint": "idempotentHint", "to": "idle"},
+                {"from": "other", "tool": "c", "to": "idle"},
+                {"from": "idle", "tool": "a", "to": "idle"},
+            ],
+        }
+    )
+    task = read_task("n", {}, {"type": "integer"})
+    abstraction = abstract(predicates(tools, task, [owed]))
+    search = planner._Search(tools, abstraction, frozenset(), policies=(owed,))
+    state = planner._State((), frozenset(), 1, policed=(frozenset({"pend", "idle"}),))
+    assert [contract.name for contract in search.settling(state)] == ["b", "d", "a", "c"]
