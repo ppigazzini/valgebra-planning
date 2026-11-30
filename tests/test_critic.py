@@ -22,7 +22,7 @@ from valgebra_planning.critic import (
 )
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
-from valgebra_planning.mining import mine
+from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, For, Ref, Return, Stop, render
@@ -1216,3 +1216,63 @@ def test_a_try_whose_call_answers_runs_on_into_what_follows_its_test() -> None:
 )
 def test_a_constant_nests_as_deep_as_its_deepest_item(value: Any, levels: int) -> None:
     assert critic._nesting(value) == levels
+
+
+@pytest.mark.parametrize(
+    ("source", "paths"),
+    [
+        (
+            (
+                "c1 = f()\ntry:\n    c2 = g()\nexcept ToolError:\n    stop(c1)\n"
+                "for x in c1.xs:\n    c3 = h(v=x)\nif c1.y in (1,):\n    return c1\nreturn c2\n"
+            ),
+            4,
+        ),
+        (
+            (
+                "c1 = f()\nif c1.a in (1,):\n    c2 = g()\nif c1.b in (1,):\n    c3 = g()\n"
+                "if c1.c in (1,):\n    c4 = g()\nreturn c1\n"
+            ),
+            8,
+        ),
+    ],
+    ids=["an-error-block-a-loop-and-a-test", "three-tests-in-a-row"],
+)
+def test_a_program_runs_one_path_per_end_each_block_shared_counted_once(
+    source: str, paths: int
+) -> None:
+    """An error block's ends add to the call's, a loop's body to what follows it, and a test's
+    sides to each other; a block the reader shares is counted once, where it is."""
+    assert critic._paths(read_program(source), {}) == paths
+
+
+@pytest.mark.parametrize(
+    ("claim", "remedy"),
+    [
+        (
+            "flow measured: c1.d from pose was returned after every call to walk_to before grasp",
+            "read pose again after the last call to walk_to before grasp, and pass that reading",
+        ),
+        (
+            "flow measured: c1.d from pose was returned after every call before grasp that may act",
+            "read pose again after the last call that may act before grasp, and pass that reading",
+        ),
+    ],
+    ids=["calls-the-rule-names", "any-call-that-may-act"],
+)
+def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(claim: str, remedy: str) -> None:
+    assert critic._reread(claim) == remedy
+
+
+@pytest.mark.parametrize(
+    "end",
+    ["if c1.y in (1,):\n    return c1\nreturn c1\n", "for z in c1.zs:\n    c4 = k()\nreturn c1\n"],
+    ids=["before-a-test", "before-a-loop"],
+)
+def test_a_binding_crossing_the_observed_types_in_an_error_block_is_noted(end: str) -> None:
+    """The error block binds `c1.v`, which the observations type apart from `h.y`, and the
+    block is read whatever the program ends in after it."""
+    types = Types({("result", "f.v"): 0, ("argument", "h.y"): 1})
+    source = "c1 = f()\ntry:\n    c2 = g()\nexcept ToolError:\n    c3 = h(y=c1.v)\n    return c3\n"
+    notes = critic._crossed(read_program(source + end), {}, types, frozenset())
+    assert notes == ["assumed: the observed calls show c1.v and h.y as two types"]
