@@ -4921,3 +4921,53 @@ def test_a_field_the_goal_needs_after_one_refused_apart_is_tested() -> None:
     assert render(found.program) == (
         'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
     )
+
+
+def test_a_goal_test_meets_the_failure_a_guard_on_the_same_values_found() -> None:
+    """`get`'s `f` is a, b or c, a policy reads whether it is a or b and stays where it is, and
+    two acknowledgments are owed before any return. The test of `f` into the goal, a or b,
+    narrows it as the guard does, so its search past `get` meets the failure already found
+    there, both acknowledgments still owed: the plan acknowledges first, within 46 expansions
+    over the bounds of 4."""
+    f = {"enum": ["a", "b", "c"]}
+    tools = {
+        "get": _required("get", {}, {"f": f}, {"readOnlyHint": True}),
+        "ack1": _required("ack1", {}, {"ok": {"const": True}}, {"readOnlyHint": True}),
+        "ack2": _required("ack2", {}, {"ok": {"const": True}}, {"readOnlyHint": True}),
+    }
+    loop = read_policy(
+        {
+            "name": "a read is noted",
+            "initial": "s0",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s0",
+                    "tool": "get",
+                    "result": {"properties": {"f": {"enum": ["a", "b"]}}},
+                    "to": "s0",
+                }
+            ],
+        }
+    )
+    owed = read_policy(
+        {
+            "name": "two acknowledgments are owed",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed", "mid"],
+            "transitions": [
+                {"from": "owed", "tool": "ack1", "to": "mid"},
+                {"from": "mid", "tool": "ack2", "to": "done"},
+            ],
+        }
+    )
+    task = read_task("an f", {}, {"enum": ["a", "b"]})
+    found = plan(tools, task, depth=4, policies=[loop, owed])
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "c1 = ack1()\nc2 = ack2()\nc3 = get()\nif c3.f in ('a', 'b',):\n    return c3.f\n"
+        "else:\n    stop(c3.f)"
+    )
+    assert found.expanded == 46
