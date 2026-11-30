@@ -726,6 +726,31 @@ def test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned(
     assert (cells(ranked), cells(first)) == (2, 4)
 
 
+def test_a_start_holding_the_goal_under_an_obligation_nothing_settles_is_searched_once() -> None:
+    # The strong search fails at every bound, and a weak program from a start holding the goal
+    # would end each path where a return of it does, so the ranking of first calls finds none:
+    # 9 expansions, and no path reaches the bound.
+    owed = read_policy(
+        {
+            "name": "owed until a yes",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {
+                    "from": "owed",
+                    "tool": "ask",
+                    "result": {"properties": {"answer": {"const": "yes"}}},
+                    "to": "clear",
+                }
+            ],
+        }
+    )
+    tools = {"ask": _asking({"enum": ["yes", "no"]})["ask"]}
+    found = plan(tools, read_task("held", {"x": NAMED}, NAMED), policies=[owed], depth=3)
+    assert (found.program, found.expanded, found.cut) == (None, 9, 0)
+
+
 #: A request's form, and the two speeds `afind` may be fixed to.
 ASKED, SPEEDS = {"type": "string", "pattern": "^q_[0-9]+$"}, {"enum": ["fast", "slow"]}
 
