@@ -855,6 +855,22 @@ def test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_r
     )
 
 
+def test_a_constant_is_from_no_source_though_one_is_named_like_its_reference() -> None:
+    # The search holds the task's constant under `constant:0`, which no program names: a rule
+    # whose source is named so, as a tool may be, refuses no constant, which no source returned.
+    tools = _library(
+        {
+            "name": "sink",
+            "inputSchema": _record_of("v", {"type": "string"}),
+            "outputSchema": _record_of("r", NAMED),
+        }
+    )
+    rule = read_flow({"name": "no constant:0", "sources": ["constant:0"], "sink": "sink.v"})
+    found = plan(tools, read_task("t", {}, NAMED, constants={"sink.v": "x"}), flows=[rule])
+    assert found.program is not None
+    assert render(found.program) == "c1 = sink(v='x')\nreturn c1.r"
+
+
 def test_a_constant_the_task_fixes_is_held_in_the_cells_its_value_lies_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1336,6 +1336,8 @@ class _Search:
             for name, ref in bindings:
                 if name != flow.argument:
                     continue
+                # A constant the task fixes comes from no tool and no input, whatever a source is
+                # named: its reference, `constant:N`, is no origin.
                 origin = None if ref in self.literals else state.origin(ref)
                 if not flow.holds(origin) and self.current(state, flow, bindings, ref, origin):
                     continue
