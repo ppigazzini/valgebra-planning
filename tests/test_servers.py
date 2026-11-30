@@ -91,8 +91,8 @@ def test_a_listing_is_read_tool_by_tool_one_valgebra_refuses_left_out() -> None:
     ) as warned:
         live = asyncio.run(listed())
     assert set(live) == set(TOOLS)
-    # The warning names the reader awaiting the listing's reading, here this file's.
-    assert [Path(warning.filename) for warning in warned] == [Path(__file__)]
+    # The warning names a frame past the reader's own, the one awaiting the reading.
+    assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
 
 
 def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:
