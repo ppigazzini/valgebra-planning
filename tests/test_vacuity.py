@@ -673,3 +673,28 @@ def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None
         ("policy p, transition 1 (s -> a)", "names nope, no tool", "proven"),
         ("policy p, transition 3 (s -> b)", "no argument record of t meets its guard", "proven"),
     ]
+
+
+def test_an_endorsed_set_is_parted_from_a_sink_by_draws_against_its_root() -> None:
+    """valgebra leaves open whether a multiple of 0.3 that is none of 0.9 lies at or below
+    -100, and whether every one does; draws from the sink, read against the input schema's
+    definitions, show both parted, so the source no tool names is the flow's one finding."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    inputs = {
+        "type": "object",
+        "$defs": {"n": sparse},
+        "properties": {"to": {"$ref": "#/$defs/n"}},
+        "required": ["to"],
+    }
+    send = read_contract({"name": "send", "inputSchema": inputs})
+    flow = read_flow(
+        {
+            "name": "f",
+            "sources": ["ghost"],
+            "sink": "send.to",
+            "endorsed": {"type": "number", "maximum": -100},
+        }
+    )
+    assert [
+        (f.where, f.finding, f.certainty) for f in vacuity._flow(flow, {"send": send}, set())
+    ] == [("flow f", "source ghost names no tool and no task input", "proven")]
