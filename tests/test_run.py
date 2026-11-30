@@ -533,6 +533,7 @@ def test_a_call_to_a_tool_the_run_was_not_given_ends_the_run_there() -> None:
     ended = run(GUARDED, TOOLS, TASKS["return a parcel"], INPUTS, tools)
     assert ended.refused == "book_return is no tool the run was given"
     assert ended.why == Refusal("given", "book_return")
+    assert ended.broken == ("book_return is no tool the run was given",)
     assert made == ["find_parcel"]
     assert (
         blame(ended, TOOLS, proven=True) == "no tool book_return was given to the run: the caller's"
@@ -604,6 +605,8 @@ def test_how_a_run_ends_is_its_outcome_and_only_a_clean_return_is_ok() -> None:
 
     looping = run(Block((), Next()), TOOLS, TASKS["return a parcel"], INPUTS, {})
     assert (looping.outcome, looping.ok) == ("ended", False)
+    assert looping.stopped == "the end of an iteration"
+    assert looping.broken == ("the program ends an iteration outside a loop",)
     assert blame(looping, TOOLS, proven=True) == (
         "the program ends an iteration outside a loop: the program's"
     )
@@ -1508,3 +1511,41 @@ def test_a_canceled_run_raises_the_cancel_its_interpreter_s_timeouts_read(
         return
     assert type(cancel) is asyncio.CancelledError
     assert cancel.__notes__ == [left]
+
+
+@pytest.mark.parametrize(
+    ("goal", "asserted", "keyword"),
+    [
+        ({"enum": ["abc"]}, False, "enum"),
+        ({"type": "string", "pattern": "^a", "minLength": 5}, False, "pattern"),
+        ({"type": "string", "format": "email"}, True, "format"),
+    ],
+    ids=["enum", "pattern", "format-asserted"],
+)
+def test_a_value_returned_outside_the_goal_is_refused_by_the_goal_s_keyword(
+    goal: dict[str, Any], *, asserted: bool, keyword: str
+) -> None:
+    program = read_program("c1 = get(id=id)\nreturn c1.v\n")
+    task = read_task("get one", {"id": {"type": "string"}}, goal, assert_format=asserted)
+    ran = run(program, {"get": GET}, task, {"id": "abc"}, {"get": lambda **_: {"v": "zz"}})
+    assert ran.refused == f"returned a value outside the goal ({keyword})"
+
+
+@pytest.mark.parametrize(
+    ("result", "detail"),
+    [
+        ({"v": 5}, "v: type"),
+        ({"w": "x"}, "v: required; *: additionalProperties"),
+        (7, "type"),
+    ],
+    ids=["a-field-of-another-type", "a-key-it-closes-out", "no-record"],
+)
+def test_a_result_outside_its_contract_is_refused_by_each_keyword_at_its_place(
+    result: Any, detail: str
+) -> None:
+    """Each failure names its keyword at its place, a key the contract does not name written
+    `*`."""
+    program = read_program("c1 = get(id=id)\nreturn c1.v\n")
+    task = read_task("get one", {"id": {"type": "string"}}, {"type": "string"})
+    ran = run(program, {"get": GET}, task, {"id": "abc"}, {"get": lambda **_: result})
+    assert ran.refused == f"get returned a value outside its contract ({detail})"
