@@ -633,3 +633,24 @@ def test_a_destructive_result_meeting_gates_alone_is_named_as_surely_as_valgebra
 ) -> None:
     compiled = [compile_schema(goal) for goal in goals]
     assert meaning._gate_only(acting, {"d": acting, **tools}, compiled) == found
+
+
+@pytest.mark.parametrize(
+    ("answer", "certainty"),
+    [("subset", "proven"), ("undecided", "undecided"), ("not_subset", None)],
+)
+def test_a_finding_is_as_certain_as_valgebra_s_answer(answer: str, certainty: str | None) -> None:
+    assert meaning._certainty(answer) == certainty
+
+
+def test_two_readings_of_one_place_meet_and_a_place_read_once_keeps_its_set() -> None:
+    """Both readings constrain one value, so a place read twice holds what each admits."""
+    found: dict[tuple[str, ...], Any] = {("a",): compile_schema({"type": "integer", "minimum": 0})}
+    places: dict[tuple[str, ...], Any] = {
+        ("a",): compile_schema({"maximum": 5}),
+        ("b",): compile_schema({"type": "string"}),
+    }
+    meaning._meet(found, places)
+    assert [found[("a",)].is_valid(value) for value in (-1, 3, 7)] == [False, True, False]
+    assert found[("b",)].is_valid("x")
+    assert not found[("b",)].is_valid(1)
