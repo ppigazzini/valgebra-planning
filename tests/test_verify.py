@@ -23,6 +23,7 @@ from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import (
     Contract,
     inside,
+    listed,
     read_contract,
     read_postcondition,
     read_task,
@@ -2545,3 +2546,52 @@ def test_a_value_found_is_shaped_by_the_tests_on_its_own_variable_alone(
         ("else", "proven"),
     ]
     assert asked == []
+
+
+def test_a_record_a_field_fills_beside_a_constant_is_refuted_only_with_a_witness() -> None:
+    """`take` refuses `k` = `x` with `a` = `q`, and `c1.f`, whose own set holds `q`, is never
+    `q` in a record `look` returns: the product of the arguments' sets holds the refused
+    record, which no call makes, so the record link is left undecided, the constant read
+    first or last."""
+    looked = {
+        "type": "object",
+        "properties": {"f": {"enum": ["p", "q"]}},
+        "required": ["f"],
+        "not": {"properties": {"f": {"const": "q"}}, "required": ["f"]},
+    }
+    refused = {"properties": {"k": {"const": "x"}, "a": {"const": "q"}}, "required": ["k", "a"]}
+    taking = {
+        "type": "object",
+        "properties": {"k": {"enum": ["x", "y"]}, "a": {"enum": ["p", "q"]}},
+        "required": ["k", "a"],
+        "not": refused,
+    }
+    tools = {**_looked(looked), "take": read_contract({"name": "take", "inputSchema": taking})}
+    for bound in ('k="x", a=c1.f', 'a=c1.f, k="x"'):
+        source = f"c1 = look()\nc2 = take({bound})\nstop(c1)\n"
+        links = verify(read_program(source), tools, read_task("t", {}, True)).links
+        record = [link for link in links if link.claim.startswith("the arguments of take")]
+        assert [(link.verdict, link.counterexample) for link in record] == [("undecided", ())]
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [
+        ({"a": 1, "b": {"c": 5, "d": 3}}, True),
+        ({"a": 1, "b": {"c": 6, "d": 3}}, True),
+        ({"a": 1, "b": {"c": 2, "d": 3}}, False),
+        ({"a": 1, "b": {"c": 5}}, False),
+        ({"b": {"c": 5, "d": 3}}, False),
+        ({"a": 1, "b": {"c": 5, "d": 3}, "e": 0}, False),
+    ],
+)
+def test_a_template_keeps_a_value_whole_but_at_the_path_it_opens(value: Any, *, kept: bool) -> None:
+    """The values equal to the base but at `b.c`, which holds 5 or 6 there."""
+    template = verifier._template({"a": 1, "b": {"c": 2, "d": 3}}, ("b", "c"), listed([5, 6]))
+    assert template.is_valid(value) is kept
+
+
+def test_a_template_through_a_value_that_is_no_record_opens_a_record_of_the_path_alone() -> None:
+    template = verifier._template(7, ("x", "y"), listed([1]))
+    assert template.is_valid({"x": {"y": 1}})
+    assert not template.is_valid({"x": {"y": 2}})
