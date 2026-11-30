@@ -1973,7 +1973,9 @@ def _ranked(
     name.
     """
     goal = next((ref for ref, cells in start.refs if cells and cells <= search.goal), None)
-    if goal is not None:
+    # A call takes a step of the bound: one tried at the bound of none searches below it, where
+    # no path is cut, so `_Search.solve` answers there, the goal held or the path cut.
+    if goal is not None or not depth:
         found = search.solve(start, depth, weak=True)
         return None if found is None else tidied(found)
     search.expanded += 1
@@ -2126,6 +2128,19 @@ def _opened(
     return opened
 
 
+def _bounds(depth: int) -> range:
+    """Return the bounds the strong search deepens through: no call, then one more to ``depth``.
+
+    A program of no calls is strong where the start holds the goal, so the bounds start at
+    none: from one, a plan bounded at none returns that program as weak. Raises `ValueError`
+    for a negative ``depth``, which bounds no search.
+    """
+    if depth < 0:
+        message = f"depth is the calls and tests a path may take, 0 or more, not {depth}"
+        raise ValueError(message)
+    return range(depth + 1)
+
+
 def plan(
     contracts: Mapping[str, Contract],
     task: Task,
@@ -2141,19 +2156,23 @@ def plan(
 ) -> Plan:
     """Search a program for ``task`` over ``contracts``: strong first, then weak if asked.
 
-    With ``errors``, any tool may answer with an error, and every call is retried or given
-    a block for it, as `valgebra_planning.verify.verify` holds with the same flag. A call is
-    made only where valgebra proves it keeps every policy away from its bad states, and a
-    call a policy needs is kept even where no result of it is read, a call it names and does
-    not need is left out; a path ends, in a return or a stop, only where no policy holds a
-    pending state. A value reaches a flow
-    rule's sink only as `valgebra_planning.verify.verify` holds it with the same rules. With
-    mined ``types``, a value fills an argument only where their types agree, and the plan
-    names every binding that rests on one. Where ``errors`` is set, a weak program answers an
-    error of a call an acted postcondition covers by reading its effect first (`_Search.checked`).
-    Raises `ValueError` for a task naming an input as a tool, and for two tools one alias spells
-    (`valgebra_planning.program.aliases`): the program written would call one for the other.
+    A path of the program takes at most ``depth`` calls and tests, so at a ``depth`` of 0 the
+    program returns a value the task holds or there is none. With ``errors``, any tool may
+    answer with an error, and every call is retried or given a block for it, as
+    `valgebra_planning.verify.verify` holds with the same flag. A call is made only where
+    valgebra proves it keeps every policy away from its bad states, and a call a policy needs is
+    kept even where no result of it is read, a call it names and does not need is left out; a
+    path ends, in a return or a stop, only where no policy holds a pending state. A value
+    reaches a flow rule's sink only as `valgebra_planning.verify.verify` holds it with the same
+    rules. With mined ``types``, a value fills an argument only where their types agree, and the
+    plan names every binding that rests on one. Where ``errors`` is set, a weak program answers
+    an error of a call an acted postcondition covers by reading its effect first
+    (`_Search.checked`).
+    Raises `ValueError` for a task naming an input as a tool, for two tools one alias spells
+    (`valgebra_planning.program.aliases`), as the program written would call one for the other,
+    and for a negative ``depth``, which bounds no search.
     """
+    bounds = _bounds(depth)
     fixes(task, contracts)
     aliases(contracts)
     # The tools are tried in their names' order, so a server listing them in another order
@@ -2232,7 +2251,7 @@ def plan(
         unpadded = _tidy(_unpadded(program, reading), search.stops, kept) if kept else program
         return _tidy(_test_first(unpadded, reading), search.stops, kept)
 
-    for bound in range(1, depth + 1):
+    for bound in bounds:
         search.cut = 0
         program = search.solve(start, bound, weak=False)
         if program is not None:

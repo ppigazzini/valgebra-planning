@@ -164,6 +164,40 @@ def test_the_depth_bounds_the_calls_and_tests_on_a_path() -> None:
     assert isinstance(found.program.end, Branch)
 
 
+#: A goal no tool's result lies in by default.
+NAMED = {"type": "string", "pattern": "^g_[0-9]+$"}
+
+
+def test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls() -> None:
+    held = read_task("held", {"x": NAMED}, NAMED)
+    for depth in (0, 1):
+        found = plan({}, held, depth=depth, weak=False)
+        assert found.program is not None
+        assert (render(found.program), found.strong, found.uncovered) == ("return x", True, ())
+
+
+def test_a_plan_bounded_at_no_calls_calls_no_tool() -> None:
+    # Three tools pass a value along to the goal: one program, of three calls.
+    tools = _library(
+        _passing("s1", {"type": "string", "pattern": "^a"}, {"type": "string", "pattern": "^b"}),
+        _passing("s2", {"type": "string", "pattern": "^b"}, {"type": "string", "pattern": "^c"}),
+        _passing("s3", {"type": "string", "pattern": "^c"}, NAMED),
+    )
+    chained = read_task("chained", {"x": {"type": "string", "pattern": "^a"}}, NAMED)
+    found = plan(tools, chained, depth=3)
+    assert found.program is not None
+    assert found.strong
+    assert len(found.program.calls) == 3
+    bounded = plan(tools, chained, depth=0)
+    assert (bounded.program, bounded.strong, bounded.cut) == (None, False, 1)
+    assert bounded.reason is not None
+    assert bounded.reason.startswith(
+        "no program within the bound of 0 calls and tests, which cut paths short of the goal"
+    )
+    with pytest.raises(ValueError, match="a path may take, 0 or more, not -1"):
+        plan(tools, chained, depth=-1)
+
+
 def _arrays(*keys: tuple[str, str]) -> dict[str, Any]:
     record = {
         "type": "object",

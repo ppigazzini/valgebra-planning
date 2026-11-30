@@ -640,7 +640,8 @@ ones.
   a connection of its own, so no client's token goes upstream. Which client holds a value is
   read by no rule, so a value one client was returned grounds another's call.
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call.
-  `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`. A plan
+  `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`;
+  `plan`'s may be 0, which plans a return of a value the task holds or no program. A plan
   with no program says why in `Plan.reason`: the bound cut a path short of the goal, and whether
   a deeper search finds one is not known, or no path reached it, so none does from the bindings
   the search tries. `Plan.cut` counts the paths cut, which follows what the search's memo keys on

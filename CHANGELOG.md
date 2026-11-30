@@ -6,6 +6,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A plan bounded at no calls, `depth=0`, returns a value the task holds as a strong program, and
+  calls no tool. The strong search started at the bound of one call, so `return x` with `x` inside
+  the goal came back weak, and the weak search tried a first call at the bound of none and went on
+  past it with no bound, so `plan(..., depth=0)` returned a program of three calls where the
+  library passed a value through three tools. A negative `depth` raises `ValueError`.
+
 ## [0.0.13] - 2026-11-30
 
 A release of two fixes, to what a refused program is told and to what refutes an argument record,
