@@ -2497,3 +2497,54 @@ def test_a_lapse_beside_a_bad_state_held_already_flags_nothing_new() -> None:
     clock[0] = 10.0
     assert monitor.held() == {"bad", "idle"}
     assert monitor.violations == ["p: t may have returned into bad"]
+
+
+def test_each_state_held_lapses_past_one_another_s_lapse_reached_no_lapse_leaves() -> None:
+    """The lost result may have reached `a` or `b`, each lapsing a second on into a state no
+    lapse leaves: ten seconds on both have lapsed, whichever is read first."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {"from": "s", "tool": "t", "result": {"type": "object"}, "to": "a"},
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "result": {"type": "object", "required": ["k"]},
+                    "to": "b",
+                },
+                {"from": "a", "after_s": 1, "to": "a_done"},
+                {"from": "b", "after_s": 1, "to": "b_done"},
+            ],
+        }
+    )
+    clock = [0.0]
+    monitor = Monitor(policy, clock=lambda: clock[0])
+    monitor.unread("t", {}, frozenset())
+    assert monitor.held() == {"s", "a", "b"}
+    clock[0] = 10.0
+    assert monitor.held() == {"s", "a_done", "b_done"}
+
+
+def test_a_value_s_instance_starts_in_every_state_the_policy_may_hold() -> None:
+    """A call carrying no value may have reached `r`, so the instance of 1, made at the next
+    call, starts in `s` or `r`, and a call from `r` reaches `bad`."""
+    policy = read_policy(
+        {
+            "name": "q",
+            "initial": "s",
+            "bad": ["bad"],
+            "per": "x",
+            "transitions": [
+                {"from": "s", "tool": "u", "result": {"type": "object"}, "to": "r"},
+                {"from": "r", "tool": "t", "to": "bad"},
+            ],
+        }
+    )
+    monitor = Monitor(policy)
+    monitor.unread("u", {}, frozenset())
+    assert monitor.held() == {"s", "r"}
+    assert monitor.observe("t", {"x": 1}, frozenset())
+    assert monitor.violations == ["q for x 1: t reached bad"]
