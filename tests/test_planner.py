@@ -24,7 +24,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
-from valgebra_planning.mining import mine
+from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import (
     Uncovered,
     _alike,
@@ -3091,6 +3091,22 @@ def test_each_binding_and_retry_a_program_rests_on_is_named_wherever_it_stands()
         read,
         read,
     ]
+    # Under mined types holding no observation, each binding rests on none, in every block.
+    unseen = "c1.x -> t.a, resting on no observation"
+    assert _assumed(block, Types({}), {"look": look, "t": take}) == [
+        unseen,
+        read,
+        *retried,
+        unseen,
+        read,
+        *retried,
+        unseen,
+        read,
+        unseen,
+        read,
+        unseen,
+        read,
+    ]
 
 
 def test_the_stops_a_program_leaves_are_counted_apart_on_paths_an_error_took() -> None:
@@ -3757,3 +3773,30 @@ def test_ordered_goals_no_tool_reaches_are_planned_as_none() -> None:
     found = plan({}, read_task("pick, else say", {}, GRASPED, fallbacks=[UTTERED]), depth=2)
     assert found.program is None
     assert found.reason is not None
+
+
+def test_each_stop_an_error_block_holds_is_named_with_the_calls_made_before_it() -> None:
+    """Every erring call's block is read, each knowing the results made before the call: a key
+    test there on one of them shows the record its contract guarantees lacking the key."""
+    count = {"type": "integer"}
+    tools = {
+        "f": _reading("f", {"type": "object", "properties": {"a": count}}),
+        "g": _reading("g", {"type": "object", "properties": {"b": count}, "required": ["b"]}),
+    }
+    task = read_task("an a", {}, count, stops={"f": {}})
+    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    then = Block((), Return(Ref("c1", ("a",))))
+    keyed = Branch(Ref("c1"), "", "", then, Block((), Stop(Ref("c1"))), key="a")
+    program = Block(
+        (
+            Call("f", (), "c1"),
+            Call("g", (), "c2", on_error=Block((), keyed)),
+            Call("g", (), "c3", on_error=Block((), Stop(Ref("q")))),
+        ),
+        Stop(Ref("w")),
+    )
+    assert planner._uncovered(program, search) == [
+        Uncovered("error:g.else", "c1", ({},), 0, lacks="a"),
+        Uncovered("error:g", "q", (), 0),
+        Uncovered("", "w", (), 0),
+    ]

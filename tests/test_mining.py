@@ -323,3 +323,17 @@ def test_an_array_seen_only_empty_is_shaped_with_no_items() -> None:
             "required": ["names"],
         }
     }
+
+
+def test_a_field_of_an_input_record_a_plan_binds_rests_on_the_type_mined_for_it() -> None:
+    target = {
+        "type": "object",
+        "properties": {"object_id": OBJECT_ID, "name": {"type": "string"}},
+        "required": ["object_id", "name"],
+    }
+    task = read_task("grasp the target", {"target": target}, GRASP_ID)
+    types = mine([{"inputs": {"target": {"object_id": "obj_1", "name": "cup"}}}, *WATCHED], ROBOT)
+    found = plan(ROBOT, task, types=types)
+    assert found.program is not None
+    assert "target.object_id -> grasp.object_id" in found.assumed
+    assert not [line for line in found.assumed if "resting on no observation" in line]
