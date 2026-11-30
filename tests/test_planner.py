@@ -4773,3 +4773,46 @@ def test_an_unsure_guard_is_tested_past_a_sure_one_whose_side_reaches_nothing() 
         "c1 = ask()\nif c1.ok in (True,):\n    c2 = act()\n    return c2.done_id\n"
         "else:\n    stop(c1.ok)"
     )
+
+
+def test_a_fixed_argument_s_value_outside_the_goal_leaves_the_weak_programs_ranked() -> None:
+    """`afind` may lack the id and is retried, its mode fixed to "fast"; `bmake` returns one
+    but may fail, having acted. The goal also admits null, which no value the task holds is,
+    so the weak programs are ranked: the one stopping only past `bmake`'s error is chosen over
+    the one stopping where `afind` found no id."""
+    mode = {"enum": ["fast", "slow"]}
+    afind = read_contract(
+        {
+            "name": "afind",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"q": QUERY, "mode": mode},
+                "required": ["q"],
+            },
+            "outputSchema": {"type": "object", "properties": {"id": FOUND_ID}},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    bmake = read_contract(
+        {
+            "name": "bmake",
+            "inputSchema": {"type": "object", "properties": {"q": QUERY}, "required": ["q"]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"id": FOUND_ID},
+                "required": ["id"],
+            },
+            "annotations": {"destructiveHint": True, "idempotentHint": False},
+        }
+    )
+    goal = {"anyOf": [FOUND_ID, {"type": "null"}]}
+    task = read_task("an id", {"q": QUERY}, goal, constants={"afind.mode": "fast"})
+    found = plan({"afind": afind, "bmake": bmake}, task, depth=4, errors=True)
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        "try:\n    c1 = bmake(q=q)\nexcept ToolError:\n"
+        "    c1 = retry(afind(q=q, mode='fast'))\n"
+        '    if "id" in c1:\n        return c1.id\n    else:\n        stop(c1)\n'
+        "return c1.id"
+    )
