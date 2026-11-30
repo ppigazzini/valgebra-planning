@@ -260,13 +260,15 @@ class _State(NamedTuple):
     def signature(self, *, stale: bool) -> object:
         """Return what the failure memo keys this state on: every value a reader tells apart.
 
-        The stale variables' cells are a component only where ``stale`` says the search reads
-        staleness, through a fresh argument or a fresh flow rule naming no call that withdraws
-        it (`_Search.reads_staleness`): elsewhere two states apart only in what is stale admit
-        the same calls, and a failure of one is a failure of the other.
+        The cells of the values not stale are a component only where ``stale`` says the search
+        reads staleness, through a fresh argument or a fresh flow rule naming no call that
+        withdraws it (`_Search.reads_staleness`): those values alone fill a fresh argument, and
+        the cells of the stale ones would read a set held both stale and not as one held stale
+        alone. Elsewhere two states apart only in what is stale admit the same calls, and a
+        failure of one is a failure of the other.
         """
-        old = (
-            frozenset(cells for ref, cells in self.refs if ref.variable in self.stale)
+        new = (
+            frozenset(cells for ref, cells in self.refs if ref.variable not in self.stale)
             if stale
             else frozenset()
         )
@@ -279,7 +281,7 @@ class _State(NamedTuple):
             fed = frozenset(cells for ref, cells in self.refs if self.fed(ref.variable))
         # The keys a call carried are read by a refutation alone, which the search makes none of.
         ones = tuple(None if i is None else (i.base, i.held, i.weak) for i in self.instances)
-        return held, self.policed, ones, self.tested, old, listed, self.read, fed
+        return held, self.policed, ones, self.tested, new, listed, self.read, fed
 
     def calls_made(self, tools: frozenset[str]) -> frozenset[tuple[str, tuple[Any, ...]]]:
         """Return each call made to one of ``tools``, by its tool and each value's cells.

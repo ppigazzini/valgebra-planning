@@ -49,6 +49,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `reads` refuses, so with the goal "an id or `'fast'`" and `afind.mode` fixed to `'fast'`, the
   plan took the first program found, stopping where `afind` found no id, over the one stopping only
   past `bmake`'s error, which the goal "an id" ranks first.
+- A program whose fresh argument takes a value read after an action is found strong. The search
+  kept a failed state by the cells of the values left stale, so a state holding one set both stale
+  and read anew was taken for one holding it stale alone, where no value fills the argument: with
+  `t.v` fresh, `c1 = t(v=p); c2 = w(); c3 = t(v=c2.o)` was planned weak at the bound of 3 and not
+  at all with `weak=False`, at 3 or 4. A state is kept by the cells of the values not stale.
 - `Verification.lacking` and `Verification.apart` name the link each hint was made for after a
   loop a policy is held over. The walk reads a loop's body to a fixpoint of the policy's states
   before it records the body's links, and that first walk wrote its hints at its own links'

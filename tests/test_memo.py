@@ -10,6 +10,7 @@ from valgebra_planning import planner
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
+from valgebra_planning.program import render
 
 STARTS_A = {"type": "string", "pattern": "^a"}
 STARTS_B = {"type": "string", "pattern": "^b"}
@@ -79,3 +80,38 @@ def test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does()
     assert disagreeing == []
     assert any(planned)
     assert not all(planned)
+
+
+def test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not() -> None:
+    """`t.v` is fresh, and `t` may act: after `t(v=p)`, `p` is stale, and a value `w` reads after
+    it, of `p`'s set, fills `v` where `p` does not. A state holding that set both stale and fresh
+    is one the policy's second step is reached from, and one holding it stale alone is not."""
+    reader = read_contract(
+        {
+            "name": "w",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {"type": "object", "properties": {"o": STARTS_A}, "required": ["o"]},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    stepped = read_policy(
+        {
+            "name": "a second step on an a value",
+            "initial": "s0",
+            "bad": ["bad"],
+            "pending": ["s1"],
+            "transitions": [
+                {"from": "s0", "tool": "t", "to": "s1"},
+                {
+                    "from": "s1",
+                    "tool": "t",
+                    "to": "s2",
+                    "arguments": {"properties": {"v": STARTS_A}},
+                },
+            ],
+        }
+    )
+    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL, fresh=["t.v"])
+    found = plan(TOOLS | {"w": reader}, task, depth=3, policies=[stepped], weak=False)
+    assert found.program is not None
+    assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"

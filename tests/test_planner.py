@@ -3856,10 +3856,10 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
 
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
-    """A state is keyed on its cells and policy states, each instance, the stale values' cells
-    where staleness is read, the cells each withdrawing rule names, the values read from every
-    input required, and the calls made to each tool whose call made again a reader tells apart,
-    by the cells each value given holds."""
+    """A state is keyed on its cells and policy states, each instance, the cells of the values
+    not stale where staleness is read, the cells each withdrawing rule names, the values read
+    from every input required, and the calls made to each tool whose call made again a reader
+    tells apart, by the cells each value given holds."""
     one, two = frozenset({1}), frozenset({2})
     state = planner._State(
         ((Ref("v"), one), (Ref("w"), two)),
@@ -3878,7 +3878,7 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
         ((frozenset({"s"}), frozenset(), False), None),
         frozenset(),
     )
-    for stale, old in ((True, frozenset({one})), (False, frozenset())):
+    for stale, old in ((True, frozenset({two})), (False, frozenset())):
         assert state.signature(stale=stale) == (
             *common,
             old,
