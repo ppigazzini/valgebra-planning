@@ -1909,3 +1909,20 @@ def test_a_lapse_only_the_run_s_clock_reads_is_its_timing_however_short() -> Non
     rules: RunRules = {"policies": [policy], "clock": waiting.clock}
     late = run(read_program(ASKED), WALKING, ANYTHING, {}, waiting.tools, **rules)
     assert late.why == Refusal("policy", "walk", lapsed=True)
+
+
+def test_a_return_outside_the_goal_names_the_key_its_goal_declares() -> None:
+    """`k` is any value to `read`, and an integer to the goal, which declares it: the string the
+    run returns is refused at `k` by its type."""
+    read = read_contract(
+        {
+            "name": "read",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"k": {}}, "required": ["k"]},
+        }
+    )
+    goal = {"type": "object", "properties": {"k": {"type": "integer"}}, "required": ["k"]}
+    task = read_task("read", {}, goal)
+    program = read_program("c1 = read()\nreturn c1\n")
+    ended = run(program, {"read": read}, task, {}, {"read": lambda **_: {"k": "x"}})
+    assert ended.refused == "returned a value outside the goal (k: type)"
