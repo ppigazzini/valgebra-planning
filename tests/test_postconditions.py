@@ -1241,3 +1241,73 @@ def test_a_run_names_the_format_an_asserted_postcondition_finds_broken() -> None
         ran.refused
         == "label returned a value outside the postcondition of walk_to on label (label: format)"
     )
+
+
+def test_a_read_only_call_s_error_leaves_the_walk_a_postcondition_covers() -> None:
+    """Past the walk, a second detection answers with an error; read-only, it changed nothing,
+    so the pose its block reads is still held to the walk's postcondition, and refused."""
+    source = (
+        "c1 = detect_object(name=name)\nc2 = walk_to(object_id=c1.object_id)\n"
+        "if c2.arrived == True:\n"
+        "    try:\n        c5 = detect_object(name=name)\n    except ToolError:\n"
+        "        c3 = estimate_pose(object_id=c1.object_id)\n"
+        "        c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "        return c4.grasp_id\n"
+        "    stop(c5.object_id)\n"
+        "stop(c2.arrived)\n"
+    )
+    seen: list[int] = []
+
+    def detect(**_: Any) -> Any:
+        seen.append(1)
+        if len(seen) > 1:
+            message = "no object"
+            raise ToolError(message)
+        return {"object_id": "obj_1"}
+
+    tools = {**_tools(arrived=True, distance=5.0), "detect_object": detect}
+    inputs = {"name": "cup", "names": [], "objects": []}
+    ran = run(read_program(source), TOOLS, TASK, inputs, tools, postconditions=[POST])
+    assert ran.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum)"
+
+
+def test_a_run_holds_no_read_to_a_postcondition_pairing_a_value_the_walk_was_not_given() -> None:
+    """The walk takes its side as an option and is not given one, so no read is paired with it
+    at the side: the pose out of reach is held to nothing, and the grasp it fills returns."""
+    side = {"enum": ["left", "right"]}
+    walk = _spec(
+        "walk_to", {"object_id": OBJECT, "side": side}, {"arrived": {"type": "boolean"}}, None
+    )
+    walk["inputSchema"]["required"] = ["object_id"]
+    distance = {"type": "number", "minimum": 0, "maximum": 20}
+    specs = [
+        _spec("detect_object", {"name": {"type": "string"}}, {"object_id": OBJECT}, SEEING),
+        walk,
+        _spec("pose", {"object_id": OBJECT, "side": side}, {"distance": distance}, SEEING),
+        _spec(
+            "grasp",
+            {"object_id": OBJECT, "distance": {"type": "number"}},
+            {"grasp_id": GRASPED},
+            None,
+        ),
+    ]
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    paired = read_postcondition(
+        {**ARRIVED, "read": "pose", "with": {"object_id": "object_id", "side": "side"}}, tools
+    )
+    task = read_task("pick", {"name": {"type": "string"}, "s": side}, GRASPED)
+    source = (
+        "c1 = detect_object(name=name)\nc2 = walk_to(object_id=c1.object_id)\n"
+        "if c2.arrived == True:\n    c3 = pose(object_id=c1.object_id, side=s)\n"
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n    return c4.grasp_id\n"
+        "stop(c2.arrived)\n"
+    )
+    answers = {
+        "detect_object": lambda **_: {"object_id": "obj_1"},
+        "walk_to": lambda **_: {"arrived": True},
+        "pose": lambda **_: {"distance": 5.0},
+        "grasp": lambda **_: {"grasp_id": "grs_1"},
+    }
+    inputs = {"name": "cup", "s": "left"}
+    ran = run(read_program(source), tools, task, inputs, answers, postconditions=[paired])
+    assert ran.value == "grs_1"
