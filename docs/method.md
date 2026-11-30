@@ -58,7 +58,9 @@ A program is calls, then one ending: a return, a stop, or a branch on whether a 
 tool's argument or in listed constants (`valgebra_planning/program.py`). A call binds each
 argument to a value the program holds or to a JSON constant written into it, and a test lists
 JSON constants, each the literal `render` writes, `-1` and `[1, 2]` among them. Its text reads as
-Python.
+Python. The planner names each call's result `c` and a number, numbered past every input the task
+holds and every tool named so, as `c2` after an input `c1`: no result rebinds an input a later
+call reads, or a tool the program calls.
 
 The verifier (`valgebra_planning/verify.py`) walks a program with the set each value lies in,
 narrowed by intersection or complement at every branch, and asks valgebra each inclusion the

@@ -347,7 +347,7 @@ def steps(block: Block) -> int:
 
 
 def renumber(block: Block, first: int = 1) -> Block:
-    """Return the program with its results named ``c1``, ``c2`` ... in order along each path.
+    """Return the program with its results named ``c`` and a number, from ``first`` along each path.
 
     Two branches that differ only in the names of their results read the same once both are
     numbered from where they start.

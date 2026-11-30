@@ -20,6 +20,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   reads fresh or an input a return is read from, as "a rule of the task", a defect to report
   where the program was proven and its own link's where not. It named the check by its key: "task
   the verification proved broke: a defect to report".
+- The planner names results past every input the task holds and every tool named `c` and a
+  number, so a program reads the input it was planned to read. Results were named from `c1`
+  whatever the inputs were named, so with an input `c1` the plan wrote `c1 = f(v=c1)` and then
+  `c2 = g(v=c1, w=c1.out)`, which reads `f`'s result where it meant the input, and `verify`
+  refuted the program `plan` returned; with a tool named `c1`, it wrote `c1 = c1(v=x)`, which the
+  critic refuses, as Python then calls the value the name holds.
 
 ## [0.0.13] - 2026-11-30
 

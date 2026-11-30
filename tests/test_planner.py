@@ -156,16 +156,44 @@ def test_a_value_already_held_inside_the_goal_is_returned_at_once() -> None:
     assert found.program.calls == ()
 
 
+#: A goal no tool's result lies in by default.
+NAMED = {"type": "string", "pattern": "^g_[0-9]+$"}
+
+
+@pytest.mark.parametrize(
+    ("made", "takes", "held", "written"),
+    [
+        ("f", "g", "x", "c1 = f(v=x)\nc2 = g(v=x, w=c1.out)\nreturn c2.done"),
+        ("f", "g", "c1", "c2 = f(v=c1)\nc3 = g(v=c1, w=c2.out)\nreturn c3.done"),
+        ("c1", "g", "x", "c2 = c1(v=x)\nc3 = g(v=x, w=c2.out)\nreturn c3.done"),
+        ("c2", "g", "c1", "c3 = c2(v=c1)\nc4 = g(v=c1, w=c3.out)\nreturn c4.done"),
+        ("f", "g", "c01", "c1 = f(v=c01)\nc2 = g(v=c01, w=c1.out)\nreturn c2.done"),
+        ("f", "c10", "c0", "c11 = f(v=c0)\nc12 = c10(v=c0, w=c11.out)\nreturn c12.done"),
+    ],
+)
+def test_a_result_is_named_past_every_input_and_tool_a_program_reads(
+    made: str, takes: str, held: str, written: str
+) -> None:
+    # `g` reads the input again after `f`'s result is bound: a result named like the input
+    # would rebind it, and one named like a tool would be the value the program calls.
+    out = {"type": "string", "pattern": "^o_"}
+    tools = {
+        made: _required(made, {"v": {"type": "integer"}}, {"out": out}),
+        takes: _required(takes, {"v": {"type": "integer"}, "w": out}, {"done": NAMED}),
+    }
+    task = read_task("t", {held: {"type": "integer"}}, NAMED)
+    found = plan(tools, task)
+    assert found.program is not None
+    assert render(found.program) == written
+    assert verify(read_program(written), tools, task).verified
+
+
 def test_the_depth_bounds_the_calls_and_tests_on_a_path() -> None:
     tools = _library(FIND, *SETTLE)
     assert plan(tools, TASK, depth=3, weak=False).program is None
     found = plan(tools, TASK, depth=4, weak=False)
     assert found.program is not None
     assert isinstance(found.program.end, Branch)
-
-
-#: A goal no tool's result lies in by default.
-NAMED = {"type": "string", "pattern": "^g_[0-9]+$"}
 
 
 def test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls() -> None:

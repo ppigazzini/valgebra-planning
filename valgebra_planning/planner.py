@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import itertools
 import json
-from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
+import re
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, NamedTuple, cast
@@ -86,6 +87,8 @@ MAX_BINDINGS = 16
 _GOAL = "goal"
 #: What the reference a task's constant is held under starts with, which no program names.
 _CONSTANT = "constant:"
+#: A name a result may be written under, `valgebra_planning.program.renumber`'s ``c1``, ``c2`` ...
+_RESULT = re.compile(r"c([1-9][0-9]*)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1904,17 +1907,19 @@ def _carry(old: Block, new: Block, stops: dict[int, frozenset[int]]) -> None:
         _carry(old.end.otherwise, new.end.otherwise, stops)
 
 
-def _numbered(block: Block, stops: dict[int, frozenset[int]]) -> Block:
-    numbered = renumber(block)
+def _numbered(block: Block, stops: dict[int, frozenset[int]], first: int) -> Block:
+    numbered = renumber(block, first)
     _carry(block, numbered, stops)
     return numbered
 
 
-def _tidy(block: Block, stops: dict[int, frozenset[int]], kept: frozenset[str]) -> Block:
-    """Prune and renumber until the program no longer changes."""
-    block = _numbered(block, stops)
+def _tidy(
+    block: Block, stops: dict[int, frozenset[int]], kept: frozenset[str], first: int
+) -> Block:
+    """Prune and renumber from ``first`` until the program no longer changes."""
+    block = _numbered(block, stops, first)
     while True:
-        tidied = _numbered(_prune(block, stops, kept), stops)
+        tidied = _numbered(_prune(block, stops, kept), stops, first)
         if render(tidied) == render(block):
             return tidied
         block = tidied
@@ -2128,6 +2133,20 @@ def _opened(
     return opened
 
 
+def _first_result(task: Task, tools: Iterable[str]) -> int:
+    """Return the number the first result is named for: past each held input's and tool's name.
+
+    A result named like an input rebinds it, so a call after it that reads the input reads the
+    result, and one named like a tool makes the program call the value it holds, which
+    `valgebra_planning.critic` refuses. A tool's alias is a result's name only where its own
+    name is (`valgebra_planning.program.alias`), and an input the task does not hold is read by
+    no program.
+    """
+    names = (*task.held, *tools)
+    numbers = [int(found[1]) for name in names if (found := _RESULT.fullmatch(name))]
+    return max(numbers, default=0) + 1
+
+
 def _bounds(depth: int) -> range:
     """Return the bounds the strong search deepens through: no call, then one more to ``depth``.
 
@@ -2175,6 +2194,7 @@ def plan(
     bounds = _bounds(depth)
     fixes(task, contracts)
     aliases(contracts)
+    first = _first_result(task, contracts)
     # The tools are tried in their names' order, so a server listing them in another order
     # gets the same program.
     contracts = dict(sorted(contracts.items()))
@@ -2233,7 +2253,7 @@ def plan(
             for ref, value in literals.items()
         ),
         frozenset(),
-        1,
+        first,
         tuple(frozenset({policy.initial}) for policy in policies),
         reading=task.reads,
         instances=instances.initial(policies),
@@ -2247,9 +2267,11 @@ def plan(
         return _reading(checked(program))
 
     def tidied(program: Block) -> Block:
-        program = _tidy(_literal(program, literals), search.stops, kept)
-        unpadded = _tidy(_unpadded(program, reading), search.stops, kept) if kept else program
-        return _tidy(_test_first(unpadded, reading), search.stops, kept)
+        program = _tidy(_literal(program, literals), search.stops, kept, first)
+        unpadded = (
+            _tidy(_unpadded(program, reading), search.stops, kept, first) if kept else program
+        )
+        return _tidy(_test_first(unpadded, reading), search.stops, kept, first)
 
     for bound in bounds:
         search.cut = 0
