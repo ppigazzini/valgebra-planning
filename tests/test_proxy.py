@@ -3292,3 +3292,13 @@ def test_a_principal_s_monitor_of_a_lapsing_policy_reads_the_clock_once_when_it_
     watched = [gate.watching()[0] for _ in range(3)]
     assert len(reads) == made + 1
     assert all(monitor is watched[0] for monitor in watched)
+
+
+def test_a_resumed_call_whose_rounds_the_gate_holds_none_of_completes_as_nothing() -> None:
+    """A state no round of this gate minted, or one a completion read already, as a client
+    resuming one round twice sends it, leaves every policy where it is."""
+    gate = Gate(TOOLS, [Monitor(ONCE)], [])
+    state = json.dumps({"state": "s", "asked": {}})
+    gate.completed(state)
+    gate.completed(state)
+    assert gate.monitors[0].state == ONCE.initial
