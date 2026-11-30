@@ -811,3 +811,21 @@ def test_an_argument_of_the_schema_true_holds_no_finding() -> None:
     )
     library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
     assert findings(library) == []
+
+
+def test_a_field_no_slot_holds_is_read_with_its_result_s_formats() -> None:
+    """`d` is optional, so no slot holds it, and the result is read with formats asserted: a
+    date is no unbounded string."""
+    u = read_contract(
+        {
+            "name": "u",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"d": {"type": "string", "format": "date"}},
+            },
+        },
+        assert_format=True,
+    )
+    library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
+    assert findings(library) == []
