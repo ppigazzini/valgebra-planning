@@ -2572,3 +2572,50 @@ def test_a_state_a_result_not_read_enters_lapses_from_the_earlier_of_call_and_wi
     assert not monitor.imaged("confirm", {}, frozenset(), within)
     clock.now = at
     assert "expired" in monitor.held()
+
+
+def test_a_result_guard_an_earlier_one_leaves_nothing_to_is_never_taken() -> None:
+    """`get` returns a multiple of 0.7, and the policy reads it twice: a multiple of 0.7 is
+    fine, and, read after it, any number is a violation. The earlier guard takes every value,
+    which valgebra proves though it leaves open whether anything lies outside it, so the later
+    is never taken and the policy holds."""
+    multiple = {"type": "number", "multipleOf": 0.7}
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"v": multiple},
+                "required": ["v"],
+            },
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    twice = read_policy(
+        {
+            "name": "a reading is a multiple",
+            "initial": "s0",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "s0",
+                    "tool": "get",
+                    "result": {"properties": {"v": multiple}},
+                    "to": "ok",
+                },
+                {
+                    "from": "s0",
+                    "tool": "get",
+                    "result": {"properties": {"v": {"type": "number"}}},
+                    "to": "violated",
+                },
+            ],
+        }
+    )
+    task = read_task("a v", {}, {"type": "number"})
+    found = verify(read_program("c1 = get()\nreturn c1.v\n"), {"get": get}, task, policies=[twice])
+    assert [(link.claim, link.verdict) for link in found.links] == [
+        ("return c1.v <= goal", "proven"),
+        ("policy a reading is a multiple holds", "proven"),
+    ]
