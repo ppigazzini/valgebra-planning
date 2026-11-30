@@ -17,7 +17,7 @@ from valgebra_planning._valgebra import Sampler, compile_schema, json_key
 from valgebra_planning.contracts import inside, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import Monitor, check_policy, read_policy
+from valgebra_planning.policy import Monitor, Policy, check_policy, read_policy
 from valgebra_planning.program import render
 from valgebra_planning.proxy import Gate
 from valgebra_planning.run import ToolError, blame, run
@@ -2189,3 +2189,67 @@ def test_a_chain_of_lapses_leading_back_past_where_it_began_is_refused() -> None
     with pytest.raises(ValueError, match="the lapses lead back") as raised:
         read_policy(spec)
     assert str(raised.value) == "policy 'p': the lapses lead back, a to b to c to b"
+
+
+def _waiting(lapse_to: str, ask_to: str) -> Policy:
+    """Return a policy refusing `act` while waiting, where a lapse and an ask lead on."""
+    return read_policy(
+        {
+            "name": "p",
+            "initial": "waiting",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "waiting", "tool": "act", "to": "violated"},
+                {"from": "waiting", "tool": "ask", "to": ask_to},
+                {"from": "waiting", "after_s": 5, "to": lapse_to},
+                {"from": "ready", "tool": "act", "to": "ready"},
+                {"from": "cool", "tool": "act", "to": "violated"},
+                {"from": "cool", "after_s": 9, "to": "ready"},
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("lapse_to", "ask_to", "ways"),
+    [
+        ("ready", "cool", ["from waiting, 5 s lead to ready"]),
+        ("cool", "ready", ["from waiting, ask leads to ready"]),
+    ],
+    ids=["the-lapse-admits-it", "the-ask-admits-it"],
+)
+def test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call(
+    lapse_to: str, ask_to: str, ways: list[str]
+) -> None:
+    """Of the lapse and the ask out of where the run waits, the one into a state that admits
+    `act` is named alone; a lapse out of a state the run is not in is none."""
+    assert Monitor(_waiting(lapse_to, ask_to), clock=lambda: 0.0).ways_out("act") == ways
+
+
+@pytest.mark.parametrize(("x", "violated"), [(1, True), (2, False)])
+def test_an_unread_result_reaches_only_the_states_its_call_s_guard_admits(
+    x: int, *, violated: bool
+) -> None:
+    """A call to `t` on `x` = 1 may have returned a result stepping into `violated`; on 2 the
+    guard on the call holds of no such transition, whatever the result was."""
+    guarded = {"properties": {"x": {"const": 1}}}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "s", "tool": "t", "arguments": guarded, "to": "s"},
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "arguments": guarded,
+                    "result": {"properties": {"ok": {"const": False}}},
+                    "to": "violated",
+                },
+            ],
+        }
+    )
+    monitor = Monitor(policy, clock=lambda: 0.0)
+    assert monitor.unread("t", {"x": x}, frozenset()) is violated
+    assert monitor.violations == (["p: t may have returned into violated"] if violated else [])
