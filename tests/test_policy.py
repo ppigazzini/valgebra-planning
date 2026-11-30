@@ -2548,3 +2548,27 @@ def test_a_value_s_instance_starts_in_every_state_the_policy_may_hold() -> None:
     assert monitor.held() == {"s", "r"}
     assert monitor.observe("t", {"x": 1}, frozenset())
     assert monitor.violations == ["q for x 1: t reached bad"]
+
+
+@pytest.mark.parametrize(
+    ("called", "within", "at"),
+    [((10.0, 12.0), (5.0, 20.0), 126.0), ((0.0, 10.0), (5.0, 20.0), 124.0)],
+    ids=["the window opening first", "the call made first"],
+)
+def test_a_state_a_result_not_read_enters_lapses_from_the_earlier_of_call_and_window(
+    called: tuple[float, float], within: tuple[float, float], at: float
+) -> None:
+    """A yes lapses into `expired` after 120 seconds. The confirm is made within `called` and
+    its result, not read, may have arrived within `within`: the yes it may enter was entered
+    as early as the earlier of the two starts, so 120 seconds past that `expired` may be
+    held."""
+    spec = _lapsing(
+        {"from": "yes", "after_s": 120, "to": "expired"},
+        {"from": "expired", "tool": "walk", "to": "violated"},
+    )
+    clock = _Clock(within[1])
+    monitor = Monitor(read_policy(spec), clock=clock)
+    assert not monitor.observe("confirm", {}, at=called)
+    assert not monitor.imaged("confirm", {}, frozenset(), within)
+    clock.now = at
+    assert "expired" in monitor.held()
