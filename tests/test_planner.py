@@ -2369,6 +2369,9 @@ def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_s
         "else:\n"
         "    stop(c7.ok)"
     )
+    # Each side's instance is stepped on the result its test leaves there, so the walk proves
+    # the policy on both.
+    assert verify(found.program, tools, task, policies=[blocked]).verified
 
 
 def test_a_policy_no_call_steps_costs_the_search_no_work() -> None:
