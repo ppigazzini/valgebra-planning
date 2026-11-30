@@ -3119,3 +3119,20 @@ def test_a_spelling_left_published_is_warned_of_at_the_line_listing_it(
     assert str(caught[0].message).endswith(
         " is listed as published: valgebra does not prove its input schema spelled out equal to it"
     )
+
+
+def test_an_object_constant_is_named_with_its_keys_in_order() -> None:
+    """A constant record is described by its JSON text, keys sorted, whatever order the schema
+    gives them in."""
+    schema = {
+        "type": "object",
+        "properties": {"o": {"const": {"b": 1, "a": 2}}},
+        "required": ["o"],
+    }
+    spelled = spelled_out(types.Tool.model_validate({"name": "t", "inputSchema": schema}))
+    assert spelled is not None
+    assert spelled.input_schema["properties"]["o"] == {
+        "type": "object",
+        "enum": [{"b": 1, "a": 2}],
+        "description": 'always {"a": 2, "b": 1}',
+    }
