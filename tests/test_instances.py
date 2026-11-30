@@ -745,8 +745,9 @@ UNNAMED_FIRST = (
             [ASKED, OWED],
             ["undecided", "proven"],
         ),
+        ("c1 = reset()\nreturn first\n", [ASKED, OWED], ["proven", "proven"]),
     ],
-    ids=["a-policy-without-per-first", "a-key-no-reader-names-first"],
+    ids=["a-policy-without-per-first", "a-key-no-reader-names-first", "a-call-carrying-none"],
 )
 def test_each_policy_with_per_reads_its_own_key_whatever_comes_before_it(
     source: str, policies: list[Policy], verdicts: list[str]

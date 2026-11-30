@@ -540,9 +540,11 @@ def test_a_tool_that_refuses_arguments_it_admits_is_never_retried() -> None:
         tools,
         task,
     )
-    assert [(link.claim, link.verdict) for link in retried.links if "retried" in link.claim] == [
-        ("get_params may be retried", "refuted")
-    ]
+    assert [
+        (link.claim, link.verdict, link.assumed)
+        for link in retried.links
+        if "retried" in link.claim
+    ] == [("get_params may be retried", "refuted", ())]
     bare = verify(
         read_program("c1 = get_params(run_id=run_id)\nreturn c1.params\n"),
         tools,
@@ -2172,6 +2174,11 @@ def test_a_record_valgebra_leaves_open_is_refuted_by_a_value_found() -> None:
     assert record.verdict == "refuted"
     (value,) = record.counterexample
     assert len(set(value["a"])) < len(value["a"])
+    # The argument alone is refuted so too, though valgebra leaves its inclusion open.
+    (argument,) = [link for link in links if link.claim == "xs <= store.a"]
+    assert argument.verdict == "refuted"
+    (bits,) = argument.counterexample
+    assert len(set(bits)) < len(bits)
 
 
 #: The side of a test every statement below stands on.

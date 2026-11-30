@@ -1231,3 +1231,9 @@ def test_a_stop_on_an_item_or_on_no_value_is_no_stop_a_task_tolerates() -> None:
         ("c9 is a value the program holds", "refuted"),
         ("return c9 is read from query", "refuted"),
     ]
+
+
+def test_a_return_on_a_side_no_item_reaches_is_reached_on_no_execution() -> None:
+    task = read_task("t", {"xs": {"type": "array", "items": {"enum": ["b", "c"]}}}, True)
+    source = 'for x in xs:\n    if x in ("a",):\n        return x\nreturn xs\n'
+    assert verify(read_program(source), TOOLS, task).returns == ("",)
