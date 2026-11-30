@@ -1818,6 +1818,11 @@ def test_a_plan_names_the_timing_its_policies_rest_on() -> None:
         "the run reaches book_freight_return within 600 s of entering approved",
     )
     assert untimed.timing == ()
+    # A weak plan, its bookings stopping on their errors, names the same timing.
+    erring = plan(TOOLS, SETTLE, policies=[read_policy(lapsing)], errors=True)
+    assert not erring.strong
+    assert erring.uncovered
+    assert erring.timing == planned.timing
 
 
 def _handed(meta: dict[str, Any]) -> dict[str, Any]:
