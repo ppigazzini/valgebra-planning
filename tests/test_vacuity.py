@@ -10,7 +10,7 @@ import pytest
 
 from valgebra_planning import vacuity
 from valgebra_planning._valgebra import compile_schema
-from valgebra_planning.contracts import Contract, read_contract
+from valgebra_planning.contracts import Contract, read_contract, read_postcondition, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.policy import read_policy
@@ -499,3 +499,142 @@ def test_a_transition_the_ones_before_it_leave_nothing_of_never_fires(
     """Of the records the tool accepts and its guard reads, or the results it reads, the
     transitions before it, by name or by hint, leave none."""
     assert vacuity._shadowed(policy, 1, contract) == "proven"
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["declared-results", "no-output-schema"])
+def test_a_postcondition_meeting_what_its_calls_return_holds_no_vacuity(*, declared: bool) -> None:
+    """Its `when` meets a result the walk may return and its `shows` one the pose may, read in
+    the output schemas the tools declare, or among every JSON value where they declare none:
+    each takes objects alone, so the null valgebra reads in place of a schema meets neither."""
+    place = {"type": "string", "pattern": "^obj_[0-9]+$"}
+
+    def tool(name: str, result: dict[str, Any]) -> Contract:
+        spec: dict[str, Any] = {
+            "name": name,
+            "inputSchema": {
+                "type": "object",
+                "properties": {"object_id": place},
+                "required": ["object_id"],
+            },
+        }
+        if declared:
+            spec["outputSchema"] = {"type": "object", "properties": result, "required": [*result]}
+        return read_contract(spec)
+
+    tools = {
+        "walk_to": tool("walk_to", {"arrived": {"type": "boolean"}}),
+        "estimate_pose": tool("estimate_pose", {"distance": {"type": "number"}}),
+    }
+    post = read_postcondition(
+        {
+            "after": "walk_to",
+            "when": {
+                "type": "object",
+                "properties": {"arrived": {"const": True}},
+                "required": ["arrived"],
+            },
+            "read": "estimate_pose",
+            "with": {"object_id": "object_id"},
+            "shows": {
+                "type": "object",
+                "properties": {"distance": {"minimum": 0}},
+                "required": ["distance"],
+            },
+        },
+        tools,
+    )
+    assert vacuity._postcondition(post, tools) == []
+
+
+def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one() -> None:
+    """`bad` is reached first and left by no move, `a` and `c` after it, and `y` follows a
+    move out of `x`, a state nothing reaches."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "tool": "t", "to": "a"},
+                {"from": "s", "tool": "u", "to": "bad"},
+                {"from": "bad", "tool": "t", "to": "z"},
+                {"from": "a", "tool": "t", "to": "c"},
+                {"from": "x", "tool": "t", "to": "y"},
+            ],
+        }
+    )
+    assert vacuity._reached(policy, list(policy.transitions)) == {"s", "a", "bad", "c"}
+
+
+def test_a_task_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None:
+    """valgebra leaves open whether a multiple of 0.3 that is none of 0.9 exists; a draw from
+    the schema, read against its own definitions, shows one, so `t`'s goal and its input `h`
+    are held, while no integer lies in `e`. valgebra leaves open too whether every value lies
+    in `u`'s goal, which takes all but such multiples; the edge 1.5 is one, and parts them."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    held = {"$defs": {"n": sparse}, "$ref": "#/$defs/n"}
+    t = read_task("t", {"e": {"type": "integer", "minimum": 2, "maximum": 1}, "h": held}, held)
+    u = read_task("u", {}, {"not": sparse})
+    library = read_library(PARCELS)
+    first = library.problems[0]
+    built = replace(library, problems=(replace(first, task=t), replace(first, task=u)))
+    found = [(f.where, f.finding, f.certainty) for f in vacuities(built)]
+    assert [f for f in found if f[0].startswith("task ")] == [
+        ("task t", "no value meets the input e", "proven")
+    ]
+
+
+def test_a_tool_s_findings_add_up_and_its_result_is_drawn_against_its_own_definitions() -> None:
+    """`c` accepts no record and, read closed, returns none, and both are named; `d` returns a
+    multiple of 0.3 that is none of 0.9, which valgebra leaves open and a draw from the schema,
+    read against its own definitions, shows held."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    none = {"type": "integer", "minimum": 2, "maximum": 1}
+    c = read_contract(
+        {
+            "name": "c",
+            "inputSchema": {"type": "object", "properties": {"x": none}, "required": ["x"]},
+            "outputSchema": {"type": "object", "required": ["id"]},
+        },
+        closed_results=True,
+    )
+    d = read_contract(
+        {
+            "name": "d",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+            "outputSchema": {
+                "$defs": {"n": sparse},
+                "type": "object",
+                "properties": {"a": {"$ref": "#/$defs/n"}},
+                "required": ["a"],
+            },
+        }
+    )
+    closed = "no result is returned read closed, though its output schema admits one"
+    assert [(f.where, f.finding, f.certainty) for f in vacuity._tools({"c": c, "d": d})] == [
+        ("tool c", "no argument record is accepted", "proven"),
+        ("tool c", closed, "proven"),
+    ]
+
+
+def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> None:
+    """Formats asserted, `e` is evaluated only by a branch no email of two characters meets, so
+    read closed no result is returned; the draws, which read formats as annotations, carry an
+    `e` the open schema admits beside a `k` valgebra cannot show held, and name the closing."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    short = {"type": "string", "format": "email", "maxLength": 2}
+    output = {
+        "type": "object",
+        "properties": {"k": sparse},
+        "anyOf": [{"properties": {"e": short}}, {"required": ["k"]}],
+        "required": ["e", "k"],
+    }
+    spec = {
+        "name": "c",
+        "inputSchema": {"type": "object", "properties": {}, "required": []},
+        "outputSchema": output,
+    }
+    c = read_contract(spec, closed_results=True, assert_format=True)
+    closed = "no result is returned read closed, though its output schema admits one"
+    found = [(f.where, f.finding, f.certainty) for f in vacuity._tools({"c": c})]
+    assert found == [("tool c", closed, "undecided")]
