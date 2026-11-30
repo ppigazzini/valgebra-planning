@@ -4266,3 +4266,56 @@ def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to(per: str
         "        try:\n            c2 = book(parcel_id=parcel_id)\n        except ToolError:\n"
         "            stop(parcel_id)\n        return c2.label_id\nreturn c1.label_id"
     )
+
+
+def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> None:
+    """The return is shipped on the label, and `find_ship` may lack the shipment: after a
+    booking made again, the rest reads the shipment under a key test whose other side stops,
+    a weak program, as the read-back block's first side does."""
+    specs = json.loads(json.dumps(BOOKING))
+    label = specs["book"]["outputSchema"]["properties"]["label_id"]
+    ship_id = {"type": "string", "pattern": "^shp_[0-9]+$"}
+    taking = {"type": "object", "properties": {"label_id": label}, "required": ["label_id"]}
+    specs["ship"] = {
+        "name": "ship",
+        "inputSchema": taking,
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ship_id": ship_id},
+            "required": ["ship_id"],
+        },
+        "annotations": {"destructiveHint": True, "idempotentHint": False},
+    }
+    specs["find_ship"] = {
+        "name": "find_ship",
+        "inputSchema": taking,
+        "outputSchema": {"type": "object", "properties": {"ship_id": ship_id}},
+        "annotations": {"readOnlyHint": True},
+    }
+    tools = {name: read_contract(spec) for name, spec in specs.items()}
+    shipped = {
+        "after": "ship",
+        "when": "acted",
+        "read": "find_ship",
+        "with": {"label_id": "label_id"},
+        "shows": {"required": ["ship_id"]},
+    }
+    posts = [read_postcondition(BOOKED, tools), read_postcondition(shipped, tools)]
+    task = read_task("ship a return", {"parcel_id": PARCEL}, ship_id)
+    found = plan(tools, task, errors=True, postconditions=posts)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n'
+        "        c2 = retry(find_ship(label_id=c1.label_id))\n"
+        '        if "ship_id" in c2:\n            return c2.ship_id\n'
+        "        else:\n            stop(c2)\n"
+        "    else:\n        try:\n            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n            stop(parcel_id)\n"
+        "        c3 = retry(find_ship(label_id=c2.label_id))\n"
+        '        if "ship_id" in c3:\n            return c3.ship_id\n'
+        "        else:\n            stop(c3)\n"
+        "c2 = retry(find_ship(label_id=c1.label_id))\n"
+        'if "ship_id" in c2:\n    return c2.ship_id\nelse:\n    stop(c2)'
+    )
