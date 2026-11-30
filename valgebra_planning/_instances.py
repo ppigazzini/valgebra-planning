@@ -78,7 +78,8 @@ def merged(
     """Return ``held`` with the states of each set of keys joined."""
     joined: dict[frozenset[Hashable], frozenset[str]] = {}
     for keys, states in held:
-        joined[keys] = joined.get(keys, frozenset()) | states
+        found = joined.get(keys)
+        joined[keys] = states if found is None else found | states
     return frozenset(joined.items())
 
 
@@ -111,7 +112,7 @@ def resolved(ones: Instances, key: Hashable, apart: Apart) -> Instances:
         held.append((keys, states))
         if not any(apart(key, other) for other in keys):
             held.append((keys | {key}, states))
-    return ones._replace(held=merged(held), resolved=ones.resolved | {key})
+    return Instances(ones.base, merged(held), ones.resolved | {key}, ones.called)
 
 
 def stepped(ones: Instances, key: Any, step: Step, loose: Step, apart: Apart) -> Instances:
@@ -144,11 +145,12 @@ def stepped(ones: Instances, key: Any, step: Step, loose: Step, apart: Apart) ->
         ones = resolved(ones, key, apart)
     if ones.weak:
         return ones._replace(base=loose(ones.base))
+    # A step moves the states of each set of keys and none of the keys, which are apart already.
     if key is NO_VALUE:
-        held = [(keys, once(states)) for keys, states in ones.held]
-        return ones._replace(base=once(ones.base), held=merged(held))
-    held = [(keys, once(states) if key in keys else states) for keys, states in ones.held]
-    return ones._replace(held=merged(held), called=ones.called | {key})
+        held = frozenset((keys, once(states)) for keys, states in ones.held)
+        return Instances(once(ones.base), held, ones.resolved, ones.called)
+    held = frozenset((keys, once(states) if key in keys else states) for keys, states in ones.held)
+    return Instances(ones.base, held, ones.resolved, ones.called | {key})
 
 
 def joined(one: Instances | None, other: Instances | None, apart: Apart) -> Instances | None:
