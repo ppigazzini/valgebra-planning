@@ -3473,3 +3473,66 @@ def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
     narrowed = state.narrowed(mine, frozenset({9}))
     assert narrowed.refs == ((mine, frozenset({9})), (equal, frozenset({2})))
     assert (narrowed.read, narrowed.tested) == (frozenset({"x"}), frozenset({"look"}))
+
+
+def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
+    """After a call that may act, each value held before it is stale beside those stale already;
+    the call's argument read for a task requiring it is read, and the next result's number is
+    one more."""
+    count = {"type": "integer"}
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {"type": "object", "properties": {"a": count}, "required": ["a"]},
+            "outputSchema": {"type": "object", "properties": {"n": count}, "required": ["n"]},
+        }
+    )
+    abstraction = abstract(predicates({"act": act}, read_task("n", {"x": count}, count)))
+    search = planner._Search({"act": act}, abstraction, frozenset())
+    state = planner._State(
+        ((Ref("x"), frozenset({0})),),
+        frozenset(),
+        3,
+        stale=frozenset({"old"}),
+        reading=frozenset({"x", "q"}),
+    )
+    after = search.after(state, act, (("a", Ref("x")),), "c3")
+    assert (after.fresh, after.stale, after.read) == (4, {"old", "x"}, {"x"})
+
+
+def test_a_call_s_error_leaves_its_reads_to_make_again_and_its_acts_stale() -> None:
+    """An error of a read-only call keeps every read made; one of a call that may act leaves
+    each value held stale beside those stale already, the reads made before it to make again,
+    and what a rule it withdraws held."""
+    count = {"type": "integer"}
+
+    def tool(name: str, hints: dict[str, bool] | None = None) -> Contract:
+        spec: dict[str, Any] = {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {"a": count}, "required": ["a"]},
+            "outputSchema": {"type": "object", "properties": {"n": count}, "required": ["n"]},
+        }
+        return read_contract({**spec, "annotations": hints} if hints else spec)
+
+    tools = {"act": tool("act"), "look": tool("look", {"readOnlyHint": True})}
+    rule = read_flow(
+        {"name": "r", "sources": ["look"], "sink": "act.a", "only": True, "fresh": ["act"]}
+    )
+    abstraction = abstract(predicates(tools, read_task("n", {"x": count}, count)))
+    search = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    looked, given = ("look", (("a", Ref("y")),)), (("a", Ref("x")),)
+    state = planner._State(
+        ((Ref("x"), frozenset({0})),), frozenset({looked}), 3, stale=frozenset({"old"})
+    )
+    read = search.failing(state, tools["look"], given)
+    assert (read.made, read.stale, read.withdrawn) == (
+        {looked, ("look", given)},
+        {"old"},
+        (("r", frozenset()),),
+    )
+    acted = search.failing(state, tools["act"], given)
+    assert (acted.made, acted.stale, acted.withdrawn) == (
+        {("act", given)},
+        {"old", "x"},
+        (("r", {"x"}),),
+    )
