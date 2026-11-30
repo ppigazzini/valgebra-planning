@@ -1005,6 +1005,21 @@ def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
     assert (
         _held(tested, flows=[implicit]).refused == "flow steered: grasp runs under a test on detect"
     )
+    # A rule on another tool's sink is passed over, and each origin tested is named.
+    walked = read_flow(
+        {"name": "walked", "sources": ["detect"], "sink": "walk_to.object_id", "implicit": True}
+    )
+    both = read_flow(
+        {"name": "steered", "sources": ["detect", "a"], "sink": "grasp.object_id", "implicit": True}
+    )
+    nested = (
+        'c1 = detect(label=a)\nif a in ("mug",):\n    if c1.found in (True,):\n'
+        "        c2 = grasp(object_id=o, distance_m=d)\n        return c2.grasp_id\n"
+        "    stop(c1)\nstop(c1)\n"
+    )
+    assert _held(nested, flows=[walked, both]).refused == (
+        "flow steered: grasp runs under a test on a, detect"
+    )
     # What follows a loop runs under the test on its array, as the verifier reads it.
     looped = (
         "c1 = scan(object_id=o)\nfor it in c1.items:\n    c2 = detect(label=a)\n"
@@ -1791,3 +1806,87 @@ def test_a_run_names_the_format_an_argument_breaks_where_its_contract_asserts_fo
     ended = run(program, {"send": send}, task, {"to": "plain"}, {"send": lambda **_: {"ok": True}})
     assert ended.refused == "send refuses its arguments (to: format)"
     assert ended.why == Refusal("arguments", "send")
+
+
+def _act(*, asserted: bool = False) -> dict[str, Contract]:
+    """Return `act`, taking nothing and returning `to`, an email, annotated as nothing."""
+    output = {
+        "type": "object",
+        "properties": {"to": {"type": "string", "format": "email"}},
+        "required": ["to"],
+    }
+    spec = {"name": "act", "inputSchema": {"type": "object"}, "outputSchema": output}
+    return {"act": read_contract(spec, assert_format=asserted)}
+
+
+#: A destructive call's result, read or lost, leads to `harmed`.
+HARMING = read_policy(
+    {
+        "name": "harm",
+        "initial": "s",
+        "bad": ["harmed"],
+        "transitions": [
+            {"from": "s", "hint": "destructiveHint", "result": {"type": "object"}, "to": "harmed"}
+        ],
+    }
+)
+
+
+def test_a_result_breaking_a_format_its_contract_asserts_is_refused_by_that_format() -> None:
+    task = read_task("act", {}, {"type": "string"})
+    program = read_program("c1 = act()\nreturn c1.to\n")
+    ended = run(program, _act(asserted=True), task, {}, {"act": lambda **_: {"to": "plain"}})
+    assert ended.refused == "act returned a value outside its contract (to: format)"
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["returned", "unanswered"])
+def test_a_destructive_call_s_result_is_stepped_by_its_hint(*, answered: bool) -> None:
+    """`act` sets no annotation, so it is destructive: its result, returned or lost to an
+    answer that never came, takes the policy into `harmed`, at the call."""
+
+    def act(**_: Any) -> Any:
+        if answered:
+            return {"to": "a@b.it"}
+        message = "act did not answer"
+        raise UnansweredError(message)
+
+    task = read_task("act", {}, {"type": "string"})
+    program = read_program("c1 = act()\nreturn c1.to\n")
+    ended = run(program, _act(), task, {}, {"act": act}, policies=[HARMING])
+    assert ended.why == Refusal("policy", "act")
+    assert "harmed" in (ended.refused or "")
+
+
+def test_a_loop_over_no_list_runs_no_iteration_where_the_run_goes_on_past_its_checks() -> None:
+    """Not enforced, the run goes on past `listing`'s result, a string where its contract says
+    an array, and reads no item of it."""
+    listing = read_contract(
+        {
+            "name": "listing",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"xs": {"type": "array", "items": {"type": "string"}}},
+                "required": ["xs"],
+            },
+        }
+    )
+    each = read_contract(
+        {
+            "name": "each",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"x": {"type": "string"}},
+                "required": ["x"],
+            },
+        }
+    )
+    made: list[str] = []
+    tools = {
+        "listing": lambda **_: made.append("listing") or {"xs": "ab"},
+        "each": lambda **_: made.append("each") or {},
+    }
+    program = read_program("c1 = listing()\nfor x in c1.xs:\n    c2 = each(x=x)\nreturn c1.xs\n")
+    task = read_task("list", {}, {"type": "array"})
+    run(program, {"listing": listing, "each": each}, task, {}, tools, enforce=False)
+    assert made == ["listing"]
