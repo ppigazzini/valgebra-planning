@@ -286,6 +286,8 @@ class _State(NamedTuple):
         memo reads the calls made to each tool a policy reads (`_Search.reads_calls`), as the
         held values are read, by their cells.
         """
+        if not tools:
+            return frozenset()
         return frozenset(
             (tool, tuple((name, self.cells(ref)) for name, ref in given))
             for tool, given in self.made
@@ -513,11 +515,12 @@ class _Search:
         if goal is not None and (not self.policies or self.settled(state)):
             return Block((), Return(goal))
         key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
-        made = state.calls_made(self.reads_calls())
         # A state failed before fails again where it has made each call that one had: a call
         # made is not made again, so it makes no call the failed one could not.
-        if any(failed <= made for failed in self.failed.get(key, ())):
-            return None
+        if (failures := self.failed.get(key)) is not None:
+            made = state.calls_made(self.reads_calls())
+            if any(failed <= made for failed in failures):
+                return None
         if depth == 0:
             self.cut += 1
             return None
@@ -528,7 +531,7 @@ class _Search:
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
                 return found
-        self.failed.setdefault(key, []).append(made)
+        self.failed.setdefault(key, []).append(state.calls_made(self.reads_calls()))
         return None
 
     def call(self, state: _State, contract: Contract, depth: int, *, weak: bool) -> Block | None:
