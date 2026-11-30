@@ -2639,3 +2639,64 @@ def test_a_value_found_shows_no_side_a_test_narrowed_to_values_no_member_holds(
     links = verify(read_program(source), _looked(looked), task).links
     assert [(link.where, link.verdict) for link in links] == [("then", "proven")]
     assert asked == ["c1"]
+
+
+def test_an_argument_is_refuted_on_a_shown_value_past_one_a_tested_field_misses() -> None:
+    """`get` guarantees two distinct items and an amount, and may add `k`, which lists one
+    value; the program tests `c1.k.s` to "x" and passes the amount to `use`, which takes only
+    amounts starting with 1. The record of the guaranteed fields lacks `k`, and no value of
+    `k.s`'s own set the test admits is known, so it meets no test; the record with `k`'s listed
+    value meets it and shows an amount `use` refuses, though valgebra leaves open whether the
+    belief holds any value at all."""
+    pair = {
+        "type": "array",
+        "items": {"enum": [1, 2]},
+        "uniqueItems": True,
+        "minItems": 2,
+        "enum": [[1, 2]],
+    }
+    k = {
+        "type": "object",
+        "properties": {"s": {"type": "string", "pattern": "^[a-z]+$"}},
+        "required": ["s"],
+        "enum": [{"s": "x"}],
+    }
+    amount = {"type": "string", "pattern": "^[0-9]+$"}
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"w": pair, "amt": amount, "k": k},
+                    "required": ["w", "amt"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"amt": {"type": "string", "pattern": "^1"}},
+                    "required": ["amt"],
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"ok": {"const": True}},
+                    "required": ["ok"],
+                },
+            }
+        ),
+    }
+    program = read_program(
+        'c1 = get()\nif "k" in c1:\n    if c1.k.s in ("x",):\n'
+        "        c2 = use(amt=c1.amt)\n        return c2.ok\n    stop(c1)\nstop(c1)\n"
+    )
+    found = verify(program, tools, read_task("use it", {}, {"const": True}))
+    assert found.links == (
+        Link("then.then", "c1.amt <= use.amt", "refuted", ("7",)),
+        Link("then.then", "return c2.ok <= goal", "proven"),
+    )
