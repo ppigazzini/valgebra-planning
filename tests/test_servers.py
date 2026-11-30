@@ -86,9 +86,41 @@ def test_a_listing_is_read_tool_by_tool_one_valgebra_refuses_left_out() -> None:
             tools = [types.Tool.model_validate(tool) for tool in (unread, *LISTING)]
             return await read_server(client, listing=tools)
 
-    with pytest.warns(UserWarning, match="^odd is left out: .*this dialect is not supported"):
+    with pytest.warns(
+        UserWarning, match="^odd is left out: .*this dialect is not supported"
+    ) as warned:
         live = asyncio.run(listed())
     assert set(live) == set(TOOLS)
+    # The warning names the reader awaiting the listing's reading, here this file's.
+    assert [Path(warning.filename) for warning in warned] == [Path(__file__)]
+
+
+def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:
+    """A listing a caller built holds a tuple where JSON holds an array, and is read as the JSON
+    it stands for; formats are read as annotations, and each result is read open."""
+    built = types.Tool(
+        name="t",
+        input_schema={
+            "type": "object",
+            "properties": {"k": {"enum": ("a", "b")}, "to": {"type": "string", "format": "email"}},
+            "required": ("k", "to"),
+        },
+        output_schema={
+            "type": "object",
+            "properties": {"ok": {"type": "boolean"}},
+            "required": ["ok"],
+        },
+    )
+
+    async def listed() -> dict[str, Any]:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            return await read_server(client, listing=[built])
+
+    contract = asyncio.run(listed())["t"]
+    assert [slot.name for slot in contract.arguments] == ["t.k", "t.to"]
+    assert contract.accepts.is_valid({"k": "a", "to": "plain"})
+    assert contract.returns is not None
+    assert contract.returns.is_valid({"ok": True, "more": 1})
 
 
 def test_a_strong_program_runs_against_a_live_server_breaking_nothing() -> None:
@@ -531,3 +563,26 @@ def test_an_answer_is_read_as_its_structured_content_or_its_text_blocks_joined()
     assert servers._value(answered) == "pcl_1"
     structured = types.CallToolResult(content=texts, structured_content={"id": "pcl_1"})
     assert servers._value(structured) == {"id": "pcl_1"}
+
+
+def test_a_result_in_text_alone_for_an_output_schema_is_refused_by_its_caller() -> None:
+    """`confirm` declares an output schema and answers in text alone, which the client refuses
+    naming the tool: the run ends refused at it."""
+    contracts = {"confirm": read_contract(CONFIRM)}
+    task = read_task("confirm an order", {"order": {"type": "integer"}}, {"type": "boolean"})
+    program = read_program("c1 = confirm(order=order)\nreturn c1.ok\n")
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(CONFIRM)])
+
+    async def called(_: Any, __: types.CallToolRequestParams) -> types.CallToolResult:
+        return types.CallToolResult(content=[types.TextContent(type="text", text="done")])
+
+    async def ran() -> Any:
+        server = Server("texted", on_list_tools=listed, on_call_tool=called)
+        async with Client(server) as client:
+            return await run_on_server(program, contracts, task, {"order": 1}, client)
+
+    result = asyncio.run(ran())
+    assert result.refused == "confirm returned a value outside its contract, refused by its caller"
+    assert result.why == Refusal("result", "confirm")
