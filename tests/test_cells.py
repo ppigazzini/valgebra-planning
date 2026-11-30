@@ -39,7 +39,9 @@ def _predicates() -> list[Predicate]:
     return gather((name, compile_schema(s), s, s) for name, s in SCHEMAS.items())
 
 
-ABSTRACTION = abstract(_predicates())
+def _abstraction() -> Abstraction:
+    """Return the cut of the schemas, made in the test that reads it rather than at import."""
+    return abstract(_predicates())
 
 
 def _kind(value: Any) -> str:
@@ -79,31 +81,34 @@ def _holds_nan(value: Any) -> bool:
     return False
 
 
-def _of_no_kind_and_no_predicate(value: Any) -> bool:
+def _of_no_kind_and_no_predicate(value: Any, abstraction: Abstraction) -> bool:
     return not any(values.is_valid(value) for values in KINDS.values()) and not any(
-        predicate.values.is_valid(value) for predicate in ABSTRACTION.predicates
+        predicate.values.is_valid(value) for predicate in abstraction.predicates
     )
 
 
 @settings(max_examples=400, deadline=None)
 @given(JSON_VALUES)
 def test_every_value_lies_in_a_cell_the_abstraction_kept(value: Any) -> None:
+    abstraction = _abstraction()
     if _holds_nan(value):
-        assert _of_no_kind_and_no_predicate(value), value
+        assert _of_no_kind_and_no_predicate(value, abstraction), value
     else:
-        assert _cell_of(ABSTRACTION, value) is not None, value
+        assert _cell_of(abstraction, value) is not None, value
 
 
 def test_a_value_holding_nan_is_of_no_kind_and_in_no_predicate() -> None:
     # JSON has no NaN (RFC 8259 §6), at the top or below a key or an index.
     nan = float("nan")
+    abstraction = _abstraction()
     for value in (nan, [nan], {"k": nan}, [1, {"a": ["x", nan]}]):
-        assert _of_no_kind_and_no_predicate(value), value
+        assert _of_no_kind_and_no_predicate(value, abstraction), value
 
 
 def test_every_edge_and_listed_value_lies_in_a_kept_cell() -> None:
+    abstraction = _abstraction()
     for value in (*EDGES, "open", "shipped", "lost", 0, 1000, 500, 0.25):
-        assert _cell_of(ABSTRACTION, value) is not None, value
+        assert _cell_of(abstraction, value) is not None, value
 
 
 def test_the_kinds_partition_json_values() -> None:
@@ -112,22 +117,24 @@ def test_the_kinds_partition_json_values() -> None:
 
 
 def test_a_predicate_is_exactly_the_union_of_its_cells() -> None:
-    status = ABSTRACTION.index("status")
-    shipped = ABSTRACTION.index("shipped")
+    abstraction = _abstraction()
+    status = abstraction.index("status")
+    shipped = abstraction.index("shipped")
     # `shipped` is below `status`, so every cell inside it is inside `status` too.
-    assert ABSTRACTION.cells_of(shipped) <= ABSTRACTION.cells_of(status)
-    total = ABSTRACTION.index("total")
-    high = ABSTRACTION.index("high")
-    both = ABSTRACTION.cells_of(total) & ABSTRACTION.cells_of(high)
+    assert abstraction.cells_of(shipped) <= abstraction.cells_of(status)
+    total = abstraction.index("total")
+    high = abstraction.index("high")
+    both = abstraction.cells_of(total) & abstraction.cells_of(high)
     assert both, "500 to 1000 is a cell inside both ranges"
     for cell in both:
-        assert ABSTRACTION.cells[cell].values.is_valid(750)
+        assert abstraction.cells[cell].values.is_valid(750)
 
 
 def test_cells_are_decided_and_the_relations_asked_once_each() -> None:
-    assert ABSTRACTION.undecided(range(len(ABSTRACTION.cells))) == 0
-    pairs = len(ABSTRACTION.predicates) ** 2
-    assert ABSTRACTION.asked <= 2 * pairs
+    abstraction = _abstraction()
+    assert abstraction.undecided(range(len(abstraction.cells))) == 0
+    pairs = len(abstraction.predicates) ** 2
+    assert abstraction.asked <= 2 * pairs
 
 
 def test_one_schema_named_twice_is_one_predicate() -> None:
@@ -224,7 +231,7 @@ def test_a_string_past_every_length_bound_is_a_candidate() -> None:
 
 def test_a_cell_s_witness_is_the_first_candidate_in_it() -> None:
     pool = _pool(_predicates(), random.Random(0))
-    for cell in ABSTRACTION.cells:
+    for cell in _abstraction().cells:
         inside = [v for v in pool if cell.values.is_valid(v)]
         assert cell.witness == tuple(inside[:1])
 
