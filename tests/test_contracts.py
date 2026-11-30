@@ -1728,3 +1728,9 @@ def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_
     ]
     assert failures(values, short, names, schema) == "to: minLength"
     assert list(failed(values, short, names)) == [Failure(("to",), None, None, "too_short")]
+
+
+def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:
+    """No result is read where no output schema is listed, so no value is shown for one."""
+    contract = read_contract({"name": "n", "inputSchema": {"type": "object"}})
+    assert (contract.results, list(contract.shown())) == ((), [])
