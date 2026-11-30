@@ -510,6 +510,7 @@ def _listing(items: dict[str, Any], **narrowed: Any) -> dict[str, Any]:
 
 
 LISTED_ANY = read_task("listed", {}, True)
+RECORD = "the arguments of use <= its input schema"
 #: An item declaring `k` any string and `o` optional, and the array's narrowing of both.
 WIDE = {"type": "object", "properties": {"k": {"type": "string"}, "o": TAG}, "required": ["k"]}
 NARROW = {"properties": {"k": TAG}, "required": ["o"]}
@@ -1355,4 +1356,40 @@ def test_an_array_a_reference_defines_has_the_item_slots_of_the_array_it_names()
     assert [slot.path for slot in item_slots(_listed_array(output))] == [
         ("xs", "[]"),
         ("xs", "[]", "a"),
+    ]
+
+
+def test_a_record_holding_a_loop_s_item_is_refuted_only_by_a_record_its_values_carry() -> None:
+    """`use` refuses `v9` twice, which the product of its arguments' sets holds; the item is
+    read in the items the walk read, which may hold more than the array's, and no record the
+    values carry is drawn, so the record is left undecided."""
+    tens = {"enum": [f"v{i}" for i in range(10)]}
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"xs": {"type": "array", "items": tens}},
+                "required": ["xs"],
+            },
+        }
+    )
+    twice = {"properties": {"a": {"const": "v9"}, "b": {"const": "v9"}}, "required": ["a", "b"]}
+    use = read_contract(
+        {
+            "name": "use",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"a": tens, "b": tens},
+                "required": ["a", "b"],
+                "not": twice,
+            },
+        }
+    )
+    task = read_task("t", {"y": tens}, True)
+    source = "r = get()\nfor x in r.xs:\n    u = use(a=x, b=y)\nstop(r)"
+    links = verify(read_program(source), {"get": get, "use": use}, task).links
+    assert [(link.verdict, link.counterexample) for link in links if link.claim == RECORD] == [
+        ("undecided", ())
     ]
