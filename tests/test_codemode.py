@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from valgebra_planning import codemode
 from valgebra_planning.codemode import PREAMBLE, feedback, repair, stub, stubs
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
@@ -780,3 +781,21 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         "refuted: y is a value the program holds (at then)\n"
         "refuted: z is a value the program holds (at else)"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("a \\ b", "a \\\\ b"),
+        ('say """hi"""', 'say \\"\\"\\"hi\\"\\"\\"'),
+        ("first\n  second", "first\n      second"),
+        ("plain", "plain"),
+    ],
+    ids=["a-backslash", "three-quotes", "a-later-line", "plain"],
+)
+def test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring(
+    text: str, written: str
+) -> None:
+    """A backslash and three quotes are escaped, so the stub parses, even on one line, and a
+    later line keeps its own indent past the docstring's."""
+    assert codemode._docstring(text) == written
