@@ -4234,3 +4234,33 @@ def test_a_sure_guard_is_taken_past_an_unsure_one_the_bound_leaves_no_test_for()
     assert found.program is not None
     assert found.strong
     assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
+
+
+def test_a_read_back_steps_the_policy_the_booking_made_again_is_held_to() -> None:
+    """The policy refuses a second booking not read first: the read-back block reads the
+    booking, which steps the policy past that refusal, and books again where the read lacks
+    the label."""
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
+    read_first = read_policy(
+        {
+            "name": "a booking is read before it is made again",
+            "initial": "s0",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "s0", "tool": "book", "to": "s1"},
+                {"from": "s1", "tool": "find_booking", "to": "s2"},
+                {"from": "s1", "tool": "book", "to": "violated"},
+                {"from": "s2", "tool": "book", "to": "s3"},
+            ],
+        }
+    )
+    post = read_postcondition(BOOKED, tools)
+    found = plan(tools, BOOK, errors=True, postconditions=[post], policies=[read_first])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "label_id" in c1:\n        return c1.label_id\n    else:\n'
+        "        try:\n            c2 = book(parcel_id=parcel_id)\n        except ToolError:\n"
+        "            stop(parcel_id)\n        return c2.label_id\nreturn c1.label_id"
+    )
