@@ -1285,6 +1285,27 @@ def test_a_link_on_an_item_s_field_it_may_lack_names_the_key_its_item_lacks() ->
     assert checked.lacking == {1: ("id",)}
 
 
+@pytest.mark.parametrize("field", ["entity.id", "c1.count"])
+@pytest.mark.parametrize("held", [0, 1], ids=["no-policy", "a-policy"])
+def test_a_loop_s_hints_name_its_own_links_where_a_policy_walks_it_silently_first(
+    field: str, held: int
+) -> None:
+    """A policy's states are walked to a fixpoint over a body before its links are recorded, and
+    a hint names a link by its index: each names the link it was made for, the second loop's as
+    the first's, whose hints the walk holds when the second is walked."""
+    policy = read_policy({"name": "nothing bad", "initial": "start", "bad": [], "transitions": []})
+    body = f"for entity in c1.entities:\n    c2 = notify(name={field})\n"
+    source = f"c1 = search(query=query)\n{body}{body}return c1.count"
+    checked = verify(read_program(source), TOOLS, TASK, policies=[policy] * held)
+    hinted = set(checked.lacking) if field == "entity.id" else set(checked.apart)
+    assert hinted == {1, 2}
+    assert {checked.links[at].claim for at in hinted} == {
+        "entity.id is a value the program holds"
+        if field == "entity.id"
+        else "c1.count <= notify.name"
+    }
+
+
 def test_a_side_holding_null_alone_is_reached() -> None:
     """A test narrowing an input to null leaves a value on that side: null is a value."""
     task = read_task("t", {"x": {"type": ["null", "string"]}}, True)

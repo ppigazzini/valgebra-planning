@@ -687,13 +687,18 @@ class _Walk:
 
         The second list holds, for each path ending the run in the body, the origins it tested.
         """
-        links, gaps, ends, exits = self.links, self.gaps, self.ends, self.exits
+        recorded = self.links, self.gaps, self.missing, self.disjoint
+        ends, exits = self.ends, self.exits
         self.ends, self.exits = [], []
         if silent:
-            self.links, self.gaps = [], []
+            # The hints are keyed by a link's index, so a silent walk keeps its own beside its
+            # own links: kept in the walk's, they would name the links at its indices.
+            self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
-        self.links, self.gaps, self.ends, self.exits = links, gaps, ends, exits
+        self.ends, self.exits = ends, exits
+        if silent:
+            self.links, self.gaps, self.missing, self.disjoint = recorded
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)

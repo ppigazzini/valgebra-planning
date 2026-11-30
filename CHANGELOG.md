@@ -49,6 +49,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `reads` refuses, so with the goal "an id or `'fast'`" and `afind.mode` fixed to `'fast'`, the
   plan took the first program found, stopping where `afind` found no id, over the one stopping only
   past `bmake`'s error, which the goal "an id" ranks first.
+- `Verification.lacking` and `Verification.apart` name the link each hint was made for after a
+  loop a policy is held over. The walk reads a loop's body to a fixpoint of the policy's states
+  before it records the body's links, and that first walk wrote its hints at its own links'
+  indices into the verification's, so with `notify(name=entity.id)` in a loop `lacking` read
+  `{0: ('id',), 1: ('id',)}`, entry 0 naming the proven `query <= search.query`.
 
 ## [0.0.13] - 2026-11-30
 
