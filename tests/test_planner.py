@@ -4643,3 +4643,56 @@ def test_a_guard_taken_surely_is_followed_by_a_weak_program_in_a_weak_search() -
     assert render(found.program) == (
         'c1 = ask()\nc2 = act()\nif "done_id" in c2:\n    return c2.done_id\nelse:\n    stop(c2)'
     )
+
+
+STEP = {"type": "string", "pattern": "^x_[0-9]+$"}
+
+
+def test_a_key_test_s_other_side_past_an_owed_call_takes_no_step_past_the_bound() -> None:
+    """`find` may return the id and always a token, and leaves an acknowledgment owed; past it
+    the id is returned after `ack`, and without it only `slow1` and `slow2` reach one, through
+    the token. Within 3 calls and tests no program is found: the side lacking the id needs `ack`,
+    `slow1` and `slow2` past the find and its test. Within 4, the strong path is found."""
+    find = read_contract(
+        {
+            "name": "find",
+            "inputSchema": {"type": "object", "properties": {"q": QUERY}, "required": ["q"]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"id": FOUND_ID, "token": TOKEN},
+                "required": ["token"],
+            },
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    tools = {
+        "find": find,
+        "ack": _required("ack", {}, {"ok": {"const": True}}),
+        "slow1": _required("slow1", {"token": TOKEN}, {"x": STEP}, {"readOnlyHint": True}),
+        "slow2": _required("slow2", {"x": STEP}, {"id": FOUND_ID}, {"readOnlyHint": True}),
+    }
+    owed = read_policy(
+        {
+            "name": "a find is acknowledged",
+            "initial": "s0",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "s0", "tool": "find", "to": "owed"},
+                {"from": "owed", "tool": "ack", "to": "s0"},
+            ],
+        }
+    )
+    task = read_task("an id", {"q": QUERY}, FOUND_ID)
+    short = plan(tools, task, depth=3, policies=[owed])
+    assert short.program is None
+    assert short.reason == (
+        "no program within the bound of 3 calls and tests, which cut paths short of the goal: "
+        "whether a deeper search finds one is not known"
+    )
+    found = plan(tools, task, depth=4, policies=[owed])
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = find(q=q)\nc2 = ack()\nc3 = slow1(token=c1.token)\nc4 = slow2(x=c3.x)\nreturn c4.id"
+    )
