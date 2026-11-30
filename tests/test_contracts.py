@@ -1697,3 +1697,18 @@ def test_a_slot_read_with_formats_asserted_holds_them_in_its_members_and_items()
     assert contract.result("to").members() == ()
     (item,) = item_slots(contract.result("xs"))
     assert (item.values.is_valid("plain"), item.values.is_valid("a@b.it")) == (False, True)
+
+
+def test_a_slot_lists_what_its_root_s_definitions_leave_and_a_true_one_declares_none() -> None:
+    """`k` lists `a` and `b`, and a definition its root holds takes `b` out; `x` is the schema
+    `true`, which declares no key."""
+    output = {
+        "type": "object",
+        "$defs": {"notb": {"not": {"const": "b"}}},
+        "properties": {"k": {"enum": ["a", "b"], "$ref": "#/$defs/notb"}, "x": True},
+        "required": ["k", "x"],
+    }
+    contract = read_contract(
+        {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    assert (contract.result("k").listed(), contract.result("x").declared()) == (("a",), ())
