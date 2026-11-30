@@ -16,6 +16,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `valgebra-planning plan` and `run` refuse a `--depth` below 1 and exit 2, as a task's `depth`
   below 1 is refused. `--depth 0` planned each task to its own depth or to six, as if no depth
   were given, and `--depth -1` searched with no bound.
+- `blame` names a run that breaks a rule of the task, a constant the task fixes, an argument it
+  reads fresh or an input a return is read from, as "a rule of the task", a defect to report
+  where the program was proven and its own link's where not. It named the check by its key: "task
+  the verification proved broke: a defect to report".
 
 ## [0.0.13] - 2026-11-30
 

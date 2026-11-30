@@ -1001,11 +1001,13 @@ def _canceled(runner: _Runner, tool: str, arguments: dict[str, Any]) -> Run:
     return Run(None, stopped, tuple(runner.broken), None, Refusal("canceled", tool))
 
 
-#: What each check a proven program should never break holds, as `blame` names it.
+#: What each check a proven program should never break holds, as `blame` names it: every check a
+#: run breaks that `blame` lays on no server, caller, declaration or assumption.
 _CHECKED = {
     "arguments": "an argument record",
     "flow": "a flow rule",
     "policy": "a policy",
+    "task": "a rule of the task",
     "goal": "the value returned",
     "read": "a value the program reads",
 }
@@ -1021,9 +1023,9 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
     that declaration's, and an error a retry could not outlast is the fairness a retry
     assumes, unless it was a refusal, which the program's own retry met. A policy broken by a
     lapse alone is the caller's timing, which the walk reads none of. An argument record, a
-    flow rule, a policy or a returned value breaking in a proven program is a check the
-    verification proved: a defect of this package or of valgebra. An unproven program's break
-    is its own link's.
+    flow rule, a policy, a rule of the task, a value the program reads or a returned value
+    breaking in a proven program is a check the verification proved: a defect of this package
+    or of valgebra. An unproven program's break is its own link's.
     """
     if result.why is None:
         return None
@@ -1061,7 +1063,7 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
         check = "lapsed"
     if check in named:
         return named[check]
-    broke = _CHECKED.get(check, check)
+    broke = _CHECKED[check]
     if proven:
         return f"{broke} the verification proved broke: a defect to report"
     return f"{broke} no link of the program proves broke"

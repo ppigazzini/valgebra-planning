@@ -521,6 +521,12 @@ def test_a_run_holds_the_rules_its_task_names(
     # A call breaking a rule names its tool; a return breaking one is no call's.
     assert (ended.why.check, ended.why.tool) == ("task", tool)
     assert calls == made
+    assert blame(ended, PICKING, proven=False) == (
+        "a rule of the task no link of the program proves broke"
+    )
+    assert blame(ended, PICKING, proven=True) == (
+        "a rule of the task the verification proved broke: a defect to report"
+    )
     calls.clear()
     awaited = asyncio.run(arun(program, PICKING, task, {"object_id": "mug"}, _picking(calls)))
     assert (awaited.refused, calls) == (refused, made)

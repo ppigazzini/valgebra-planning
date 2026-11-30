@@ -437,8 +437,8 @@ the runner records every break and goes on, a diagnosis rather than a guard. `bl
 broke: a proven program breaks only where something it rests on fails, a server returning outside
 the output schema it declares, a schema inferred from observed calls not holding, an error
 outlasting a retry's attempts, a policy's state lapsed before the call that needed it, which is the
-caller's timing; an argument record, a policy its calls break or a returned value breaking in a
-proven program is a defect to report, and in an unproven one its own unproven link. A run reads a
+caller's timing; an argument record, a flow rule, a policy its calls break, a rule of the task or a
+returned value breaking in a proven program is a defect to report, and in an unproven one its own unproven link. A run reads a
 policy's lapses by a clock, `time.monotonic` or the one it is given, at each call, each result and
 its end. A lying annotation and
 a wrong mined type break no check a run can see. `valgebra_planning/proxy.py` holds the same checks
