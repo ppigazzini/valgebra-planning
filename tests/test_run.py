@@ -1890,3 +1890,22 @@ def test_a_loop_over_no_list_runs_no_iteration_where_the_run_goes_on_past_its_ch
     task = read_task("list", {}, {"type": "array"})
     run(program, {"listing": listing, "each": each}, task, {}, tools, enforce=False)
     assert made == ["listing"]
+
+
+def test_a_lapse_only_the_run_s_clock_reads_is_its_timing_however_short() -> None:
+    """The yes lapses a nanosecond after it is given, and `look` takes a second by the run's
+    clock: the walk is refused as broken by the lapse, which the proof's walk, reading no
+    time, leaves out whatever time the run takes."""
+    policy = read_policy(
+        {
+            **CONSENT,
+            "transitions": [
+                *CONSENT["transitions"][:2],
+                {"from": "yes", "after_s": 1e-9, "to": "unasked"},
+            ],
+        }
+    )
+    waiting = _Waiting(1)
+    rules: RunRules = {"policies": [policy], "clock": waiting.clock}
+    late = run(read_program(ASKED), WALKING, ANYTHING, {}, waiting.tools, **rules)
+    assert late.why == Refusal("policy", "walk", lapsed=True)
