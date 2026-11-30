@@ -2511,3 +2511,37 @@ def test_a_witness_is_sought_among_the_first_eight_values_outside_the_target() -
             "refuted",
             witness,
         )
+
+
+def test_a_value_found_is_shaped_by_the_tests_on_its_own_variable_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`c0.status` is tested to `shipped`, a value `peek`'s status never holds: the value found
+    for `c1` takes no field of `c0`'s, so it shows each side of `c1`'s test reached without
+    asking the belief."""
+    asked = []
+    belief = verifier._Walk.belief
+    monkeypatch.setattr(
+        verifier._Walk, "belief", lambda self, *a: asked.append(a[1]) or belief(self, *a)
+    )
+    peeked = {
+        "type": "object",
+        "properties": {"status": {"enum": ["a", "b"]}, "n": {"type": "integer"}},
+        "required": ["status", "n"],
+    }
+    peek = read_contract(
+        {"name": "peek", "inputSchema": {"type": "object"}, "outputSchema": peeked}
+    )
+    tools = {**_looked(_LOOKED), "peek": peek}
+    source = (
+        'c0 = look()\nif c0.status in ("shipped",):\n    c1 = peek()\n'
+        '    if c1.status in ("a",):\n        return c1.n\n    return c1.n\n'
+        "return c0.at.total\n"
+    )
+    links = verify(read_program(source), tools, read_task("t", {}, {"type": "integer"})).links
+    assert [(link.where, link.verdict) for link in links] == [
+        ("then.then", "proven"),
+        ("then.else", "proven"),
+        ("else", "proven"),
+    ]
+    assert asked == []
