@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -1311,3 +1314,71 @@ def test_a_run_holds_no_read_to_a_postcondition_pairing_a_value_the_walk_was_not
     inputs = {"name": "cup", "s": "left"}
     ran = run(read_program(source), tools, task, inputs, answers, postconditions=[paired])
     assert ran.value == "grs_1"
+
+
+#: Two bookings fail, each is read back, and the second is made again where its read lacks the
+#: label: the walk asks of the second attempt the reads the path holds, both of them.
+TWICE = (
+    "try:\n    c1 = book(parcel_id=p)\nexcept ToolError:\n"
+    "    try:\n        c2 = book(parcel_id=q)\n    except ToolError:\n"
+    "        c3 = find_booking(parcel_id=p)\n        c4 = find_booking(parcel_id=q)\n"
+    '        if "label_id" in c4:\n            return c4.label_id\n'
+    "        else:\n            c5 = book(parcel_id=q)\n            return c5.label_id\n"
+    "    return c2.label_id\n"
+    "return c1.label_id\n"
+)
+#: The verification of `TWICE` over the bookings example, its links as JSON, run in this process
+#: and in a child under each hash seed.
+VERIFIED = """
+import json
+from valgebra_planning.contracts import read_contract, read_postcondition, read_task
+from valgebra_planning.critic import read_program
+from valgebra_planning.verify import verify
+
+
+def verified(path, source, parcels):
+    with open(path, encoding="utf-8") as listed:
+        spec = json.load(listed)
+    tools = {tool["name"]: read_contract(tool) for tool in spec["tools"]}
+    acted = read_postcondition(spec["postconditions"][0], tools)
+    apart = parcels == "apart"
+    inputs = {
+        "p": {"type": "string", "pattern": "^pcl_1[0-9]*$" if apart else "^pcl_[0-9]+$"},
+        "q": {"type": "string", "pattern": "^pcl_2[0-9]*$" if apart else "^pcl_[0-9]+$"},
+    }
+    task = read_task("book two", inputs, {"type": "string", "pattern": "^lbl_[0-9]+$"})
+    found = verify(read_program(source), tools, task, errors=True, postconditions=[acted])
+    return json.dumps(sorted([link.where, link.claim, link.verdict] for link in found.links))
+"""
+#: The child's program: `VERIFIED`, printing the links of the tools, source and parcels it is given.
+SEEDED = VERIFIED + "\nimport sys\nprint(verified(*sys.argv[1:]))\n"
+
+
+@pytest.mark.parametrize("parcels", ["apart", "alike"])
+def test_a_verification_s_verdict_does_not_depend_on_the_hash_seed(parcels: str) -> None:
+    """The bookings a path made and the reads it holds are sets, iterated in an order the hash
+    seed decides: the walk asks each booking the call made again may repeat whether a read shows
+    it did not act, so every seed reads the same links, the second booking made again where
+    `find_booking` shows it did not act, and, where the two parcels may be one, the first
+    booking, which no read clears, retried."""
+    tools = str(Path(__file__).parent.parent / "examples" / "bookings" / "tools.json")
+    scope: dict[str, Any] = {}
+    exec(VERIFIED, scope)  # noqa: S102 - a fixed program, the one each child runs
+    here = scope["verified"](tools, TWICE, parcels)
+    retried = [
+        "error:book.error:book.else",
+        "book is made again where find_booking shows it did not act",
+        "proven",
+    ]
+    unread = ["error:book.error:book.else", "book may be retried", "refuted"]
+    assert retried in json.loads(here)
+    assert (unread in json.loads(here)) == (parcels == "alike")
+    for seed in range(6):
+        child = subprocess.run(  # noqa: S603 - this interpreter, a fixed program
+            [sys.executable, "-c", SEEDED, tools, TWICE, parcels],
+            capture_output=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            check=True,
+        )
+        assert child.stdout.strip() == here, seed
