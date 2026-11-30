@@ -4579,3 +4579,28 @@ def test_a_tool_whose_value_is_mined_apart_hides_no_tie_past_it() -> None:
     assert found.program is not None
     assert render(found.program) == "c1 = ask()\nc2 = act(x=c1.v)\nreturn c2.id"
     assert found.ties == ("ask2",)
+
+
+QUERY = {"type": "string", "pattern": "^q_[0-9]+$"}
+FOUND_ID = {"type": "string", "pattern": "^id_[0-9]+$"}
+
+
+def test_a_held_value_the_task_reads_from_no_input_gives_way_to_a_weak_program() -> None:
+    """The task holds an id lying in the goal, `seen`, and requires the return read from the
+    query: `find` reads the id the query names and may lack it, so the plan is weak, a key test
+    returning the id found and stopping where none is."""
+    find = read_contract(
+        {
+            "name": "find",
+            "inputSchema": {"type": "object", "properties": {"q": QUERY}, "required": ["q"]},
+            "outputSchema": {"type": "object", "properties": {"id": FOUND_ID}},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    task = read_task("the id a query finds", {"q": QUERY, "seen": FOUND_ID}, FOUND_ID, reads=["q"])
+    found = plan({"find": find}, task, depth=3)
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program) == (
+        'c1 = find(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
+    )
