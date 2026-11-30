@@ -12,11 +12,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning import policy as policy_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
 from valgebra_planning.contracts import inside, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import Monitor, read_policy
+from valgebra_planning.policy import Monitor, check_policy, read_policy
 from valgebra_planning.program import render
 from valgebra_planning.proxy import Gate
 from valgebra_planning.run import ToolError, blame, run
@@ -2058,3 +2059,133 @@ def test_a_wait_on_a_result_is_read_from_the_state_a_call_s_hint_sends_it_to() -
             "the run reaches the result of walk within 30 s of entering sending",
         ),
     )
+
+
+_READ = {"name": "p", "initial": "s", "bad": ["b"]}
+_TOOLED = [{"from": "s", "tool": "t", "to": "b"}]
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        (
+            {**_READ, "transitions": _TOOLED, "oops": 1},
+            (
+                "policy 'p': 'oops' is no key it reads; it reads bad, initial, name, pending, "
+                "per, scope, transitions"
+            ),
+        ),
+        (
+            {**_READ, "transitions": [{**_TOOLED[0], "oops": 1}]},
+            (
+                "policy 'p', a transition from 's': 'oops' is no key it reads; it reads "
+                "arguments, from, hint, result, to, tool"
+            ),
+        ),
+        (
+            {**_READ, "transitions": _TOOLED, "scope": "x"},
+            "policy 'p': 'scope' is 'shared' or 'principal', not 'x'",
+        ),
+    ],
+    ids=["a-policy-key", "a-transition-key", "scope"],
+)
+def test_a_policy_refused_names_itself_and_the_transition_refused(
+    spec: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match="policy 'p'") as raised:
+        read_policy(spec)
+    assert str(raised.value) == message
+
+
+def test_a_transition_names_its_tool_or_its_hint_and_reads_a_format_as_the_policy_is_read() -> None:
+    hinted = {"from": "s", "hint": "destructiveHint", "to": "b"}
+    read = read_policy({**_READ, "transitions": [*_TOOLED, hinted]})
+    assert [(t.tool, t.hint) for t in read.transitions] == [("t", ""), ("", "destructiveHint")]
+    mailed = {"properties": {"m": {"type": "string", "format": "email"}}}
+    guarded = {**_READ, "transitions": [{**_TOOLED[0], "result": mailed}]}
+    for asserted, admitted in ((False, True), (True, False)):
+        (transition,) = read_policy(guarded, assert_format=asserted).transitions
+        assert transition.result is not None
+        assert transition.result.is_valid({"m": "x"}) is admitted
+    (transition,) = read_policy(guarded).transitions
+    assert transition.result is not None
+    assert transition.result.is_valid({"m": "x"})
+
+
+def test_a_policy_s_per_that_is_no_name_is_refused_naming_the_policy() -> None:
+    with pytest.raises(TypeError) as raised:
+        read_policy({**_READ, "transitions": _TOOLED, "per": 5})
+    assert str(raised.value) == "policy 'p': 'per' is an argument's name"
+
+
+def test_a_hint_no_tool_sets_is_refused_naming_the_policy_and_the_hint() -> None:
+    hinted = read_policy({**_READ, "transitions": [{"from": "s", "hint": "fooHint", "to": "b"}]})
+    with pytest.raises(ValueError, match="the hint 'fooHint' is none MCP names") as raised:
+        check_policy(hinted, TOOLS)
+    assert str(raised.value) == (
+        "policy 'p': the hint 'fooHint' is none MCP names and no tool listed sets"
+    )
+
+
+def test_a_later_transition_reads_only_the_calls_every_earlier_one_leaves() -> None:
+    """The first transition takes `x` = 1: of a call holding 1 or 2, the second, on 1 or 3,
+    reads the 2 alone, which it never meets, so its target is not reached."""
+    ordered = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "arguments": {"properties": {"x": {"const": 1}}},
+                    "to": "a",
+                },
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "arguments": {"properties": {"x": {"enum": [1, 3]}}},
+                    "to": "b",
+                },
+            ],
+        }
+    )
+    record = compile_schema(
+        {"type": "object", "properties": {"x": {"enum": [1, 2]}}, "required": ["x"]}
+    )
+    assert ordered.step(frozenset({"s"}), "t", record) == frozenset({"s", "a"})
+
+
+@pytest.mark.parametrize(
+    ("guard", "named"),
+    [
+        ({"properties": {"a": {"properties": {"b": {"const": True}}}}}, " with a.b True"),
+        ({"properties": {"a": {"enum": [1, 2]}}}, " with a in (1, 2)"),
+        ({"minimum": 1}, ", by its result,"),
+    ],
+    ids=["one-member-below-a-field", "members", "no-listing"],
+)
+def test_a_way_out_names_the_result_a_transition_reads_as_a_program_tests_it(
+    guard: dict[str, Any], named: str
+) -> None:
+    assert policy_module._answered(guard) == named
+
+
+def test_a_chain_of_lapses_leading_back_past_where_it_began_is_refused() -> None:
+    """From `a` the lapses run to `b`, `c` and `b` again: a circle that holds no state the
+    chain began from, refused all the same."""
+    spec = {
+        "name": "p",
+        "initial": "s",
+        "bad": ["x"],
+        "transitions": [
+            {"from": "s", "tool": "t", "to": "a"},
+            {"from": "a", "after_s": 1, "to": "b"},
+            {"from": "b", "after_s": 1, "to": "c"},
+            {"from": "c", "after_s": 1, "to": "b"},
+        ],
+    }
+    with pytest.raises(ValueError, match="the lapses lead back") as raised:
+        read_policy(spec)
+    assert str(raised.value) == "policy 'p': the lapses lead back, a to b to c to b"
