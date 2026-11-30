@@ -36,6 +36,7 @@ from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import (
     Gate,
+    _answered_input,
     _checked,
     _made,
     http_app,
@@ -3136,3 +3137,128 @@ def test_an_object_constant_is_named_with_its_keys_in_order() -> None:
         "enum": [{"b": 1, "a": 2}],
         "description": 'always {"a": 2, "b": 1}',
     }
+
+
+def test_a_tool_a_policy_reads_called_after_a_violation_is_refused_for_what_it_would_move() -> None:
+    with pytest.raises(ValueError, match="approve_freight is called after a violation") as raised:
+        Gate(TOOLS, [Monitor(GRANTED)], [], after_violation=frozenset({"approve_freight"}))
+    assert str(raised.value) == (
+        "approve_freight is called after a violation, and freight booked after a granted "
+        "approval reads it: a tool a policy reads would move it after the session stopped"
+    )
+
+
+def test_a_fresh_rule_refusing_a_value_names_every_source_and_every_call_that_withdraws() -> None:
+    fresh = read_flow(
+        {
+            "name": "r",
+            "sources": ["find_parcel", "approve_freight"],
+            "sink": "book_freight_return.parcel_id",
+            "only": True,
+            "fresh": ["notify", "book_return"],
+        }
+    )
+    refused = Gate(TOOLS, [], [fresh]).returned_for(fresh, {}, "pcl_9")
+    assert refused == (
+        "flow r: book_freight_return.parcel_id holds a value none of approve_freight, "
+        "find_parcel returned since the last call to book_return, notify"
+    )
+
+
+@pytest.mark.parametrize(
+    ("spelled", "written"),
+    [
+        (
+            {"const": 1, "description": 5},
+            {"description": "always 1", "type": "integer", "enum": [1]},
+        ),
+        (
+            {"const": 1, "default": {"const": 2}},
+            {"default": {"const": 2}, "type": "integer", "enum": [1], "description": "always 1"},
+        ),
+    ],
+    ids=["a-description-that-is-no-text", "a-default-holding-a-const"],
+)
+def test_a_constant_is_spelled_out_where_schemas_are_and_named_past_no_text(
+    spelled: dict[str, Any], written: dict[str, Any]
+) -> None:
+    """A description that is no text is no description a note follows, and a default is a
+    value, never a schema, so the constant it holds is kept as given."""
+    schema = {"type": "object", "properties": {"o": spelled}}
+    tool = spelled_out(types.Tool.model_validate({"name": "t", "inputSchema": schema}))
+    assert tool is not None
+    assert tool.input_schema["properties"]["o"] == written
+
+
+def test_each_policy_scoped_to_the_principal_keeps_its_own_monitor_for_the_principal() -> None:
+    """Two policies each read every principal's calls apart: the principal's monitor of each is
+    one of that policy, the same one on every call."""
+
+    def scoped(name: str, tool: str) -> Any:
+        transitions = [{"from": "s", "tool": tool, "to": "b"}]
+        rule = {"name": name, "initial": "s", "bad": ["b"], "scope": "principal"}
+        return read_policy(rule | {"transitions": transitions})
+
+    gate = Gate(
+        TOOLS,
+        [Monitor(scoped("no notify", "notify")), Monitor(scoped("no redirect", "redirect"))],
+        [],
+    )
+    first = gate.watching()
+    assert [monitor.policy.name for monitor in first] == ["no notify", "no redirect"]
+    assert all(one is other for one, other in zip(first, gate.watching(), strict=True))
+
+
+def test_each_answer_to_a_forwarded_request_is_checked_past_one_declined() -> None:
+    form = {"type": "object", "properties": {"x": {"type": "integer"}}}
+    given = {
+        "a": types.ElicitResult(action="decline"),
+        "b": types.ElicitResult(action="accept", content={"x": "bad"}),
+    }
+    refused = Gate.answers("t", given, {"a": form, "b": form})
+    assert refused == "t answers b outside the schema it was asked under"
+
+
+def test_a_call_to_a_tool_forwarding_no_request_resumes_none_it_names() -> None:
+    sealed = '{"asked": {}, "state": null}'
+    params = types.CallToolRequestParams(name="find_parcel", arguments={}, request_state=sealed)
+    answered = _answered_input(Gate(TOOLS, [], []), params)
+    assert _refused(answered) == "refused: find_parcel answers no request the proxy forwarded"
+
+
+def test_an_answer_with_no_structured_content_is_read_as_its_text_blocks_joined() -> None:
+    """`approve_freight` declares no output schema and answers in two text blocks around an
+    image: the value it returned is their text, which a fresh rule then admits at the sink."""
+    listing = [
+        {key: value for key, value in tool.items() if key != "outputSchema"}
+        if tool["name"] == "approve_freight"
+        else tool
+        for tool in LISTING
+    ]
+    contracts = {contract.name: contract for contract in map(read_contract, listing)}
+    texts = [types.TextContent(type="text", text="pcl_"), types.TextContent(type="text", text="1")]
+    answered = types.CallToolResult(content=[texts[0], IMAGE, texts[1]])
+    fresh = read_flow(
+        {
+            "name": "r",
+            "sources": ["approve_freight"],
+            "sink": "book_freight_return.parcel_id",
+            "only": True,
+            "fresh": True,
+        }
+    )
+    made: list[str] = []
+    calls = [("approve_freight", {"parcel_id": "pcl_1"}), BOOKING]
+
+    async def session() -> list[Any]:
+        upstream_server = _upstream(made, {**ANSWERS, "approve_freight": answered}, listing)
+        async with Client(upstream_server) as upstream:
+            tools = (await upstream.list_tools()).tools
+            images = {"approve_freight": frozenset({"image"})}
+            front = proxy(upstream, tools, contracts, flows=[fresh], non_text_blocks=images)
+            async with Client(front) as client:
+                return [await client.call_tool(name, arguments) for name, arguments in calls]
+
+    results = asyncio.run(session())
+    assert made == ["approve_freight", "book_freight_return"]
+    assert [result.is_error for result in results] == [False, False]
