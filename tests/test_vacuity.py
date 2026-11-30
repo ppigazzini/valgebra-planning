@@ -698,3 +698,71 @@ def test_an_endorsed_set_is_parted_from_a_sink_by_draws_against_its_root() -> No
     assert [
         (f.where, f.finding, f.certainty) for f in vacuity._flow(flow, {"send": send}, set())
     ] == [("flow f", "source ghost names no tool and no task input", "proven")]
+
+
+def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_reads() -> None:
+    """From `s`, a call with `x` at most 3 is one at most 5, whose every object result the first
+    transition takes, though `t`'s records are not all such calls. From `c` and `d` a result
+    with no `k` is left, of a tool returning flags or of one returning anything. From `e`, a
+    multiple of 0.3 and none of 0.9 above -100 exists, which a draw from `v` shows."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+
+    def taking(name: str, x: dict[str, Any], output: dict[str, Any] | None = None) -> Contract:
+        spec: dict[str, Any] = {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {"x": x}, "required": ["x"]},
+        }
+        if output is not None:
+            spec["outputSchema"] = output
+        return read_contract(spec)
+
+    flag = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    tools = {
+        "t": taking("t", {"type": "integer"}, flag),
+        "u": taking("u", {"type": "integer"}),
+        "v": taking("v", sparse),
+    }
+    keyed, record = {"type": "object", "required": ["k"]}, {"type": "object"}
+    at_most = {"properties": {"x": {"maximum": 5}}, "required": ["x"]}
+    granted = {"type": "object", "properties": {"ok": {"const": True}}}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [
+                {"from": "s", "tool": "t", "arguments": at_most, "result": record, "to": "a"},
+                {
+                    "from": "s",
+                    "tool": "t",
+                    "arguments": {"properties": {"x": {"maximum": 3}}},
+                    "result": granted,
+                    "to": "b",
+                },
+                {"from": "c", "tool": "t", "result": keyed, "to": "a"},
+                {"from": "c", "tool": "t", "result": record, "to": "b"},
+                {"from": "d", "tool": "u", "result": keyed, "to": "a"},
+                {"from": "d", "tool": "u", "result": record, "to": "b"},
+                {
+                    "from": "e",
+                    "tool": "v",
+                    "arguments": {"properties": {"x": {"maximum": -100}}, "required": ["x"]},
+                    "to": "a",
+                },
+                {"from": "a", "tool": "t", "to": "c"},
+                {
+                    "from": "e",
+                    "tool": "v",
+                    "arguments": {"properties": {"x": {"type": "number"}}, "required": ["x"]},
+                    "to": "b",
+                },
+            ],
+        }
+    )
+    assert [(f.where, f.finding, f.certainty) for f in vacuity._policy(policy, tools)] == [
+        (
+            "policy p, transition 1 (s -> b)",
+            "the transitions before it from s take every result it reads",
+            "proven",
+        )
+    ]
