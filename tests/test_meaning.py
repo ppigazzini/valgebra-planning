@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from valgebra_planning import meaning
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning._valgebra import compile_schema
+from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.library import Library, Problem, read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.policy import read_policy
@@ -580,3 +581,55 @@ def test_each_untyped_constant_is_placed_where_it_is_a_schema_and_no_value_s() -
         "items": {"const": 8},
     }
     assert list(meaning._untyped_consts(schema)) == ["/", "/anyOf/0", "/properties/a", "/items"]
+
+
+def _gated(name: str, inputs: dict[str, Any], outputs: dict[str, Any], **hints: bool) -> Contract:
+    """Return a tool taking ``inputs`` and returning ``outputs``, every field required."""
+    spec: dict[str, Any] = {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
+        "outputSchema": {"type": "object", "properties": outputs, "required": [*outputs]},
+    }
+    if hints:
+        spec["annotations"] = hints
+    return read_contract(spec)
+
+
+_FINE = {"type": "number", "multipleOf": 0.7, "minimum": 0.1}
+_GO = _gated("g", {"a": {"const": "go"}}, {"ok": {"type": "boolean"}})
+_TO_GO = _gated("d", {}, {"r": {"const": "go"}}, destructiveHint=True)
+_COUNTED = _gated(
+    "d",
+    {},
+    {"n": {"type": "number", "multipleOf": 0.3}, "r": {"const": "go"}},
+    destructiveHint=True,
+)
+
+
+@pytest.mark.parametrize(
+    ("acting", "tools", "goals", "found"),
+    [
+        (_TO_GO, {"g": _GO}, [], "proven"),
+        (_TO_GO, {"g": _GO}, [{"type": "integer"}], "proven"),
+        (_COUNTED, {"g": _GO}, [_FINE], "undecided"),
+        (_TO_GO, {"g": _GO}, [{"const": "go"}], None),
+        (
+            _COUNTED,
+            {"g": _GO, "h": _gated("h", {"x": _FINE}, {"ok": {"type": "boolean"}})},
+            [],
+            "undecided",
+        ),
+    ],
+    ids=[
+        "a-gate-alone",
+        "a-goal-missed",
+        "a-goal-meet-undecided",
+        "a-goal-met",
+        "an-argument-meet-undecided",
+    ],
+)
+def test_a_destructive_result_meeting_gates_alone_is_named_as_surely_as_valgebra_decides(
+    acting: Contract, tools: dict[str, Contract], goals: list[dict[str, Any]], found: str | None
+) -> None:
+    compiled = [compile_schema(goal) for goal in goals]
+    assert meaning._gate_only(acting, {"d": acting, **tools}, compiled) == found
