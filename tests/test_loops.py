@@ -1282,3 +1282,34 @@ def test_a_link_on_an_item_s_field_it_may_lack_names_the_key_its_item_lacks() ->
         "refuted",
     )
     assert checked.lacking == {1: ("id",)}
+
+
+def test_a_side_holding_null_alone_is_reached() -> None:
+    """A test narrowing an input to null leaves a value on that side: null is a value."""
+    task = read_task("t", {"x": {"type": ["null", "string"]}}, True)
+    checked = verify(read_program("if x in (None,):\n    return x\nreturn x\n"), TOOLS, task)
+    assert checked.returns == ("then", "else")
+
+
+def test_a_case_of_a_result_holding_null_alone_reaches_the_side_null_takes() -> None:
+    """A result that may be null, split at null by a guard: the null case reaches the test's
+    side holding null, and the other case the side that does not."""
+    peek = read_contract(
+        {
+            "name": "peek",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": ["null", "object"]},
+        }
+    )
+    split = read_policy(
+        {
+            "name": "split at null",
+            "initial": "s",
+            "bad": [],
+            "transitions": [{"from": "s", "tool": "peek", "result": {"type": "null"}, "to": "s"}],
+        }
+    )
+    source = "c1 = peek()\nif c1 in (None,):\n    return c1\nreturn c1\n"
+    task = read_task("t", {}, True)
+    checked = verify(read_program(source), {"peek": peek}, task, policies=[split])
+    assert checked.returns == ("case:c1:0.then", "case:c1:1.else")
