@@ -706,6 +706,10 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 3: f is a name the program binds, so Python calls the value it holds",
         ),
         (
+            "c1 = f(g(y=1))\nreturn c1.n\n",
+            "line 1: a call passes every argument by name",
+        ),
+        (
             "def plan(x):\n    stop = f(x=x)\n    stop(stop)\n",
             "line 3: stop is a name the program binds, so Python calls the value it holds",
         ),
