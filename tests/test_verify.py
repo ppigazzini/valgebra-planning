@@ -614,6 +614,17 @@ def test_a_text_is_cut_to_empty_one_then_by_halves_and_an_array_shrinks_each_ite
     ]
 
 
+def test_a_number_goes_to_zero_then_halves_toward_it() -> None:
+    assert [list(_smaller(value)) for value in (8, -8, 1, 8.0, -9.0, 1.5)] == [
+        [0, 4],
+        [0, -4],
+        [0],
+        [0.0, 4.0],
+        [0.0, -4.0],
+        [0.0],
+    ]
+
+
 @pytest.mark.parametrize(
     ("held", "taken"),
     [
