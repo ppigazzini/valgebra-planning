@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 from valgebra_planning import meaning
 from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, Problem, read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.policy import read_policy
@@ -654,3 +656,71 @@ def test_two_readings_of_one_place_meet_and_a_place_read_once_keeps_its_set() ->
     assert [found[("a",)].is_valid(value) for value in (-1, 3, 7)] == [False, True, False]
     assert found[("b",)].is_valid("x")
     assert not found[("b",)].is_valid(1)
+
+
+def _parcels_with(flows: list[Any], policies: list[Any]) -> Library:
+    """Return the parcel library holding ``flows`` and ``policies`` in place of its own."""
+    library = read_library(Path(__file__).parent.parent / "examples" / "parcels")
+    return replace(
+        library,
+        flows={flow.name: flow for flow in flows},
+        policies={policy.name: policy for policy in policies},
+    )
+
+
+def test_each_tool_that_may_act_a_fresh_rule_s_list_leaves_out_is_named() -> None:
+    """A rule with no list is passed over; a listed one names each tool that may act and that
+    it leaves out, past the two it names and the two that only read."""
+    plain = read_flow(
+        {
+            "name": "a-plain",
+            "sources": ["find_parcel"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": True,
+        }
+    )
+    listed = read_flow(
+        {
+            "name": "b-listed",
+            "sources": ["verify_contact", "find_parcel"],
+            "sink": "notify.email",
+            "only": True,
+            "fresh": ["book_return", "redirect"],
+        }
+    )
+    read = "and its calls are taken to leave what find_parcel, verify_contact read"
+    left = [
+        "approve_freight",
+        "book_freight_return",
+        "close_case",
+        "customs_form",
+        "notify",
+        "open_claim",
+    ]
+    assert [
+        (f.where, f.finding, f.certainty)
+        for f in meaning._unlisted(_parcels_with([plain, listed], []))
+    ] == [("flow b-listed", f"{tool} may act, {read}", "proven") for tool in left]
+
+
+def test_a_lapse_out_of_an_obligation_into_none_is_named_as_ending_it() -> None:
+    owed = read_policy(
+        {
+            "name": "owed",
+            "initial": "clear",
+            "bad": ["b"],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "clear", "tool": "notify", "to": "owed"},
+                {"from": "owed", "after_s": 5, "to": "clear"},
+                {"from": "owed", "tool": "book_return", "to": "b"},
+            ],
+        }
+    )
+    ended = (
+        "the lapse out of the pending owed into clear ends an obligation after 5 s, with no call "
+        "that meets it"
+    )
+    found = meaning._discharged(_parcels_with([], [owed]))
+    assert [(f.where, f.finding, f.certainty) for f in found] == [("policy owed", ended, "proven")]
