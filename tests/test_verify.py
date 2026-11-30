@@ -2388,3 +2388,34 @@ def test_a_walk_s_later_draws_are_kept_by_the_seed_they_follow(
         verify(program, tools, task, seed=seed)
         counts.append(len(draws))
     assert counts == [2, 1, 2, 1]
+
+
+def test_a_field_s_witness_is_shown_where_no_member_of_its_result_is_known() -> None:
+    """No value of the result is known, its name taking none the sampler finds: valgebra proves
+    a result holding the drawn count, which refutes the binding."""
+    record = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "minLength": 7, "pattern": "^q"},
+            "n": {"type": "integer"},
+        },
+        "required": ["name", "n"],
+    }
+    take = read_contract(
+        {
+            "name": "take",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"v": {"type": "integer", "minimum": 5}},
+                "required": ["v"],
+            },
+        }
+    )
+    tools = {**_looked(record), "take": take}
+    assert list(tools["look"].shown()) == []
+    links = verify(
+        read_program("c1 = look()\nc2 = take(v=c1.n)\nstop(c1)\n"), tools, read_task("t", {}, True)
+    ).links
+    assert [(link.claim, link.verdict, link.counterexample) for link in links] == [
+        ("c1.n <= take.v", "refuted", (0,))
+    ]
