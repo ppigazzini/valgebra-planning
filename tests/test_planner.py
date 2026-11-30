@@ -4089,3 +4089,31 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         2: tested + "    stop(c1)",
         3: tested + "    c2 = say()\n    return c2.u",
     }
+
+
+@pytest.mark.parametrize(
+    ("task", "errors", "expanded"),
+    [
+        ("move a joint", False, 95),
+        ("say", False, 91),
+        ("pick, never grasping", False, 48),
+        ("grasp the object confirmed", False, 1543),
+        ("grasp the object confirmed", True, 436),
+    ],
+)
+def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
+    task: str, *, errors: bool, expanded: int
+) -> None:
+    """A state that failed is kept under whether its search was weak, and a search reading it
+    as strong or weak again finds it there: the robot's tasks are expanded so many times."""
+    robot = read_library(Path(__file__).parent.parent / "examples" / "robot-skills")
+    problem = robot.problem(task)
+    found = plan(
+        dict(robot.tools),
+        problem.task,
+        errors=errors,
+        policies=problem.policies,
+        flows=problem.flows,
+        postconditions=robot.postconditions,
+    )
+    assert found.expanded == expanded
