@@ -279,6 +279,19 @@ class _State(NamedTuple):
         ones = tuple(None if i is None else (i.base, i.held, i.weak) for i in self.instances)
         return held, self.policed, ones, self.tested, old, listed, self.read, fed
 
+    def calls_made(self, tools: frozenset[str]) -> frozenset[tuple[str, tuple[Any, ...]]]:
+        """Return each call made to one of ``tools``, by its tool and each value's cells.
+
+        A call made is not made again (`_Search.direct`), so beside the signature the failure
+        memo reads the calls made to each tool a policy reads (`_Search.reads_calls`), as the
+        held values are read, by their cells.
+        """
+        return frozenset(
+            (tool, tuple((name, self.cells(ref)) for name, ref in given))
+            for tool, given in self.made
+            if tool in tools
+        )
+
     def fed(self, variable: str) -> bool:
         """Return whether the value ``variable`` holds was read from every input required."""
         return not self.reading or self.reading <= self.lineage(variable)
@@ -312,7 +325,9 @@ class _Search:
     policies: tuple[Policy, ...] = ()
     flows: tuple[Flow, ...] = ()
     types: Types | None = None
-    failed: set[tuple[object, object, int, bool]] = field(default_factory=set)
+    failed: dict[tuple[object, object, int, bool], list[frozenset[Any]]] = field(
+        default_factory=dict
+    )
     expanded: int = 0
     #: How many paths the depth bound cut in the search last run, short of the goal.
     cut: int = 0
@@ -347,6 +362,8 @@ class _Search:
     )
     #: Whether the search reads staleness (`reads_staleness`), once it is asked.
     staleness: bool | None = None
+    #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
+    recalled: frozenset[str] | None = None
     #: The cells inside each guard a policy reads off a tool's result, by the tool and the guard's
     #: place among its guards (`inside_of`).
     insides: dict[tuple[str, int], frozenset[int]] = field(default_factory=dict)
@@ -367,6 +384,26 @@ class _Search:
                 flow.fresh and not flow.withdrawn_by for flow in self.flows
             )
         return self.staleness
+
+    def reads_calls(self) -> frozenset[str]:
+        """Return the tools a call to which, made again, two states may tell apart.
+
+        A call made is not made again (`direct`), and made again it returns cells the state
+        holds, so it tells two states apart by the states a policy reading its tool steps to:
+        one state may make the call a policy needs, and one holding the same cells after the
+        same call on that value may not. Read once a search.
+        """
+        if self.recalled is None:
+            self.recalled = frozenset(
+                name
+                for name, contract in self.contracts.items()
+                if any(
+                    transition.reads(name, contract.hints)
+                    for policy in self.policies
+                    for transition in policy.transitions
+                )
+            )
+        return self.recalled
 
     def bound(self, state: _State, ref: Ref) -> Validator[Any]:
         """Return the values a binding passes: a constant's own, or its reference's cells'."""
@@ -476,7 +513,10 @@ class _Search:
         if goal is not None and (not self.policies or self.settled(state)):
             return Block((), Return(goal))
         key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
-        if key in self.failed:
+        made = state.calls_made(self.reads_calls())
+        # A state failed before fails again where it has made each call that one had: a call
+        # made is not made again, so it makes no call the failed one could not.
+        if any(failed <= made for failed in self.failed.get(key, ())):
             return None
         if depth == 0:
             self.cut += 1
@@ -488,7 +528,7 @@ class _Search:
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
                 return found
-        self.failed.add(key)
+        self.failed.setdefault(key, []).append(made)
         return None
 
     def call(self, state: _State, contract: Contract, depth: int, *, weak: bool) -> Block | None:

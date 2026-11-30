@@ -2571,7 +2571,7 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
         }
     )
     found = plan(tools, BOOK, errors=True, policies=[noted])
-    assert found.expanded == 31
+    assert found.expanded == 33
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -3630,12 +3630,13 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
     """A state is keyed on its cells and policy states, each instance, the stale values' cells
-    where staleness is read, the cells each withdrawing rule names, and the values read from
-    every input required."""
+    where staleness is read, the cells each withdrawing rule names, the values read from every
+    input required, and the calls made to each tool whose call made again a reader tells apart,
+    by the cells each value given holds."""
     one, two = frozenset({1}), frozenset({2})
     state = planner._State(
         ((Ref("v"), one), (Ref("w"), two)),
-        frozenset(),
+        frozenset({("tag", (("a", Ref("v")),)), ("look", (("a", Ref("w")),))}),
         1,
         policed=(frozenset({"s"}), frozenset({"t"})),
         stale=frozenset({"v"}),
@@ -3658,6 +3659,47 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
             frozenset(),
             frozenset({one}),
         )
+    assert state.calls_made(frozenset()) == frozenset()
+    assert state.calls_made(frozenset({"tag"})) == frozenset({("tag", (("a", one),))})
+
+
+#: A policy pending until `tag` is called twice, the second time on an `a` value.
+TAGGED = {
+    "name": "tag twice, the a value last",
+    "initial": "s0",
+    "bad": [],
+    "pending": ["s1"],
+    "transitions": [
+        {"from": "s0", "tool": "tag", "to": "s1"},
+        {
+            "from": "s1",
+            "tool": "tag",
+            "arguments": {"properties": {"v": {"type": "string", "pattern": "^a[0-9]+$"}}},
+            "to": "s2",
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize("first", ["p", "q"])
+def test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs(first: str) -> None:
+    # After `tag(v=p)` the state holds the cells one after `tag(v=q)` holds, but `tag(v=p)` is
+    # made and is not made again, which the policy needs last: one fails, the other returns.
+    tools = _library(
+        {
+            "name": "tag",
+            "inputSchema": _record_of("v", {"type": "string"}),
+            "outputSchema": _record_of("r", NAMED),
+            "annotations": {"readOnlyHint": False, "idempotentHint": True},
+        }
+    )
+    a, b = {"type": "string", "pattern": "^a[0-9]+$"}, {"type": "string", "pattern": "^b[0-9]+$"}
+    inputs = {"p": a, "q": b} if first == "p" else {"q": b, "p": a}
+    found = plan(
+        tools, read_task("tag both", inputs, NAMED), depth=2, policies=[read_policy(TAGGED)]
+    )
+    assert found.program is not None
+    assert render(found.program) == "c1 = tag(v=q)\nc2 = tag(v=p)\nreturn c1.r"
 
 
 def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
@@ -4258,8 +4300,8 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("move a joint", False, 95),
         ("say", False, 91),
         ("pick, never grasping", False, 48),
-        ("grasp the object confirmed", False, 1543),
-        ("grasp the object confirmed", True, 436),
+        ("grasp the object confirmed", False, 1906),
+        ("grasp the object confirmed", True, 517),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
@@ -4479,7 +4521,7 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 
 
 @pytest.mark.parametrize(
-    ("per", "expanded"), [(None, 36), ("label_id", 37)], ids=["one-policy", "per-label"]
+    ("per", "expanded"), [(None, 41), ("label_id", 42)], ids=["one-policy", "per-label"]
 )
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
     per: str | None, expanded: int

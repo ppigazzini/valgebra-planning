@@ -34,6 +34,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
   bound of 3 found `c1 = ask()`, a test of its answer and `c2 = act()`. A guard test is written
   where two steps are left, so a weak program of a call and such a test, one side returning and
   the other stopping, is found at the bound of 2.
+- Whether a program is found under a policy does not depend on the order the task names its
+  inputs. The search's failure memo kept a state by its cells and policy states, not by the calls
+  made, which the search does not make again, so one state failing after `tag(v=p)` was taken for
+  another holding the same cells after `tag(v=q)`, where `tag(v=p)`, the call the policy needed,
+  could still be made: with `p` named first no bound found `c1 = tag(v=q); c2 = tag(v=p)`. A state
+  is kept by the calls made to each tool a policy reads as well, each by the cells of the values it
+  was given, and a state fails as one that failed having made fewer such calls. A search under a
+  policy expands more states where calls on different values meet: the robot's confirmed grasp
+  1906 where 1543.
 
 ## [0.0.13] - 2026-11-30
 

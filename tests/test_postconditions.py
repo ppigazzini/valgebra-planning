@@ -804,8 +804,8 @@ def test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at() -> None:
         "c1 = retry(find_booking(parcel_id=parcel_id))\n"
         'if "label_id" in c1:\n    return c1.label_id\nelse:\n    stop(c1)'
     )
-    # The read's test is searched weak, as a stop may end a side: within 33 expansions.
-    assert found.expanded == 33
+    # The read's test is searched weak, as a stop may end a side: within 37 expansions.
+    assert found.expanded == 37
     checked = verify(found.program, BOOKING, SEND, errors=True, policies=[noted])
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
 
