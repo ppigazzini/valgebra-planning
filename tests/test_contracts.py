@@ -42,6 +42,7 @@ from valgebra_planning.contracts import (
     field_slot,
     fixes,
     inside,
+    item_slots,
     keys_read,
     listed,
     meet,
@@ -1679,3 +1680,20 @@ def test_a_slot_whose_schema_names_no_member_holds_the_first_value_seed_zero_dra
     """A pattern names no value of its own: the slot's one member is the first draw of the
     stream seed zero starts, the same on every run."""
     assert _argument({"type": "string", "pattern": "^q[a-z]{5}$"}).members() == ("qsgqej",)
+
+
+def test_a_slot_read_with_formats_asserted_holds_them_in_its_members_and_items() -> None:
+    """No value the slot's schema names is an email, and the one drawn from it, read with
+    formats as annotations, is none either: the slot shows no member. An item of an array of
+    emails is held to the format as the array is."""
+    email = {"type": "string", "format": "email", "minLength": 5}
+    output = {
+        "type": "object",
+        "properties": {"to": email, "xs": {"type": "array", "items": email}},
+        "required": ["to", "xs"],
+    }
+    spec = {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    contract = read_contract(spec, assert_format=True)
+    assert contract.result("to").members() == ()
+    (item,) = item_slots(contract.result("xs"))
+    assert (item.values.is_valid("plain"), item.values.is_valid("a@b.it")) == (False, True)
