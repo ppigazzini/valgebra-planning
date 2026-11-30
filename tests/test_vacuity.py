@@ -638,3 +638,38 @@ def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> N
     closed = "no result is returned read closed, though its output schema admits one"
     found = [(f.where, f.finding, f.certainty) for f in vacuity._tools({"c": c})]
     assert found == [("tool c", closed, "undecided")]
+
+
+def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None:
+    """A hint no tool sets and a tool the library lacks are named, and the walk goes on: a guard
+    no record of `t` meets is named dead alone, being no transition another takes every record
+    of, and one valgebra leaves open is held by a record drawn from `v`'s input schema."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+
+    def taking(name: str, x: dict[str, Any]) -> Contract:
+        schema = {"type": "object", "properties": {"x": x}, "required": ["x"]}
+        return read_contract({"name": name, "inputSchema": schema})
+
+    def on(x: dict[str, Any]) -> dict[str, Any]:
+        return {"properties": {"x": x}, "required": ["x"]}
+
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [
+                {"from": "s", "hint": "readOnlyHint", "to": "a"},
+                {"from": "s", "tool": "nope", "to": "a"},
+                {"from": "s", "tool": "t", "arguments": on({"maximum": 5}), "to": "a"},
+                {"from": "s", "tool": "t", "arguments": on({"type": "string"}), "to": "b"},
+                {"from": "a", "tool": "v", "arguments": on({"type": "number"}), "to": "b"},
+            ],
+        }
+    )
+    tools = {"t": taking("t", {"type": "integer"}), "v": taking("v", sparse)}
+    assert [(f.where, f.finding, f.certainty) for f in vacuity._policy(policy, tools)] == [
+        ("policy p, transition 0 (s -> a)", "reads readOnlyHint, which no tool sets", "proven"),
+        ("policy p, transition 1 (s -> a)", "names nope, no tool", "proven"),
+        ("policy p, transition 3 (s -> b)", "no argument record of t meets its guard", "proven"),
+    ]
