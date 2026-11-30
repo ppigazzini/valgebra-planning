@@ -24,9 +24,9 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import mine
-from valgebra_planning.planner import Uncovered, plan, predicates
+from valgebra_planning.planner import Uncovered, _alike, plan, predicates
 from valgebra_planning.policy import Policy, read_policy
-from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render, steps
+from valgebra_planning.program import Block, Branch, Call, Const, Ref, Return, Stop, render, steps
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
 
@@ -2850,3 +2850,75 @@ def test_the_stops_of_two_sides_alike_are_paired_through_their_errors_and_branch
     stops = {id(stop): frozenset({index}) for index, stop in enumerate(theirs)}
     planner._pair_stops(first, second, stops)
     assert [stops[id(stop)] for stop in ends] == [{0}, {1}, {2}]
+
+
+#: Every input and result a call to `t` may write into `a` or `b` alike.
+ALIKE = {("t", name): ("a", "b") for name in ("x", "y", "z", "c1", "c2")}
+
+
+def _made(result: str, *bindings: tuple[str, Ref | Const], on_error: Block | None = None) -> Call:
+    return Call("t", bindings, result, on_error=on_error)
+
+
+@pytest.mark.parametrize(
+    ("block", "named"),
+    [
+        (Block((_made("c1", ("k", Const.of(1)), ("a", Ref("x"))),), Return(Ref("x"))), ["x"]),
+        (
+            Block(
+                (
+                    _made("c1", ("a", Ref("x"))),
+                    _made(
+                        "c2",
+                        ("a", Ref("c1")),
+                        on_error=Block(
+                            (_made("c3", ("a", Ref("c2"))), _made("c4", ("a", Ref("y")))),
+                            Return(Ref("y")),
+                        ),
+                    ),
+                ),
+                Return(Ref("x")),
+            ),
+            ["x", "y"],
+        ),
+        (
+            Block(
+                (
+                    _made("c1", ("a", Ref("x"))),
+                    _made("c2", ("a", Ref("y"))),
+                    _made("c3", ("a", Ref("c1"))),
+                ),
+                Return(Ref("x")),
+            ),
+            ["x", "y"],
+        ),
+        (
+            Block(
+                (_made("c1", ("a", Ref("x"))),),
+                Branch(
+                    Ref("x"),
+                    "",
+                    "",
+                    Block(
+                        (_made("c2", ("a", Ref("c1"))), _made("c3", ("a", Ref("y")))),
+                        Return(Ref("x")),
+                    ),
+                    Block(
+                        (_made("c4", ("a", Ref("c1"))), _made("c5", ("a", Ref("z")))),
+                        Return(Ref("x")),
+                    ),
+                    values=("v",),
+                ),
+            ),
+            ["x", "y", "z"],
+        ),
+    ],
+    ids=["past-a-literal", "in-an-error-block", "past-a-result", "on-each-side-of-a-test"],
+)
+def test_a_choice_among_arguments_alike_is_named_for_each_input_a_call_writes(
+    block: Block, named: list[str]
+) -> None:
+    """A choice is named for an input written into the first of the arguments alike, wherever
+    the call stands: past a literal, in an error block, on each side of a test; a result made
+    on the way, the erring call's among them, names none."""
+    assert _alike(block, ALIKE) == [f"{name} -> t.a, of a and b, sets alike" for name in named]
