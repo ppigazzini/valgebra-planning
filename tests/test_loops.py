@@ -1441,3 +1441,64 @@ def test_an_item_s_record_given_in_another_key_order_is_tried_once() -> None:
     assert [link for link in found.links if link.verdict != "proven"] == [
         Link("then.for:x", "x.k is a value the program holds", "refuted", ({"t": "x"},))
     ]
+
+
+def test_an_item_named_as_its_holder_reads_the_outer_holder_as_the_program_holds_it() -> None:
+    """Where `r.n` is 1, every `k` of every `ys` item of every `rs` item lies in [7, 8] on two
+    multiples, which leaves 7.7. The inner loop's item takes its holder's name, and the body
+    tests `r.n` to 1 before it passes `x.k` to `use`, which takes 7.7 alone: `r` is read as the
+    program holds it there, tested, so no value but 7.7 stands as a counterexample, though
+    valgebra leaves the inclusion open."""
+    inner = {"type": "object", "properties": {"k": {"type": "number"}}, "required": ["k"]}
+    outer = {
+        "type": "object",
+        "properties": {"ys": {"type": "array", "items": inner}},
+        "required": ["ys"],
+    }
+    both = {"allOf": [{"multipleOf": 0.7}, {"multipleOf": 1.1}], "minimum": 7, "maximum": 8}
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "n": {"enum": [1, 2]},
+                        "rs": {"type": "array", "items": outer},
+                    },
+                    "required": ["n", "rs"],
+                    "if": {"properties": {"n": {"const": 1}}},
+                    "then": {
+                        "properties": {
+                            "rs": {
+                                "items": {
+                                    "properties": {"ys": {"items": {"properties": {"k": both}}}}
+                                }
+                            }
+                        }
+                    },
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"tag": {"const": 7.7}},
+                    "required": ["tag"],
+                },
+                "outputSchema": {"type": "object", "properties": {}},
+            }
+        ),
+    }
+    source = (
+        "r = get()\nfor x in r.rs:\n    for x in x.ys:\n        if r.n in (1,):\n"
+        "            u = use(tag=x.k)\nstop(r)"
+    )
+    found = verify(read_program(source), tools, read_task("tag", {}, {}))
+    [link] = [link for link in found.links if link.claim == "x.k <= use.tag"]
+    assert link.verdict != "refuted"
+    assert link.counterexample == ()
