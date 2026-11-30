@@ -2022,3 +2022,34 @@ def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
     program = read_program("c1 = measure()\nreturn c1\n")
     checked = verify(program, {"measure": measure}, read_task("t", {}, True), policies=policies)
     assert sorted({link.where for link in checked.links}) == ["case:c1:0", "case:c1:1"]
+
+
+def test_a_wait_on_a_result_is_read_from_the_state_a_call_s_hint_sends_it_to() -> None:
+    """A destructive walk sends the yes into a state that lapses before its result: the proof
+    rests on the result arriving in time, named from the state the hint took it to."""
+    spec = {
+        "name": "sent in time",
+        "initial": "idle",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "idle", "tool": "confirm", "to": "yes"},
+            {"from": "yes", "hint": "destructiveHint", "to": "sending"},
+            {"from": "sending", "after_s": 30, "to": "late"},
+            {"from": "sending", "tool": "walk", "result": {}, "to": "done"},
+            {"from": "late", "tool": "walk", "result": {}, "to": "violated"},
+        ],
+    }
+    checked = verify(
+        read_program("c1 = confirm()\nc2 = walk()\nreturn c2\n"),
+        {**ROBOT, "walk": DESTRUCTIVE_WALK},
+        read_task("t", {}, True),
+        policies=[read_policy(spec)],
+    )
+    (link,) = [link for link in checked.links if link.claim == "policy sent in time holds"]
+    assert (link.verdict, link.assumed) == (
+        "proven",
+        (
+            "the annotation hints policy sent in time reads",
+            "the run reaches the result of walk within 30 s of entering sending",
+        ),
+    )
