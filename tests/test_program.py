@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import ast
+
+import pytest
+
 from valgebra_planning.critic import read_program
 from valgebra_planning.program import (
     Block,
+    Branch,
+    Const,
     For,
     Next,
     Ref,
     Return,
     aliases,
     named,
+    quoted,
     render,
     renumber,
     steps,
@@ -68,3 +75,45 @@ def test_the_longest_path_may_run_through_an_error_block() -> None:
         "return a\n"
     )
     assert steps(read_program(source)) == 3
+
+
+#: A call whose error block, and the call after a loop under a test, read by an alias.
+NESTED = (
+    "try:\n    a = list_runs()\nexcept ToolError:\n    b = get_run(id=x)\n    return b.text\n"
+    "if a.kind in (1,):\n"
+    "    for run in a.runs:\n        c = summarize(runs=a.runs)\n"
+    "    d = get_run(id=a.first)\n    return d.text\n"
+    "else:\n    stop(a)\n"
+)
+
+
+def test_a_tool_an_error_block_or_the_steps_after_a_loop_call_is_named_by_its_tool() -> None:
+    program = named(read_program(NESTED), aliases(["list_runs", "get-run", "summarize"]))
+    erred = program.calls[0].on_error
+    assert erred is not None
+    assert [call.tool for call in erred.calls] == ["get-run"]
+    assert isinstance(program.end, Branch)
+    looped = program.end.then.end
+    assert isinstance(looped, For)
+    assert [call.tool for call in looped.after.calls] == ["get-run"]
+
+
+def test_the_steps_after_a_loop_are_written_at_the_loop_s_own_depth() -> None:
+    assert render(read_program(NESTED)) == NESTED.removesuffix("\n")
+
+
+def test_render_names_what_it_was_handed_in_place_of_a_program() -> None:
+    text: object = "c1 = look()"
+    with pytest.raises(TypeError) as raised:
+        render(text)  # ty: ignore[invalid-argument-type]
+    assert str(raised.value) == "render takes a program, a Block, not str"
+
+
+@pytest.mark.parametrize("name", ["\U00010000", "a\U0001f600", "\uffff", "plain"])
+def test_a_name_is_written_as_a_literal_reading_back_as_that_one_name(name: str) -> None:
+    assert ast.literal_eval(quoted(name)) == name
+
+
+def test_a_constant_object_is_one_whatever_order_its_keys_were_given_in() -> None:
+    assert Const.of({"b": 1, "a": [2]}) == Const.of({"a": [2], "b": 1})
+    assert Const.of({"b": 1, "a": [2]}).text == '{"a": [2], "b": 1}'
