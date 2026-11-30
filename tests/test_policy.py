@@ -2253,3 +2253,78 @@ def test_an_unread_result_reaches_only_the_states_its_call_s_guard_admits(
     monitor = Monitor(policy, clock=lambda: 0.0)
     assert monitor.unread("t", {"x": x}, frozenset()) is violated
     assert monitor.violations == (["p: t may have returned into violated"] if violated else [])
+
+
+def test_a_monitor_restored_from_a_snapshot_holds_it_and_reads_no_clock() -> None:
+    """Past a lapse into `u`, which lapses too, a monitor made from the snapshot holds what the
+    snapshot held, on the clock it is given, its entries timed by the snapshot alone."""
+    now = [0.0]
+    reads: list[float] = []
+
+    def clock() -> float:
+        reads.append(now[0])
+        return now[0]
+
+    lapsing = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [
+                {"from": "s", "tool": "t", "to": "b"},
+                {"from": "s", "after_s": 5, "to": "u"},
+                {"from": "u", "tool": "t", "to": "s"},
+                {"from": "u", "after_s": 9, "to": "w"},
+            ],
+        }
+    )
+    monitor = Monitor(lapsing, clock=clock)
+    now[0] = 6.0
+    assert monitor.held() == frozenset({"u"})
+    snapshot = monitor.snapshot()
+    read = len(reads)
+    restored = Monitor.at(lapsing, snapshot, clock)
+    assert len(reads) == read
+    assert restored.clock is clock
+    assert restored.snapshot() == snapshot
+
+
+def test_a_per_value_instance_is_named_by_its_value_s_keys_in_order() -> None:
+    """One object written twice, its keys in two orders, is one instance: its second call is
+    the violation, named by the object's JSON text, keys sorted."""
+    once = read_policy(
+        {
+            "name": "once per object",
+            "initial": "s",
+            "bad": ["twice"],
+            "per": "obj",
+            "transitions": [
+                {"from": "s", "tool": "t", "to": "once"},
+                {"from": "once", "tool": "t", "to": "twice"},
+            ],
+        }
+    )
+    monitor = Monitor(once, clock=lambda: 0.0)
+    assert not monitor.observe("t", {"obj": {"b": 2, "a": 1}}, frozenset())
+    assert monitor.observe("t", {"obj": {"a": 1, "b": 2}}, frozenset())
+    assert monitor.violations == ['once per object for obj {"a": 1, "b": 2}: t reached twice']
+
+
+def test_a_per_value_instance_restored_from_a_snapshot_keeps_its_value() -> None:
+    once = read_policy(
+        {
+            "name": "once per object",
+            "initial": "s",
+            "bad": ["twice"],
+            "per": "obj",
+            "transitions": [
+                {"from": "s", "tool": "t", "to": "once"},
+                {"from": "once", "tool": "t", "to": "twice"},
+            ],
+        }
+    )
+    monitor = Monitor(once, clock=lambda: 0.0)
+    monitor.observe("t", {"obj": {"b": 2, "a": 1}}, frozenset())
+    restored = Monitor.at(once, monitor.snapshot(), lambda: 0.0)
+    assert restored.observe("t", {"obj": {"a": 1, "b": 2}}, frozenset())
+    assert restored.violations == ['once per object for obj {"a": 1, "b": 2}: t reached twice']
