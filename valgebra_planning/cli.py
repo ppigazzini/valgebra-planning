@@ -487,6 +487,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--timeout", type=float, help="seconds a call waits for its answer; no limit by default"
         )
     args = parser.parse_args(argv)
+    # A depth of 0 would read as none given, and the task's or the default would plan.
+    if args.command in {"plan", "run"} and args.depth is not None and args.depth < 1:
+        (planning if args.command == "plan" else running).error(
+            f"--depth is a positive integer, as a task's 'depth' is, not {args.depth}"
+        )
     if args.command == "privileges":
         return _privileges(args.old, args.new, as_json=args.json)
     if args.command == "proxy":

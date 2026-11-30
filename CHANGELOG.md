@@ -13,6 +13,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the goal came back weak, and the weak search tried a first call at the bound of none and went on
   past it with no bound, so `plan(..., depth=0)` returned a program of three calls where the
   library passed a value through three tools. A negative `depth` raises `ValueError`.
+- `valgebra-planning plan` and `run` refuse a `--depth` below 1 and exit 2, as a task's `depth`
+  below 1 is refused. `--depth 0` planned each task to its own depth or to six, as if no depth
+  were given, and `--depth -1` searched with no bound.
 
 ## [0.0.13] - 2026-11-30
 

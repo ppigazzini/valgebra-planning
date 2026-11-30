@@ -118,6 +118,24 @@ def test_plan_takes_a_depth_and_says_why_no_program_was_found(
     assert main(["plan", PARCELS, "--task", "settle a parcel"]) == 0
 
 
+@pytest.mark.parametrize("depth", ["0", "-1"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["plan", PARCELS],
+        ["run", PARCELS, "--task", "settle a parcel", "--inputs", "{}", "--server", "unused"],
+    ],
+)
+def test_a_depth_below_one_is_refused_as_a_task_s_is(
+    command: list[str], depth: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main([*command, "--depth", depth])
+    assert stopped.value.code == 2
+    refused = f"valgebra-planning {command[0]}: error: --depth is a positive integer, as a task's"
+    assert f"{refused} 'depth' is, not {depth}\n" in capsys.readouterr().err
+
+
 def test_critique_refuses_the_naive_chain_and_accepts_the_planned_program(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
