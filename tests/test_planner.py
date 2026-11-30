@@ -4041,3 +4041,37 @@ def test_a_first_call_reaching_the_goal_only_weakly_is_no_tie() -> None:
     assert found.program is not None
     assert render(found.program) == "c1 = s()\nc2 = a(v=c1.v)\nreturn c2.v"
     assert (found.strong, found.ties) == (True, ())
+
+
+def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within_the_bound() -> (
+    None
+):
+    """Within two steps the look and the key test leave none for the side without the label,
+    which stops; within three `say` takes it toward the next goal."""
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    said = {"type": "string", "pattern": "^u_[0-9]+$"}
+    look = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"label": goal}},
+        }
+    )
+    say = read_contract(
+        {
+            "name": "say",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"u": said}, "required": ["u"]},
+        }
+    )
+    task = read_task("g, else u", {}, goal, fallbacks=[said])
+    tested = 'c1 = look()\nif "label" in c1:\n    return c1.label\nelse:\n'
+    rendered = {}
+    for depth in (2, 3):
+        found = plan({"look": look, "say": say}, task, depth=depth)
+        assert found.program is not None
+        rendered[depth] = render(found.program)
+    assert rendered == {
+        2: tested + "    stop(c1)",
+        3: tested + "    c2 = say()\n    return c2.u",
+    }
