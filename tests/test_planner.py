@@ -331,6 +331,59 @@ def test_a_test_of_a_guard_is_written_where_two_steps_are_left() -> None:
     )
 
 
+def test_a_guard_test_whose_yes_side_cannot_return_steps_no_policy_at_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With two steps left a guard's test has none past it, so its yes side only returns: `ask`'s
+    # answer holds no value of the goal, the path is cut, and no side's policy is stepped. With
+    # three, the sides are searched.
+    sides: list[str] = []
+    policed = planner._Search.policed
+
+    def stepped(self: Any, *args: Any) -> Any:
+        if len(args) == 4:
+            sides.append(args[1].name)
+        return policed(self, *args)
+
+    monkeypatch.setattr(planner._Search, "policed", stepped)
+    tools, task, policies = (
+        _asking({"enum": ["yes", "no"]}),
+        read_task("act", {}, NAMED),
+        [read_policy(AGREED)],
+    )
+    assert plan(tools, task, policies=policies, depth=2).cut == 1
+    assert sides == []
+    plan(tools, task, policies=policies, depth=3)
+    assert sides
+
+
+def test_each_guard_test_the_bound_cuts_is_counted() -> None:
+    # `ask` and `check` each answer what lets `act` run: each of their guards' tests is cut at
+    # the bound of 2, and each count adds to the others.
+    nothing = {"type": "object", "properties": {}}
+    answered = _record_of("answer", {"enum": ["yes", "no"]})
+    tools = _library(
+        {"name": "ask", "inputSchema": nothing, "outputSchema": answered},
+        {"name": "check", "inputSchema": nothing, "outputSchema": answered},
+        {"name": "act", "inputSchema": nothing, "outputSchema": _record_of("done", NAMED)},
+    )
+    yes = {"properties": {"answer": {"const": "yes"}}}
+    either = read_policy(
+        {
+            "name": "either answers first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "result": yes, "to": "agreed"},
+                {"from": "start", "tool": "check", "result": yes, "to": "agreed"},
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("act", {}, NAMED), policies=[either], depth=2)
+    assert (found.program, found.cut) == (None, 4)
+
+
 def test_a_call_under_a_test_of_its_argument_is_cut_by_the_bound_and_said_so() -> None:
     # `x` only meets `f`'s argument: a test and the call, which the bound of 1 cuts.
     tools = _library(_passing("f", {"type": "string", "pattern": "^a"}, NAMED))
@@ -800,6 +853,41 @@ def test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_r
         f"try:\n    c1 = bmake(q=q)\nexcept ToolError:\n    c1 = retry(afind(q=q{mode}))\n"
         '    if "id" in c1:\n        return c1.id\n    else:\n        stop(c1)\nreturn c1.id'
     )
+
+
+def test_a_constant_the_task_fixes_is_held_in_the_cells_its_value_lies_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The search starts holding each constant under a reference no program names, its belief the
+    # cells its value lies in, as a value the program holds is held in its set's.
+    started: list[tuple[Any, Any]] = []
+    solve = planner._Search.solve
+
+    def first(self: Any, state: Any, depth: int, *, weak: bool) -> Any:
+        started.append((self, state))
+        return solve(self, state, depth, weak=weak)
+
+    monkeypatch.setattr(planner._Search, "solve", first)
+    tools = _library(
+        {
+            "name": "afind",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"q": ASKED, "mode": SPEEDS},
+                "required": ["q"],
+            },
+            "outputSchema": _record_of("id", NAMED),
+        }
+    )
+    task = read_task("an id", {"q": ASKED}, NAMED, constants={"afind.mode": "fast"})
+    found = plan(tools, task)
+    search, start = started[0]
+    [cells] = [cells for ref, cells in start.refs if ref in search.literals]
+    fast = frozenset(
+        i for i, cell in enumerate(found.abstraction.cells) if cell.values.is_valid("fast")
+    )
+    assert cells == fast
+    assert len(fast) == 1
 
 
 UTTERED = {"type": "string", "pattern": "^utt_[0-9]+$"}
