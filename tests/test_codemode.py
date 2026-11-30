@@ -155,6 +155,7 @@ def test_a_model_s_program_is_repaired_by_the_critique_it_is_handed() -> None:
 
     repaired = repair(propose, TOOLS, SETTLE)
     assert repaired.accepted
+    assert repaired.accept == "strong"
     assert len(repaired.rounds) == 2
     assert told[1] is not None
     assert "refuted: c1.parcel.state <= book_return.state" in told[1]
