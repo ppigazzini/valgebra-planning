@@ -4199,3 +4199,38 @@ def test_a_booking_is_read_back_past_a_postcondition_whose_read_cannot_be_made(
     assert alone.program is not None
     assert found.program is not None
     assert render(found.program) == render(alone.program)
+
+
+def test_a_sure_guard_is_taken_past_an_unsure_one_the_bound_leaves_no_test_for() -> None:
+    """`ask`'s answer may be a yes or a no, and its `ok` is always true: within two calls the
+    guard on the answer gets no test, and the one on `ok`, taken surely, lets the act follow."""
+    done = {"type": "string", "pattern": "^done_[0-9]+$"}
+    output = {"answer": {"enum": ["yes", "no"]}, "ok": {"const": True}}
+    asking = _required("ask", {}, output, {"readOnlyHint": True})
+    tools = {"ask": asking, "act": _required("act", {}, {"done_id": done})}
+    answered = read_policy(
+        {
+            "name": "the user answers before an action",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"answer": {"const": "yes"}}},
+                    "to": "heard",
+                },
+                {
+                    "from": "start",
+                    "tool": "ask",
+                    "result": {"properties": {"ok": {"const": True}}},
+                    "to": "agreed",
+                },
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("act", {}, done), policies=[answered], depth=2)
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
