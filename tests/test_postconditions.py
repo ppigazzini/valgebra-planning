@@ -991,3 +991,19 @@ def test_the_planner_reads_the_effect_once_where_the_read_refuses_what_it_admits
     text = render(found.program)
     assert "    c1 = find_booking(parcel_id=parcel_id)\n" in text
     assert "retry(" not in text
+
+
+def test_a_read_and_the_call_made_again_are_written_only_within_a_bound_they_fit() -> None:
+    """The error block reading the effect and booking again takes three calls on its longest
+    path: within two the block stops on the value the booking was given, and within three it
+    reads."""
+    within = {}
+    for depth in (2, 3):
+        found = plan(BOOKING, SEND, errors=True, postconditions=[ACTED], depth=depth)
+        assert found.program is not None
+        within[depth] = render(found.program)
+    assert within[2] == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n"
+        "return c1.label_id"
+    )
+    assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in within[3]
