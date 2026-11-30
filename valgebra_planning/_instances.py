@@ -129,15 +129,20 @@ def stepped(ones: Instances, key: Any, step: Step, loose: Step, apart: Apart) ->
     instance holding it: every one asks valgebra what the call's record meets.
     """
     each: dict[str, frozenset[str]] = {}
+    sets: dict[frozenset[str], frozenset[str]] = {}
 
     def once(states: frozenset[str]) -> frozenset[str]:
+        # Instances holding one set of states step to one set, stepped once a call.
+        if states in sets:
+            return sets[states]
         after: set[str] = set()
         for state in states:
             found = each.get(state)
             if found is None:
                 found = each[state] = step(frozenset({state}))
             after |= found
-        return frozenset(after)
+        sets[states] = done = frozenset(after)
+        return done
 
     if key is UNNAMED and not ones.weak:
         ones = ones.collapsed()

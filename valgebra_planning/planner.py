@@ -277,11 +277,11 @@ class _State(NamedTuple):
             frozenset(cells for ref, cells in self.refs if ref.variable in names)
             for _, names in self.withdrawn
         )
-        held = fed = frozenset(cells for _, cells in self.refs)
+        held = fed = frozenset([cells for _, cells in self.refs])
         if self.reading:
             fed = frozenset(cells for ref, cells in self.refs if self.fed(ref.variable))
         # The keys a call carried are read by a refutation alone, which the search makes none of.
-        ones = tuple(None if i is None else (i.base, i.held, i.weak) for i in self.instances)
+        ones = tuple([None if i is None else (i.base, i.held, i.weak) for i in self.instances])
         return held, self.policed, ones, self.tested, new, listed, self.read, fed
 
     def calls_made(self, tools: frozenset[str]) -> Counter[tuple[str, tuple[Any, ...]]]:
@@ -376,6 +376,8 @@ class _Search:
     results: dict[tuple[str, str], tuple[tuple[Ref, frozenset[int]], ...]] = field(
         default_factory=dict
     )
+    #: The same references and cells by reference, read by `cuts` and `observed` (`fields`).
+    result_fields: dict[tuple[str, str], dict[Ref, frozenset[int]]] = field(default_factory=dict)
     #: Each reference `ref` made, by its variable and path.
     refs_made: dict[tuple[str, tuple[str, ...]], Ref] = field(default_factory=dict)
     #: The last state `keyed` was asked of, and its keys' cells.
@@ -538,7 +540,7 @@ class _Search:
             return Block((), Return(goal))
         key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
         tools = self.reads_calls()
-        left: Counter[Any] | None = None
+        left: dict[Any, int] | None = None
         # A failure answers a state under its key that can make no call it could not. Beside the
         # key, that is read off the calls of each tool a policy reads the two may still make, by
         # cells (`available`), a call made being made no more: the state may make no class of
@@ -576,20 +578,20 @@ class _Search:
         self.exhausted = outer
         return None
 
-    def available(self, state: _State, depth: int) -> Counter[Any]:
+    def available(self, state: _State, depth: int) -> dict[Any, int]:
         """Return how many calls of each tool a policy reads the state may still make, by cells."""
         made = state.calls_made(self.reads_calls())
         recalled = self.recalled_slots()
         # Which slots a value's cells meet is read once a search for each set of cells.
-        counts: list[Counter[frozenset[int]]] = [Counter() for _ in self.flat_slots]
-        for _, cells in self.held(state):
+        counts: list[dict[frozenset[int], int]] = [{} for _ in self.flat_slots]
+        for cells, many in Counter([cells for _, cells in self.held(state)]).items():
             if cells not in self.fits:
                 self.fits[cells] = tuple(
                     at for at, taken in enumerate(self.flat_slots) if cells & taken
                 )
             for at in self.fits[cells]:
-                counts[at][cells] += 1
-        left: Counter[Any] = Counter()
+                counts[at][cells] = many
+        left: dict[Any, int] = {}
         at = 0
         for name, slots in recalled:
             choices = []
@@ -604,7 +606,7 @@ class _Search:
                 count = 1
                 for _, _, many in picked:
                     count *= many
-                count -= made[name, cells]
+                count -= made.get((name, cells), 0)
                 if count > 0:
                     left[name, cells] = min(count, depth)
         return left
@@ -757,10 +759,15 @@ class _Search:
         weak: bool,
     ) -> Block | None:
         names = list(choices)
-        tally: dict[Any, list[int]] | None = {} if contract.name in self.reads_calls() else None
+        tried: list[tuple[tuple[tuple[str, Ref], ...], bool]] | None = (
+            [] if contract.name in self.reads_calls() else None
+        )
         for picked in itertools.islice(itertools.product(*choices.values()), MAX_BINDINGS):
             bindings = tuple(zip(names, picked, strict=True))
-            if self.made_before(state, contract, bindings, tally):
+            made = (contract.name, bindings) in state.made
+            if tried is not None:
+                tried.append((bindings, made))
+            if made:
                 continue
             if self.repeats(state, contract, bindings) or not self.record(
                 state, contract, bindings
@@ -777,25 +784,9 @@ class _Search:
             rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
-        if tally:
-            self.exhausted.update(cells for cells, (tried, made) in tally.items() if made == tried)
+        if tried and any(made for _, made in tried):
+            self.exhausted |= _ran_out(state, contract, tried)
         return None
-
-    def made_before(
-        self,
-        state: _State,
-        contract: Contract,
-        bindings: tuple[tuple[str, Ref], ...],
-        tally: dict[Any, list[int]] | None,
-    ) -> bool:
-        """Return whether the call was made on the path, tallying each class of bindings tried."""
-        made = (contract.name, bindings) in state.made
-        if tally is not None:
-            cells = (contract.name, tuple((name, state.cells(ref)) for name, ref in bindings))
-            counts = tally.setdefault(cells, [0, 0])
-            counts[0] += 1
-            counts[1] += made
-        return made
 
     def rest(
         self,
@@ -852,7 +843,7 @@ class _Search:
         is taken surely with no test written, and the path goes on a step deeper than under one.
         """
         whole = contract.returns if contract.returns is not None else anything
-        for guard, ref, cells, tested in self.cuts(after, contract, result):
+        for guard, ref, cells, tested in self.cuts(contract, result):
             # Every value the field may hold meets the guard, or a test is written within the
             # depth left, the call and the test a step each: a side that returns or stops takes
             # none, and one that calls is cut where no step is left, as `solve` counts it.
@@ -910,13 +901,14 @@ class _Search:
         return True
 
     def cuts(
-        self, after: _State, contract: Contract, result: str
+        self, contract: Contract, result: str
     ) -> Iterator[tuple[_Guard, Ref, frozenset[int], frozenset[int]]]:
         """Yield each guard a policy reads off a result, with its field, cells and cells inside."""
         guards = self.guards.get(contract.name, ())
         if not guards:
             return
-        held = dict(after.refs)
+        # The state after the call holds its result's fields as `after` gave them.
+        held = self.fields(contract, result)
         for at, guard in enumerate(guards):
             ref = self.ref(result, guard.path)
             if ref in held:
@@ -952,13 +944,12 @@ class _Search:
         """
         if depth < _GUARD:
             return None
-        # What the state holds is read only for a field that lists its members.
-        held: dict[Ref, frozenset[int]] = {}
+        # The state after the call holds its result's fields as `after` gave them.
+        held = self.fields(contract, result)
         for slot in contract.results:
             members = _members(slot.schema)
             if members is None:
                 continue
-            held = held or dict(after.refs)
             ref = self.ref(result, slot.path)
             if ref not in held or held[ref] <= self.goal:
                 continue
@@ -1311,7 +1302,10 @@ class _Search:
         call = result is None and (
             contract.name,
             tuple(
-                (name, ref if ref in self.literals else state.cells(ref)) for name, ref in bindings
+                [
+                    (name, ref if ref in self.literals else state.cells(ref))
+                    for name, ref in bindings
+                ]
             ),
         )
         # The steps read the state through the policies' states and instances, the call and the
@@ -1361,6 +1355,13 @@ class _Search:
         if kept:
             self.steps[kept] = found
         return found
+
+    def fields(self, contract: Contract, result: str) -> dict[Ref, frozenset[int]]:
+        """Return the cells of each field of the result `after` names ``result``, by reference."""
+        key = (contract.name, result)
+        if key not in self.result_fields:
+            self.result_fields[key] = dict(self.results[key])
+        return self.result_fields[key]
 
     def ref(self, variable: str, path: tuple[str, ...]) -> Ref:
         """Return the reference to ``path`` below ``variable``, made once a search.
@@ -1740,6 +1741,21 @@ def _reachable(
         for name, contract in contracts.items()
         if name in mattering or (name in kept and name in callable_)
     }
+
+
+def _ran_out(
+    state: _State, contract: Contract, tried: list[tuple[tuple[tuple[str, Ref], ...], bool]]
+) -> set[Any]:
+    """Return each class of a call's bindings by cells every binding tried of which was made.
+
+    The classes are read where a binding was made, as a search below another state may then
+    have made every one of a class.
+    """
+    every: dict[Any, bool] = {}
+    for bindings, made in tried:
+        cells = (contract.name, tuple((name, state.cells(ref)) for name, ref in bindings))
+        every[cells] = (every[cells] and made) if cells in every else made
+    return {cells for cells, made in every.items() if made}
 
 
 def _keyed(state: _State) -> frozenset[Any]:
