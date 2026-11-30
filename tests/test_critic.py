@@ -1121,3 +1121,24 @@ def test_a_loop_a_value_or_a_call_python_would_read_otherwise_is_refused_at_its_
     with pytest.raises(ProgramError) as raised:
         read_program(source)
     assert str(raised.value) == refused
+
+
+def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_level() -> None:
+    """The witness a refuted link names is shrunk from the values tried, the examples given
+    among them, so an example moves it; a stop at no branch is placed at the top."""
+    looked = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    taking = {"type": "object", "properties": {"k": {"type": "integer", "maximum": 5}}}
+    tools = {
+        "look": read_contract(
+            {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": looked}
+        ),
+        "take": read_contract({"name": "take", "inputSchema": taking | {"required": ["k"]}}),
+    }
+    task = read_task("t", {}, True)
+    source = "c1 = look()\nc2 = take(k=c1.n)\nstop(c1)\n"
+    remedy = "test `if c1.n in take.k:` and make the call in that branch"
+    for examples, witness in ((None, 11), ({"c1.n": [77]}, 9)):
+        assert critique(source, tools, task, examples=examples).notes == (
+            f"refuted: c1.n <= take.k; {witness} lies outside; {remedy}",
+            "uncovered: c1 (at top)",
+        )
