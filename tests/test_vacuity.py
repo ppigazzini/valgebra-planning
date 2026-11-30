@@ -10,6 +10,7 @@ import pytest
 
 from valgebra_planning import vacuity
 from valgebra_planning._valgebra import compile_schema
+from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.policy import read_policy
@@ -417,3 +418,84 @@ def test_a_set_lies_in_another_as_surely_as_valgebra_says_unless_a_candidate_par
     leaves open; otherwise the inclusion is valgebra's answer."""
     found = vacuity._below(compile_schema(subject), compile_schema(target), candidates)
     assert found == certainty
+
+
+def test_a_tool_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None:
+    """valgebra leaves the emptiness of both sets open; `a`'s draws show its record and its
+    result held, and `b`'s, every multiple of 0.9 being one of 0.3, are none, so `b`'s are
+    named undecided and `a`'s not at all."""
+
+    def record(field: dict[str, Any]) -> dict[str, Any]:
+        return {"type": "object", "properties": {"n": field}, "required": ["n"]}
+
+    held = record({"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}})
+    empty = record({"type": "number", "multipleOf": 0.9, "not": {"multipleOf": 0.3}})
+    tools = {
+        "a": read_contract({"name": "a", "inputSchema": held, "outputSchema": held}),
+        "b": read_contract({"name": "b", "inputSchema": empty, "outputSchema": empty}),
+    }
+    assert [(f.where, f.finding, f.certainty) for f in vacuity._tools(tools)] == [
+        ("tool b", "no argument record is accepted", "undecided"),
+        ("tool b", "no result is returned", "undecided"),
+    ]
+
+
+def _guarded(name: str, members: list[int], *, closed: bool = True, **hints: bool) -> Contract:
+    """Return a tool taking an `x` among ``members``, returning a flag where ``closed``."""
+    spec: dict[str, Any] = {
+        "name": name,
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x": {"enum": members}},
+            "required": ["x"],
+        },
+    }
+    if closed:
+        spec["outputSchema"] = {
+            "type": "object",
+            "properties": {"ok": {"type": "boolean"}},
+            "required": ["ok"],
+        }
+    if hints:
+        spec["annotations"] = hints
+    return read_contract(spec)
+
+
+def _ordered(*transitions: dict[str, Any]) -> Any:
+    steps = [{"from": "s", "to": "b", **t} for t in transitions]
+    return read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+
+
+def _on(members: list[int]) -> dict[str, Any]:
+    return {"tool": "t", "arguments": {"properties": {"x": {"enum": members}}}}
+
+
+_YES = {"tool": "t", "result": {"properties": {"ok": {"const": True}}}}
+
+
+@pytest.mark.parametrize(
+    ("policy", "contract"),
+    [
+        (_ordered(_on([1]), _on([1])), _guarded("t", [1, 2])),
+        (_ordered(_on([1]), _on([1, 5])), _guarded("t", [1])),
+        (_ordered(_YES, _YES), _guarded("t", [1])),
+        (_ordered(_YES, _YES), _guarded("t", [1], closed=False)),
+        (
+            _ordered({"hint": "destructiveHint"}, {"tool": "t"}),
+            _guarded("t", [1], destructiveHint=True),
+        ),
+    ],
+    ids=[
+        "the-guard-it-shares",
+        "past-what-the-tool-accepts",
+        "a-result",
+        "an-open-result",
+        "a-hint",
+    ],
+)
+def test_a_transition_the_ones_before_it_leave_nothing_of_never_fires(
+    policy: Any, contract: Contract
+) -> None:
+    """Of the records the tool accepts and its guard reads, or the results it reads, the
+    transitions before it, by name or by hint, leave none."""
+    assert vacuity._shadowed(policy, 1, contract) == "proven"
