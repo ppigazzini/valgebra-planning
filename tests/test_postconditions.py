@@ -1052,3 +1052,41 @@ def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_
         ("error:book.then", "error:book.else", ""),
         18,
     )
+
+
+def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -> None:
+    """The read shows when the booking was made and no label: where it shows one was, the
+    booking is not made again and no label is held, so a check toward the next goal takes the
+    stop's place, as it does where the booking made again errs."""
+    specs = json.loads(json.dumps(BOOKING_SPECS))
+    specs[3]["outputSchema"]["properties"] = {"booked_at": {"type": "integer"}, "label_id": LABEL}
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    acted = read_postcondition({**BOOKED, "shows": {"required": ["booked_at"]}}, tools)
+    task = read_task(
+        "send, else check", {"parcel_id": PARCEL}, LABEL, fallbacks=[{"type": "boolean"}]
+    )
+    found = plan(tools, task, errors=True, postconditions=[acted], depth=4)
+    assert found.program is not None
+    checking = "retry(check_address(parcel_id=parcel_id))"
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "booked_at" in c1:\n'
+        f"        c2 = {checking}\n"
+        "        return c2.ok\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        f"            c2 = {checking}\n"
+        "            return c2.ok\n"
+        "        return c2.label_id\n"
+        "return c1.label_id"
+    )
+    assert (found.strong, found.preferred, found.expanded) == (
+        True,
+        ("error:book.else", ""),
+        22,
+    )
