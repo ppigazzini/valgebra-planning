@@ -2700,3 +2700,122 @@ def test_an_argument_is_refuted_on_a_shown_value_past_one_a_tested_field_misses(
         Link("then.then", "c1.amt <= use.amt", "refuted", ("7",)),
         Link("then.then", "return c2.ok <= goal", "proven"),
     )
+
+
+def test_a_record_a_given_value_starts_takes_a_member_at_the_key_a_test_narrowed() -> None:
+    """`get` guarantees two distinct items and may add `k`, which requires `s`, null or "y",
+    and a numeric `t`, and whose `u` holds `t` to a leading 0; no member of `k` is known. The
+    program tests that `k` is there and that `c1.k.s` is null, and passes `c1.k.t` to `use`,
+    which takes only a `t` starting with 1. A value of the belief is built of the guaranteed
+    record, `t` given and `s` placed at the null the test leaves it, and shows a `t` `use`
+    refuses, though valgebra leaves open whether the belief holds any value at all."""
+    pair = {
+        "type": "array",
+        "items": {"enum": [1, 2]},
+        "uniqueItems": True,
+        "minItems": 2,
+        "enum": [[1, 2]],
+    }
+    k = {
+        "type": "object",
+        "properties": {
+            "s": {"enum": [None, "y"]},
+            "t": {"type": "string", "pattern": "^[0-9]+$"},
+            "u": {"const": "z"},
+        },
+        "required": ["s", "t"],
+        "dependentSchemas": {"u": {"properties": {"t": {"pattern": "^0"}}}},
+    }
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"w": pair, "k": k},
+                    "required": ["w"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"t": {"type": "string", "pattern": "^1"}},
+                    "required": ["t"],
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"ok": {"const": True}},
+                    "required": ["ok"],
+                },
+            }
+        ),
+    }
+    program = read_program(
+        'c1 = get()\nif "k" in c1:\n    if c1.k.s in (None,):\n'
+        "        c2 = use(t=c1.k.t)\n        return c2.ok\n    stop(c1)\nstop(c1)\n"
+    )
+    found = verify(program, tools, read_task("use it", {}, {"const": True}))
+    assert found.links == (
+        Link("then.then", "c1.k.t <= use.t", "refuted", ("7",)),
+        Link("then.then", "return c2.ok <= goal", "proven"),
+    )
+
+
+def test_no_counterexample_is_built_past_a_test_no_known_member_meets() -> None:
+    """`get` returns an amount and may add `k`, whose `s` is null or "y" and whose `x` is 1,
+    and an amount beside a `k` holding `x` starts with 0. The program tests that `k` is there,
+    that it is `{"s": null, "x": 1}`, which no known member of `k` is, and that `c1.k.s` is
+    null, and passes the amount to `use`, which takes amounts starting with 0: every value the
+    program holds there starts with 0, so the argument is proven, and a record whose `k` the
+    test on `c1.k.s` alone placed is no counterexample."""
+    k = {
+        "type": "object",
+        "properties": {"s": {"enum": [None, "y"]}, "x": {"const": 1}},
+        "required": ["s"],
+    }
+    tools = {
+        "get": read_contract(
+            {
+                "name": "get",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"amt": {"type": "string", "pattern": "^[0-9]+$"}, "k": k},
+                    "required": ["amt"],
+                    "if": {"properties": {"k": {"required": ["x"]}}, "required": ["k"]},
+                    "then": {"properties": {"amt": {"pattern": "^0"}}},
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"amt": {"type": "string", "pattern": "^0"}},
+                    "required": ["amt"],
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"ok": {"const": True}},
+                    "required": ["ok"],
+                },
+            }
+        ),
+    }
+    program = read_program(
+        'c1 = get()\nif "k" in c1:\n    if c1.k in ({"s": None, "x": 1},):\n'
+        "        if c1.k.s in (None,):\n            c2 = use(amt=c1.amt)\n"
+        "            return c2.ok\n        stop(c1)\n    stop(c1)\nstop(c1)\n"
+    )
+    found = verify(program, tools, read_task("use it", {}, {"const": True}))
+    assert found.links == (
+        Link("then.then.then", "c1.amt <= use.amt", "proven"),
+        Link("then.then.then", "return c2.ok <= goal", "proven"),
+    )
