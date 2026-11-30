@@ -3800,3 +3800,51 @@ def test_each_stop_an_error_block_holds_is_named_with_the_calls_made_before_it()
         Uncovered("error:g", "q", (), 0),
         Uncovered("", "w", (), 0),
     ]
+
+
+def test_a_key_test_opens_a_field_inside_the_goal_past_one_merely_meeting_it() -> None:
+    """`look` declares a text `a`, meeting the goal and holding values outside it, before a
+    label `b` inside it: no program returns from `a` opened, so the plan tests `b`."""
+    goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    look = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"a": {"type": "string"}, "b": goal}},
+        }
+    )
+    found = plan({"look": look}, read_task("g", {}, goal))
+    tested = Branch(
+        Ref("c1"), "", "", Block((), Return(Ref("c1", ("b",)))), Block((), Stop(Ref("c1"))), key="b"
+    )
+    assert found.program == Block((Call("look", (), "c1"),), tested)
+
+
+def test_a_stop_after_an_error_takes_a_program_toward_the_next_goal_within_the_bound() -> None:
+    """Where `say` errs on the way to the next goal, its error block stops on the name it was
+    given, and a program toward the first goal, searched within what the bound leaves, takes
+    that stop's place."""
+    ordered = read_task(
+        "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
+    )
+    found = plan(_speaking(), ordered, depth=8, errors=True)
+    assert found.program is not None
+    assert found.preferred == ("then", "else.error:say.then")
+    assert (
+        "    try:\n        c2 = say(text=name)\n    except ToolError:\n"
+        "        c2 = retry(detect_object(name=name))\n"
+    ) in render(found.program)
+
+
+def test_the_side_a_guard_leaves_outside_reaches_the_next_goal_within_the_bound_left() -> None:
+    """Within three calls, the detection and the test leave one for the side outside the guard,
+    and `say` takes it toward the next goal."""
+    ordered = read_task(
+        "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
+    )
+    found = plan(_speaking(), ordered, depth=3)
+    assert found.program is not None
+    assert render(found.program).endswith(
+        "else:\n    c2 = say(text=name)\n    return c2.utterance_id"
+    )
+    assert found.preferred == ("then",)
