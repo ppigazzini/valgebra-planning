@@ -713,6 +713,9 @@ def test_a_cancel_ends_the_run_naming_the_obligations_it_leaves() -> None:
     assert isinstance(cancel, CanceledRunError)
     assert cancel.run.outcome == "canceled"
     assert cancel.run.stopped == left
+    # The cancel is raised naming what the run left, and the run broke no check.
+    assert str(cancel) == left
+    assert cancel.run.broken == ()
     assert blame(cancel.run, TOOLS, proven=True) == "the run was canceled at notify: the caller's"
 
 
