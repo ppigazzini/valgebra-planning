@@ -2419,3 +2419,40 @@ def test_a_field_s_witness_is_shown_where_no_member_of_its_result_is_known() -> 
     assert [(link.claim, link.verdict, link.counterexample) for link in links] == [
         ("c1.n <= take.v", "refuted", (0,))
     ]
+
+
+def test_each_binding_past_one_the_program_lacks_is_linked() -> None:
+    """A binding of a value the program does not hold, or of an argument the tool lacks, is
+    refuted, and the binding after it is linked still."""
+    for first in (("order_id", Ref("c9")), ("note", Ref("order_id"))):
+        call = Call("refund", (first, ("status", STATUS)), "c2")
+        claims = [
+            link.claim for link in verify(Block((FIND, call), Stop(STATUS)), TOOLS, TASK).links
+        ]
+        assert "c1.order.status <= refund.status" in claims
+
+
+def test_a_record_lacking_a_field_shrinks_only_to_records_the_program_may_hold() -> None:
+    """A run whose status is `x` holds a place of kind `a`, a tie of the result's `oneOf`: the
+    place shown lacking its total keeps its kind, the smaller place being no value it may hold."""
+    place = {
+        "type": "object",
+        "properties": {"kind": {"enum": ["a", "b"]}, "total": {"type": "integer"}},
+    }
+    tied = {"required": ["kind"], "properties": {"kind": {"const": "a"}}}
+    record = {
+        "type": "object",
+        "properties": {"status": {"enum": ["x", "y"]}, "at": place},
+        "required": ["status", "at"],
+        "oneOf": [
+            {"properties": {"status": {"const": "x"}, "at": tied}},
+            {"properties": {"status": {"const": "y"}}},
+        ],
+    }
+    source = 'c1 = look()\nif c1.status in ("x",):\n    return c1.at.total\nstop(c1)\n'
+    (link,) = verify(read_program(source), _looked(record), read_task("t", {}, True)).links
+    assert (link.claim, link.verdict, link.counterexample) == (
+        "c1.at.total is a value the program holds",
+        "refuted",
+        ({"kind": "a"},),
+    )
