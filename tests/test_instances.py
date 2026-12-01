@@ -92,6 +92,7 @@ def _verdicts(source: str, policy: Policy = ASKED, task: Any = TASK) -> dict[str
             "undecided",
         ),
         ("c2 = grasp(object_id=first)\nreturn first\n", "refuted"),
+        ("c1 = grasp(object_id=first)\nc2 = reset()\nreturn first\n", "refuted"),
         (
             (
                 "c1 = confirm(object_id=first)\nc2 = reset()\nc3 = grasp(object_id=first)\n"
@@ -107,11 +108,12 @@ def _verdicts(source: str, policy: Policy = ASKED, task: Any = TASK) -> dict[str
             "refuted",
         ),
     ],
-    ids=["its-own", "another-input", "none", "taken-back", "another-constant"],
+    ids=["its-own", "another-input", "none", "none-then-reset", "taken-back", "another-constant"],
 )
 def test_a_yes_admits_the_grasp_of_its_own_object(source: str, verdict: str) -> None:
     # One key holds one value, and a call carrying no object steps every instance: two inputs
-    # of one set may be one object.
+    # of one set may be one object. A reset keeps the object a grasp carried named, so the
+    # grasp it found unasked is refuted past it.
     assert set(_verdicts(source).values()) == {verdict}
 
 

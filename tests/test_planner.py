@@ -2495,12 +2495,56 @@ def test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches(
     assert bool(states) is built
 
 
+def test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each hop is tried from the states and instances deepening reached before, with the same
+    # values: a step asked again of what it read is read back, and the instances are stepped
+    # fewer times than the search asks for a step with no result set narrowing it.
+    asked: list[object] = []
+    taken: list[object] = []
+    policed, stepped = planner._Search.policed, planner.instances.stepped
+
+    def asking(self: Any, state: Any, contract: Any, bindings: Any, result: Any = None) -> Any:
+        if result is None:
+            asked.append(bindings)
+        return policed(self, state, contract, bindings, result)
+
+    def stepping(*args: Any) -> Any:
+        taken.append(args)
+        return stepped(*args)
+
+    monkeypatch.setattr(planner._Search, "policed", asking)
+    monkeypatch.setattr(planner.instances, "stepped", stepping)
+    tools, task = _hops(6)
+    assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
+    assert 0 < len(taken) < len(asked)
+
+
+def test_a_search_makes_each_reference_to_a_result_s_field_once() -> None:
+    # A result is named by its place on a path, so a search reads one field of one name in
+    # many states: the reference is made once and keeps its hash.
+    tools, task = _hops(2)
+    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    made = search.ref("c1", ("v",))
+    assert search.ref("c1", ("v",)) is made
+    assert search.ref("c2", ("v",)) is not made
+    assert made == Ref("c1", ("v",))
+    contract = next(iter(tools.values()))
+    start = planner._State((), frozenset(), 1)
+    first = search.after(start, contract, (), "c1")
+    again = search.after(start, contract, (), "c1")
+    assert [ref for ref, _ in first.refs] == [ref for ref, _ in again.refs]
+    assert all(one is other for (one, _), (other, _) in zip(first.refs, again.refs, strict=True))
+
+
 def test_a_search_asks_an_instance_s_step_on_one_call_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Each hop takes the one value of its level, so a tool and an instance's states name one
-    # step: the search asks each once, however often its deepening makes the call again. The
-    # verifier's walk of the program found asks its own.
+    # step: the search asks each once, however often its deepening makes the call again, and
+    # from whichever state: the first hop takes either of two objects, and the hops after it
+    # step the same states on either path. The verifier's walk of the program found asks its own.
     asked: list[tuple[str, frozenset[str]]] = []
     walking: list[bool] = []
     step, verified = Policy.step, planner.verify
@@ -2519,10 +2563,139 @@ def test_a_search_asks_an_instance_s_step_on_one_call_once(
 
     monkeypatch.setattr(Policy, "step", stepped)
     monkeypatch.setattr(planner, "verify", walked)
-    tools, task = _hops(6)
+    tools, _ = _hops(6)
+    task = read_task("the last object", {"object_id": _level(0), "other_id": _level(0)}, _level(6))
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
     assert asked
     assert len(asked) == len(set(asked))
+
+
+def _aliasing() -> tuple[dict[str, Contract], Task]:
+    """Return a lookup of an `a` object and one of a `b` object, a call handling either, and a
+    task asking a handling no path settles: the search tries every call within its depth."""
+    objects = {"a": {"type": "string", "pattern": "^a_[0-9]+$"}}
+    objects["b"] = {"type": "string", "pattern": "^b_[0-9]+$"}
+    tools = {
+        f"find_{name}": _closed(f"find_{name}", {}, {"id": found}, hints={"readOnlyHint": True})
+        for name, found in objects.items()
+    }
+    tools["handle"] = _closed(
+        "handle",
+        {"object_id": {"type": "string", "pattern": "^[ab]_[0-9]+$"}},
+        {"receipt": RECEIPT},
+        hints={"readOnlyHint": False, "destructiveHint": True},
+    )
+    task = read_task("a handling", {"x": objects["a"], "y": objects["a"]}, RECEIPT)
+    return tools, task
+
+
+#: An object handled is handled once more: a handling ends no path.
+HANDLED_TWICE = read_policy(
+    {
+        "name": "each object is handled twice",
+        "initial": "fresh",
+        "bad": ["violated"],
+        "pending": ["handled"],
+        "per": "object_id",
+        "transitions": [
+            {"from": "fresh", "hint": "destructiveHint", "to": "handled"},
+            {"from": "handled", "hint": "destructiveHint", "to": "twice"},
+            {"from": "twice", "hint": "destructiveHint", "to": "violated"},
+        ],
+    }
+)
+
+
+def test_a_step_read_back_is_the_step_a_search_reading_none_back_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `c1.id` holds an `a` object after `find_a` and a `b` object after `find_b`, so after
+    # `handle(object_id=c1.id)` a handling of `x` may handle `c1.id`'s object again on the one
+    # path and not on the other: the policy's states and instances are alike on both, and the
+    # cells of the key `c1.id` tell the two steps apart.
+    policed = planner._Search.policed
+    taken: list[bool] = []
+
+    def stepped(
+        self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None
+    ) -> Any:
+        found = policed(self, state, contract, bindings, result)
+        fresh = replace(
+            self, steps={}, shared={}, instance_steps={}, last_keyed=(None, frozenset())
+        )
+        taken.append(found == policed(fresh, state, contract, bindings, result))
+        return found
+
+    monkeypatch.setattr(planner._Search, "policed", stepped)
+    tools, task = _aliasing()
+    assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
+    assert taken
+    assert all(taken)
+
+
+def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cells of the keys an instance is told apart by key a step read back, and a search asks
+    # a step of each binding of a call from one state in turn: it reads them once for the run.
+    read: list[Any] = []
+    asked: list[Any] = []
+    keyed, policed = planner._keyed, planner._Search.policed
+
+    def counted(state: Any) -> Any:
+        read.append(state)
+        return keyed(state)
+
+    def stepped(
+        self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None
+    ) -> Any:
+        if result is None:
+            asked.append(state)
+        return policed(self, state, contract, bindings, result)
+
+    monkeypatch.setattr(planner, "_keyed", counted)
+    monkeypatch.setattr(planner._Search, "policed", stepped)
+    tools, task = _aliasing()
+    assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
+    runs = sum(1 for at, state in enumerate(asked) if at == 0 or state is not asked[at - 1])
+    assert len(read) == runs < len(asked)
+
+
+def test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A search asks most steps again: it steps a policy's instances once for each step it
+    # stores, and reads the step back after. Most steps it stores equal one stored before, from
+    # another state: it keeps one copy of each, and of each call, binding and key cells a step
+    # is stored under.
+    searches: dict[int, Any] = {}
+    keyed: list[bool] = []
+    moved: list[Any] = []
+    policed, stepped = planner._Search.policed, planner.instances.stepped
+
+    def asked(self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None) -> Any:
+        searches[id(self)] = self
+        keyed.append(result is None)
+        try:
+            return policed(self, state, contract, bindings, result)
+        finally:
+            keyed.pop()
+
+    def counted(*args: Any) -> Any:
+        if keyed and keyed[-1]:
+            moved.append(args)
+        return stepped(*args)
+
+    monkeypatch.setattr(planner._Search, "policed", asked)
+    monkeypatch.setattr(planner.instances, "stepped", counted)
+    tools, task = _aliasing()
+    assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
+    (search,) = searches.values()
+    assert len(moved) == len(search.steps)
+    assert any(search.steps.values())
+    keys = list(search.steps)
+    for kept in (list(search.steps.values()), *([key[at] for key in keys] for at in (2, 3, 4))):
+        assert len({id(one) for one in kept}) == len(set(kept)) < len(kept)
 
 
 def test_past_the_values_a_policy_tells_apart_a_call_it_names_is_still_read() -> None:

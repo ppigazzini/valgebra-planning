@@ -171,6 +171,25 @@ unasked, and is named with the code that owns it.
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block
   is searched, so a task allowing no error, and a tool retried, build none
   (`test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches`).
+- **A step from what was read before is read back.** A policy's step after a call reads the
+  states and instances held, the call's values and their cells, and the cells of each key an
+  instance is told apart by, so a step asked again of all of them is kept, and the instances
+  are stepped once for it (`_Search.policed` in `valgebra_planning/planner.py`,
+  `test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_back`).
+- **A step kept is kept once.** Most steps a search keeps equal one kept before from another
+  state, and each stays kept to the search's end, so the search holds one copy of each step, and
+  of each call, binding and key cells one is kept under (`_Search.shared`,
+  `test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it`). Each copy is an
+  object the interpreter's garbage collector walks: kept apart, the copies the robot's confirmed
+  grasp makes grow the heap until the collector walks all of it, once a plan.
+- **A reference is made once a search.** A search names a call's result by its place on a
+  path, so it reads one field of one name in many states: `_Search.ref` and the references
+  `_Search.after` gives a result are made once, and each later state shares them
+  (`test_a_search_makes_each_reference_to_a_result_s_field_once`).
+- **A state after a call is built whole.** `_Search.after` builds the state a call leaves, its
+  policies stepped, in one construction, where replacing fields of a named tuple reads each by
+  name, and a policy's instances are stepped with their keys, which a step does not move, as
+  they stand (`stepped` in `valgebra_planning/_instances.py`).
 - **The calls a failure could still make are read where it is compared.** A failure under a
   policy answers a later state by the calls of each tool the policy reads both may still make;
   most failures are never compared, so each reads its own at its first comparison, and which
@@ -211,8 +230,9 @@ and stays out.
 - **`is_empty` for a meet, in place of `relation_to(nothing)`.** It reads no lower on a repeated
   call, whose meets are kept, and a little lower on a first, and it says only whether a set is
   proven empty, which leaves a set valgebra proves inhabited and one it does not decide alike.
-- **A reference's hash kept with it.** `verify` reads a little lower and `plan` a little higher,
-  for a field on a class whose fields are what a program writes.
+- **A reference's hash kept with it.** Kept at its first hashing, the robot's confirmed grasp
+  counts 3% fewer instructions, and the smallest verifications 7% more on a first call, which
+  make references and hash each about once.
 - **`Verification.returns` built when it is read.** It would hold validators until then, and a
   validator does not pickle, so a verification would not.
 - **A random stream for each predicate.** A pool's draws come off one stream in the order of the

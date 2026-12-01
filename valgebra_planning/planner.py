@@ -370,6 +370,18 @@ class _Search:
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
     recalled: frozenset[str] | None = None
+    #: Each policy's states and instances after a call, by what the step reads (`policed`).
+    steps: dict[Any, Any] = field(default_factory=dict)
+    #: One copy of each step `steps` holds, and of each part of a key it is held under.
+    shared: dict[Any, Any] = field(default_factory=dict)
+    #: The references and cells of each tool's result fields, by the name the result takes.
+    results: dict[tuple[str, str], tuple[tuple[Ref, frozenset[int]], ...]] = field(
+        default_factory=dict
+    )
+    #: Each reference `ref` made, by its variable and path.
+    refs_made: dict[tuple[str, tuple[str, ...]], Ref] = field(default_factory=dict)
+    #: The last state `keyed` was asked of, and its keys' cells.
+    last_keyed: tuple[Any, frozenset[Any]] = (None, frozenset())
     #: The classes of calls a search below the expansion in progress found every binding of made.
     exhausted: set[Any] = field(default_factory=set)
     #: Each tool a policy reads, with the arguments a call of it fills (`recalled_slots`).
@@ -763,8 +775,7 @@ class _Search:
             call = self.failure(state, policed, contract, bindings, result, depth, weak=weak)
             if call is None:
                 continue
-            stepped = state._replace(policed=policed[0], instances=policed[1])
-            after = self.after(stepped, contract, bindings, result)
+            after = self.after(state, contract, bindings, result, policed)
             rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
@@ -909,7 +920,7 @@ class _Search:
             return
         held = dict(after.refs)
         for at, guard in enumerate(guards):
-            ref = Ref(result, guard.path)
+            ref = self.ref(result, guard.path)
             if ref in held:
                 cells = held[ref]
                 yield guard, ref, cells, cells & self.inside_of(contract.name, at, guard)
@@ -950,7 +961,7 @@ class _Search:
             if members is None:
                 continue
             held = held or dict(after.refs)
-            ref = Ref(result, slot.path)
+            ref = self.ref(result, slot.path)
             if ref not in held or held[ref] <= self.goal:
                 continue
             values = tuple(v for v in members if self.goal_values.is_valid(v))
@@ -994,13 +1005,13 @@ class _Search:
             cells = self.cells_of(name)
             if not cells & self.goal:
                 continue
-            opened = (Ref(result, slot.path), cells)
+            opened = (self.ref(result, slot.path), cells)
             then = self.solve(after._replace(refs=(*after.refs, opened)), depth - 2, weak=weak)
             if then is None:
                 continue
             otherwise = self.solve(after, depth - 2, weak=False)
             if otherwise is None and weak:
-                whole = Ref(result, root.path)
+                whole = self.ref(result, root.path)
                 # A result no argument and no goal reads is held under no cells: the stop names it.
                 stopped = (
                     after
@@ -1176,7 +1187,7 @@ class _Search:
             then = None
             if self.holds(name):
                 # The key test makes the field it opens a value the program holds.
-                opened = (Ref(read, (key,)), self.cells_of(name))
+                opened = (self.ref(read, (key,)), self.cells_of(name))
                 then = self.solve(seen._replace(refs=(*seen.refs, opened)), depth - 2, weak=True)
             if then is None and self.settled(seen) and bindings:
                 then = self.stopping(seen, bindings[0][1], depth - 2)
@@ -1298,9 +1309,6 @@ class _Search:
         """
         if not self.policies:
             return state.policed, state.instances
-        argued = self.argued(state, bindings)
-        apart = _apart(state)
-        given = dict(bindings)
         # A result set narrows a step to one side of a split, and is no key of the cache.
         call = result is None and (
             contract.name,
@@ -1308,6 +1316,14 @@ class _Search:
                 (name, ref if ref in self.literals else state.cells(ref)) for name, ref in bindings
             ),
         )
+        # The steps read the state through the policies' states and instances, the call and the
+        # cells of each key an instance is told apart by, so a step asked again is read back.
+        kept = call and (state.policed, state.instances, call, bindings, self.keyed(state))
+        if kept and kept in self.steps:
+            return self.steps[kept]
+        argued = self.argued(state, bindings)
+        apart = _apart(state)
+        given = dict(bindings)
         after, moved = [], []
         for at, (policy, held) in enumerate(zip(self.policies, state.policed, strict=True)):
             ones = state.instances[at] if state.instances else None
@@ -1336,11 +1352,49 @@ class _Search:
             ones = instances.stepped(ones, key, step, loose, apart)
             after.append(ones.every())
             moved.append(ones)
-        if any(
-            policy.reach(held) != "never" for policy, held in zip(self.policies, after, strict=True)
-        ):
-            return None
-        return tuple(after), tuple(moved) if state.instances else ()
+        found = (
+            None
+            if any(
+                policy.reach(held) != "never"
+                for policy, held in zip(self.policies, after, strict=True)
+            )
+            else (tuple(after), tuple(moved) if state.instances else ())
+        )
+        if kept:
+            # Most steps stored equal one stored before, and each is kept for the rest of the
+            # search: one copy of each, and of each call, binding and key cells it is stored
+            # under, keeps no more for the collector to walk than the steps that differ.
+            shared = self.shared.setdefault
+            found = shared(found, found)
+            keyed = kept[4]
+            self.steps[
+                state.policed,
+                state.instances,
+                shared(call, call),
+                shared(bindings, bindings),
+                shared(keyed, keyed),
+            ] = found
+        return found
+
+    def ref(self, variable: str, path: tuple[str, ...]) -> Ref:
+        """Return the reference to ``path`` below ``variable``, made once a search.
+
+        A search names a call's result by its place on a path, so it reads the same field of the
+        same name again in each state it reaches, and a reference made once keeps its hash.
+        """
+        found = self.refs_made.get((variable, path))
+        if found is None:
+            found = self.refs_made[variable, path] = Ref(variable, path)
+        return found
+
+    def keyed(self, state: _State) -> frozenset[Any]:
+        """Return `_keyed` of ``state``, kept for the last state asked.
+
+        A search asks it of each binding of a call from one state in turn.
+        """
+        if state is not self.last_keyed[0]:
+            self.last_keyed = (state, _keyed(state))
+        return self.last_keyed[1]
 
     def either(
         self,
@@ -1364,8 +1418,20 @@ class _Search:
         contract: Contract,
         bindings: tuple[tuple[str, Ref], ...],
         result: str,
+        policed: tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]] | None = None,
     ) -> _State:
-        results = tuple((Ref(result, path), cells) for path, cells in self.given(contract))
+        """Return the state a call returning leaves, its policies stepped to ``policed``.
+
+        It is built whole: a search builds one for each call it tries.
+        """
+        states, ones = (state.policed, state.instances) if policed is None else policed
+        # A tool's fields and their cells are the same each call, and so is the name the call's
+        # result takes at one place on a path: each reference is made once a search.
+        results = self.results.get((contract.name, result))
+        if results is None:
+            results = self.results[contract.name, result] = tuple(
+                (Ref(result, path), cells) for path, cells in self.given(contract)
+            )
         made = state.made | {(contract.name, bindings)}
         stale = state.stale
         if "readOnlyHint" not in contract.hints:
@@ -1377,15 +1443,20 @@ class _Search:
                 for tool, given in made
                 if "readOnlyHint" not in self.contracts[tool].hints
             )
-        return state._replace(
-            refs=state.refs + results,
-            made=made,
-            fresh=state.fresh + 1,
-            origins=(*state.origins, (result, contract.name)),
-            stale=stale,
-            given=(*state.given, (result, bindings)),
-            withdrawn=self.withdrawn(state, contract),
-            read=state.read | ({ref.variable for _, ref in bindings} & state.reading),
+        return _State(
+            state.refs + results,
+            made,
+            state.fresh + 1,
+            states,
+            (*state.origins, (result, contract.name)),
+            state.tested,
+            stale,
+            (*state.given, (result, bindings)),
+            state.failed,
+            self.withdrawn(state, contract),
+            state.reading,
+            state.read | ({ref.variable for _, ref in bindings} & state.reading),
+            ones,
         )
 
     def agree(self, state: _State, ref: Ref, slot: Slot) -> bool:
@@ -1683,6 +1754,15 @@ def _reachable(
         for name, contract in contracts.items()
         if name in mattering or (name in kept and name in callable_)
     }
+
+
+def _keyed(state: _State) -> frozenset[Any]:
+    """Return the cells of each key a policy's instances are told apart by."""
+    keys = [key for ones in state.instances if ones is not None for key in ones.resolved]
+    if not keys:
+        return frozenset()
+    held = dict(state.refs)
+    return frozenset((key, held.get(key)) for key in keys)
 
 
 def _apart(state: _State) -> instances.Apart:
