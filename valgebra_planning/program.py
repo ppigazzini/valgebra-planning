@@ -19,7 +19,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import Any
+from typing import Any, NamedTuple
 
 __all__ = [
     "Block",
@@ -74,9 +74,18 @@ def _member(name: str) -> str:
     return f".{name}" if spelled(name) else f"[{quoted(name)}]"
 
 
-@dataclass(frozen=True, slots=True)
-class Ref:
-    """A variable, and the fields below it: ``c1.order.status`` is ``c1`` at ``order.status``."""
+@lru_cache(maxsize=_NAMES)
+def _written(path: tuple[str, ...]) -> str:
+    """Return how a program writes ``path`` after what holds it: each field or key in turn."""
+    return "".join(map(_member, path))
+
+
+class Ref(NamedTuple):
+    """A variable, and the fields below it: ``c1.order.status`` is ``c1`` at ``order.status``.
+
+    A named tuple: a search keys on references at every step, and the interpreter hashes and
+    compares a tuple without calling Python code.
+    """
 
     variable: str
     path: tuple[str, ...] = ()
@@ -85,9 +94,11 @@ class Ref:
         """Return the reference as a program writes it, a key no attribute names subscripted.
 
         A key that is no Python identifier, or is a keyword, as `a-b` or `class`, reads back only
-        as a subscript, `x["a-b"]`, the form the critic reads it in.
+        as a subscript, `x["a-b"]`, the form the critic reads it in. The fields are read off the
+        tuple at once, which the interpreter does in fewer steps than reading each by its name.
         """
-        return "".join((self.variable, *map(_member, self.path))) if self.path else self.variable
+        variable, path = self
+        return variable + _written(path) if path else variable
 
 
 @dataclass(frozen=True, slots=True)

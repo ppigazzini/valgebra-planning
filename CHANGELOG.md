@@ -6,6 +6,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `Ref` is a named tuple: a reference is hashed and compared as a tuple, equals the tuple of its
+  variable and its path, and is built by the tuple's `__new__` from the arguments `Ref.__init__`
+  took. A search hashes and compares references in every key it reads, and the frozen dataclass
+  ran the `__hash__` and `__eq__` it generates as Python code for each; a reference is written
+  with both its fields read at once, and the text of each path kept. No answer moves. Counted by
+  tools/perf.py against 0.0.13, over repeated calls, the robot's confirmed grasp takes 0.90 of the
+  instructions where it took 0.95 with the dataclass, a verification 0.88 to 0.91, a critique 0.94
+  to 0.95 and a rendering 0.80.
+
 ### Fixed
 
 - A plan bounded at no calls, `depth=0`, returns a value the task holds as a strong program, and

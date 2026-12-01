@@ -190,6 +190,12 @@ unasked, and is named with the code that owns it.
   path, so it reads one field of one name in many states: `_Search.ref` and the references
   `_Search.after` gives a result are made once, and each later state shares them
   (`test_a_search_makes_each_reference_to_a_result_s_field_once`).
+- **A reference is a named tuple.** A search hashes and compares references in the keys it
+  reads at every step. The interpreter hashes and compares a tuple without calling Python code,
+  where a frozen dataclass calls the hash and the equality it generates, each Python code (`Ref`
+  in `valgebra_planning/program.py`, `test_a_reference_is_hashed_and_compared_as_a_tuple`). A named
+  tuple's field read by its name takes more steps than a dataclass slot, so `Ref.__str__` reads
+  both off the tuple at once, and the text of each path is kept (`_written`).
 - **A state after a call is built whole.** `_Search.after` builds the state a call leaves, its
   policies stepped, in one construction, where replacing fields of a named tuple reads each by
   name, and a policy's instances are stepped with their keys, which a step does not move, as

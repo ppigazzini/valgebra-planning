@@ -117,3 +117,16 @@ def test_a_name_is_written_as_a_literal_reading_back_as_that_one_name(name: str)
 def test_a_constant_object_is_one_whatever_order_its_keys_were_given_in() -> None:
     assert Const.of({"b": 1, "a": [2]}) == Const.of({"a": [2], "b": 1})
     assert Const.of({"b": 1, "a": [2]}).text == '{"a": [2], "b": 1}'
+
+
+def test_a_reference_is_hashed_and_compared_as_a_tuple() -> None:
+    # A search hashes and compares references in every key it reads: the interpreter does both
+    # for a tuple without calling Python code. A reference is written with each field after its
+    # variable, a key no attribute names subscripted, the text of a path kept for the next.
+    assert Ref.__hash__ is tuple.__hash__
+    assert Ref.__eq__ is tuple.__eq__
+    assert Ref("c1", ("order", "status")) == Ref("c1", ("order", "status"))
+    assert str(Ref("c1", ("order", "status"))) == "c1.order.status"
+    assert str(Ref("c2", ("order", "status"))) == "c2.order.status"
+    assert str(Ref("c1", ("reply-to", "class"))) == 'c1["reply-to"]["class"]'
+    assert str(Ref("x")) == "x"
