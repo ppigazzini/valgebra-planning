@@ -6,6 +6,24 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-01
+
+A release of ten fixes to the planner, the command line and the verifier's hints, and of a reference
+held as a named tuple, tested on valgebra 0.0.38 and valgebra-jsonschema 0.0.12. The planner finds
+the programs its failure memo lost, where a policy reads calls on two values of one set or made in
+either order of the inputs, and where a fresh argument takes a value read after an action; it names
+results past every input, so a program reads the input it was planned to read; it writes a guard
+test where two steps are left; and it returns a held value as a strong program at the bound of no
+calls. `Ref` is a named tuple, which the interpreter hashes and compares without calling Python
+code. Counted by tools/perf.py against 0.0.13, every case reads 0.80 to 1.00 of the instructions
+over repeated calls and 0.90 to 1.00 on a first: a verification 0.88 to 0.91 and a rendering 0.80
+over repeated calls, and the robot's confirmed grasp, under a policy with `per`, 0.90 both ways,
+though it expands 2525 states where 1543, the memo answering a state only where the failure it reads
+could make every call the state can. Timed, the plans read 0.95 to 1.00 of 0.0.13's time with the
+collector off or on, the confirmed grasp 0.98 off and 1.00 on, a verification 0.89 to 0.99, a
+critique 0.94 and a rendering 0.82: the search keeps one copy of each step it reads back, so the
+collector walks no heap of copies.
+
 ### Changed
 
 - `Ref` is a named tuple: a reference is hashed and compared as a tuple, equals the tuple of its
@@ -49,11 +67,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   inputs. The search's failure memo kept a state by its cells and policy states, not by the calls
   made, which the search does not make again, so one state failing after `tag(v=p)` was taken for
   another holding the same cells after `tag(v=q)`, where `tag(v=p)`, the call the policy needed,
-  could still be made: with `p` named first no bound found `c1 = tag(v=q); c2 = tag(v=p)`. A state
-  is kept by the calls made to each tool a policy reads as well, each by the cells of the values it
-  was given, and a state fails as one that failed having made fewer such calls. A search under a
-  policy expands more states where calls on different values meet: the robot's confirmed grasp
-  1906 where 1543.
+  could still be made: with `p` named first no bound found `c1 = tag(v=q); c2 = tag(v=p)`. A
+  failure answers a state under its key only where the state can make no call to a tool a policy
+  reads that the failure could not, each call read by the cells of the values it takes. A search
+  under a policy expands more states where calls on different values meet: the robot's confirmed
+  grasp 2525 where 1543.
 - The weak programs are ranked where the start holds no value a program may return inside the
   goal. The ranking was passed over for a start holding a task's constant inside the goal, which
   is written into an argument and never returned, or an input the return is not read from, which
@@ -69,9 +87,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   The search kept a failed state by the sets the values' cells lie in, not by how many values lie
   in each, so a state holding two `^a` values, `t` made on one, was taken for one holding one, `t`
   made on it, where `t` may not be made on an `^a` value again: `c1 = t(v=p); c2 = w(); c3 =
-  t(v=c2.o)` was not planned under a policy taking `t` on an `^a` value twice. A failure answers a
-  state only where it can make no more calls of a tool a policy reads, counted by the cells of the
-  values they take, and no more of a class its search ran out of.
+  t(v=c2.o)` was not planned under a policy taking `t` on an `^a` value twice. The calls of each
+  class a state may still make are counted, the bindings its values allow less those made, and a
+  failure answers a state with more of a class left only where the failure's search did not make
+  every binding of that class.
 - `Verification.lacking` and `Verification.apart` name the link each hint was made for after a
   loop a policy is held over. The walk reads a loop's body to a fixpoint of the policy's states
   before it records the body's links, and that first walk wrote its hints at its own links'
@@ -1715,7 +1734,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...HEAD
+[0.0.14]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.10...v0.0.11
