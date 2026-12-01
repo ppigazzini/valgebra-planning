@@ -164,7 +164,7 @@ unasked, and is named with the code that owns it.
 - **A call's record is built for the first step that asks it.** A policy with `per` steps each
   instance once for a call's cells and keeps the step, so most calls a search tries step every
   instance from a kept one and build no record of their arguments (`_Search.argued` in
-  `valgebra_planning/planner.py`,
+  `valgebra_planning/planner.py`, `test_a_search_asks_an_instance_s_step_on_one_call_once`,
   `test_a_search_builds_a_call_s_record_only_for_a_step_it_asks`).
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
@@ -175,7 +175,11 @@ unasked, and is named with the code that owns it.
   states and instances held, the call's values and their cells, and the cells of each key an
   instance is told apart by, so a step asked again of all of them is kept, and the instances
   are stepped once for it (`_Search.policed` in `valgebra_planning/planner.py`,
-  `test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_back`).
+  `test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_back`,
+  `test_a_step_read_back_is_the_step_a_search_reading_none_back_takes`). A search asks a step of
+  each binding of a call from one state in turn, so the cells of the state's keys are read once
+  for the run (`_Search.keyed`,
+  `test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn`).
 - **A step kept is kept once.** Most steps a search keeps equal one kept before from another
   state, and each stays kept to the search's end, so the search holds one copy of each step, and
   of each call, binding and key cells one is kept under (`_Search.shared`,
@@ -192,8 +196,29 @@ unasked, and is named with the code that owns it.
   they stand (`stepped` in `valgebra_planning/_instances.py`).
 - **The calls a failure could still make are read where it is compared.** A failure under a
   policy answers a later state by the calls of each tool the policy reads both may still make;
-  most failures are never compared, so each reads its own at its first comparison, and which
-  arguments a set of cells meets is read once a search (`_Search.available`).
+  most failures are never compared, so each reads its own at its first comparison. A state's
+  values are counted once for each set of cells they hold, which arguments a set of cells meets
+  is read once a search, and the counts are plain maps a lookup reads with its default
+  (`_Search.available`,
+  `test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made`).
+- **A class of call is read as run out only where one was made.** A failure records the classes
+  of call its search made every binding of, which `direct` reads off the bindings it tried; the
+  cells of each binding are read only where one of them was made, since a call that refuses none
+  ran out of no class (`_ran_out` in `valgebra_planning/planner.py`,
+  `test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again`).
+- **A result's fields are read where the call left them.** A guard's test and a test into the goal
+  read a field of the result of the call just made, so `cuts` and `observed` read it from the
+  references and cells `after` gave that result (`_Search.fields`), where a map of every value
+  the state holds would be built to find two or three
+  (`test_a_test_of_a_guard_is_written_where_two_steps_are_left`,
+  `test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists`).
+- **Instances holding one set of states are stepped once a call.** Within one call's step each
+  state is stepped once and each set of states joined once, so instances in the same states read
+  the joined set back (`stepped` in `valgebra_planning/_instances.py`,
+  `test_a_search_asks_an_instance_s_step_on_one_call_once`).
+- **A set built for every state is built from a list.** The memo's key (`_State.signature`) and
+  the key a step is read back by (`_Search.policed`) are built for each state and each call
+  tried, from list comprehensions, which CPython fills in fewer steps than it runs a generator.
 - **Two paths join by the keys one of them lacks.** `joined` in
   `valgebra_planning/_instances.py` tells apart on each side only the keys the other side told
   apart, since a key both told apart is told apart on each
@@ -233,6 +258,25 @@ and stays out.
 - **A reference's hash kept with it.** Kept at its first hashing, the robot's confirmed grasp
   counts 3% fewer instructions, and the smallest verifications 7% more on a first call, which
   make references and hash each about once.
+- **How many values hold each set of cells, in the failure memo's key.** Counted into the key,
+  each count apart, for the values an argument of a tool a policy reads takes, the memo answers
+  a failed state only where the counts agree, even capped at the depth left: the robot's
+  confirmed grasp expands 13% more states than with the calls each state may still make read
+  beside the key, a failure answering every state that can make no call it could not.
+- **A failure searched to a depth answering a shallower one.** A state with no program within
+  some steps has none within fewer, so a failure could answer it at any smaller depth, as a
+  transposition table's entry does; the robot's tasks expand no fewer states, and each answer
+  would count a cut a search at the smaller depth might not make.
+- **One kept step for a policy's call.** The step of a whole call, kept by the states, instances,
+  call and keys it read, is asked again less often than the step of one instance, kept by its
+  states and the call alone: without the second, the robot's confirmed grasp counts 21% more
+  instructions. Without the cells of the last state's keys kept, it counts 10% more, and 4% more
+  with those cells read off the state's references directly.
+- **Each binding's cells read by the identity of the state's references.** A map of the last
+  state's references by identity spares `_State.cells` a scan per binding, and counts no fewer
+  instructions.
+- **A failure's state released once its calls are read.** It frees memory and no instruction,
+  and no test can read it.
 - **`Verification.returns` built when it is read.** It would hold validators until then, and a
   validator does not pickle, so a verification would not.
 - **A random stream for each predicate.** A pool's draws come off one stream in the order of the
