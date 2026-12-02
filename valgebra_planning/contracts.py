@@ -30,6 +30,7 @@ from valgebra_planning._valgebra import (
     anything,
     closed,
     compile_schema,
+    compile_with_fallbacks,
     complement,
     finite,
     intersection,
@@ -202,7 +203,7 @@ class Slot:
             self.tool,
             (*self.path, key),
             schema,
-            compiler.compile(schema),
+            compiled(compiler, schema),
             required=True,
             root=self.root,
             asserted=self.asserted,
@@ -476,6 +477,24 @@ def _root(schema: object) -> object:
     return upgrade(schema, draft) if draft is not None else schema
 
 
+def compiled(compiler: Compiler, schema: object) -> Validator[Any]:
+    """Return the set ``schema`` admits, read against ``compiler``'s root as the companion reads it.
+
+    A schema past valgebra's limit is read as `compile_with_fallbacks` reads it, which
+    `compile_schema` and `read_tool` read a whole document through: the same set, held as a
+    predicate where a clause per cell or a definition at each use is past the limit, so a
+    relation read inside it is left undecided. ``compiler`` compiles every other schema, the
+    sets it built kept for the next; one it refuses in any other way is refused again.
+    """
+    try:
+        return compiler.compile(schema)
+    except Unsupported:
+        _, values = compile_with_fallbacks(
+            compiler.root, schema, assert_format=compiler.assert_format
+        )
+        return values
+
+
 #: The keywords a schema asserts with or that refuse it, but those that only name a place or a
 #: resource: beside one of them a root's `$ref` is not bare, as valgebra-jsonschema's `read_tool`
 #: reads one. A keyword the compiler does not read is no assertion, nor is an annotation.
@@ -508,6 +527,19 @@ def _properties(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
     return properties, frozenset(name for name in required if isinstance(name, str))
 
 
+def _named_schemas(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
+    """Return the schema of each name an object schema declares or requires, and those required.
+
+    A required name no property declares takes the set `additionalProperties` gives every
+    property neither `properties` nor `patternProperties` names (Core, section 10.3.2.3), any
+    JSON value where it is absent; beside `patternProperties` the name may match a pattern, so
+    it takes any value here.
+    """
+    properties, required = _properties(node)
+    extra = node.get("additionalProperties", True) if "patternProperties" not in node else True
+    return {**properties, **dict.fromkeys(sorted(required - set(properties)), extra)}, required
+
+
 def _plain(node: dict[str, Any]) -> bool:
     return set(node) - _HOLDERS <= _PLAIN
 
@@ -525,7 +557,7 @@ def _result_slots(
             tool,
             path,
             schema,
-            compiler.compile(schema),
+            compiled(compiler, schema),
             required=True,
             root=compiler.root,
             asserted=compiler.assert_format,
@@ -660,19 +692,15 @@ def read_contract(
     if node is None:
         msg = f"tool {tool.name!r} has an inputSchema whose properties cannot be listed"
         raise Unsupported(msg)
-    properties, required = _properties(node)
-    # A required name no property declares takes the set `additionalProperties` gives every
-    # property neither `properties` nor `patternProperties` names (Core, section 10.3.2.3), any
-    # JSON value where it is absent; beside `patternProperties` the name may match a pattern,
-    # so it takes any value here and the contract is no plain one, its record link holding it.
-    extra = node.get("additionalProperties", True) if "patternProperties" not in node else True
-    declared = {**properties, **dict.fromkeys(sorted(required - set(properties)), extra)}
+    # Beside `patternProperties` a required name no property declares takes any value, and the
+    # contract is no plain one, its record link holding it.
+    declared, required = _named_schemas(node)
     arguments = tuple(
         Slot(
             tool.name,
             (name,),
             subschema,
-            compiler.compile(subschema),
+            compiled(compiler, subschema),
             required=name in required,
             root=root,
             asserted=assert_format,
@@ -693,7 +721,7 @@ def read_contract(
         if closed_results:
             shut = closed(output)
             try:
-                returns = Compiler(shut, assert_format=assert_format).compile(shut)
+                returns = compiled(Compiler(shut, assert_format=assert_format), shut)
             except Unsupported as error:
                 msg = f"tool {tool.name!r}: its output schema read closed: {error}"
                 raise Unsupported(msg) from error
@@ -816,9 +844,11 @@ def read_task(
 
     ``inputs`` maps each input to its schema, or is one object schema of them all, as a tool's
     ``inputSchema`` is: each property it requires is an input, read under the object's root so
-    a reference into its ``$defs`` resolves, and each it declares and does not require is named
-    in `Task.optional` and not held. A mapping's values are schemas, never the string
-    ``"object"``, so an ``inputs`` holding ``"type": "object"`` is read as the object.
+    a reference into its ``$defs`` resolves, a required name no property declares in the set
+    ``additionalProperties`` gives it, as `read_contract` reads an argument, and each it
+    declares and does not require is named in `Task.optional` and not held. A mapping's values
+    are schemas, never the string ``"object"``, so an ``inputs`` holding ``"type": "object"``
+    is read as the object.
     ``stops`` maps a tool or an input to the JSON Schema of the whole value a path may stop on
     there. ``fallbacks`` are goals the task accepts where ``goal`` is not reached, in the order
     it prefers them: the task's goal is then the union of all, and the planner returns in the
@@ -841,10 +871,10 @@ def read_task(
         root = _root(inputs)
         compiler = Compiler(root, assert_format=assert_format)
         node = _object_node(compiler, root)
-        properties, required = _properties(node) if node is not None else ({}, frozenset())
-        for var in sorted(required & set(properties)):
-            held[var] = _guaranteed(var, compiler, properties[var])
-        optional = frozenset(properties) - frozenset(held)
+        named, required = _named_schemas(node) if node is not None else ({}, frozenset())
+        for var in sorted(required):
+            held[var] = _guaranteed(var, compiler, named[var])
+        optional = frozenset(named) - frozenset(held)
     else:
         for var, schema in inputs.items():
             root = _root(schema)

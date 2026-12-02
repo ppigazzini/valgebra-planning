@@ -726,21 +726,34 @@ REMOTE = {
 }
 
 
-def test_a_tool_valgebra_does_not_read_is_left_out_of_the_proxy_and_named() -> None:
+#: The same name listed again over a schema valgebra reads: which one a call is held to is not
+#: known.
+AGAIN = {"name": "fetch_remote", "inputSchema": {"type": "object"}}
+
+
+@pytest.mark.parametrize(
+    ("added", "warned"),
+    [
+        ([REMOTE], r"^fetch_remote is left out: \$ref 'https://example"),
+        ([AGAIN, AGAIN], "^fetch_remote is left out: the server lists 2 tools of that name$"),
+    ],
+    ids=["unread", "named-twice"],
+)
+def test_a_tool_the_proxy_holds_no_contract_of_is_left_out_of_the_proxy_and_named(
+    added: list[dict[str, Any]], warned: str
+) -> None:
     made: list[str] = []
 
     async def session() -> tuple[list[str], Any]:
         async with Client(
-            _upstream(made, {**ANSWERS, "fetch_remote": {}}, [*LISTING, REMOTE])
+            _upstream(made, {**ANSWERS, "fetch_remote": {}}, [*LISTING, *added])
         ) as up:
             front = await read_proxy(up)
             async with Client(front) as client:
                 listed = [tool.name for tool in (await client.list_tools()).tools]
                 return listed, await client.call_tool("fetch_remote", {"x": 1})
 
-    with pytest.warns(
-        UserWarning, match=r"^fetch_remote is left out: \$ref 'https://example"
-    ) as caught:
+    with pytest.warns(UserWarning, match=warned) as caught:
         listed, answer = asyncio.run(session())
     assert len(caught) == 1
     assert listed == [tool["name"] for tool in LISTING]

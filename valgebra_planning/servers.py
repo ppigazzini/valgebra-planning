@@ -24,6 +24,7 @@ import concurrent.futures
 import shlex
 import threading
 import warnings
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Unpack
 
@@ -116,17 +117,26 @@ async def read_server(
     assertion, with ``closed_results`` each whole result is read closed, and each tool
     ``refuses`` names is read refusing some arguments its schemas admit, as `read_contract`
     reads them. Each tool is read apart: one `read_contract` refuses as `Unsupported` is left
-    out, with a `UserWarning` naming it and the reason, and the others are read. A program
-    cannot call a tool it holds no contract of, and a proxy neither lists nor sends one, so
-    leaving it out admits nothing. Raises `ValueError` where ``refuses`` names a tool the server
-    does not list.
+    out, with a `UserWarning` naming it and the reason, and the others are read. A name the
+    listing gives two tools is left out the same way, both its tools unread: a call names a tool
+    by its name alone, the tool's unique identifier (MCP 2026-07-28, Tools), so which of the two
+    contracts the server holds it to is not known. A
+    program cannot call a tool it holds no contract of, and a proxy neither lists nor sends one,
+    so leaving it out admits nothing. Raises `ValueError` where ``refuses`` names a tool the
+    server does not list.
     """
     tools = await read_listing(client) if listing is None else listing
     if unknown := sorted(set(refuses) - {tool.name for tool in tools}):
         message = f"refuses names no tool the server lists: {', '.join(map(repr, unknown))}"
         raise ValueError(message)
+    listed = Counter(tool.name for tool in tools)
+    for name in dict.fromkeys(tool.name for tool in tools if listed[tool.name] > 1):
+        message = f"{name} is left out: the server lists {listed[name]} tools of that name"
+        warnings.warn(message, stacklevel=2)
     contracts = {}
     for tool in tools:
+        if listed[tool.name] > 1:
+            continue
         try:
             contracts[tool.name] = read_contract(
                 tool.model_dump(by_alias=True, exclude_none=True, mode="json"),

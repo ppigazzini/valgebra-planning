@@ -25,6 +25,7 @@ the rules a task names, as `valgebra_planning.policy.read_policy` and
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -342,8 +343,10 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     `ValueError`. With
     ``"assertFormat": true`` there, ``format`` is read as an assertion in every contract, task,
     policy guard and endorsed set the library reads. A task naming
-    an input as a tool is a `ValueError`, and so is a key a reader does not read, in a file, a
-    task, a policy, a transition or a flow rule; a flag that is no boolean is a `TypeError`.
+    an input as a tool is a `ValueError`, and so is a name ``tools.json`` gives two tools, and a
+    key a reader does not read, in a file, a task, a policy, a transition or a flow rule; a flag
+    that is no boolean is a `TypeError`. A flow rule's source may be an input a task holds, as
+    `valgebra_planning.contracts.read_task` reads the task's inputs, in either form.
     ``tools.json``'s ``postconditions`` are read by
     `valgebra_planning.contracts.read_postcondition` over the tools read; a tool its
     ``refuses`` lists is read with its contract's `refuses` set, and a name there that is no
@@ -358,6 +361,12 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     closing = flag(document, "closedResults", "tools.json")
     if tools is None:
         listing = document.get("tools", [])
+        # A call names a tool by its name alone: two tools of one name would read as one, the
+        # later's contract held to the earlier's calls, so the library is refused naming it.
+        listed = Counter(spec["name"] for spec in listing)
+        if twice := sorted(name for name, count in listed.items() if count > 1):
+            message = f"tools.json lists two tools named {', '.join(map(repr, twice))}"
+            raise ValueError(message)
         shaped = infer_outputs(observed, listing)
         tools = {
             spec["name"]: replace(
@@ -413,28 +422,32 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
             for spec in _listed(directory / "flows.json", "flows")
         ),
     )
+    tasks = []
+    for spec in specs:
+        goals = _goals(spec)
+        tasks.append(
+            read_task(
+                spec["name"],
+                spec["inputs"],
+                goals[0],
+                stops=spec.get("stops"),
+                fallbacks=goals[1:],
+                constants=spec.get("constants"),
+                fresh=spec.get("fresh", ()),
+                reads=spec.get("reads", ()),
+                assert_format=asserted,
+            )
+        )
     # A rule naming a tool, a hint or an argument the library lacks reads no call; a flow's
-    # source may also be an input a task names.
-    inputs = frozenset(name for spec in specs for name in spec["inputs"])
+    # source may also be an input a task holds, as `read_task` reads its inputs, in either form.
+    inputs = frozenset(name for task in tasks for name in task.held)
     for policy in policies.values():
         check_policy(policy, tools)
     for flow in flows.values():
         check_flow(flow, tools, inputs)
     problems = []
-    for spec in specs:
+    for spec, task in zip(specs, tasks, strict=True):
         log = spec.get("types")
-        goals = _goals(spec)
-        task = read_task(
-            spec["name"],
-            spec["inputs"],
-            goals[0],
-            stops=spec.get("stops"),
-            fallbacks=goals[1:],
-            constants=spec.get("constants"),
-            fresh=spec.get("fresh", ()),
-            reads=spec.get("reads", ()),
-            assert_format=asserted,
-        )
         fixes(task, tools)
         problems.append(
             Problem(

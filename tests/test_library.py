@@ -43,6 +43,49 @@ def _listing(**keys: Any) -> Any:
     return lambda document: document | keys
 
 
+def test_a_library_listing_two_tools_of_one_name_is_refused_naming_it(tmp_path: Path) -> None:
+    # A call names a tool by its name alone, so one of the two contracts would hold the other's
+    # calls: the library is refused, as two names one alias spells are.
+    def twice(document: dict[str, Any]) -> dict[str, Any]:
+        first = document["tools"][0]
+        return document | {"tools": [*document["tools"], first | {"description": "again"}]}
+
+    name = json.loads((PARCELS / "tools.json").read_text(encoding="utf-8"))["tools"][0]["name"]
+    with pytest.raises(ValueError, match=f"^tools.json lists two tools named '{name}'$"):
+        read_library(_library(tmp_path, tools=twice))
+
+
+@pytest.mark.parametrize(
+    ("source", "read"),
+    [("order", True), ("note", False)],
+    ids=["an-input-it-requires", "an-input-it-does-not-require"],
+)
+def test_a_flow_s_source_is_an_input_a_task_written_as_one_object_holds(
+    tmp_path: Path, source: str, *, read: bool
+) -> None:
+    # The inputs as one object schema are read as `read_task` reads them: an input it requires
+    # is held, and one it declares and does not require is no value a program reads.
+    task = {
+        "name": "notify an order",
+        "inputs": {
+            "type": "object",
+            "properties": {"order": {"type": "string"}, "note": {"type": "string"}},
+            "required": ["order"],
+        },
+        "goal": True,
+    }
+    library = _library(
+        tmp_path,
+        tasks=_tasks(task),
+        flows=lambda document: {"flows": [document["flows"][0] | {"sources": [source]}]},
+    )
+    if read:
+        assert read_library(library).flows["notices go to verified addresses"].sources == {source}
+        return
+    with pytest.raises(ValueError, match=f"the source '{source}' names no tool listed and no task"):
+        read_library(library)
+
+
 def test_a_library_with_no_files_holds_no_tool_and_no_task(tmp_path: Path) -> None:
     library = read_library(tmp_path)
     assert library.tools == {}

@@ -175,7 +175,7 @@ def check_flow(
     """Refuse a flow rule naming a sink, an argument or a source the listing lacks.
 
     A sink no tool listed is, an argument its tool does not take, or a source that is neither a
-    listed tool nor one of ``inputs``, the task inputs a library names, makes the rule read
+    listed tool nor one of ``inputs``, the inputs a library's tasks hold, makes the rule read
     nothing, so a value reaches the sink it guards unchecked: ``grasp.dist`` for
     ``grasp.distance`` held no grasp. A rule here is refused naming it, a `ValueError`.
     """

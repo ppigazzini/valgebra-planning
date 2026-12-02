@@ -248,6 +248,107 @@ def test_a_task_s_inputs_read_as_one_object_resolve_its_references() -> None:
         read_task("reach", {"email": {"$ref": "#/$defs/email"}}, {"type": "string"})
 
 
+def test_a_task_holds_a_required_input_no_property_declares_as_a_contract_does() -> None:
+    # A required name no property declares takes the set `additionalProperties` gives it, as
+    # `read_contract` reads the same schema's argument; beside `patternProperties`, any value.
+    inputs = {
+        "type": "object",
+        "properties": {"b": {"type": "integer"}},
+        "required": ["a", "b"],
+        "additionalProperties": {"type": "string"},
+    }
+    task = read_task("t", inputs, {"type": "string"}, reads=["a"])
+    assert sorted(task.held) == ["a", "b"]
+    contract = read_contract({"name": "tool", "inputSchema": inputs})
+    assert task.held["a"][0].schema == contract.argument("a").schema == {"type": "string"}
+    assert critique("return a\n", {}, task).verification.proven
+    patterned = {**inputs, "patternProperties": {"^a": {"type": "integer"}}}
+    assert read_task("t", patterned, True).held["a"][0].schema is True
+
+
+def _reused(levels: int, leaf: object) -> dict[str, Any]:
+    """Return an object schema whose ``p`` reuses one definition ``2 ** (levels - 1)`` times.
+
+    The definition reached last requires ``v``, of the schema ``leaf``.
+    """
+    defined = {"D0": {"type": "object", "properties": {"v": leaf}, "required": ["v"]}}
+    for level in range(1, levels):
+        defined[f"D{level}"] = {
+            "type": "object",
+            "properties": {name: {"$ref": f"#/$defs/D{level - 1}"} for name in ("a", "b")},
+        }
+    named = {"$ref": f"#/$defs/D{levels - 1}"}
+    return {"type": "object", "$defs": defined, "properties": {"p": named}, "required": ["p"]}
+
+
+#: An object whose ``p`` reuses one definition 8,192 times: read inline, each use a copy, it is
+#: past valgebra's limit, and valgebra-jsonschema reads it as a predicate over each definition.
+PAST_LIMIT = _reused(14, {"type": "integer"})
+
+
+def _deep(leaf: object, levels: int = 14) -> dict[str, Any]:
+    """Return a value of ``p`` in `_reused`'s schema of ``levels``, reaching ``v`` through ``a``."""
+    value: dict[str, Any] = {"v": leaf}
+    for _ in range(levels - 1):
+        value = {"a": value}
+    return value
+
+
+def test_a_slot_past_valgebra_s_limit_holds_the_set_valgebra_jsonschema_reads() -> None:
+    # Each slot is the set the companion reads the whole document as, wherever it sits.
+    member, apart = _deep(1), _deep("x")
+    whole = compile_schema(PAST_LIMIT)
+    tool = {"name": "t", "inputSchema": PAST_LIMIT, "outputSchema": PAST_LIMIT}
+    contract = read_contract(tool)
+    fields = [
+        contract.argument("p"),
+        contract.results[0].below("p"),
+        read_task("t", PAST_LIMIT, True).held["p"][0],
+    ]
+    records = [contract.results[0], read_task("t", {"p": PAST_LIMIT}, True).held["p"][0]]
+    for value in (member, apart, {}, "s"):
+        assert [slot.values.is_valid(value) for slot in fields] == [
+            whole.is_valid({"p": value})
+        ] * 3
+        assert [slot.values.is_valid({"p": value}) for slot in records] == [
+            whole.is_valid({"p": value})
+        ] * 2
+    shut = read_contract(tool, closed_results=True).results[0].values
+    assert shut.is_valid({"p": member})
+    assert not shut.is_valid({"p": member, "q": 1})
+
+
+@pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
+def test_a_slot_past_valgebra_s_limit_reads_format_as_the_library_asks(*, asserted: bool) -> None:
+    # The fallback reads the schema with the contract's own reading of `format`; a string leaf
+    # is fewer nodes than an integer's, so one more level is past the limit.
+    emails = _reused(15, {"type": "string", "format": "email"})
+    with pytest.raises(Unsupported, match=r"^valgebra refuses the schema: schema is too large"):
+        Compiler(emails, assert_format=asserted).compile(emails["properties"]["p"])
+    slot = read_contract({"name": "t", "inputSchema": emails}, assert_format=asserted).argument("p")
+    assert slot.values.is_valid(_deep("a@example.com", 15))
+    assert slot.values.is_valid(_deep("no address", 15)) is not asserted
+
+
+@pytest.mark.parametrize(
+    ("given", "verdict"),
+    [
+        (PAST_LIMIT, "undecided"),
+        ({"type": "object", "properties": {"p": {"type": "string"}}}, "refuted"),
+    ],
+    ids=["past-the-limit", "of-another-kind"],
+)
+def test_a_link_into_a_slot_past_valgebra_s_limit_reads_what_its_kind_decides(
+    given: dict[str, Any], verdict: str
+) -> None:
+    # Held as a predicate, the slot's set decides a link by its kind alone: a string is no
+    # object, and whether one object set lies inside the other is left undecided.
+    contract = read_contract({"name": "t", "inputSchema": PAST_LIMIT})
+    task = read_task("t", {**given, "required": ["p"]}, True)
+    links = critique("c1 = t(p=p)\nreturn c1\n", {"t": contract}, task).verification.links
+    assert [link.verdict for link in links if link.claim.startswith("p <=")] == [verdict]
+
+
 def test_a_task_holds_its_inputs_as_slots_and_its_goal_as_a_set() -> None:
     task = read_task(
         "refund",

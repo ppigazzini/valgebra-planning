@@ -15,6 +15,24 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `read_task` holds a required input that no property of its inputs object declares, in the set
+  `additionalProperties` gives it, as `read_contract` reads the same schema's argument, one
+  function reading both. The input was dropped, so `return a` raised and `reads=["a"]` was
+  refused as naming no input.
+- `read_contract` and `read_task` read a slot past valgebra's limit on a set's nodes as
+  valgebra-jsonschema reads a whole document past it, through `compile_with_fallbacks`: the same
+  set, held as a predicate, so a link into it is refuted where the value is of another kind and
+  undecided otherwise. A schema using one definition 8,192 times, which `read_tool` and a task's
+  goal read, was refused, and `read_server` left its tool out.
+- `read_server` leaves out a name its listing gives two tools, both unread, with a
+  `UserWarning` naming it, as it leaves out a tool `read_contract` refuses, and `read_library`
+  refuses a `tools.json` naming two tools alike, naming it. Each kept one contract in silence and
+  held the other tool's calls to it: free text passed to the strict tool's `pattern` was proven.
+  A proxy lists neither.
+- `read_library` reads a flow rule's source against the inputs each task holds, as `read_task`
+  reads them, where it read the keys of each task's `inputs`: a source naming an input of a task
+  written as one object schema was refused as naming no input, and one naming `properties` was
+  read.
 - `verify` reads a loop's item and the value its array is read from as one value held in two
   beliefs, so a test on the item narrows nothing of the value: a link on the value, or a record
   reading both, where a test narrowed an item read from it at any depth, is proven as before

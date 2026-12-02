@@ -114,6 +114,26 @@ def test_a_tool_left_out_is_warned_of_at_the_line_awaiting_the_reading() -> None
     assert [(Path(w.filename), w.lineno) for w in warned] == [(Path(__file__), awaiting)]
 
 
+def test_a_name_the_listing_gives_two_tools_is_left_out_with_a_warning() -> None:
+    # A call names a tool by its name alone, so which contract the server holds it to is not
+    # known: both are left out, as a tool `read_contract` refuses is, and the others are read.
+    strict = {"type": "object", "properties": {"id": {"pattern": "^P[0-9]+$"}}, "required": ["id"]}
+    loose = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    listing = [
+        types.Tool(name="lookup", input_schema=strict),
+        types.Tool(name="other", input_schema=loose),
+        types.Tool(name="lookup", input_schema=loose),
+    ]
+
+    async def listed() -> dict[str, Any]:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            return await read_server(client, listing=listing)
+
+    with pytest.warns(UserWarning, match="^lookup is left out: the server lists 2 tools of that"):
+        contracts = asyncio.run(listed())
+    assert sorted(contracts) == ["other"]
+
+
 def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:
     """A listing a caller built holds a tuple where JSON holds an array, and is read as the JSON
     it stands for; formats are read as annotations, and each result is read open."""

@@ -16,7 +16,13 @@ An agent fills each argument of a call from a value it holds, so a tool is read 
 no property declares included, in the set `additionalProperties` gives it (Core, section
 10.3.2.3), and one per field its `outputSchema` guarantees, nested to three
 levels, beside the whole result. valgebra-jsonschema compiles each slot against the tool's own
-schema as root, and an older draft reads as it means. The walk listing the slots reads
+schema as root, and an older draft reads as it means. A slot past valgebra's limit on a set's
+nodes, as a definition used at thousands of places is when each use is a copy, is read as the
+companion reads a whole document past it (`compile_with_fallbacks`): the same set, held as a
+predicate, so a link into it reads refuted where the value is of another kind and undecided
+otherwise. A call names a tool by its name alone, so a library listing two tools of one name is
+refused naming it, and a server's listing that does is read without the name, with a warning.
+The walk listing the slots reads
 `properties`, `required`, `items` and a bare `$ref` itself, resolving a reference from the
 document's root, so a slot it yields is kept only where valgebra proves the whole schema's set
 inside it; a field it reads otherwise takes any value, and so does an item of an array it
@@ -29,9 +35,10 @@ the key, an upper bound of its values. A field valgebra proves some value lacks,
 narrowing a field on the way, reads refuted, and one whose presence valgebra leaves undecided
 reads undecided. A task holds the slots of each value the agent
 starts with, read as a result's are, a field kept only where valgebra proves every value of the
-input carrying it inside its slot, and the set its goal is. A value's source is read by its
-name, as a flow rule names its sources by input or by tool alike, so a task names no input as
-a tool: `verify`, `critique`, `plan`, `run` and `read_library` raise `ValueError` on one.
+input carrying it inside its slot, and the set its goal is; inputs written as one object schema
+are read as a tool's arguments are, a required name no property declares included. A value's
+source is read by its name, as a flow rule names its sources by input or by tool alike, an
+input in either form, so a task names no input as a tool: `verify`, `critique`, `plan`, `run` and `read_library` raise `ValueError` on one.
 
 A library with `"closedResults": true` in its `tools.json` reads each whole result closed at its
 root, through the companion's `closed`: an output schema writing no `additionalProperties` is
