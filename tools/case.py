@@ -161,7 +161,7 @@ def study(example: Path) -> tuple[dict[str, Any], list[str]]:
                 "undecided": checked.count("undecided"),
                 "assumed": len(found.assumed),
             }
-            text += ["", "```", render(found.program), "```", ""]
+            text += ["", "```", render(found.program, held=task.held), "```", ""]
             text += [
                 f"- uncovered at {u.where}: {u.ref}, {list(u.examples)}" for u in found.uncovered
             ]

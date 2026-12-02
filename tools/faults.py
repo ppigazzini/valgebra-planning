@@ -99,7 +99,7 @@ def study(example: Path) -> tuple[dict[str, Any], list[str]]:
             rows.append({"program": name, "found": False})
             continue
         checked = verify(program, tools, task, errors=True, postconditions=posts)
-        text += ["", f"### {name}", "", "```", render(program), "```"]
+        text += ["", f"### {name}", "", "```", render(program, held=task.held), "```"]
         for modes in MODES:
             for rate in RATES:
                 outcomes = []

@@ -8,6 +8,7 @@ from valgebra_planning.critic import read_program
 from valgebra_planning.program import (
     Block,
     Branch,
+    Call,
     Const,
     For,
     Next,
@@ -100,6 +101,108 @@ def test_a_tool_an_error_block_or_the_steps_after_a_loop_call_is_named_by_its_to
 
 def test_the_steps_after_a_loop_are_written_at_the_loop_s_own_depth() -> None:
     assert render(read_program(NESTED)) == NESTED.removesuffix("\n")
+
+
+#: `a.b` is called `a_b`: where the program holds that name, Python reads the held value there.
+A_B = Call("a.b", (("c", Ref("q")),), "c1")
+
+
+@pytest.mark.parametrize(
+    ("program", "held", "text"),
+    [
+        (Block((A_B,), Return(Ref("c1"))), (), "c1 = a_b(c=q)\nreturn c1"),
+        (Block((A_B,), Return(Ref("c1"))), ("a_b",), "c1 = tools.a_b(c=q)\nreturn c1"),
+        # An input named in Fraktur letters, which Python reads as the alias's.
+        (
+            Block((A_B,), Return(Ref("c1"))),
+            ("\N{MATHEMATICAL FRAKTUR SMALL A}_\N{MATHEMATICAL FRAKTUR SMALL B}",),
+            "c1 = tools.a_b(c=q)\nreturn c1",
+        ),
+        (
+            Block((Call("h", (), "a_b"), A_B), Return(Ref("c1"))),
+            (),
+            "a_b = h()\nc1 = tools.a_b(c=q)\nreturn c1",
+        ),
+        (
+            Block((Call("a.b", (("c", Ref("a_b")),), "c1"),), Return(Ref("c1"))),
+            (),
+            "c1 = tools.a_b(c=a_b)\nreturn c1",
+        ),
+        (
+            Block(
+                (Call("h", (), "c2"),),
+                Branch(
+                    Ref("c2", ("o",)),
+                    "a.b",
+                    "c",
+                    Block((), Return(Ref("c2"))),
+                    Block((), Return(Ref("a_b"))),
+                ),
+            ),
+            (),
+            "c2 = h()\nif c2.o in tools.a_b.c:\n    return c2\nelse:\n    return a_b",
+        ),
+        (
+            Block(
+                (Call("h", (), "c2"),),
+                For(
+                    Ref("c2", ("runs",)), "a_b", Block((A_B,), Next()), Block((), Return(Ref("c2")))
+                ),
+            ),
+            (),
+            "c2 = h()\nfor a_b in c2.runs:\n    c1 = tools.a_b(c=q)\nreturn c2",
+        ),
+        (
+            Block(
+                (Call("h", (), "c2", on_error=Block((A_B,), Return(Ref("c1")))),),
+                Return(Ref("c2")),
+            ),
+            ("a_b",),
+            (
+                "try:\n    c2 = h()\nexcept ToolError:\n"
+                "    c1 = tools.a_b(c=q)\n    return c1\nreturn c2"
+            ),
+        ),
+        (
+            Block(
+                (Call("h", (), "c2", on_error=Block((), Return(Ref("a_b")))), A_B),
+                Return(Ref("c1")),
+            ),
+            (),
+            "try:\n    c2 = h()\nexcept ToolError:\n    return a_b\nc1 = tools.a_b(c=q)\nreturn c1",
+        ),
+        (
+            Block(
+                (Call("h", (), "c2"),),
+                For(
+                    Ref("c2", ("runs",)),
+                    "run",
+                    Block((Call("h", (("c", Ref("a_b")),), "c3"),), Next()),
+                    Block((A_B,), Return(Ref("c1"))),
+                ),
+            ),
+            (),
+            "c2 = h()\nfor run in c2.runs:\n    c3 = h(c=a_b)\nc1 = tools.a_b(c=q)\nreturn c1",
+        ),
+    ],
+    ids=[
+        "no-name-held",
+        "an-input",
+        "an-input-in-nfkc-form",
+        "a-result",
+        "a-name-read",
+        "a-tested-argument",
+        "a-loop-item",
+        "inside-a-handler",
+        "read-in-a-handler-alone",
+        "read-in-a-loop-body-alone",
+    ],
+)
+def test_a_tool_whose_alias_the_program_holds_is_called_off_the_tools_module(
+    program: Block, held: tuple[str, ...], text: str
+) -> None:
+    # Python calls a bare name's value, and reads the module's attribute off the module.
+    assert render(program, held=held) == text
 
 
 def test_render_names_what_it_was_handed_in_place_of_a_program() -> None:

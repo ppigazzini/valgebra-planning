@@ -75,6 +75,36 @@ def test_a_library_holding_a_key_no_reader_reads_exits_2(
     assert "task 't': 'dept' is no key it reads" in capsys.readouterr().err
 
 
+def test_a_planned_program_calls_a_tool_an_unread_input_s_name_spells_off_the_tools_module(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The input `a_b` is held by its name though the program reads `q` alone, so `a.b` is
+    # called off the module, where its alias would call the input.
+    tool = {
+        "name": "a.b",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"c": {"type": "integer"}},
+            "required": ["c"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"o": {"type": "string", "pattern": "^lbl_[0-9]+$"}},
+            "required": ["o"],
+        },
+    }
+    task = {
+        "name": "label",
+        "inputs": {"a_b": {"type": "string"}, "q": {"type": "integer"}},
+        "goal": {"type": "string", "pattern": "^lbl_[0-9]+$"},
+    }
+    (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    (tmp_path / "tools.json").write_text(json.dumps({"tools": [tool]}), encoding="utf-8")
+    assert main(["plan", str(tmp_path), "--json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["program"] == "c1 = tools.a_b(c=q)\nreturn c1.o"
+
+
 def test_a_library_s_refusing_tools_are_planned_with_their_error_block(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

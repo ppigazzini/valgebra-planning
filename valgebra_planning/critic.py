@@ -26,6 +26,7 @@ import ast
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -439,9 +440,12 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     """Read a program from Python source: one function, or a block of statements.
 
     A program is read as Python runs it, so the reader refuses what Python would run otherwise:
-    a decorated function, which Python replaces by what the decorator returns, and a call to a
-    name the program binds, which Python makes the bound value's call. With ``inputs``, the
-    task's, a function's parameters are some of them, and it reads no other: Python passes a
+    a decorated function, which Python replaces by what the decorator returns; a call to a name
+    the program binds, which Python makes the bound value's call, and a test of ``in`` or ``not
+    in`` against that name's field; and a tool read off the tools module, ``tools.f``, where the
+    program binds ``tools``. With ``inputs``, the task's, a block holds each input by its name,
+    so it refuses the same of an input's name, compared in the NFKC form Python reads a name in;
+    a function's parameters are some of the inputs, and it reads no other: Python passes a
     function nothing beside its parameters, and a name it reads and binds nowhere is none.
 
     Raises `ProgramError` naming the line of a construct it does not read, and the line of
@@ -535,26 +539,41 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
 def _spelled(module: ast.Module) -> dict[str, ast.expr]:
     """Return each name Python reads as a callable or a tested argument's tool, at its first place.
 
-    A bare name called, as `f(x=1)` or `retry(...)`, and the tool of `if v in f.x:` are read
-    off the name, so a value the program binds under it is what Python reads there; the tools
-    module's attribute, as `tools.f(x=1)`, is read off the module, which no binding changes.
+    A bare name called, as `f(x=1)` or `retry(...)`, and the tool of `if v in f.x:` or `if v not
+    in f.x:` are read off the name, so a value the program binds under it is what Python reads
+    there. A tool read off the tools module, as `tools.f(x=1)` or `if v in tools.f.x:`, is read
+    off the name `tools` in turn, which is a module only where the program holds no value under
+    it.
     """
     found: dict[str, ast.expr] = {}
     for node in ast.walk(module):
         places: list[tuple[str, ast.expr]] = []
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            places.append((node.func.id, node))
-        elif isinstance(node, ast.Compare) and any(isinstance(op, ast.In) for op in node.ops):
-            places += [
-                (side.value.id, side)
-                for side in node.comparators
-                if isinstance(side, ast.Attribute) and isinstance(side.value, ast.Name)
-            ]
+        if isinstance(node, ast.Call):
+            places += [(name, node) for name in _reads(node.func, 0)]
+        elif isinstance(node, ast.Compare) and any(
+            isinstance(op, ast.In | ast.NotIn) for op in node.ops
+        ):
+            places += [(name, side) for side in node.comparators for name in _reads(side, 1)]
         for name, place in places:
             first = found.get(name)
             if first is None or (place.lineno, place.col_offset) < (first.lineno, first.col_offset):
                 found[name] = place
     return found
+
+
+def _reads(node: ast.expr, fields: int) -> list[str]:
+    """Return the name Python reads ``node`` off, past ``fields`` attributes: its first name.
+
+    `f` in `f(...)` and `f.x`, and `tools` in `tools.f(...)` and `tools.f.x`, read with no
+    attribute past and with one.
+    """
+    for _ in range(fields):
+        if not isinstance(node, ast.Attribute):
+            return []
+        node = node.value
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return [node.id] if isinstance(node, ast.Name) else []
 
 
 def _named_at(module: ast.Module, name: str) -> ast.AST:
@@ -578,8 +597,11 @@ def _as_python(
     A decorated function is replaced by what the decorator returns. A name bound anywhere in a
     function is the function's own throughout it, and a block's after its binding: either way
     Python calls what the name holds, where the reader calls the tool or the language's name it
-    spells. Python passes a function nothing beside its parameters, so with the task's
-    ``inputs`` each parameter is one of them and each input the function reads is a parameter.
+    spells. A block of no function reads each of the task's ``inputs`` by its name, read in its
+    NFKC form as Python reads a name (The Python Language Reference, 3.15, §2.3.4), so a call by an
+    input's name, as a tool's alias may be, calls the input's value. Python passes a function
+    nothing beside its parameters, so with the task's ``inputs`` each parameter is one of them
+    and each input the function reads is a parameter.
     The names are read off the program, and the text is walked only to place a refusal.
     """
     bound: set[str] = set()
@@ -597,11 +619,20 @@ def _as_python(
             raise _fail(function, what)
         parameters = [*signature.posonlyargs, *signature.args, *signature.kwonlyargs]
         bound.update(parameter.arg for parameter in parameters)
-    # Most programs call no name they bind, so the places Python reads one are walked for none.
-    clashing = called & bound
+    # A block of no function holds the task's inputs by their names, in the NFKC form Python
+    # reads an identifier in, as a function its parameters, which `bound` holds.
+    held = bound
+    if function is None and inputs is not None:
+        held = bound | {unicodedata.normalize("NFKC", name) for name in inputs}
+    # Most programs call no name they hold, so the places Python reads one are walked for none.
+    # A tool called off the tools module is read off the name `tools`, which the program's
+    # calls do not record.
+    clashing = (called | {"tools"}) & held
     spelled = _spelled(module) if clashing else {}
     for name in sorted(clashing & spelled.keys()):
-        what = f"{name} is a name the program binds, so Python calls the value it holds"
+        kind = "a name the program binds" if name in bound else "a task input"
+        reads = "reads each tool off" if name == "tools" else "calls"
+        what = f"{name} is {kind}, so Python {reads} the value it holds"
         raise _fail(spelled[name], what)
     if function is None or inputs is None:
         return

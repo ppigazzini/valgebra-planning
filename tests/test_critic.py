@@ -10,7 +10,7 @@ import pytest
 
 from valgebra_planning import critic
 from valgebra_planning.codemode import repair
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import (
     MAX_CALLS,
     MAX_NESTING,
@@ -706,6 +706,29 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 3: f is a name the program binds, so Python calls the value it holds",
         ),
         (
+            # A key test reads the value `f` holds, as Python does; the call is the refusal.
+            'f = h()\nif "n" in f:\n    c2 = f(x=1)\n    return c2.n\nreturn f.n\n',
+            "line 3: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            "f = h()\nif x not in f.x:\n    return x\nreturn x\n",
+            "line 2: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            "tools = h()\nc2 = tools.f(x=1)\nreturn c2.n\n",
+            (
+                "line 2: tools is a name the program binds, so Python reads each tool off the"
+                " value it holds"
+            ),
+        ),
+        (
+            "tools = h()\nif x in tools.f.x:\n    return x\nreturn x\n",
+            (
+                "line 2: tools is a name the program binds, so Python reads each tool off the"
+                " value it holds"
+            ),
+        ),
+        (
             "c1 = f(g(y=1))\nreturn c1.n\n",
             "line 1: a call passes every argument by name",
         ),
@@ -972,6 +995,129 @@ def test_a_name_the_program_binds_is_refused_where_python_reads_it_as_the_tool(
     said = f"line {line}: f is a name the program binds, so Python calls the value it holds"
     with pytest.raises(ProgramError, match=f"^{said}$"):
         critique(source, _flag_tools(), task)
+
+
+#: A label only a tool gives, so a task returning one calls a tool for it.
+LABEL = {"type": "string", "pattern": "^lbl_[0-9]+$"}
+
+
+def _a_b_tools(names: tuple[str, ...] = ("a.b", "h")) -> dict[str, Contract]:
+    """Return tools `a.b`, called `a_b`, and `h`, each taking a string `c` and giving a label."""
+    out = {"type": "object", "properties": {"o": LABEL}, "required": ["o"]}
+    schema = {"type": "object", "properties": {"c": {"type": "string"}}, "required": ["c"]}
+    return {
+        name: read_contract({"name": name, "inputSchema": schema, "outputSchema": out})
+        for name in names
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("c1 = a_b(c=a_b)\nreturn c1.o\n", 1),
+        ("c1 = h()\nc2 = a_b(c=c1.o)\nreturn c2.o\n", 2),
+        ("c1 = h()\nif c1.o in a_b.c:\n    return c1.o\nstop(c1)\n", 2),
+        ("c1 = h()\nif c1.o not in a_b.c:\n    stop(c1)\nreturn c1.o\n", 2),
+        ("c1 = tools.a_b(c=a_b)\nreturn c1.o\n", None),
+        ("c1 = h()\nif c1.o in tools.a_b.c:\n    return c1.o\nstop(c1)\n", None),
+        ("def plan(a_b):\n    c1 = a_b(c=a_b)\n    return c1.o\n", 2),
+        ("def plan():\n    c1 = a_b(c='g')\n    return c1.o\n", None),
+    ],
+    ids=[
+        "read-too",
+        "called-alone",
+        "a-tested-argument",
+        "a-tested-argument-under-not-in",
+        "off-the-module",
+        "tested-off-the-module",
+        "a-parameter",
+        "a-function-not-taking-it",
+    ],
+)
+def test_a_call_by_a_task_input_s_name_is_refused_where_python_calls_the_input(
+    source: str, line: int | None
+) -> None:
+    """The tool `a.b` is called `a_b`, the name of a task input: a block holds the input under
+    it, and a function the input it takes as a parameter."""
+    tools, task = _a_b_tools(), read_task("t", {"a_b": {"type": "string"}}, {"type": "string"})
+    if line is None:
+        critique(source, tools, task)
+        return
+    kind = "a name the program binds" if "def plan(a_b)" in source else "a task input"
+    with pytest.raises(ProgramError) as refused:
+        critique(source, tools, task)
+    assert str(refused.value) == f"line {line}: a_b is {kind}, so Python calls the value it holds"
+
+
+def test_the_planner_s_program_calls_a_tool_an_input_s_name_spells_off_the_tools_module() -> None:
+    # The input `a_b` spells `a.b`'s alias, and the program reads it, so `render` writes the call
+    # off the module, which reads back as the program verified; the bare call reads the input.
+    tools, task = _a_b_tools(("a.b",)), read_task("t", {"a_b": {"type": "string"}}, LABEL)
+    program = plan(tools, task).program
+    assert program is not None
+    text = render(program, held=task.held)
+    assert text == render(program) == "c1 = tools.a_b(c=a_b)\nreturn c1.o"
+    assert critique(text, tools, task).accepted
+    with pytest.raises(ProgramError, match=r"^line 1: a_b is a task input"):
+        critique(text.replace("tools.", ""), tools, task)
+
+
+#: The capital U in mathematical Fraktur, which a name's NFKC form reads as `U`.
+FRAKTUR_U = "\N{MATHEMATICAL FRAKTUR CAPITAL U}"
+
+
+@pytest.mark.parametrize(
+    ("name", "called", "refused"),
+    [
+        (FRAKTUR_U, "U", "U"),
+        (FRAKTUR_U, FRAKTUR_U, "U"),
+        (FRAKTUR_U, "V", None),
+        ("U", "U", "U"),
+    ],
+    ids=["called-plain", "called-as-the-input-spells-it", "another-tool", "the-same-letters"],
+)
+def test_a_task_input_is_held_by_the_name_python_reads_it_by(
+    name: str, called: str, refused: str | None
+) -> None:
+    """Python reads a name in its NFKC form, so an input in Fraktur holds the name `U` a tool's
+    alias is."""
+    text = {"type": "string"}
+    out = {"type": "object", "properties": {"o": text}, "required": ["o"]}
+    tools = {
+        tool: read_contract({"name": tool, "inputSchema": {"type": "object"}, "outputSchema": out})
+        for tool in ("U", "V")
+    }
+    task = read_task("t", {name: text}, text)
+    source = f"c1 = {called}()\nreturn c1.o\n"
+    if refused is None:
+        assert critique(source, tools, task).accepted
+        return
+    said = f"line 1: {refused} is a task input, so Python calls the value it holds"
+    with pytest.raises(ProgramError, match=f"^{re.escape(said)}$"):
+        critique(source, tools, task)
+
+
+@pytest.mark.parametrize(
+    ("source", "said"),
+    [
+        ("c1 = tools.f(x=tools)\nreturn c1.n\n", "line 1: tools is a task input"),
+        (
+            "def plan(tools):\n    c1 = tools.f(x=tools)\n    return c1.n\n",
+            "line 2: tools is a name the program binds",
+        ),
+        ("c1 = f(x=tools)\nreturn c1.n\n", None),
+    ],
+    ids=["a-block", "a-function", "the-bare-name"],
+)
+def test_a_task_input_named_tools_holds_the_name_each_tool_is_read_off(
+    source: str, said: str | None
+) -> None:
+    task = read_task("an n", {"tools": {"type": "integer"}}, {"type": "integer"})
+    if said is None:
+        assert critique(source, NAMED, task).accepted
+        return
+    with pytest.raises(ProgramError, match=f"^{re.escape(said)}, so Python reads each tool off"):
+        critique(source, NAMED, task)
 
 
 def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:

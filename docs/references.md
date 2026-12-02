@@ -138,5 +138,8 @@ directions.
 
 - [Model Context Protocol, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28):
   a tool's `inputSchema`, `outputSchema` and annotations, and a result's `isError`.
+- [The Python Language Reference, 3.15](https://docs.python.org/3.15/reference/lexical_analysis.html):
+  §2.3.4, a name is read in its NFKC form, so two spellings may name one value, the reader's
+  comparison of a task's inputs with the names a program calls.
 - [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12), read by
   [valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema).

@@ -112,7 +112,7 @@ def _planned(
         {"where": t.where, "returned": t.returned, "others": list(t.others)} for t in checked.tied
     ]
     return row | {
-        "program": render(found.program),
+        "program": render(found.program, held=problem.task.held),
         "strong": found.strong,
         "proven": checked.proven,
         "links": _links(checked),

@@ -249,6 +249,13 @@ unasked, and is named with the code that owns it.
 - **A place is compiled once.** The notes `check` makes read a place below a result in the set its
   slot compiled (`_Read.set_of` in `valgebra_planning/meaning.py`,
   `test_a_place_s_set_is_the_one_its_slot_compiled`).
+- **A program is written in one walk.** `render` writes each block and reads, as it goes, the
+  names it binds and reads and the aliases it calls, and writes the program again, each call off
+  the tools module, only where an alias meets one of those names. Over 20 against 60 calls of
+  `render:parcels:0`, a walk for the names ahead of the writer took 1.53 of the instructions
+  before it, and the one walk takes 1.22 (`_rendered` and `_ending` in
+  `valgebra_planning/program.py`,
+  `test_a_tool_whose_alias_the_program_holds_is_called_off_the_tools_module`).
 
 ## Measured and not taken
 

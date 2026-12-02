@@ -29,6 +29,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
   refuted on an array the program may hold, shown in the note where it alone makes the two
   calls equal, and undecided where none is found. The robot-skills study's loop whose body
   tries, then calls is refuted: a scan may hold one object twice.
+- A program of no function calling a task input's name, as an input `a_b` beside a tool `a.b`
+  whose alias it is, is refused at its line, as a call to a name the program binds is: Python
+  calls the input's value. The names are compared in the NFKC form Python reads an identifier
+  in, so an input `𝔘` beside a tool `U` is refused too. A test of `not in` against a bound
+  name's or an input's field, `if v not in f.a:`, is refused as one of `in` is; it was read as a
+  test of tool `f`'s argument. `render` writes a call off the tools module, `tools.a_b(...)`,
+  where the alias is a name the program binds or reads, or one of `held`, the new keyword the
+  command line and the study drivers give the task's inputs: the planner's own program for that
+  task, `c1 = a_b(c=a_b)`, read back refused. A program holding a value under the name `tools`,
+  bound, a parameter or a task input, is refused where it calls or tests a tool off it,
+  `tools.f(...)`: Python reads the held value's attribute, where the reader read tool `f`.
 
 ## [0.0.14] - 2026-12-01
 

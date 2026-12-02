@@ -307,41 +307,101 @@ def _passed(bindings: Iterable[tuple[str, Ref | Const]]) -> str:
     return ", ".join(passed)
 
 
-def render(block: Block, indent: str = "") -> str:
+#: What a walk writing a program reads of it: the names it holds, and the aliases it calls.
+_Found = tuple[set[str], set[str]]
+
+
+def render(block: Block, indent: str = "", *, held: Iterable[str] = ()) -> str:
     """Return the program as Python-like text, one step a line.
+
+    A tool is called by its alias, and off the tools module, ``tools.a_b(...)``, where the alias
+    is a name the program holds: one it binds or reads, or one of ``held``, as a task's inputs,
+    which a program of no function holds by their names. Python would call the value the bare
+    name holds, and reads the module's attribute off the module, which no binding changes.
 
     Raises `TypeError` for anything but a `Block`: a plan with no program holds None.
     """
     if not isinstance(block, Block):
         message = f"render takes a program, a Block, not {type(block).__name__}"
         raise TypeError(message)
-    lines = []
+    names = {unicodedata.normalize("NFKC", name) for name in held}
+    called: set[str] = set()
+    lines: list[str] = []
+    _rendered(block, indent, lines, frozenset(), (names, called))
+    if called.isdisjoint(names):
+        return "\n".join(lines)
+    # An alias the program holds a name of, which few programs write: it is written again, each
+    # call of it off the module, and the names read again are dropped.
+    lines.clear()
+    _rendered(block, indent, lines, frozenset(names), (set(), set()))
+    return "\n".join(lines)
+
+
+def _rendered(
+    block: Block, indent: str, lines: list[str], names: frozenset[str], found: _Found
+) -> None:
+    """Add ``block``'s lines as `render` writes them, each alias among ``names`` off the module.
+
+    Each name the block binds or reads, at any depth, goes into ``found``'s first set, and each
+    alias it calls into its second: one walk writes the program and reads its names.
+    """
+    held, aliases = found
+    start = len(lines)
     for call in block.calls:
-        made = f"{alias(call.tool)}({_passed(call.bindings)})"
+        called = alias(call.tool)
+        held.add(call.result)
+        aliases.add(called)
+        for _, ref in call.bindings:
+            if isinstance(ref, Ref):
+                held.add(ref.variable)
+        if called in names:
+            called = f"tools.{called}"
+        made = f"{called}({_passed(call.bindings)})"
         line = f"{call.result} = " + (f"retry({made})" if call.retry else made)
         if call.on_error is None:
             lines.append(f"{indent}{line}")
         else:
             lines += [f"{indent}try:", f"{indent}    {line}", f"{indent}except ToolError:"]
-            lines.append(render(call.on_error, indent + "    "))
-    end = block.end
+            _rendered(call.on_error, indent + "    ", lines, names, found)
+    _ending(block.end, indent, lines, names, found, start)
+
+
+def _ending(
+    end: Return | Stop | Branch | For | Next,
+    indent: str,
+    lines: list[str],
+    names: frozenset[str],
+    found: _Found,
+    start: int,
+) -> None:
+    """Add the lines of a block's ``end`` as `_rendered` does, the block's own from ``start``."""
+    if isinstance(end, Next):
+        # A body Python reads holds a statement, and a block holding none but its end has none.
+        if len(lines) == start:
+            lines.append(f"{indent}pass")
+        return
+    held, aliases = found
+    held.add(end.ref.variable)
     if isinstance(end, Return):
         lines.append(f"{indent}return {end.ref}")
     elif isinstance(end, Stop):
         lines.append(f"{indent}stop({end.ref})")
-    elif isinstance(end, Next):
-        if not lines:
-            lines.append(f"{indent}pass")
     elif isinstance(end, For):
-        lines += [f"{indent}for {end.item} in {end.ref}:", render(end.body, indent + "    ")]
-        lines.append(render(end.after, indent))
+        held.add(end.item)
+        lines.append(f"{indent}for {end.item} in {end.ref}:")
+        _rendered(end.body, indent + "    ", lines, names, found)
+        _rendered(end.after, indent, lines, names, found)
     else:
-        tested = f"{quoted(end.key)} in {end.ref}" if end.key else f"{end.ref} in {end.against}"
+        against = end.against
+        if end.tool:
+            aliases.add(alias(end.tool))
+            if alias(end.tool) in names:
+                against = f"tools.{against}"
+        tested = f"{quoted(end.key)} in {end.ref}" if end.key else f"{end.ref} in {against}"
         lines.append(f"{indent}if {tested}:")
-        lines.append(render(end.then, indent + "    "))
+        _rendered(end.then, indent + "    ", lines, names, found)
         lines.append(f"{indent}else:")
-        lines.append(render(end.otherwise, indent + "    "))
-    return "\n".join(lines)
+        _rendered(end.otherwise, indent + "    ", lines, names, found)
 
 
 def steps(block: Block) -> int:
