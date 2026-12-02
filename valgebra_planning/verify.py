@@ -50,6 +50,7 @@ from valgebra_planning.contracts import (
     Slot,
     Stream,
     Task,
+    annotated,
     apart,
     field_slot,
     having,
@@ -58,6 +59,7 @@ from valgebra_planning.contracts import (
     listed,
     placed,
     record_of,
+    retry_assumptions,
     selecting,
     sides,
     unclashed,
@@ -66,9 +68,8 @@ from valgebra_planning.contracts import (
     within,
 )
 from valgebra_planning.flows import Flow
-from valgebra_planning.policy import Policy
+from valgebra_planning.policy import Cells, Policy, result_guards
 from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
-from valgebra_planning.run import annotated, retry_assumptions
 
 __all__ = ["Gap", "Link", "Tie", "Verdict", "Verification", "verify"]
 
@@ -254,6 +255,10 @@ class _Walk:
     ends: list[tuple[_States, _Instanced, _Acted]] | None = None
     #: The origins tested on each path that ends the run inside the loop being walked.
     exits: list[frozenset[str]] | None = None
+    #: The origins what follows each loop, and its body from the second item on, is walked under
+    #: a test on, by the id of the loop's node and the case the walk reached it in, over every
+    #: walk reaching it: a silent walk's are a subset of those the walk read aloud records.
+    exited: dict[int, dict[Cells, frozenset[str]]] = field(default_factory=dict)
     gaps: list[Gap] = field(default_factory=list)
     #: The values drawn for each value holding a loop's array, by the set held for it; drawn
     #: apart from `rng`, so a witness drawn elsewhere is the same with loops or without.
@@ -653,11 +658,17 @@ class _Walk:
         made, carried = self.carried(
             end, looped, inner, body_at, path._replace(tested=tested), held
         )
-        walked = path._replace(
-            states=reach, instances=reaching, tested=tested, acted=path.acted | carried
+        walked = self.repeated_tests(
+            end.body,
+            inner,
+            body_at,
+            path._replace(
+                states=reach, instances=reaching, tested=tested, acted=path.acted | carried
+            ),
+            held,
         )
         _, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
-        after = path.tested.union(*exits)
+        after = self.followed(end, path, exits)
         path = path._replace(awaited=path.awaited.union(self.awaits[read:]))
         sides = self.sides(held, (states, entry), (holding, kept))
         for label, (at, held_instances) in sides:
@@ -743,7 +754,8 @@ class _Walk:
 
         The second list holds, for each path ending the run in the body, the origins it tested.
         A silent walk records nothing the walk reports: its links, gaps and hints, and the
-        returns and ties the walk read aloud records once.
+        returns and ties the walk read aloud records once. What follows each loop it walks is
+        recorded, a subset of what the walk read aloud records for the loop in the same case.
         """
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
         ends, exits = self.ends, self.exits
@@ -762,6 +774,43 @@ class _Walk:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)
         return found, left
+
+    def repeated_tests(
+        self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, held: _Held
+    ) -> _Path:
+        """Return ``path`` under the tests a loop's body runs under from its second item on.
+
+        A later iteration runs only where no earlier one ended the run, so its calls run under
+        every test a path of the body ending the run is under, as what follows the loop does:
+        each statement after an operation that may end a run early depends on what that
+        operation read, and how many times a call is made tells what the body tested
+        (Debenedetti et al. 2025, §7). One walk reads every iteration, so it reads the body
+        under those tests where it calls the sink of an implicit rule, the one reader of a test,
+        the array may hold two items and the body may end the run, a silent walk finding them
+        first.
+        """
+        sinks = {flow.tool for flow in self.flows if flow.implicit}
+        if (
+            not sinks
+            or not _makes(body, self.contracts, lambda tool, _: tool in sinks)
+            or apart(held.values, _TWICE)
+            or not _ends(body)
+        ):
+            return path
+        _, exits = self.iterate(body, env, where, path, silent=True)
+        return path._replace(tested=path.tested.union(*exits))
+
+    def followed(self, end: For, path: _Path, exits: list[frozenset[str]]) -> frozenset[str]:
+        """Return the origins what follows a loop is walked under a test on, and record them.
+
+        ``path`` reached the loop, and ``exits`` holds the origins of each path of its body
+        ending the run (`_Walk.ended`). `exit_tests` hands a run what the walk recorded for the
+        loop in the case the run is in, the walk's ids being its nodes'.
+        """
+        after = path.tested.union(*exits)
+        cases = self.exited.setdefault(id(end), {})
+        cases[path.cased] = cases.get(path.cased, frozenset()) | after
+        return after
 
     def ended(self, path: _Path, env: dict[Ref, _Held]) -> None:
         """Record the origins a path ending the run inside a loop tested, for what follows it.
@@ -976,8 +1025,15 @@ class _Walk:
                 self.joined(before, then)
                 for before, then in zip(path.instances, after_instances, strict=True)
             )
-            erred = _Path(
-                either, path.tested, failing, stale, unknown, observed, withdrawn, awaited, joined
+            erred = path._replace(
+                states=either,
+                acted=failing,
+                stale=stale,
+                last=unknown,
+                observed=observed,
+                withdrawn=withdrawn,
+                awaited=awaited,
+                instances=joined,
             )
         self.failure(call, contract, env, where, erred)
         observed = self.observing(call, env, path, observed, acts=acts)
@@ -995,20 +1051,24 @@ class _Walk:
             if shown
             else defined.get(_ref(call.result))
         )
-        guards = [
-            transition.result
-            for policy in self.policies
-            for transition in policy.transitions
-            if transition.result is not None and transition.reads(call.tool, contract.hints)
-        ]
+        guards = result_guards(self.policies, call.tool, contract.hints)
         cells = [] if whole is None or not guards else _cells(whole.values, guards)
         made = _Path(
-            after, path.tested, left, stale, last, observed, withdrawn, awaited, after_instances
+            after,
+            path.tested,
+            left,
+            stale,
+            last,
+            observed,
+            withdrawn,
+            awaited,
+            after_instances,
+            path.cased,
         )
         if whole is None or not cells:
             return [(defined, made)]
         cases = []
-        for cell in cells:
+        for cell, lying in cells:
             held = _Held(
                 cell,
                 whole.origin,
@@ -1019,7 +1079,10 @@ class _Walk:
             )
             narrowed = {**defined, _ref(call.result): held}
             stepped, instanced = self.stepped(path, contract, record, keys, cell)
-            cases.append((narrowed, made._replace(states=stepped, instances=instanced)))
+            cased = (*path.cased, (id(call), lying))
+            cases.append(
+                (narrowed, made._replace(states=stepped, instances=instanced, cased=cased))
+            )
         return cases
 
     def sent(
@@ -2151,26 +2214,29 @@ def _tested(
     ]
 
 
-def _cells(values: Validator[Any], guards: Sequence[Validator[Any]]) -> list[Validator[Any]]:
+def _cells(
+    values: Validator[Any], guards: Sequence[Validator[Any]]
+) -> list[tuple[Validator[Any], tuple[bool, ...]]]:
     """Return ``values`` split by each guard and its complement, each part valgebra leaves open.
 
-    A part valgebra proves empty holds no result, so no case is walked for it; a part is also
-    dropped where valgebra proves the inclusion its emptiness is, the cell inside the guard or
-    its complement, which it can decide where it leaves the emptiness open.
+    Each part comes with whether it lies inside each guard, the cell a result lying in it is in
+    (`Cells`). A part valgebra proves empty holds no result, so no case is walked for it; a part
+    is also dropped where valgebra proves the inclusion its emptiness is, the cell inside the
+    guard or its complement, which it can decide where it leaves the emptiness open.
     """
-    cells = [values]
+    cells: list[tuple[Validator[Any], tuple[bool, ...]]] = [(values, ())]
     for guard in guards:
         split = []
-        for cell in cells:
+        for cell, lying in cells:
             # valgebra may decide a part's emptiness only as the inclusion it is the same as.
             inside = cell.relation_to(guard)
             outside = cell.relation_to(complement(guard))
-            for part, empty in (
-                (intersection(cell, guard), outside == "subset"),
-                (intersection(cell, complement(guard)), inside == "subset"),
+            for part, empty, kept in (
+                (intersection(cell, guard), outside == "subset", True),
+                (intersection(cell, complement(guard)), inside == "subset", False),
             ):
                 if not empty and part.relation_to(nothing) != "subset":
-                    split.append(part)
+                    split.append((part, (*lying, kept)))
         cells = split
     return cells
 
@@ -2425,6 +2491,8 @@ class _Path(NamedTuple):
     #: The instances of each policy with ``per`` the path may hold, None for any other policy;
     #: ``states`` holds every state of them, as every reader of a policy's states reads it.
     instances: _Instanced = ()
+    #: The cell each result a policy reads lies in on the way here: the case of the path.
+    cased: Cells = ()
 
 
 #: The instances of each policy a path holds, None for a policy with no ``per``.
@@ -2510,6 +2578,20 @@ def _handles(block: Block) -> bool:
         return _handles(end.then) or _handles(end.otherwise)
     if isinstance(end, For):
         return _handles(end.body) or _handles(end.after)
+    return False
+
+
+def _ends(block: Block) -> bool:
+    """Return whether a path of ``block`` may end the run: a return or a stop, at any depth."""
+    end = block.end
+    if isinstance(end, (Return, Stop)) or any(
+        call.on_error is not None and _ends(call.on_error) for call in block.calls
+    ):
+        return True
+    if isinstance(end, Branch):
+        return _ends(end.then) or _ends(end.otherwise)
+    if isinstance(end, For):
+        return _ends(end.body) or _ends(end.after)
     return False
 
 
@@ -2619,17 +2701,7 @@ def verify(
     walk = _Walk(contracts, task, examples or {}, errors, tuple(policies), tuple(flows))
     walk.seed, walk.postconditions = seed, tuple(postconditions)
     walk.ties = [] if ties else None
-    # Each input is a value of its own, returned by no call: its version is its own.
-    versions = {var: walk.version() for var in task.held}
-    walk.inputs = {version: var for var, version in versions.items()}
-    env = {
-        _ref(var, slot.path): _Held(
-            slot.values, slot, version=versions[var], returned=versions[var]
-        )
-        for var, slots in task.held.items()
-        for slot in slots
-    }
-    walk.block(program, env, "", _Path(walk.initial(), instances=walk.initial_instances()))
+    _walked(walk, program)
     return Verification(
         tuple(walk.links),
         tuple(walk.gaps),
@@ -2638,3 +2710,44 @@ def verify(
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
     )
+
+
+def exit_tests(
+    program: Block,
+    contracts: Mapping[str, Contract],
+    task: Task,
+    *,
+    policies: Sequence[Policy] = (),
+    flows: Sequence[Flow] = (),
+    postconditions: Sequence[Postcondition] = (),
+) -> dict[int, dict[Cells, frozenset[str]]]:
+    """Return the origins what follows each loop of ``program`` runs under a test on.
+
+    Each loop is keyed by the id of its node, then by each case the walk reached it in, the
+    cells of the results a policy reads on the way (`Cells`), and given the origins tested on
+    the way and on the paths of its body that may end the run, each a dependency of what runs
+    after such a path (Debenedetti et al. 2025, §7): `verify`'s reading (`_Walk.loop`,
+    `_Walk.repeated_tests`), so a run in that case holds what follows, and the body from its
+    second item on, to the tests the verifier read them under.
+    Neither ``errors`` nor an example moves a test, and the rules move the sets the tests narrow
+    as `verify` given them reads them.
+    """
+    walk = _Walk(contracts, task, {}, errors=False, policies=tuple(policies), flows=tuple(flows))
+    walk.postconditions = tuple(postconditions)
+    _walked(walk, program)
+    return walk.exited
+
+
+def _walked(walk: _Walk, program: Block) -> None:
+    """Walk ``program`` from the task's inputs, each a value of its own."""
+    # Each input is a value of its own, returned by no call: its version is its own.
+    versions = {var: walk.version() for var in walk.task.held}
+    walk.inputs = {version: var for var, version in versions.items()}
+    env = {
+        _ref(var, slot.path): _Held(
+            slot.values, slot, version=versions[var], returned=versions[var]
+        )
+        for var, slots in walk.task.held.items()
+        for slot in slots
+    }
+    walk.block(program, env, "", _Path(walk.initial(), instances=walk.initial_instances()))

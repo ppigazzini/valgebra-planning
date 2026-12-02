@@ -48,7 +48,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, TypeAlias
 
@@ -478,6 +478,27 @@ def _answered(schema: object) -> str:
     field, values = ".".join(read[0]), read[1]
     said = repr(values[0]) if len(values) == 1 else f"in {values!r}"
     return f" with {field} {said}"
+
+
+#: The cell of the guards each result a policy reads on a path lies in, by the id of the call
+#: that returned it: whether the result lies inside each guard on it (`result_guards`), in order.
+#: A walk splits a path into a case per cell (`verify`), and a run lies in one of them.
+Cells: TypeAlias = "tuple[tuple[int, tuple[bool, ...]], ...]"
+
+
+def result_guards(
+    policies: Sequence[Policy], tool: str, hints: frozenset[str]
+) -> list[Validator[Any]]:
+    """Return the set each transition reading a call to ``tool`` on its result guards it by.
+
+    The guards are in the order of the policies, and of each policy's transitions.
+    """
+    return [
+        transition.result
+        for policy in policies
+        for transition in policy.transitions
+        if transition.result is not None and transition.reads(tool, hints)
+    ]
 
 
 def listing(schema: object) -> tuple[tuple[str, ...], tuple[Any, ...]] | None:

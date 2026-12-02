@@ -6,6 +6,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Under an `implicit` flow rule, `run` and `arun` walk the program as `verify` does once before
+  the first call, and read from that walk the tests what follows each loop runs under
+  (`exit_tests`): a run costs one verification's walk more. A run under no such rule walks
+  nothing.
+
 ### Fixed
 
 - `verify` reads a loop's item and the value its array is read from as one value held in two
@@ -69,6 +76,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `implicit`, `alert(message=query)` after `for entity in c1.entities: if entity.name in ("Z",):
   stop(entity.name)`, on names of lowercase letters alone, was refuted for running under a test on
   `search`, though no iteration stops there.
+- `run` holds what follows a loop to the tests the verifier reads it under, whichever paths the
+  iterations took: a body no path of which ends the run adds no test, so a sink after `for it in
+  c1.items: c2 = detect(label=a)` over an untrusted array, proven, was refused on an array
+  holding an item; a stop no run reaches adds none; and a body that may stop under a test on a
+  source holds what follows to that test on an empty array too, where a run of a refuted program
+  returned. Where a policy reads a call's result, a run reads the tests of the case its result
+  lies in, as the verifier walks each cell of the policy's guards apart.
+- `verify` and `run` hold a loop's body from its second item on to the tests of the paths of the
+  body that may end the run, as what follows the loop: `send(msg="hi")` before `if c1.flag in
+  ("on",): stop(c1)` in a loop over another tool's two items was proven under an `implicit` rule
+  on the flag's tool, while one message or two are sent as the flag answers.
 
 ## [0.0.14] - 2026-12-01
 

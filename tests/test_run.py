@@ -1027,16 +1027,22 @@ def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
     assert _held(nested, flows=[walked, both]).refused == (
         "flow steered: grasp runs under a test on a, detect"
     )
-    # What follows a loop runs under the test on its array, as the verifier reads it.
-    looped = (
-        "c1 = scan(object_id=o)\nfor it in c1.items:\n    c2 = detect(label=a)\n"
-        "c3 = grasp(object_id=o, distance_m=d)\nreturn c3.grasp_id\n"
-    )
+    # What follows a loop runs only where no iteration ended the run: under each test a path of
+    # the body ending the run is under, the array's among them, as the verifier reads it.
     scanned = read_flow(
         {"name": "steered", "sources": ["scan"], "sink": "grasp.object_id", "implicit": True}
     )
-    assert _held(looped, flows=[scanned]).refused == "flow steered: grasp runs under a test on scan"
-    assert _held(looped, flows=[implicit]).value == "g_1"
+    after = "c3 = grasp(object_id=o, distance_m=d)\nreturn c3.grasp_id\n"
+    scanning = "c1 = scan(object_id=o)\nfor it in c1.items:\n"
+    ending = f"{scanning}    if it.distance_m in (0,):\n        stop(c1)\n{after}"
+    assert _held(ending, flows=[scanned]).refused == "flow steered: grasp runs under a test on scan"
+    assert _held(ending, flows=[implicit]).value == "g_1"
+    # A body no path of which ends the run tells nothing of the array by being run out, and an
+    # item, an object, is never 0: no run stops there.
+    looped = f"{scanning}    c2 = detect(label=a)\n{after}"
+    assert _held(looped, flows=[scanned]).value == "g_1"
+    unreached = f"{scanning}    if it in (0,):\n        stop(c1)\n{after}"
+    assert _held(unreached, flows=[scanned]).value == "g_1"
 
 
 def test_an_awaited_run_holds_the_same_rules() -> None:
@@ -1969,9 +1975,22 @@ def test_a_keyed_value_from_a_call_given_no_key_is_returned_for_no_key_the_sink_
     )
 
 
-def test_what_follows_a_loop_runs_under_each_test_any_iteration_took() -> None:
-    """Only the first item is near enough to detect under a test; the grasp after the loop
-    runs under that test too, as under the scan's."""
+@pytest.mark.parametrize(
+    ("ending", "refused"),
+    [
+        ("            stop(c4)\n", "flow steered: grasp runs under a test on detect, scan"),
+        ("", None),
+    ],
+    ids=["stopping", "running-out"],
+)
+def test_what_follows_a_loop_runs_under_each_test_a_path_ending_the_run_took(
+    ending: str, refused: str | None
+) -> None:
+    """Only the first item is near enough to detect under a test, and the run stops where the
+    object is found: the grasp after the loop runs only where no iteration stopped, under the
+    tests on the path that stops, the scan's and the detection's, though no item took it. A body
+    no path of which ends the run tells nothing of the scan by running out, as the verifier
+    reads it."""
     steered = read_flow(
         {
             "name": "steered",
@@ -1980,7 +1999,7 @@ def test_what_follows_a_loop_runs_under_each_test_any_iteration_took() -> None:
             "implicit": True,
         }
     )
-    tools = _robot()
+    tools = _robot(found=False)
     tools["scan"] = lambda **_: {
         "items": [
             {"object_id": "obj_1", "distance_m": 0.25},
@@ -1990,12 +2009,17 @@ def test_what_follows_a_loop_runs_under_each_test_any_iteration_took() -> None:
     source = (
         "c1 = scan(object_id=o)\nfor it in c1.items:\n    if it.distance_m in (0.25,):\n"
         "        c2 = detect(label=a)\n        if c2.found in (True,):\n"
-        "            c4 = estimate_pose(object_id=o)\n"
+        f"            c4 = estimate_pose(object_id=o)\n{ending}"
         "c3 = grasp(object_id=o, distance_m=d)\nreturn c3.grasp_id\n"
     )
     task = ROBOT.problem("pick, measured").task
     ran = run(read_program(source), ROBOT.tools, task, GIVEN, tools, flows=[steered])
-    assert ran.refused == "flow steered: grasp runs under a test on detect, scan"
+    assert ran.refused == refused
+    claims = {
+        link.claim
+        for link in verify(read_program(source), ROBOT.tools, task, flows=[steered]).links
+    }
+    assert (refused in claims) == (refused is not None)
 
 
 @pytest.mark.skipif(sys.version_info < (3, 13), reason="3.11 and 3.12 raise the cancel itself")

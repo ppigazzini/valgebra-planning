@@ -54,6 +54,7 @@ from valgebra_planning.contracts import (
     fixes,
     listed,
     record_of,
+    retry_assumptions,
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
@@ -73,7 +74,6 @@ from valgebra_planning.program import (
     render,
     renumber,
 )
-from valgebra_planning.run import retry_assumptions
 from valgebra_planning.verify import Verification, verify
 
 __all__ = ["DEPTH", "Plan", "Uncovered", "plan", "predicates"]

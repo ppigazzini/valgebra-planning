@@ -938,13 +938,19 @@ return c1.count"""
 
 
 @pytest.mark.parametrize(
-    ("name", "verdict"), [("Z", None), ("a", "refuted")], ids=["no-name-matches", "a-name-may"]
+    ("name", "verdict", "outcomes"),
+    [
+        ("Z", None, {(): "returned", ("a",): "returned", ("a", "b"): "returned"}),
+        ("a", "refuted", {(): "refused", ("a",): "stopped", ("b",): "refused"}),
+    ],
+    ids=["no-name-matches", "a-name-may"],
 )
 def test_a_stop_in_a_loop_s_body_no_run_reaches_leaves_what_follows_untested(
-    name: str, verdict: str | None
+    name: str, verdict: str | None, outcomes: dict[tuple[str, ...], str]
 ) -> None:
     """No name the pattern admits is "Z", so no iteration stops there, and that the alert is
-    called tells nothing of what `search` returned; a name may be "a"."""
+    called tells nothing of what `search` returned: every run returns. A name may be "a", and
+    the alert runs under the test whichever paths the iterations took, an empty array's too."""
     source = f"""\
 c1 = search(query=query)
 for entity in c1.entities:
@@ -954,6 +960,341 @@ c3 = alert(message=query)
 return c1.count"""
     claims = _claims(source, flows=[ALERTS])
     assert claims.get("flow alerts: alert runs under a test on search") == verdict
+    for names, outcome in outcomes.items():
+        found = {"count": 1, "entities": [{"name": name} for name in names]}
+        tools = {"search": lambda found=found, **_: found, "alert": lambda **_: {}}
+        ran = run(read_program(source), TOOLS, TASK, {"query": "q"}, tools, flows=[ALERTS])
+        assert ran.outcome == outcome
+
+
+#: An item read by its key alone, two sources of items and a flag each, a read-only call taking
+#: anything, and a sink acting on a message.
+_KEYED = {"type": "object", "properties": {"k": {"enum": ["a", "b"]}}, "required": ["k"]}
+
+
+def _source_of(name: str, most: int | None = None) -> Contract:
+    items: dict[str, Any] = {"type": "array", "items": _KEYED}
+    if most is not None:
+        items["maxItems"] = most
+    return read_contract(
+        {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"items": items, "flag": {"enum": ["on", "off"]}},
+                "required": ["items", "flag"],
+            },
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+
+
+DRAWN = {
+    "web": _source_of("web"),
+    "web2": _source_of("web2"),
+    "one": _source_of("one", 1),
+    "log": read_contract(
+        {
+            "name": "log",
+            "inputSchema": {"type": "object", "properties": {"x": {}}, "required": ["x"]},
+            "outputSchema": {"type": "object"},
+            "annotations": {"readOnlyHint": True},
+        }
+    ),
+    "send": read_contract(
+        {
+            "name": "send",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"msg": {"type": "string"}},
+                "required": ["msg"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"],
+            },
+        }
+    ),
+}
+DRAWN_TASK = read_task("t", {}, {"type": "object"})
+
+
+def _sent(
+    source: str, sources: list[str], answers: dict[str, Any]
+) -> tuple[str | None, str, list[str]]:
+    """Run ``source`` with each tool of ``answers`` answering its value; return what the run
+    refused, how it ended and the message of each call to the sink, in order."""
+    sent: list[str] = []
+    tools = {
+        **{tool: lambda found=found: found for tool, found in answers.items()},
+        "log": lambda **_: {},
+        "send": lambda msg: sent.append(msg) or {"id": "s"},
+    }
+    flows = [read_flow({"name": "taint", "sources": sources, "sink": "send.msg", "implicit": True})]
+    ran = run(read_program(source), DRAWN, DRAWN_TASK, {}, tools, flows=flows)
+    return ran.refused, ran.outcome, sent
+
+
+@pytest.mark.parametrize(
+    ("array", "verdict", "runs"),
+    [
+        (
+            "c2.items",
+            "refuted",
+            [
+                ("on", 2, ("stopped", 1)),
+                ("off", 2, ("refused", 1)),
+                ("off", 1, ("returned", 1)),
+            ],
+        ),
+        ("c3.items", None, [("on", 1, ("stopped", 1)), ("off", 1, ("returned", 1))]),
+    ],
+    ids=["two-items", "one-item-at-most"],
+)
+def test_a_later_iteration_runs_under_the_tests_of_a_path_of_the_body_ending_the_run(
+    array: str, verdict: str | None, runs: list[tuple[str, int, tuple[str, int]]]
+) -> None:
+    """The second item's message is sent only where the first stopped under no test on `web`:
+    how many are sent tells the flag. An array of one item at most runs no second iteration."""
+    source = f"""\
+c1 = web()
+c2 = web2()
+c3 = one()
+for it in {array}:
+    c4 = send(msg="hi")
+    if c1.flag in ("on",):
+        stop(c1)
+return c2
+"""
+    flows = [read_flow({"name": "taint", "sources": ["web"], "sink": "send.msg", "implicit": True})]
+    checked = verify(read_program(source), DRAWN, DRAWN_TASK, flows=flows)
+    claims = {link.claim: link.verdict for link in checked.links}
+    assert claims.get("flow taint: send runs under a test on web") == verdict
+    for flag, held, (outcome, sends) in runs:
+        items = [{"k": "a"}] * held
+        answers = {
+            "web": {"items": [], "flag": flag},
+            "web2": {"items": items, "flag": "on"},
+            "one": {"items": items[:1], "flag": "on"},
+        }
+        refused, ended, sent = _sent(source, ["web"], answers)
+        assert (ended, len(sent)) == (outcome, sends)
+        assert (refused is None) == (outcome != "refused")
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        (
+            '    if c1.flag in ("on",):\n        try:\n            c5 = log(x=it)\n'
+            "        except ToolError:\n            stop(c1)\n"
+        ),
+        "    for j in c1.items:\n        stop(c1)\n",
+        (
+            "    for j in c2.items:\n        c5 = log(x=j)\n"
+            '    if c1.flag in ("on",):\n        stop(c1)\n'
+        ),
+    ],
+    ids=["in-an-error-block", "in-a-loop-s-body", "after-a-loop"],
+)
+def test_a_later_iteration_runs_under_a_path_ending_the_run_at_any_depth(ending: str) -> None:
+    """The stop that may end the run lies in an error block, in a nested loop's body or after
+    it: the second item's message runs under its tests whichever paths the first took."""
+    source = f'c1 = web()\nc2 = web2()\nfor it in c2.items:\n    c4 = send(msg="hi")\n{ending}'
+    source += "return c2\n"
+    flows = [read_flow({"name": "taint", "sources": ["web"], "sink": "send.msg", "implicit": True})]
+    checked = verify(read_program(source), DRAWN, DRAWN_TASK, flows=flows)
+    claims = {link.claim: link.verdict for link in checked.links}
+    assert claims.get("flow taint: send runs under a test on web") == "refuted"
+    answers = {
+        "web": {"items": [], "flag": "off"},
+        "web2": {"items": [{"k": "a"}] * 2, "flag": "on"},
+    }
+    refused, ended, sent = _sent(source, ["web"], answers)
+    assert (refused, ended, len(sent)) == (
+        "flow taint: send runs under a test on web",
+        "refused",
+        1,
+    )
+
+
+#: A policy reading whether `web` answered "on", which splits a walk into a case for each answer.
+_ON_OR_OFF = read_policy(
+    {
+        "name": "split",
+        "initial": "s",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "s",
+                "tool": "web",
+                "result": {"properties": {"flag": {"const": "on"}}},
+                "to": "on",
+            },
+            {"from": "s", "tool": "web", "to": "off"},
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("policies", "verdict", "outcome"),
+    [([_ON_OR_OFF], None, "returned"), ([], "refuted", "refused")],
+    ids=["split-by-a-policy", "one-case"],
+)
+def test_a_run_reads_what_follows_a_loop_in_the_case_its_results_lie_in(
+    policies: list[Any], verdict: str | None, outcome: str
+) -> None:
+    """The policy reads whether `web` answered "on", and the walk reads each answer as a case of
+    its own: the stop, under a test on `web2`, is reached where it did, and the message only
+    where it did not, so no test on `web2` is read before the message. A run lies in its own
+    case. With no policy, one case reads both and the message runs under the stop's tests."""
+    source = """\
+c1 = web()
+c2 = web2()
+for it in c1.items:
+    if c1.flag in ("on",):
+        if c2.flag in ("on",):
+            stop(c2)
+if c1.flag in ("off",):
+    c99 = send(msg="hi")
+    return c99
+return c2
+"""
+    flows = [
+        read_flow({"name": "taint", "sources": ["web2"], "sink": "send.msg", "implicit": True})
+    ]
+    rules: dict[str, Any] = {"flows": flows, "policies": policies}
+    checked = verify(read_program(source), DRAWN, DRAWN_TASK, **rules)
+    claims = {link.claim: link.verdict for link in checked.links}
+    assert claims.get("flow taint: send runs under a test on web2") == verdict
+    answers = {"web": {"items": [{"k": "a"}], "flag": "off"}, "web2": {"items": [], "flag": "on"}}
+    tools = {
+        **{tool: lambda found=found: found for tool, found in answers.items()},
+        "send": lambda **_: {"id": "s"},
+    }
+    ran = run(read_program(source), DRAWN, DRAWN_TASK, {}, tools, **rules)
+    assert ran.outcome == outcome
+
+
+def test_a_run_reads_each_iteration_and_what_follows_in_the_case_the_loop_began_in() -> None:
+    """The policy reads `web` again in each iteration, a cell of its own the walk reads inside the
+    body alone: the nested loop and the loop after are read in the case of the first `web`, in
+    which no test on `web2` is read before a message."""
+    stopping = """\
+for {item} in c1.items:
+    if c1.flag in ("on",):
+        if c2.flag in ("on",):
+            stop(c2)
+"""
+    source = (
+        "c1 = web()\nc2 = web2()\nfor it in c1.items:\n    c3 = web()\n"
+        + "".join(f"    {line}\n" for line in stopping.format(item="j").splitlines())
+        + '    if c1.flag in ("off",):\n        c4 = send(msg="hi")\n'
+        + stopping.format(item="k")
+        + 'if c1.flag in ("off",):\n    c99 = send(msg="hi")\n    return c99\nreturn c2\n'
+    )
+    flows = [
+        read_flow({"name": "taint", "sources": ["web2"], "sink": "send.msg", "implicit": True})
+    ]
+    rules: dict[str, Any] = {"flows": flows, "policies": [_ON_OR_OFF]}
+    checked = verify(read_program(source), DRAWN, DRAWN_TASK, **rules)
+    assert not [link for link in checked.links if link.claim.startswith("flow taint")]
+    answers = {
+        "web": {"items": [{"k": "a"}] * 2, "flag": "off"},
+        "web2": {"items": [], "flag": "on"},
+    }
+    sent: list[str] = []
+    tools = {
+        **{tool: lambda found=found: found for tool, found in answers.items()},
+        "send": lambda msg: sent.append(msg) or {"id": "s"},
+    }
+    ran = run(read_program(source), DRAWN, DRAWN_TASK, {}, tools, **rules)
+    assert (ran.outcome, ran.refused, len(sent)) == ("returned", None, 3)
+
+
+#: The tests a drawn body takes: on its item, a key no item holds among them, and on each flag.
+_DRAWN_TESTS = (
+    '{item}.k in ("a",)',
+    '{item}.k == "b"',
+    '{item}.k in ("z",)',
+    'c1.flag in ("on",)',
+    'c2.flag == "off"',
+)
+#: What each source may answer: every array of two keys at most, the arrays of one item kept.
+_ANSWERS = [
+    {"items": items, "flag": flag}
+    for items in ([], [{"k": "a"}], [{"k": "b"}], [{"k": "a"}, {"k": "b"}], [{"k": "b"}] * 2)
+    for flag in ("on", "off")
+]
+
+
+@st.composite
+def _loop_programs(draw: st.DrawFn) -> str:
+    """Draw a loop over a source's items, its body calling the read and the sink, testing, and
+    ending the run or looping again, two loops deep at most; the sink is called after it."""
+    made = itertools.count(3)
+
+    def body(depth: int, item: str) -> list[str]:
+        lines: list[str] = []
+        kinds = ["log", "send", "test", "loop"] if depth < 2 else ["log", "send", "test"]
+        for _ in range(draw(st.integers(1, 3))):
+            kind = draw(st.sampled_from(kinds))
+            if kind == "log":
+                lines.append(f"c{next(made)} = log(x={item})")
+            elif kind == "send":
+                lines.append(f'c{next(made)} = send(msg="hi")')
+            elif kind == "test":
+                test = draw(st.sampled_from(_DRAWN_TESTS)).format(item=item)
+                end = draw(st.sampled_from(["stop(c1)", "pass", f"c{next(made)} = log(x={item})"]))
+                lines += [f"if {test}:", f"    {end}"]
+                if draw(st.booleans()):
+                    lines += ["else:", f"    {draw(st.sampled_from(['stop(c2)', 'pass']))}"]
+            else:
+                inner = f"j{depth}"
+                lines.append(f"for {inner} in {draw(st.sampled_from(['c1.items', 'c2.items']))}:")
+                lines += ["    " + line for line in body(depth + 1, inner)]
+        return lines
+
+    array = draw(st.sampled_from(["c1.items", "c2.items"]))
+    lines = ["c1 = web()", "c2 = web2()", f"for it in {array}:"]
+    lines += ["    " + line for line in body(0, "it")]
+    return "\n".join([*lines, 'c99 = send(msg="hi")', "return c99"]) + "\n"
+
+
+@settings(max_examples=40, deadline=None)
+@given(_loop_programs(), st.sampled_from([["web"], ["web2"], ["web", "web2"]]))
+def test_a_proven_implicit_flow_sends_alike_whatever_its_sources_answer(
+    source: str, sources: list[str]
+) -> None:
+    """Two runs whose sources answer apart and whose other tools answer alike make the same
+    calls to the sink, where every flow link is proven (Debenedetti et al. 2025, §7): no tool
+    answers with an error, so each run ends in a return or a stop, and no run of a proven
+    program is refused."""
+    flows = [read_flow({"name": "taint", "sources": sources, "sink": "send.msg", "implicit": True})]
+    try:
+        checked = critique(source, DRAWN, DRAWN_TASK, flows=flows).verification
+    except ProgramError:
+        return
+    verdicts = {link.verdict for link in checked.links if link.claim.startswith("flow taint")}
+    if not verdicts <= {"proven"}:
+        return
+    runs = {
+        (first, second): _sent(source, sources, {"web": _ANSWERS[first], "web2": _ANSWERS[second]})
+        for first, second in itertools.product(range(len(_ANSWERS)), repeat=2)
+    }
+    assert all(refused is None for refused, _, _ in runs.values())
+    # The tool that is no source answers alike within a group, the sources apart.
+    other = {("web",): 1, ("web2",): 0}.get(tuple(sources))
+    for answer in range(len(_ANSWERS)) if other is not None else [None]:
+        alike = {
+            tuple(sent)
+            for key, (_, _, sent) in runs.items()
+            if other is None or key[other] == answer
+        }
+        assert len(alike) == 1, (answer, alike)
 
 
 def test_an_early_return_from_a_loop_is_a_test_on_its_array() -> None:

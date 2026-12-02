@@ -26,6 +26,7 @@ from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
 from valgebra_planning._valgebra import JSON, Validator, compile_schema, json_key
 from valgebra_planning.contracts import (
+    ATTEMPTS,
     Contract,
     Postcondition,
     Task,
@@ -36,8 +37,9 @@ from valgebra_planning.contracts import (
     unclashed,
 )
 from valgebra_planning.flows import Flow
-from valgebra_planning.policy import Monitor, Policy
+from valgebra_planning.policy import Cells, Monitor, Policy, result_guards
 from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
+from valgebra_planning.verify import exit_tests
 
 __all__ = [
     "CanceledRunError",
@@ -54,8 +56,6 @@ __all__ = [
     "run",
 ]
 
-#: How many times a retried call is made before the run gives up on it.
-ATTEMPTS = 8
 #: What a run asks its driver in a tool's place where it waits before making a call again: no
 #: MCP tool name holds a null character.
 _WAIT = "\0wait"
@@ -73,30 +73,6 @@ def paced(attempt: int) -> float:
     pace theirs by default.
     """
     return min(_FIRST_WAIT * _WAIT_FACTOR ** (attempt - 1), _LONGEST_WAIT)
-
-
-def retry_assumptions(contract: Contract) -> tuple[str, ...]:
-    """Return what a retry of a tool rests on: its errors transient, its annotations unless trusted.
-
-    A retry is a strong cyclic solution (Daniele et al. 2000, Def. 7), ending under fairness
-    after finitely many failures, with no bound on how many (Cimatti et al. 2003, §2.3); the
-    runner makes the call at most `ATTEMPTS` times, so a retry rests on the tool's errors
-    being transient within that many attempts. The annotations saying the tool is read-only
-    or idempotent are a hint the server gives, untrusted unless the server is.
-    """
-    return (
-        *annotated(contract),
-        f"an error of {contract.name} is transient within {ATTEMPTS} attempts",
-    )
-
-
-def annotated(contract: Contract) -> tuple[str, ...]:
-    """Return the assumption that a tool's annotations hold, unless its server is trusted."""
-    return (
-        ()
-        if contract.trusted
-        else (f"the annotations of {contract.name}, a hint its server gives",)
-    )
 
 
 #: Every value a result may be where its contract declares no output set.
@@ -269,10 +245,16 @@ class _Runner:
     #: fresh rule naming the calls that withdraw it, of the last of those, by the rule's name.
     acted: tuple[int, str] = (-1, "")
     withdrawn: dict[str, tuple[int, str]] = field(default_factory=dict)
-    #: Where the values the tests on the path to this point read came from, and those of the
-    #: paths reaching the end of an iteration of the loop being run.
+    #: Where the values the tests on the path to this point read came from.
     tested: frozenset[str] = frozenset()
-    iterated: frozenset[str] = frozenset()
+    #: The origins what follows each loop, and its body from the second item on, runs under a
+    #: test on, by the id of the loop's node and the case: the verifier's (`exit_tests`), read
+    #: for an implicit rule.
+    exited: Mapping[int, Mapping[Cells, frozenset[str]]] = field(default_factory=dict)
+    #: The guards a policy reads each tool's result by, where ``exited`` is read, and the cell
+    #: each result on the path lies in: the case of the run.
+    guards: Mapping[str, tuple[Validator[Any], ...]] = field(default_factory=dict)
+    cells: Cells = ()
 
     def breaks(
         self, message: str, check: str, tool: str | None = None, *, lapsed: bool = False
@@ -334,7 +316,6 @@ class _Runner:
         if isinstance(end, Stop):
             return self.settled() or Run(_read(env, end.ref), str(end.ref), tuple(self.broken))
         if isinstance(end, Next):
-            self.iterated |= self.tested
             return None
         if isinstance(end, For):
             return (yield from self.loop(end, env))
@@ -363,20 +344,35 @@ class _Runner:
     def loop(self, end: For, env: _Env) -> _Steps[Run | None]:
         """Run a loop's body for each item, then what follows; a body ending the run ends it.
 
-        Whether the body runs is a test on the array, and what follows runs under each test an
-        iteration reaching its end made, as the verifier reads a loop.
+        Whether the body runs is a test on the array. What follows, and the body from its second
+        item on, runs only where no iteration ended the run, so it runs under each test a path
+        of the body that may end the run is under, the array's among them, whichever paths the
+        iterations took (Debenedetti et al. 2025, §7), and under none of a body no path of which
+        a run reaches ends it: the verifier's reading (`exit_tests`).
         """
         items = _read(env, end.ref)
         origin = env[end.ref.variable][1]
-        before, outer = self.tested, self.iterated
-        self.iterated = frozenset()
-        for item in items if isinstance(items, list) else ():
-            self.tested = before | {origin.name}
+        before, cells, exited = self.tested, self.cells, self.exits(end)
+        for index, item in enumerate(items if isinstance(items, list) else ()):
+            # From the second item on, the body runs only where no iteration ended the run.
+            self.tested = before | {origin.name} | (exited if index else frozenset())
+            self.cells = cells
             ended = yield from self.block(end.body, {**env, end.item: (item, origin)})
             if ended is not None:
                 return ended
-        self.tested, self.iterated = before | self.iterated, outer
+        self.tested, self.cells = before | exited, cells
         return (yield from self.block(end.after, env))
+
+    def exits(self, end: For) -> frozenset[str]:
+        """Return the origins what follows a loop runs under a test on, in the run's case.
+
+        The verifier's walk read the loop in each case of the cells of the results a policy
+        reads, and a run is in the case its results lie in; where the walk read the loop in no
+        case the run is in, the run takes every case's, a test on each origin any of them read.
+        """
+        cases = self.exited.get(id(end), {})
+        found = cases.get(self.cells)
+        return frozenset[str]().union(*cases.values()) if found is None else found
 
     def settled(self) -> Run | None:
         """Check each policy where the run ends; return the run a pending state ends."""
@@ -406,6 +402,11 @@ class _Runner:
             return refused
         if "readOnlyHint" not in contract.hints:
             self.last = (call.tool, arguments, result)
+        if guards := self.guards.get(call.tool):
+            self.cells = (
+                *self.cells,
+                (id(call), tuple(guard.is_valid(result) for guard in guards)),
+            )
         return {**env, call.result: (result, origin)}
 
     def shows(self, call: Call, arguments: dict[str, Any], result: Any) -> Run | None:
@@ -799,6 +800,8 @@ def run(
     ends the run at that call. A read a postcondition covers is held to what it says the read
     shows, a broken check like a broken contract, and so is each of ``flows`` on where each
     value reaching its sink came from, before the call is made and after its argument record.
+    Where one of ``flows`` is implicit, the program is walked as `verify` walks it once before
+    the first call, for the tests what follows each loop runs under (`exit_tests`).
     An error no block handles ends the run keeping its text in `Run.error` where it lies in the
     JSON Schema ``error_texts`` gives its tool, as a proxy passes one on, and a retry ends at an
     error whose text lies in the one ``refusal_texts`` gives. Raises `ValueError` for a task
@@ -806,7 +809,7 @@ def run(
     `refuses`.
     """
     unclashed(task, contracts)
-    runner = _runner(contracts, tools, task, rules)
+    runner = _runner(program, contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:
         tool, arguments = next(steps)
@@ -858,16 +861,19 @@ _NO_TEXTS: Mapping[str, Validator[Any]] = MappingProxyType({})
 
 
 def _runner(
+    program: Block,
     contracts: Mapping[str, Contract],
     tools: Mapping[str, Callable[..., Any]],
     task: Task,
     rules: RunRules,
 ) -> _Runner:
-    """Return the interpreter of one run, held to `RunRules`; a rule it lacks is a `TypeError`.
+    """Return the interpreter of ``program``, held to `RunRules`; a rule it lacks is a `TypeError`.
 
     Each policy has a monitor, and a second one with its lapses left out where it has any. A
     refusal text is named only for a tool whose contract `refuses`: the walk proves a retry of
-    any other where it is bare, and a refusal ending it would break a proven program.
+    any other where it is bare, and a refusal ending it would break a proven program. Where a
+    flow rule is implicit, the tests what follows each loop runs under are the verifier's, read
+    once before the run (`exit_tests`); no other rule reads a test.
     """
     policies, enforce, postconditions, flows, kept, refusing, clock, pause = _ruled(**rules)
     if refusing and (
@@ -875,6 +881,13 @@ def _runner(
     ):
         message = f"refusal_texts names a tool whose contract does not refuse: {unknown}"
         raise ValueError(message)
+    exited = (
+        exit_tests(
+            program, contracts, task, policies=policies, flows=flows, postconditions=postconditions
+        )
+        if any(flow.implicit for flow in flows)
+        else {}
+    )
     return _Runner(
         contracts,
         tools,
@@ -887,6 +900,14 @@ def _runner(
         error_texts=_compiled(kept) if kept else _NO_TEXTS,
         refusal_texts=_compiled(refusing) if refusing else _NO_TEXTS,
         pause=pause,
+        exited=exited,
+        guards={
+            tool: found
+            for tool, contract in contracts.items()
+            if (found := tuple(result_guards(policies, tool, contract.hints)))
+        }
+        if exited
+        else {},
     )
 
 
@@ -948,7 +969,7 @@ async def arun(
     (`CanceledRunError`).
     """
     unclashed(task, contracts)
-    runner = _runner(contracts, tools, task, rules)
+    runner = _runner(program, contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:
         tool, arguments = next(steps)

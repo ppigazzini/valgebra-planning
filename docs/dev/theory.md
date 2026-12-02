@@ -200,7 +200,7 @@ the same arguments being refused again, so a retry of a tool whose contract `ref
 strong cyclic solution only inside a `try`, whose block takes that state, and a run told the
 text a refusal lies in leaves the loop once it observes one. **[LOAD-BEARING: retry-is-strong-cyclic]**
 
-IMPLEMENTED-BY: run.py::retry_assumptions, verify.py::verify, run.py::_Runner.attempts
+IMPLEMENTED-BY: contracts.py::retry_assumptions, verify.py::verify, run.py::_Runner.attempts
 
 HELD-BY: test_a_retry_is_accepted_only_for_an_idempotent_tool, test_a_call_made_again_in_its_own_error_block_is_a_retry, test_when_tools_may_fail_the_plan_retries_or_stops_and_reads_back, test_a_run_against_failing_tools_breaks_no_contract, test_a_retry_of_a_refusing_tool_is_accepted_only_inside_a_block_that_takes_its_error, test_a_refusal_ends_a_retry_at_its_first_answer_and_is_named, test_an_error_outside_the_refusal_texts_is_retried_as_transient
 
@@ -213,7 +213,7 @@ rate limits its tools' calls, so calls made again at once keep true the refusal 
 runner waits before each call made again, 0.1 s doubling to 5 s, so the assumption is one about
 the server and not about the runner's speed. **[DEVIATION: fairness-within-attempts]**
 
-IMPLEMENTED-BY: run.py::retry_assumptions, run.py::paced
+IMPLEMENTED-BY: contracts.py::retry_assumptions, run.py::paced
 
 HELD-BY: test_an_error_a_retry_cannot_outlast_is_the_fairness_it_assumes, test_a_call_made_again_waits_first_doubling_each_wait
 
@@ -428,16 +428,19 @@ HELD-BY: test_a_value_from_an_untrusted_source_does_not_reach_the_sink, test_the
 on what the condition read, the dependency CaMeL's STRICT mode adds (Debenedetti et al. 2025,
 §5.4). With `implicit`, a sink called under a test on a value from a source is refused, and a
 call in a loop over an untrusted array alike. What follows a loop whose body may end the run
-runs only where no iteration did, so it runs under every test a path ending the run there is
-under: a statement after an operation that may end a run early depends on what that operation
-read (Debenedetti et al. 2025, §7). A path on which a test left a value no member, valgebra
-proving its narrowed set empty, ends no run: its belief is empty and adds nothing to the final
-beliefs (Bertoli et al. 2006, Thm. 3.5), so its tests are none of what follows.
+runs only where no iteration did, and so does the body from its second item on, so both run
+under every test a path ending the run there is under: a statement after an operation that may
+end a run early depends on what that operation read, and how many times a call is made tells
+what was tested (Debenedetti et al. 2025, §7). A path on which a test left a value no member,
+valgebra proving its narrowed set empty, ends no run: its belief is empty and adds nothing to
+the final beliefs (Bertoli et al. 2006, Thm. 3.5), so its tests are none of what follows. A run
+reads the tests the verifier's walk found, in the case its results lie in, each case a cell of
+the guards a policy reads a result by, so one definition holds both.
 **[LOAD-BEARING: implicit-flows]**
 
-IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop, verify.py::_Walk.ended
+IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop, verify.py::_Walk.ended, verify.py::_Walk.repeated_tests, verify.py::exit_tests, run.py::_Runner.loop
 
-HELD-BY: test_a_sink_called_under_a_test_on_an_untrusted_value_is_an_implicit_flow, test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow, test_only_with_implicit_refutes_a_sink_under_a_test_on_any_other_origin, test_a_sink_after_a_loop_its_body_may_stop_runs_under_the_body_s_tests, test_an_early_return_from_a_loop_is_a_test_on_its_array
+HELD-BY: test_a_sink_called_under_a_test_on_an_untrusted_value_is_an_implicit_flow, test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow, test_only_with_implicit_refutes_a_sink_under_a_test_on_any_other_origin, test_a_sink_after_a_loop_its_body_may_stop_runs_under_the_body_s_tests, test_an_early_return_from_a_loop_is_a_test_on_its_array, test_a_stop_in_a_loop_s_body_no_run_reaches_leaves_what_follows_untested, test_a_later_iteration_runs_under_the_tests_of_a_path_of_the_body_ending_the_run, test_a_proven_implicit_flow_sends_alike_whatever_its_sources_answer, test_a_run_reads_what_follows_a_loop_in_the_case_its_results_lie_in, test_what_follows_a_loop_runs_under_each_test_a_path_ending_the_run_took
 
 **An identifier must come from the tool that retrieves it.** A model that makes up an identifier
 to pass an authentication step commits an integrity leak (Sah et al. 2026, §4.3). With `only`,

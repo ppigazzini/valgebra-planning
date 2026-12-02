@@ -294,6 +294,34 @@ class Contract:
                     yield {**found, key: known[0]}
 
 
+#: How many times a retried call is made before the run gives up on it.
+ATTEMPTS = 8
+
+
+def retry_assumptions(contract: Contract) -> tuple[str, ...]:
+    """Return what a retry of a tool rests on: its errors transient, its annotations unless trusted.
+
+    A retry is a strong cyclic solution (Daniele et al. 2000, Def. 7), ending under fairness
+    after finitely many failures, with no bound on how many (Cimatti et al. 2003, §2.3); the
+    runner makes the call at most `ATTEMPTS` times, so a retry rests on the tool's errors
+    being transient within that many attempts. The annotations saying the tool is read-only
+    or idempotent are a hint the server gives, untrusted unless the server is.
+    """
+    return (
+        *annotated(contract),
+        f"an error of {contract.name} is transient within {ATTEMPTS} attempts",
+    )
+
+
+def annotated(contract: Contract) -> tuple[str, ...]:
+    """Return the assumption that a tool's annotations hold, unless its server is trusted."""
+    return (
+        ()
+        if contract.trusted
+        else (f"the annotations of {contract.name}, a hint its server gives",)
+    )
+
+
 def _members_of(record: Slot, key: str) -> Sequence[Any]:
     """Return the members a record's field lists, none where the companion cannot read it.
 

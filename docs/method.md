@@ -288,11 +288,12 @@ verifier, which adds a link for it.
   never left.
 - **Flows** (`valgebra_planning/flows.py`). A value from an untrusted source reaches a sink
   argument only inside the rule's endorsed set, and with `implicit` no sink call runs under a
-  test on such a value, in a loop over an array from such a source, or after a loop whose body
-  may end the run under such a test, a stop under a test that left a value no member ending
-  none: the integrity half of CaMeL (Debenedetti et al. 2025) and
-  FIDES (Costa et al. 2025), and Progent's restriction of a tool's arguments (Shi et al. 2025),
-  decided over sets. With `only`, the rule holds every origin but its sources, so a sink takes
+  test on such a value, in a loop over an array from such a source, or after a path of a loop's
+  body that may end the run under such a test, what follows the loop and the body from its
+  second item on alike, since how many times a call is made tells what the body tested; a stop
+  under a test that left a value no member ends none. This is the integrity half of CaMeL
+  (Debenedetti et al. 2025) and FIDES (Costa et al. 2025), and Progent's restriction of a tool's
+  arguments (Shi et al. 2025), decided over sets. With `only`, the rule holds every origin but its sources, so a sink takes
   a value from a named tool or input on every path, and a literal or another tool's value only
   inside the endorsed set: an identifier the program did not retrieve, the integrity leak of
   Sah et al. 2026, is refuted before the run. An `only` rule with `fresh` refutes a value its
@@ -307,7 +308,12 @@ verifier, which adds a link for it.
   bound again holds another value, a branch's bindings stay on its side, and a key holds where
   both calls read one version at one path, or one literal, read as the JSON value it writes, so
   `1` and `1.0` are one, as the runner compares them. A source's value failing either
-  reaches the sink only inside the endorsed set, as a value from elsewhere does.
+  reaches the sink only inside the endorsed set, as a value from elsewhere does. Where every
+  link of an `implicit` rule is proven, two runs whose sources answer apart and whose other
+  tools answer alike make the same calls to the sink, each run ending without an error. The
+  guarantee is termination-insensitive: a call failing in a loop's body with no error block or
+  retry to take it ends the run, and whether a sink after it is called then tells how many
+  items the array held. With `errors`, the verifier names each such call as a gap.
 - **Fresh reads** (a task's `fresh`). A call whose annotations do not say it is read-only may
   act, and an action may change what a reading before it reported: a distance read before a walk
   is no reading of the distance after it. A task names the arguments it reads fresh, as
@@ -442,7 +448,10 @@ rule holds reaches the sink only inside the endorsed set; under `fresh` a source
 call that may act was made after, an error of that call included, and a source that acts answers
 with a fresh one; under `key` its call took the value the sink's call takes at the key, compared as
 JSON values; under `implicit` the sink's call runs under no test on a value the rule holds, what
-follows a loop counted under the test on its array as the verifier counts it. A
+follows a loop, and its body from the second item on, under the tests of the paths of its body
+that may end the run, read from the verifier's walk, made once before the run (`exit_tests`), in
+the case the run is in: where a policy reads a call's result, the walk reads each cell of its
+guards as a case of its own, and a run is in the cell its result lies in. A
 coroutine an async tool hands back unawaited is no JSON value: it is refused and closed, never run.
 `arun` awaits it instead: one interpreter walks the program and asks for each call, doing no I/O
 of its own, `run` making each call and `arun` awaiting it, so the two make the same checks in the
