@@ -28,6 +28,8 @@ directions.
   PVS. CAV 1997.
 - **D'Antoni and Veanes 2017.** L. D'Antoni, M. Veanes. The power of symbolic automata and
   transducers. CAV 2017.
+- **Ball et al. 2001.** T. Ball, R. Majumdar, T. Millstein, S. K. Rajamani. Automatic predicate
+  abstraction of C programs. PLDI 2001.
 - **Godefroid 2014.** P. Godefroid. May/must abstraction-based software model checking for
   sound verification and falsification. Software Systems Safety, NATO Science for Peace and
   Security Series D 36, IOS Press, 2014, 1-16.

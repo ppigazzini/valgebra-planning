@@ -12,6 +12,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the first call, and read from that walk the tests what follows each loop runs under
   (`exit_tests`): a run costs one verification's walk more. A run under no such rule walks
   nothing.
+- The performance page states how the cells grow: n predicates of one kind that cross one
+  another cut up to 2ⁿ, and tools each taking one of the patterns `^.{k}a` cut 1,542 cells at
+  ten, read in 1.5 s, 6,150 at twelve in 9.1 s and 24,582 at fourteen in 51 s, so a library
+  holding more than a dozen such predicates of one kind is past what `abstract` is for. It names
+  the three coarser abstractions predicate abstraction offers and the planner does not take,
+  with what each would lose.
 
 ### Fixed
 

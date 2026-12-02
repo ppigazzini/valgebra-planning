@@ -7,7 +7,8 @@ description: What verifying and planning cost, how to count it, how to spend les
 What a verification, a plan or a critique spends is the questions it asks valgebra, so a call is
 made cheaper by asking fewer, cheaper or already answered ones. A count moves with the machine,
 the interpreter and valgebra's release, so none is written here: one command prints each, and the
-release notes give a version's beside the one before.
+release notes give a version's beside the one before. The times a limit is stated by, under
+[Limits](#limits), name the versions they were read with.
 
 ## Counting a call
 
@@ -324,5 +325,25 @@ and stays out.
   `valgebra_planning/contracts.py` asks some of them again, and reads no different answer.
 - **The cells are minterms**, so predicates that overlap one another cut more of them, and no kept
   answer changes how many ([the method](method.md#the-cells)).
+- **Predicates that cross one another double the cells.** n predicates of one kind cut at most
+  2ⁿ cells (D'Antoni and Veanes 2017, Thm. 4), and that many where each way of lying inside
+  some and outside the rest holds a value. The patterns `^.{k}a`, for k from 0, are such: tools
+  each taking a string of one and returning a string of the goal's `^g` cut 1,542 cells at ten,
+  which `abstract` reads in 1.5 s, 6,150 at twelve in 9.1 s, and 24,582 at fourteen in 51 s, the
+  median of five runs for ten and twelve and one run for fourteen, with valgebra 0.0.38 on
+  CPython 3.15 on a quiet machine. Each two more take about six times as long, so a library
+  holding more than a dozen such predicates of one kind is past what `abstract` is for. The
+  examples' tasks cut at most 22 cells, from 18 predicates, each in milliseconds.
+- **Three coarser abstractions are not taken** (Ball et al. 2001), and none is measured here.
+  Cubes of at most k predicates (§5.2) cut coarser cells, which prove fewer inclusions, so a
+  program the minterms find may be lost. A cone of influence (§5.2) asks each question of only
+  the predicates it can meet: the cells are cut within each kind already, and of only the tools a
+  program can reach the goal through, but predicates of one kind that all meet one another, as
+  the patterns above do, are each in every other's cone, as in `reverse`, where every pair of
+  pointers may alias and the cone left the exponential (§6.2). The Cartesian reading (§4.6)
+  holds, for each value and each predicate, whether the value lies inside, outside or either, n
+  answers in place of up to 2ⁿ cells, and drops what the predicates say together: a value two
+  tests narrowed lies in the meet of their sets, and an argument holding that meet and neither
+  set alone takes it only by the cells.
 - **A run's and a proxy's calls are not counted here**: what one checks is a membership of its
   arguments, of each rule's guards and of its result.
