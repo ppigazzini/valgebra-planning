@@ -756,6 +756,18 @@ _ENDINGS = {
 }
 
 
+def _witnessed(link: Link) -> str:
+    """Return what a link's counterexample shows, as a note says it.
+
+    A retry's is an array a loop reads, two iterations over which make the call on equal
+    arguments; any other's is a value outside the set the claim names.
+    """
+    found = link.counterexample[0]
+    if link.claim.endswith(" may be retried"):
+        return f"two iterations over {found!r} make it on equal arguments"
+    return f"{found!r} lies outside"
+
+
 def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
     """Return the key test that holds a field a link reads untested, if the link is one.
 
@@ -946,7 +958,7 @@ def critique(
         where = f" (at {link.where})" if link.where else ""
         note = f"{link.verdict}: {link.claim}{where}"
         if link.counterexample:
-            note += f"; {link.counterexample[0]!r} lies outside"
+            note += f"; {_witnessed(link)}"
         hint = (lacking.get(place, ()), place in apart) if hinted else _NO_HINT
         remedy = _remedy(link, written, contracts, hint)
         if remedy is not None:

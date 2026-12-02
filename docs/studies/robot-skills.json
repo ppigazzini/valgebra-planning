@@ -521,13 +521,16 @@
       "program": "a loop whose body tries, then calls",
       "task": "sweep a scan",
       "accepted": false,
-      "verified": true,
+      "verified": false,
       "weak": false,
-      "links": 6,
+      "links": 7,
       "proven": 6,
-      "refuted": [],
+      "refuted": [
+        "for:it: grasp may be retried"
+      ],
       "undecided": [],
       "notes": [
+        "refuted: grasp may be retried (at for:it); two iterations over [{'object_id': '1fH._Z', 'distance_m': 880.5}, {'object_id': '1fH._Z', 'distance_m': 880.5}] make it on equal arguments; retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block",
         "uncovered: c1 (at top); the task tolerates it"
       ],
       "run": {

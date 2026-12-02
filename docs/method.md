@@ -100,7 +100,10 @@ are walked either way. A value refutes a link on an item
 only where valgebra proves an item carrying it in an array of a value the program may hold,
 proven on a value drawn or given for that value with such an array in place of its own.
 No value crosses iterations, since what the
-body calls is scoped to its iteration, so the one walk holds for every item. A `return` in the
+body calls is scoped to its iteration, so the one walk holds for every item. An effect does: a
+call that answered with an error, its handler running out, may have acted before the next
+iteration's calls, as the errors rule below reads, and a body holding an error block is walked
+once more, silently, for the attempts an iteration leaves. A `return` in the
 body ends the program at the first item reaching it: the array is finite, so the iterations are
 acyclic, and each return is a terminal state its link proves in the goal, a strong solution's
 structure (Cimatti et al. 2003) with no fairness assumed. The block after the loop runs where no
@@ -216,8 +219,15 @@ verifier, which adds a link for it.
   block on values that may be the ones it was given is a retry written out, and held as one:
   the values are read as sets, so another name for the same value, or one read again after the
   error, repeats the call, and only an argument whose set valgebra proves disjoint from the
-  failed call's shows the two apart. The planner's error block makes no such call, and reads
-  again what the failed call may have changed. A retry's link
+  failed call's shows the two apart. A handler that runs out runs on into the rest of the body,
+  so in a loop the failed call comes before the next iteration's calls, and before what follows
+  the loop where an item ran: one on the same arguments is the same operation wherever it is
+  written (Mansoor et al. 2026, §4.5). Two iterations read two items, so a call reading the whole
+  item is no repeat where valgebra proves the array holds no item twice (`uniqueItems`), and an
+  array of one item at most runs no second iteration. A repeat across iterations is refuted only
+  where the program may hold an array of two items repeating it, two equal ones where the call
+  reads the item, and is undecided otherwise. The planner's error block makes no such call, and
+  reads again what the failed call may have changed. A retry's link
   lists what it rests on: the tool's errors transient within the runner's 8 attempts, and the
   annotations, a hint the server gives, unless the library marks the server trusted. A multi
   round-trip request is the client's loop around one call and leaves the plan unchanged.

@@ -25,7 +25,7 @@ import json
 import math
 import random
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Literal, NamedTuple
 
@@ -205,12 +205,27 @@ class _Attempt:
 
     ``keys`` is what each argument read, as a key compares it (`_Walk.keyed`), and ``record``
     the set each held: a later call to ``tool`` may be made on the same values, a retry of it,
-    unless at some argument both take the two sets are disjoint.
+    unless at some argument both take the two sets are disjoint. ``across`` is the loop on an
+    earlier iteration of which it was made, where a later iteration checks a call against it.
     """
 
     tool: str
     keys: tuple[tuple[str, _Key], ...]
     record: tuple[tuple[str, Validator[Any]], ...]
+    across: _Across | None = None
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Across:
+    """A loop an attempt outlived an iteration of: its array, and its item.
+
+    ``loop`` is the array's reference and what the program held then, ``array`` the set held
+    for the array, and ``item`` the item's value.
+    """
+
+    loop: _Loop
+    array: Validator[Any]
+    item: _Held
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -235,8 +250,8 @@ class _Walk:
     #: finds them.
     missing: dict[int, tuple[str, ...]] | None = None
     disjoint: set[int] | None = None
-    #: The policy states and instances each iteration of the loop being walked ends in.
-    ends: list[tuple[_States, _Instanced]] | None = None
+    #: The policy states, instances and attempts each iteration of the loop being walked ends in.
+    ends: list[tuple[_States, _Instanced, _Acted]] | None = None
     #: The origins tested on each path that ends the run inside the loop being walked.
     exits: list[frozenset[str]] | None = None
     gaps: list[Gap] = field(default_factory=list)
@@ -255,6 +270,8 @@ class _Walk:
     #: The arguments each call was given, by its result's version, each a literal or the
     #: version and path of the value it read, which a flow rule's ``key`` reads of a source call.
     given: dict[int, tuple[tuple[str, _Key], ...]] = field(default_factory=dict)
+    #: The array `_Walk.twice` found for a loop, by the loop and whether its items are equal.
+    witnessed: dict[tuple[_Across, bool], tuple[Any, ...]] = field(default_factory=dict)
     #: How many versions were given out: a version names one value on every path.
     versions: int = 0
     #: Each task input's version, to the input's name, and each loop item's version, to the
@@ -501,7 +518,7 @@ class _Walk:
             self.ended(path)
         elif isinstance(end, Next):
             if self.ends is not None:
-                self.ends.append((path.states, path.instances))
+                self.ends.append((path.states, path.instances, path.acted))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
                 self.links.append(Link(where, "next ends an iteration of a loop", "refuted"))
@@ -565,7 +582,9 @@ class _Walk:
         A body that may act runs after its own action from the second item on, so every value
         held before the loop, the item among them, is read before a call that may act there, and
         after the loop too (Mansoor et al. 2026, §4.1): the body and what follows are walked with
-        each of them stale.
+        each of them stale. An attempt an iteration leaves, a call that answered with an error
+        and whose handler ran out, may have acted, so the next iteration and what follows the
+        loop make their calls after it (`_Walk.carried`).
         """
         held = self.held(env, end.ref, where)
         if held is None:
@@ -581,10 +600,11 @@ class _Walk:
         born = self.versions
         # The item is a value of its own, returned by the call that returned its array.
         array = env.get(_ref(end.ref.variable))
+        looped = _Loop(end.ref, end.item, env)
         inner[_ref(end.item)] = _Held(
             item.values,
             item,
-            _Loop(end.ref, end.item, env),
+            looped,
             version=self.version(),
             returned=held.returned if array is None else array.returned,
         )
@@ -616,7 +636,7 @@ class _Walk:
                 ends, _ = self.iterate(end.body, inner, body_at, walked, silent=True)
                 grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
                 widened = kept
-                for _, ended in ends:
+                for _, ended, _ in ends:
                     widened = tuple(
                         self.joined(one, None if other is None else other.dropped(gone))
                         for one, other in zip(widened, ended, strict=True)
@@ -627,15 +647,48 @@ class _Walk:
                 ran, running = grown, widened
         reach = tuple(before | then for before, then in zip(states, holding, strict=True))
         reaching = tuple(self.joined(one, other) for one, other in zip(entry, kept, strict=True))
-        walked = path._replace(states=reach, instances=reaching, tested=tested)
+        made, carried = self.carried(
+            end, looped, inner, body_at, path._replace(tested=tested), held
+        )
+        walked = path._replace(
+            states=reach, instances=reaching, tested=tested, acted=path.acted | carried
+        )
         _, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
         after = path.tested.union(*exits)
         path = path._replace(awaited=path.awaited.union(self.awaits[read:]))
         sides = self.sides(held, (states, entry), (holding, kept))
         for label, (at, held_instances) in sides:
             here = where if len(sides) == 1 else _join(where, f"{label}:{end.item}")
-            side = path._replace(states=at, instances=held_instances, tested=after)
+            # The side where the array held no item runs after no attempt the body made.
+            left = path.acted if label == "empty" and len(sides) > 1 else path.acted | made
+            side = path._replace(states=at, instances=held_instances, tested=after, acted=left)
             self.block(end.after, env, here, side)
+
+    def carried(
+        self,
+        end: For,
+        looped: _Loop,
+        inner: dict[Ref, _Held],
+        where: str,
+        path: _Path,
+        held: _Held,
+    ) -> tuple[_Acted, _Acted]:
+        """Return the attempts an iteration leaves, and those the next one is checked against.
+
+        A handler that runs out runs on into the rest of the body, so a call that answered with
+        an error, and may have acted, outlives its iteration: the next iteration and what
+        follows the loop make their calls after it, and a call on the same arguments is the
+        same operation wherever it is written (Mansoor et al. 2026, §4.5). Where the body holds
+        an error block and the array may hold an item, it is walked once more, silently, for
+        the attempts at the end of an iteration, and the next iteration is checked against
+        them, each marked with the loop (`_Across`), whose item is another value there.
+        """
+        if not _handles(end.body) or apart(held.values, _HOLDING):
+            return frozenset(), frozenset()
+        ends, _ = self.iterate(end.body, inner, where, path, silent=True)
+        made = frozenset[_Attempt]().union(*(acted for _, _, acted in ends)) - path.acted
+        across = _Across(looped, held.values, inner[_ref(end.item)])
+        return made, frozenset(replace(attempt, across=across) for attempt in made)
 
     def sides(
         self,
@@ -682,8 +735,8 @@ class _Walk:
 
     def iterate(
         self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
-    ) -> tuple[list[tuple[_States, _Instanced]], list[frozenset[str]]]:
-        """Walk a loop's body; return the states its iterations end in, and what ends the run.
+    ) -> tuple[list[tuple[_States, _Instanced, _Acted]], list[frozenset[str]]]:
+        """Walk a loop's body; return what its iterations end in, and what ends the run.
 
         The second list holds, for each path ending the run in the body, the origins it tested.
         A silent walk records nothing the walk reports: its links, gaps and hints, and the
@@ -985,29 +1038,100 @@ class _Walk:
         value the read may hold here, the tests on the way met, outside what the declaration
         says any effect leaves, so the belief holds no state where it acted (Bertoli et al.
         2006, §3), and the call is made once more, verified before it is retried (Mansoor et al.
-        2026, §4.1). Only an error block holds a call that may have acted, so a path outside one
-        asks nothing.
+        2026, §4.1). Only an error block, and what a handler that runs out runs on into, holds a
+        call that may have acted, so a path outside one asks nothing.
+
+        An attempt an earlier iteration of a loop made comes before no call where valgebra
+        proves the array holds two items at most, and is told apart by its item too. Where an
+        argument reads the item at one path in both calls, the two read two items of the array:
+        the whole of each is another value where valgebra proves the array holds no item twice
+        (Validation, section 6.4.3), and otherwise the call repeats the attempt only on an array
+        holding two equal items. Any other argument is read as a set, so the call repeats it on
+        any array holding two items. The verdict is refuted only where the program may hold
+        such an array, and undecided where none is found; the array is the witness where it
+        alone repeats the call, each argument of both reading one value held before the loop,
+        one literal, or the item at one path.
         """
         before = [done for done in path.acted if done.tool == call.tool]
         if not before and call.on_error is None:
             return path.acted
         attempt = self.attempt(call, env)
-        unread = False
-        for done in before:
-            if _disjoint(done.record, attempt.record):
-                continue
-            post = self.unacted(done, env, path)
-            if post is None:
-                unread = True
-                continue
-            claim = f"{call.tool} is made again where {post.read} shows it did not act"
+        found = [
+            repeat
+            for done in before
+            if (repeat := self.repeating(done, attempt, env, path, where)) is not None
+        ]
+        if found:
+            verdict: Verdict = "proven" if contract.idempotent else "refuted"
+            if verdict == "refuted" and not any(refuted for refuted, _ in found):
+                verdict = "undecided"
+            assumed = annotated(contract) if contract.idempotent else ()
+            shown = next((w for _, w in found if w), ()) if verdict == "refuted" else ()
+            self.links.append(Link(where, f"{call.tool} may be retried", verdict, shown, assumed))
+        return path.acted | {attempt} if call.on_error is not None else path.acted
+
+    def repeating(
+        self,
+        done: _Attempt,
+        attempt: _Attempt,
+        env: dict[Ref, _Held],
+        path: _Path,
+        where: str,
+    ) -> tuple[bool, tuple[Any, ...]] | None:
+        """Return whether a call may repeat an attempt, and the array showing it; None if not.
+
+        None is where the two are told apart, or where a read shows the attempt did not act,
+        whose link is added. Otherwise the first is whether the repeat is refuted, false where
+        no array the program may hold shows a loop's two iterations, and the second the array
+        where it alone repeats the call (`_Walk.repeated`).
+        """
+        if _disjoint(done.record, attempt.record):
+            return None
+        across = done.across
+        item = frozenset() if across is None else _item_paths(done, attempt, across.item)
+        if across is not None and _apart_across(across, item):
+            return None
+        post = self.unacted(done, env, path)
+        if post is not None:
+            claim = f"{attempt.tool} is made again where {post.read} shows it did not act"
             assumed = (post.name, f"{post.read} reads an effect of {post.after} at once")
             self.links.append(Link(where, claim, "proven", (), assumed))
-        if unread:
-            verdict: Verdict = "proven" if contract.idempotent else "refuted"
-            assumed = annotated(contract) if contract.idempotent else ()
-            self.links.append(Link(where, f"{call.tool} may be retried", verdict, (), assumed))
-        return path.acted | {attempt} if call.on_error is not None else path.acted
+            return None
+        if across is None:
+            return True, ()
+        witness = self.twice(across, equal=bool(item))
+        if not witness:
+            return False, ()
+        return True, witness if _repeats(done, attempt) else ()
+
+    def twice(self, across: _Across, *, equal: bool) -> tuple[Any, ...]:
+        """Return an array the program may hold where a loop reads two items, or none.
+
+        With ``equal`` the two items are equal, as a call reading the item at one path in two
+        iterations needs to repeat itself. The array is built of the item's examples, its
+        slot's members and the slot's first draws from the seed's stream, which leave the
+        walk's own stream where it was, and is a witness only where the program may hold it at
+        the loop's array (`_Walk.member`).
+        """
+        key = (across, equal)
+        found = self.witnessed.get(key)
+        if found is None:
+            loop, held, found = across.loop, across.item, ()
+            values: list[Any] = []
+            for value in _tried(self.examples.get(loop.item, ()), held.origin, self.seed):
+                if not held.values.is_valid(value) or _text(value) in map(_text, values):
+                    continue
+                pairs = [value] if equal else [*values, value]
+                values.append(value)
+                at = loop.array
+                for other in pairs:
+                    if self.member(loop.env, at.variable, [(at.path, [other, value])]):
+                        found = ([other, value],)
+                        break
+                if found or len(values) == _PAIRED:
+                    break
+            self.witnessed[key] = found
+        return found
 
     def attempt(self, call: Call, env: dict[Ref, _Held]) -> _Attempt:
         """Return the call as a later one may repeat it: what each argument read, and its set.
@@ -2231,6 +2355,65 @@ def _fewer(value: dict[str, Any]) -> Iterator[Any]:
 #: The empty array, and the arrays holding an item: the two sides of a loop's test.
 _EMPTY = compile_schema({"type": "array", "maxItems": 0})
 _HOLDING = compile_schema({"type": "array", "minItems": 1})
+_TWICE = compile_schema({"type": "array", "minItems": 2})
+_UNIQUE = compile_schema({"type": "array", "uniqueItems": True})
+#: How many of an item's values an array witnessing two iterations is built of at most.
+_PAIRED = 4
+
+
+def _tried(given: Iterable[Any], slot: Slot, seed: int) -> Iterator[Any]:
+    """Yield the values to try for a slot: those given, its members, then its first draws."""
+    yield from given
+    yield from slot.members()
+    yield from slot.stream(seed, DRAWS)[0]
+
+
+def _handles(block: Block) -> bool:
+    """Return whether a call ``block`` may make, at any depth, has an error block."""
+    if any(call.on_error is not None for call in block.calls):
+        return True
+    end = block.end
+    if isinstance(end, Branch):
+        return _handles(end.then) or _handles(end.otherwise)
+    if isinstance(end, For):
+        return _handles(end.body) or _handles(end.after)
+    return False
+
+
+def _apart_across(across: _Across, item: frozenset[tuple[str, ...]]) -> bool:
+    """Return whether valgebra proves two iterations of a loop call on two argument records.
+
+    No second iteration runs where the array holds one item at most, and two iterations read
+    two items, another value each, where an argument reads the whole item and the array holds
+    no item twice (Validation, section 6.4.3).
+    """
+    if apart(across.array, _TWICE):
+        return True
+    return () in item and inside(across.array, _UNIQUE) == "subset"
+
+
+def _repeats(done: _Attempt, attempt: _Attempt) -> bool:
+    """Return whether two iterations' calls take equal arguments where two items are equal.
+
+    Each argument reads one literal, or one value at one path in both, held before the loop or
+    the item. A value an iteration's call returned reads another key in the next: an attempt
+    carried there was made on the silent walk (`_Walk.carried`), whose calls' versions no
+    later walk holds, and only the item keeps its version across the two.
+    """
+    keys = dict(attempt.keys)
+    return len(keys) == len(done.keys) and all(
+        key is not None and keys.get(name) == key for name, key in done.keys
+    )
+
+
+def _item_paths(done: _Attempt, attempt: _Attempt, item: _Held) -> frozenset[tuple[str, ...]]:
+    """Return each path of the loop's item an argument of both calls reads."""
+    keys = dict(attempt.keys)
+    return frozenset(
+        key[1]
+        for name, key in done.keys
+        if isinstance(key, tuple) and key[0] == item.version and keys.get(name) == key
+    )
 
 
 def _timing(policy: Policy, held: frozenset[str], awaited: frozenset[_Awaited]) -> list[str]:

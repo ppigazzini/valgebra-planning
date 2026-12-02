@@ -105,7 +105,7 @@ where a stop the task tolerates is left, and `proven, no return` where no execut
 | a stop on a field the result may lack | say | refuted: `c1.reason is a value the program holds` |  |
 | a return on a status the result never takes | say | proven, no return |  |
 | a loop whose body tests, then calls | sweep a scan | proven, no return | stopped: scan, grasp, walk_to |
-| a loop whose body tries, then calls | sweep a scan | proven, no return | stopped: scan, grasp, detect, walk_to |
+| a loop whose body tries, then calls | sweep a scan | refuted: `grasp may be retried` | stopped: scan, grasp, detect, walk_to |
 | a test against a string | sweep a scan | refused, line 2 |  |
 | a test against bytes | sweep a scan | refused, line 2 |  |
 | a test against an ellipsis | sweep a scan | refused, line 2 |  |
@@ -136,7 +136,10 @@ where a stop the task tolerates is left, and `proven, no return` where no execut
   status the result never takes is reached on no execution, so its program, which only stops,
   is not weak.
 - The two loops run as Python runs them: the call after the test, and the call after the error
-  block, are made for each item.
+  block, are made for each item. The second is refuted: its error block runs out, so a grasp that
+  answered with an error, and may have acted, comes before the next item's, and a scan holding
+  one object twice at one distance grasps it twice. Its witness is such a scan's items; the
+  scripted run holds one item.
 - Five texts are refused by their line: `in` against a string, a test listing bytes, an ellipsis
   or a complex number, and an argument named `from`.
 - A confirmation leaving out the action the task fixes is refuted: the tool would read its own

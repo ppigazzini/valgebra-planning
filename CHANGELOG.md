@@ -21,6 +21,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `verify` records a return in a loop's body, and its tie, once: under a policy, each walk taking
   the policy's states to a fixpoint recorded them again, so `Verification.returns` read
   `("for:row", "for:row", "")` and the command line wrote the tie twice.
+- A call that answered with an error in a loop, its handler running out, comes before the next
+  iteration's calls and before what follows the loop, as a retry written out does: `for it in
+  c1.xs: try: book(id=c1.id) except ToolError: pass` was proven, and a run on two items books
+  `c1.id` twice after the first booking may have acted. A call reading the whole item is no
+  repeat where valgebra proves the array holds no item twice; a repeat across iterations is
+  refuted on an array the program may hold, shown in the note where it alone makes the two
+  calls equal, and undecided where none is found. The robot-skills study's loop whose body
+  tries, then calls is refuted: a scan may hold one object twice.
 
 ## [0.0.14] - 2026-12-01
 

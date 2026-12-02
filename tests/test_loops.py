@@ -8,12 +8,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning._valgebra import Sampler
-from valgebra_planning.contracts import item_slots, read_contract, read_task
-from valgebra_planning.critic import ProgramError, read_program
+from valgebra_planning.contracts import Contract, item_slots, read_contract, read_task
+from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
-from valgebra_planning.run import run
+from valgebra_planning.run import ToolError, run
 from valgebra_planning.verify import Link, verify
 
 NAME = {"type": "string", "pattern": "^[a-z]+$"}
@@ -1700,3 +1700,244 @@ def test_an_input_s_template_is_drawn_through_the_task_s_definitions() -> None:
     assert [link for link in found.links if link.verdict != "proven"] == [
         Link("for:x", "x.k <= use.tag", "refuted", ("",))
     ]
+
+
+STRINGS = {"type": "array", "items": {"type": "string"}}
+NAMED = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+TWO_IDS = {"type": "object", "properties": {"id": {"enum": ["a", "b"]}}, "required": ["id"]}
+#: A destructive booking tried in each iteration, the handler running on into the next.
+TRIED = (
+    "c1 = retry(get())\n"
+    "for it in c1.xs:\n"
+    "    try:\n"
+    "        c2 = book(id={argument})\n"
+    "    except ToolError:\n"
+    "        pass\n"
+    "{after}return c1\n"
+)
+#: The same booking made once more after the loop.
+AFTER = "try:\n    c3 = book(id=c1.id)\nexcept ToolError:\n    return c1\n"
+ANY_OBJECT = read_task("hold", {}, {"type": "object"})
+
+
+def _booking(holder: dict[str, Any]) -> dict[str, Contract]:
+    held = {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "xs": holder},
+        "required": ["id", "xs"],
+    }
+    get = {
+        "name": "get",
+        "inputSchema": {"type": "object"},
+        "outputSchema": held,
+        "annotations": {"readOnlyHint": True},
+    }
+    book = {
+        "name": "book",
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}},
+        "outputSchema": {"type": "object"},
+        "annotations": {"destructiveHint": True},
+    }
+    return {contract.name: contract for contract in (read_contract(get), read_contract(book))}
+
+
+def _retried(holder: dict[str, Any], source: str, **checked: Any) -> list[Link]:
+    found = verify(read_program(source), _booking(holder), ANY_OBJECT, errors=True, **checked)
+    return [link for link in found.links if link.claim == "book may be retried"]
+
+
+def _booked(holder: dict[str, Any], source: str, items: list[Any]) -> list[dict[str, Any]]:
+    """Return each booking a run over ``items`` makes, every one answering with an error."""
+    made: list[dict[str, Any]] = []
+
+    def book(**arguments: Any) -> Any:
+        made.append(arguments)
+        message = "timed out after the booking was written"
+        raise ToolError(message)
+
+    tools = {"get": lambda: {"id": "bk_1", "xs": items}, "book": book}
+    run(read_program(source), _booking(holder), ANY_OBJECT, {}, tools)
+    return made
+
+
+@pytest.mark.parametrize(
+    ("holder", "argument", "verdict"),
+    [
+        (STRINGS, "c1.id", "refuted"),
+        ({"type": "array", "items": {"enum": ["a", "b"]}}, "it", "refuted"),
+        ({"type": "array", "items": NAMED}, "it.id", "refuted"),
+        ({"type": "array", "items": NAMED, "uniqueItems": True}, "it.id", "undecided"),
+        ({"type": "array", "items": TWO_IDS, "uniqueItems": True}, "it.id", "undecided"),
+        ({**STRINGS, "uniqueItems": True}, "it", None),
+        ({**STRINGS, "maxItems": 1}, "c1.id", None),
+    ],
+    ids=[
+        "the holder's field",
+        "an item of two values",
+        "a field of an item",
+        "a field of a unique item",
+        "a field of a unique item of two values",
+        "a unique item",
+        "one item at most",
+    ],
+)
+def test_an_attempt_whose_handler_runs_out_comes_before_the_next_iteration_s_call(
+    holder: dict[str, Any], argument: str, verdict: str | None
+) -> None:
+    # A call on the same arguments is the same operation wherever it is written (Mansoor et
+    # al. 2026, §4.5): the next iteration repeats the attempt where its arguments may be equal.
+    source = TRIED.format(argument=argument, after="")
+    found = _retried(holder, source)
+    assert [(link.where, link.verdict) for link in found] == (
+        [] if verdict is None else [("for:it", verdict)]
+    )
+    if verdict == "refuted":
+        (witness,) = found[0].counterexample
+        booked = _booked(holder, source, witness)
+        assert len(booked) == 2
+        assert booked[0] == booked[1]
+    if verdict == "undecided":
+        assert found[0].counterexample == ()
+
+
+def test_an_item_of_two_values_is_refuted_on_the_array_repeating_one() -> None:
+    (link,) = _retried(
+        {"type": "array", "items": {"enum": ["a", "b"]}}, TRIED.format(argument="it", after="")
+    )
+    assert link.counterexample == (["a", "a"],)
+
+
+def test_an_attempt_a_loop_leaves_comes_before_what_follows_it_where_an_item_was_read() -> None:
+    source = TRIED.format(argument="c1.id", after=AFTER)
+    assert [(link.where, link.verdict) for link in _retried(STRINGS, source)] == [
+        ("for:it", "refuted"),
+        ("", "refuted"),
+    ]
+    # An array valgebra proves empty runs no iteration, so no attempt comes before the call.
+    assert _retried({**STRINGS, "maxItems": 0}, source) == []
+    # Where the loop's sides hold two policy states, only the side an item ran on reads it.
+    booked = read_policy(
+        {
+            "name": "booked",
+            "initial": "start",
+            "bad": [],
+            "transitions": [{"from": "start", "tool": "book", "to": "booked"}],
+        }
+    )
+    found = _retried(STRINGS, source, policies=[booked])
+    assert [(link.where, link.verdict) for link in found] == [
+        ("for:it", "refuted"),
+        ("items:it", "refuted"),
+    ]
+
+
+def test_an_inner_loop_repeats_a_call_on_the_outer_item_and_two_outer_items_do_not() -> None:
+    source = (
+        "c1 = retry(get())\n"
+        "for it in c1.xs:\n"
+        "    for jt in c1.xs:\n"
+        "        try:\n"
+        "            c2 = book(id=it)\n"
+        "        except ToolError:\n"
+        "            pass\n"
+        "return c1\n"
+    )
+    unique = {**STRINGS, "uniqueItems": True}
+    (link,) = _retried(unique, source)
+    assert (link.where, link.verdict) == ("for:it.for:jt", "refuted")
+    (witness,) = link.counterexample
+    assert len(set(witness)) == len(witness) == 2
+    booked = _booked(unique, source, witness)
+    assert booked == [{"id": witness[0]}] * 2 + [{"id": witness[1]}] * 2
+
+
+def test_a_call_on_a_held_value_may_repeat_an_earlier_iteration_s_call_on_the_item() -> None:
+    # The two calls read two values, so a unique array keeps them apart nowhere: only their
+    # sets meet, and an array of two items alone does not make them equal, so none is shown.
+    source = (
+        "c1 = retry(get())\n"
+        "for it in c1.xs:\n"
+        '    if it == "a":\n'
+        "        try:\n"
+        "            c2 = book(id=it)\n"
+        "        except ToolError:\n"
+        "            pass\n"
+        "    else:\n"
+        "        try:\n"
+        "            c3 = book(id=c1.id)\n"
+        "        except ToolError:\n"
+        "            return c1\n"
+        "return c1\n"
+    )
+    found = _retried({**STRINGS, "uniqueItems": True}, source)
+    assert [(link.where, link.verdict, link.counterexample) for link in found] == [
+        ("for:it.else", "refuted", ())
+    ]
+
+
+def test_a_call_on_a_value_each_iteration_reads_again_may_repeat_with_no_array_shown() -> None:
+    # Each iteration's `get` returns a value of its own: the two meet only as sets.
+    source = TRIED.format(argument="c4.id", after="").replace(
+        "    try:\n", "    c4 = retry(get())\n    try:\n", 1
+    )
+    found = _retried(STRINGS, source)
+    assert [(link.where, link.verdict, link.counterexample) for link in found] == [
+        ("for:it", "refuted", ())
+    ]
+
+
+def test_a_call_on_a_name_nothing_binds_may_repeat_with_no_array_shown() -> None:
+    # A name the program never binds holds no value to compare, so no array shows two equal.
+    found = _retried(STRINGS, TRIED.format(argument="nope", after=""))
+    assert [(link.where, link.verdict, link.counterexample) for link in found] == [
+        ("for:it", "refuted", ())
+    ]
+
+
+def test_a_call_passing_an_argument_the_attempt_did_not_may_repeat_with_no_array_shown() -> None:
+    # The earlier iteration's booking had no note, the later one has: equal ids do not make
+    # the two calls equal, so no array is shown, though their sets meet.
+    tools = _booking(STRINGS)
+    noted = {
+        "name": "book",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "note": {"type": "string"}},
+        },
+        "outputSchema": {"type": "object"},
+        "annotations": {"destructiveHint": True},
+    }
+    tools["book"] = read_contract(noted)
+    source = (
+        "c1 = retry(get())\n"
+        "for it in c1.xs:\n"
+        "    try:\n"
+        "        c2 = book(id=c1.id)\n"
+        "    except ToolError:\n"
+        "        pass\n"
+        "    try:\n"
+        "        c3 = book(id=c1.id, note=it)\n"
+        "    except ToolError:\n"
+        "        return c1\n"
+        "return c1\n"
+    )
+    found = verify(read_program(source), tools, ANY_OBJECT, errors=True).links
+    retried = [link for link in found if link.claim == "book may be retried"]
+    assert [(link.where, link.verdict) for link in retried] == [
+        ("for:it", "refuted"),
+        ("for:it.error:book", "refuted"),
+        ("for:it", "refuted"),
+    ]
+    assert retried[2].counterexample == ()
+
+
+def test_a_retry_s_note_names_the_array_two_iterations_make_the_call_alike_over() -> None:
+    source = TRIED.format(argument="c1.id", after="")
+    checked = critique(source, _booking(STRINGS), ANY_OBJECT, errors=True)
+    assert any(
+        note.startswith(
+            "refuted: book may be retried (at for:it); two iterations over ['', ''] make it on "
+            "equal arguments; "
+        )
+        for note in checked.notes
+    )
