@@ -64,6 +64,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   postcondition names. Each literal was its own value, so the first was refuted and the second
   undecided where every run returns, and the third was read as its contract says where the
   runner holds it to the claim.
+- `verify` reads what follows a loop under the tests of the paths of its body that may end the
+  run, and a path on which a test left a value the program holds no member ends none: under
+  `implicit`, `alert(message=query)` after `for entity in c1.entities: if entity.name in ("Z",):
+  stop(entity.name)`, on names of lowercase letters alone, was refuted for running under a test on
+  `search`, though no iteration stops there.
 
 ## [0.0.14] - 2026-12-01
 

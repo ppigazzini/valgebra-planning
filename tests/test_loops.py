@@ -937,6 +937,25 @@ return c1.count"""
     assert claims["flow alerts: alert runs under a test on search"] == "refuted"
 
 
+@pytest.mark.parametrize(
+    ("name", "verdict"), [("Z", None), ("a", "refuted")], ids=["no-name-matches", "a-name-may"]
+)
+def test_a_stop_in_a_loop_s_body_no_run_reaches_leaves_what_follows_untested(
+    name: str, verdict: str | None
+) -> None:
+    """No name the pattern admits is "Z", so no iteration stops there, and that the alert is
+    called tells nothing of what `search` returned; a name may be "a"."""
+    source = f"""\
+c1 = search(query=query)
+for entity in c1.entities:
+    if entity.name in ("{name}",):
+        stop(entity.name)
+c3 = alert(message=query)
+return c1.count"""
+    claims = _claims(source, flows=[ALERTS])
+    assert claims.get("flow alerts: alert runs under a test on search") == verdict
+
+
 def test_an_early_return_from_a_loop_is_a_test_on_its_array() -> None:
     # The critic's reader refuses a return in a body; the IR holds one, as the runner runs it.
     body = Block(

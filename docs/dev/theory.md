@@ -430,9 +430,12 @@ on what the condition read, the dependency CaMeL's STRICT mode adds (Debenedetti
 call in a loop over an untrusted array alike. What follows a loop whose body may end the run
 runs only where no iteration did, so it runs under every test a path ending the run there is
 under: a statement after an operation that may end a run early depends on what that operation
-read (Debenedetti et al. 2025, §7). **[LOAD-BEARING: implicit-flows]**
+read (Debenedetti et al. 2025, §7). A path on which a test left a value no member, valgebra
+proving its narrowed set empty, ends no run: its belief is empty and adds nothing to the final
+beliefs (Bertoli et al. 2006, Thm. 3.5), so its tests are none of what follows.
+**[LOAD-BEARING: implicit-flows]**
 
-IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop
+IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop, verify.py::_Walk.ended
 
 HELD-BY: test_a_sink_called_under_a_test_on_an_untrusted_value_is_an_implicit_flow, test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow, test_only_with_implicit_refutes_a_sink_under_a_test_on_any_other_origin, test_a_sink_after_a_loop_its_body_may_stop_runs_under_the_body_s_tests, test_an_early_return_from_a_loop_is_a_test_on_its_array
 

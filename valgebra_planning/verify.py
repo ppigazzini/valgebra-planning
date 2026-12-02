@@ -518,7 +518,7 @@ class _Walk:
             if not self.emptied(env):
                 self.gaps.append(Gap(where, str(end.ref), self.tolerated(env, end.ref)))
             self.obeyed(where, path)
-            self.ended(path)
+            self.ended(path, env)
         elif isinstance(end, Next):
             if self.ends is not None:
                 self.ends.append((path.states, path.instances, path.acted))
@@ -548,7 +548,7 @@ class _Walk:
                 claim = f"return {end.ref} is read from {var}"
                 self.links.append(Link(where, claim, verdict))
         self.obeyed(where, path)
-        self.ended(path)
+        self.ended(path, env)
 
     def tolerated(self, env: dict[Ref, _Held], ref: Ref) -> bool:
         """Return whether the task tolerates a stop on ``ref`` here.
@@ -763,9 +763,15 @@ class _Walk:
             exits.extend(left)
         return found, left
 
-    def ended(self, path: _Path) -> None:
-        """Record the origins a path ending the run inside a loop tested, for what follows it."""
-        if self.exits is not None:
+    def ended(self, path: _Path, env: dict[Ref, _Held]) -> None:
+        """Record the origins a path ending the run inside a loop tested, for what follows it.
+
+        A path on which a test left a value the program holds no member, `_Walk.emptied`, is
+        reached on no execution and ends no run: its belief is empty and adds nothing to the
+        final beliefs (Bertoli et al. 2006, Thm. 3.5), so its tests tell nothing of a source to
+        what follows the loop. A side only two tests empty together, as its stop does, ends it.
+        """
+        if self.exits is not None and not self.emptied(env):
             self.exits.append(path.tested)
 
     def obeyed(self, where: str, path: _Path) -> None:
