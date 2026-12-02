@@ -28,6 +28,13 @@ directions.
   PVS. CAV 1997.
 - **D'Antoni and Veanes 2017.** L. D'Antoni, M. Veanes. The power of symbolic automata and
   transducers. CAV 2017.
+- **Godefroid 2014.** P. Godefroid. May/must abstraction-based software model checking for
+  sound verification and falsification. Software Systems Safety, NATO Science for Peace and
+  Security Series D 36, IOS Press, 2014, 1-16.
+  [doi:10.3233/978-1-61499-385-8-1](https://doi.org/10.3233/978-1-61499-385-8-1), read in the
+  copy Microsoft Research publishes. An abstraction holding more states than the system proves
+  what holds on every path and refutes nothing (§7); one with must-transitions refutes too, its
+  definite answers the system's (Def. 15, Thm. 4).
 
 - **Kupferman and Vardi 1999.** O. Kupferman, M. Y. Vardi. Vacuity detection in temporal model
   checking. CHARME 1999, LNCS 1703, 82-98.

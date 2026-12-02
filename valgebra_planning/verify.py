@@ -24,7 +24,7 @@ import itertools
 import json
 import math
 import random
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Literal, NamedTuple
@@ -868,7 +868,9 @@ class _Walk:
         Each value the contract shows (`Contract.shown`) is tried with those given, and with a
         known member at each field a test narrowed, and lies in the belief where valgebra holds it
         in the value's own set and each such field in the set the tests left it (Bertoli et al.
-        2006, Def. 3.4).
+        2006, Def. 3.4). A field is met with a member carrying each field a test narrowed below it
+        inside its narrowed set, as every value of the belief does (`selecting`), so a field met
+        after one above it keeps what that one carries, and one met before is met again with it.
         """
         root = env[_ref(variable)]
         contract = self.contracts.get(root.origin.tool)
@@ -884,7 +886,12 @@ class _Walk:
             for path, one in given:
                 found = placed(found, path, one)
             for path, held in fields:
-                found = _meeting(found, path, held)
+                narrowed = [
+                    (inner[len(path) :], below.values)
+                    for inner, below in fields
+                    if inner[: len(path)] == path
+                ]
+                found = _meeting(found, path, held.origin, narrowed)
                 if found is _NONE:
                     break
             if found is _NONE or any(_at(found, path) is not one for path, one in given):
@@ -1485,12 +1492,16 @@ class _Walk:
         """Return whether valgebra proves the values the program holds carry ``record`` jointly.
 
         Arguments read from one value must be carried by one value of its belief; arguments
-        read from distinct values, and constants, are apart.
+        read from distinct values, and constants, are apart. A loop's item and the value its
+        array is read from are one value read in two beliefs, `_read_apart`, so a record reading
+        both is carried by none shown.
         """
         held: dict[str, list[tuple[tuple[str, ...], Any]]] = {}
         for name, ref in refs.items():
             if isinstance(ref, Ref):
                 held.setdefault(ref.variable, []).append((ref.path, record[name]))
+        if _one_value(env, held):
+            return False
         return all(self.member(env, variable, read) for variable, read in held.items())
 
     def inclusion(
@@ -1637,12 +1648,27 @@ class _Walk:
         return self.asked(env, variable, selecting(path, anything), answer)
 
     def asked(
+        self, env: Mapping[Ref, _Held], variable: str, question: Validator[Any], answer: str | None
+    ) -> str:
+        """Return valgebra's answer on whether every value of ``variable``'s belief lies inside.
+
+        The answer is the belief's, the set of values every test on the way admits (Bertoli et
+        al. 2006, Def. 3.4), `_Walk.answered`, but where a test narrowed another reference to the
+        value, read apart from it (`_read_apart`): there a value outside may be one no run holds,
+        and a refutation is undecided.
+        """
+        answer = self.answered(env, variable, question, answer, env)
+        if answer == "not_subset" and _read_apart(env, variable):
+            return "undecided"
+        return answer
+
+    def answered(
         self,
         env: Mapping[Ref, _Held],
         variable: str,
         question: Validator[Any],
         answer: str | None,
-        now: Mapping[Ref, _Held] | None = None,
+        now: Mapping[Ref, _Held],
     ) -> str:
         """Return valgebra's answer on whether every value of ``variable``'s belief lies inside.
 
@@ -1668,12 +1694,12 @@ class _Walk:
             answer = inside(self.belief(env, variable), question)
         if answer == "subset" or held.loop is None:
             return answer
-        loop, now = held.loop, env if now is None else now
+        loop = held.loop
         holder, exact = _holder(now, loop)
         if tested or held.values is not held.origin.values:
             question = union(complement(self.belief(env, variable)), question)
         every = within(loop.array.path, union(complement(ARRAY), Validator([question])))
-        answer = self.asked(holder, loop.array.variable, every, None, now)
+        answer = self.answered(holder, loop.array.variable, every, None, now)
         return "undecided" if answer == "not_subset" and not exact else answer
 
     def belief(self, env: Mapping[Ref, _Held], variable: str) -> Validator[Any]:
@@ -1786,10 +1812,11 @@ class _Walk:
         item's belief may admit a value no item of the array takes, so for an item the value
         is built, `_Walk.built`. A belief holds every value possible there (Bertoli et al. 2006,
         §3), so a field's own set refuses a value the belief refuses, a value found holding each
-        (`_Walk.holds`) shows one, and the belief itself is asked of the rest.
+        (`_Walk.holds`) shows one, and the belief itself is asked of the rest. Where a test
+        narrowed another reference to the value, read apart from it, `_read_apart`, none is shown.
         """
         held = env.get(_ref(variable))
-        if held is None:
+        if held is None or (now is None and _read_apart(env, variable)):
             return False
         if held.loop is not None or now is not None:
             return self.built(env, variable, given, env if now is None else now)
@@ -1999,7 +2026,8 @@ def _apart(env: dict[Ref, _Held], refs: Iterable[Ref | Const]) -> bool:
     Such values are read in the sets their schemas compile to, narrowed by the tests on them,
     and are independent, so their product is every record the call can make. A loop's item is
     read in the `items` the walk read, which may hold more than the array's items, and a value
-    whose field a test narrowed holds more than its belief.
+    whose field a test narrowed holds more than its belief, as does one a narrowed item of its
+    array is read apart from, `_read_apart`.
     """
     variables = []
     for ref in refs:
@@ -2009,7 +2037,50 @@ def _apart(env: dict[Ref, _Held], refs: Iterable[Ref | Const]) -> bool:
         if ref.path or held is None or held.origin.path or _tested(env, ref.variable):
             return False
         variables.append(ref.variable)
-    return len(variables) == len(set(variables))
+    if len(variables) != len(set(variables)):
+        return False
+    return not any(_read_apart(env, variable) for variable in variables)
+
+
+def _chain(env: Mapping[Ref, _Held], variable: str) -> list[str]:
+    """Return ``variable`` and each value it is read from as a loop's item, innermost first."""
+    chain = [variable]
+    held = env.get(_ref(variable))
+    while held is not None and held.loop is not None and held.loop.array.variable not in chain:
+        chain.append(held.loop.array.variable)
+        held = env.get(_ref(chain[-1]))
+    return chain
+
+
+def _read_apart(env: Mapping[Ref, _Held], variable: str) -> bool:
+    """Return whether a test on the way narrowed another reference to ``variable``'s value.
+
+    A loop's item and the value its array is read from are two references to one value, each
+    held in a belief of its own (Bertoli et al. 2006, Def. 3.4), and a test on the item narrows
+    no belief of its holder. A value drawn for the holder may then be one no run holds: the
+    beliefs read apart hold more states than the joint one, so they prove what holds on every
+    path and refute nothing (Godefroid 2014, §7). So a narrowed item of a loop over an array
+    ``variable``'s value holds, at any depth, or one sharing a holder with ``variable`` as an
+    item, leaves a refutation there undecided. The item's own tests, and its holders', are read
+    with it.
+    """
+    mine = _chain(env, variable)
+    return any(
+        held.values is not held.origin.values
+        and ref.variable not in mine
+        and not set(mine).isdisjoint(_chain(env, ref.variable))
+        for ref, held in env.items()
+    )
+
+
+def _one_value(env: Mapping[Ref, _Held], variables: Collection[str]) -> bool:
+    """Return whether two of ``variables`` are references to one value: an item and its holder."""
+    chains = [set(_chain(env, variable)) for variable in variables]
+    return any(
+        not first.isdisjoint(second)
+        for at, first in enumerate(chains)
+        for second in chains[at + 1 :]
+    )
 
 
 def _holder(now: Mapping[Ref, _Held], loop: _Loop) -> tuple[Mapping[Ref, _Held], bool]:
@@ -2162,12 +2233,35 @@ def _proven_empty(held: _Held) -> bool:
     return found
 
 
-def _meeting(value: Any, path: tuple[str, ...], held: _Held) -> Any:
-    """Return ``value`` with the field at ``path`` in the set ``held``, or `_NONE`."""
+def _meeting(
+    value: Any,
+    path: tuple[str, ...],
+    origin: Slot,
+    narrowed: Sequence[tuple[tuple[str, ...], Validator[Any]]],
+) -> Any:
+    """Return ``value`` with its field at ``path`` carrying each field ``narrowed``, or `_NONE`.
+
+    Each field narrowed is given at its path below ``path`` with its narrowed set, the field's
+    own at the empty path. The field is kept where it carries each inside its set, and is
+    otherwise the first member of ``origin`` that does.
+    """
+    fits: Callable[[Any], bool]
+    if len(narrowed) == 1:
+        # The field's own set alone, which most tests leave: valgebra asks each member, with no
+        # Python frame between them.
+        fits = narrowed[0][1].is_valid
+    else:
+
+        def fits(member: Any) -> bool:
+            return all(
+                (inner := _at(member, rest)) is not _NONE and values.is_valid(inner)
+                for rest, values in narrowed
+            )
+
     at = _at(value, path)
-    if at is not _NONE and held.values.is_valid(at):
+    if at is not _NONE and fits(at):
         return value
-    member = next(filter(held.values.is_valid, held.origin.members()), _NONE)
+    member = next(filter(fits, origin.members()), _NONE)
     return _NONE if member is _NONE else placed(value, path, member)
 
 

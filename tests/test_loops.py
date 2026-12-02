@@ -1453,6 +1453,177 @@ def test_a_record_holding_a_loop_s_item_is_refuted_only_by_a_record_its_values_c
     ]
 
 
+#: A result whose `x` decides its items and its rows' items: "a" alone for 1, "b" for 2.
+PAIRED: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "x": {"enum": [1, 2]},
+        "items": {"type": "array", "items": {"enum": ["a", "b"]}},
+        "others": {"type": "array", "items": {"enum": [1, 2]}},
+        "rows": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"items": {"type": "array", "items": {"enum": ["a", "b"]}}},
+                "required": ["items"],
+            },
+        },
+    },
+    "required": ["x", "items", "others", "rows"],
+    "oneOf": [
+        {
+            "properties": {
+                "x": {"const": n},
+                "items": {"items": {"const": item}},
+                "rows": {"items": {"properties": {"items": {"items": {"const": item}}}}},
+            }
+        }
+        for n, item in ((1, "a"), (2, "b"))
+    ],
+}
+
+
+def _paired() -> dict[str, Contract]:
+    """Return `get`, of a `PAIRED` result, and four tools each refusing what an `x` of 2 holds.
+
+    `fx` takes `x` 1, `fa` the item "a", `f` an `a` and `b` a result holds together, and `g`,
+    called with `y` "k", a result whose `x` is 1.
+    """
+
+    def taking(name: str, properties: dict[str, Any], **rest: Any) -> Contract:
+        schema = {"type": "object", "properties": properties, "required": list(properties)}
+        return read_contract({"name": name, "inputSchema": schema | rest})
+
+    together = [
+        {"properties": {"a": {"const": n}, "b": {"const": t}}} for n, t in ((1, "a"), (2, "b"))
+    ]
+    one = {"properties": {"r": {"properties": {"x": {"const": 1}}}}}
+    get = {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": PAIRED}
+    return {
+        "get": read_contract(get),
+        "fx": taking("fx", {"x": {"const": 1}}),
+        "fa": taking("fa", {"b": {"const": "a"}}),
+        "f": taking("f", {"a": {"enum": [1, 2]}, "b": {"enum": ["a", "b"]}}, anyOf=together),
+        "g": taking(
+            "g",
+            {"r": {"type": "object"}, "y": {"type": "string"}},
+            anyOf=[one, {"properties": {"y": {"const": "z"}}}],
+        ),
+    }
+
+
+#: Each `PAIRED` result with at most one item in each of its arrays but `others`.
+PAIRED_MEMBERS = [
+    {"x": x, "items": items, "others": others, "rows": rows}
+    for x, item in ((1, "a"), (2, "b"))
+    for items in ([], [item])
+    for others in ([], [1, 2])
+    for rows in ([], [{"items": [item]}])
+]
+F_RECORD = "the arguments of f <= its input schema"
+G_RECORD = "the arguments of g <= its input schema"
+
+
+@pytest.mark.parametrize(
+    ("program", "claim", "verdict", "found"),
+    [
+        # A test on the item narrows no belief of its holder, `c1`, which `x` 2 lies in.
+        ('if it in ("a",):\n        u = fx(x=c1.x)', "c1.x <= fx.x", "undecided", ()),
+        ("u = fx(x=c1.x)", "c1.x <= fx.x", "refuted", (2,)),
+        # So does one on an item of an item of the holder.
+        (
+            (
+                "for row in c1.rows:\n        for y in row.items:\n"
+                '            if y in ("a",):\n                u = fx(x=c1.x)'
+            ),
+            "c1.x <= fx.x",
+            "undecided",
+            (),
+        ),
+        # A test on the holder narrows what the item is read in, so its refutation stands.
+        ("if c1.x in (2,):\n        u = fa(b=it)", "it <= fa.b", "refuted", ("b",)),
+        # A record reading the item and its holder is one value's, and no value drawn apart
+        # carries it; one reading another result's field is two values'.
+        ("u = f(a=c1.x, b=it)", F_RECORD, "undecided", ()),
+        ("u = f(a=c0.x, b=it)", F_RECORD, "refuted", ({"a": 2, "b": "a"},)),
+        # A proof read off the holder stands beside a test on an item of another array.
+        (
+            (
+                "if c1.x in (1,):\n        for o in c1.others:\n"
+                "            if o in (1,):\n                u = fa(b=it)"
+            ),
+            "it <= fa.b",
+            "proven",
+            (),
+        ),
+    ],
+    ids=[
+        "holder-under-an-item-test",
+        "holder-untested",
+        "holder-under-a-nested-item-test",
+        "item-under-a-holder-test",
+        "item-and-holder-in-a-record",
+        "item-and-another-result-in-a-record",
+        "a-proof-beside-another-array-s-test",
+    ],
+)
+def test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the_other(
+    program: str, claim: str, verdict: str, found: tuple[Any, ...]
+) -> None:
+    """An item and its holder are one value held in two beliefs: a test narrowing one leaves
+    the other as it was, so a value drawn for it refutes nothing (Godefroid 2014, Thm. 4)."""
+    source = f"c0 = get()\nc1 = get()\nfor it in c1.items:\n    {program}\nstop(c1)"
+    tools = _paired()
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
+        (verdict, found)
+    ]
+    broken = False
+    for first, second in itertools.product(PAIRED_MEMBERS, repeat=2):
+        calls = {"get": iter((first, second)).__next__} | dict.fromkeys(
+            ["fx", "fa", "f", "g"], dict
+        )
+        broken |= run(read_program(source), tools, task, {}, calls).why is not None
+    assert broken == (verdict == "refuted")
+
+
+#: Two results whose `x` decides their items, as `PAIRED`'s does, listed whole.
+PAIRED_LISTED = [{"x": 1, "items": ["a"]}, {"x": 2, "items": ["b"]}]
+
+
+@pytest.mark.parametrize("tested", [True, False], ids=["under-an-item-test", "untested"])
+def test_a_record_holding_a_tested_item_s_holder_is_refuted_off_the_product_by_no_value(
+    *, tested: bool
+) -> None:
+    """valgebra refutes the product of `c1`'s set and "k" for `g`, by the result with `x` 2, which
+    the test on the item excludes: the product holds no value the item was read apart from."""
+    listed = {
+        "type": "object",
+        "properties": {
+            "x": {"enum": [1, 2]},
+            "items": {"type": "array", "items": {"enum": ["a", "b"]}},
+        },
+        "required": ["x", "items"],
+        "enum": PAIRED_LISTED,
+    }
+    get = {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": listed}
+    tools = _paired() | {"get": read_contract(get)}
+    call = 'u = g(r=c1, y="k")'
+    body = f'if it in ("a",):\n        {call}' if tested else call
+    source = f"c1 = get()\nfor it in c1.items:\n    {body}\nstop(c1)"
+    task = read_task("t", {}, True)
+    (link,) = [
+        link for link in verify(read_program(source), tools, task).links if link.claim == G_RECORD
+    ]
+    found = () if tested else ({"r": PAIRED_LISTED[1], "y": "k"},)
+    assert (link.verdict, link.counterexample) == ("undecided" if tested else "refuted", found)
+    for result in PAIRED_LISTED:
+        calls = {"get": lambda result=result: result, "g": dict}
+        ran = run(read_program(source), tools, task, {}, calls)
+        assert (ran.why is None) == (tested or result["x"] == 1)
+
+
 def test_an_item_s_record_given_in_another_key_order_is_tried_once() -> None:
     """Where `r.n` is 1 every item of `r.rs` has `t` "x", and an item may lack `k`. The examples
     give the item one record no item takes there, `t` "y", spelled in four key orders, and then

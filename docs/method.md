@@ -83,8 +83,12 @@ That value is asked in its belief, its own set met with each field of it a test 
 narrowed, so its answer is exact both ways, and a value drawn for the field is reported only
 where a value of that belief carries it there. One is looked for before valgebra is asked the
 whole belief: a value built of the contract's fields, holding the one drawn and a member of
-each tested field's set, shows it where valgebra holds it in the value's own set, and a value
-the tests on the field refuse is carried by none. A constant's link is decided by membership
+each tested field's set carrying each field tested below it inside its own, shows it where
+valgebra holds it in the value's own set, and a value the tests on the field refuse is carried
+by none. A loop's item and the value its array is read from are one value read in two beliefs,
+and a test on the item narrows nothing of the value: where a test narrowed an item read from
+it, at any depth, a link on the value is proven as before and is otherwise undecided, and so
+is a record reading both. A constant's link is decided by membership
 alone, the constant being its own counterexample where it lies outside. The verifier reads
 neither the cells nor the search.
 
@@ -98,7 +102,9 @@ item the body's tests admit carries the field, or lies inside. Where the walk re
 every value, and each question is asked of the array so; the loop's body and every step after it
 are walked either way. A value refutes a link on an item
 only where valgebra proves an item carrying it in an array of a value the program may hold,
-proven on a value drawn or given for that value with such an array in place of its own.
+proven on a value drawn or given for that value with such an array in place of its own, and
+where no test narrowed another item read from that value, which the item's belief does not
+hold.
 No value crosses iterations, since what the
 body calls is scoped to its iteration, so the one walk holds for every item. An effect does: a
 call that answered with an error, its handler running out, may have acted before the next

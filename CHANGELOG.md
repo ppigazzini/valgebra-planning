@@ -8,6 +8,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `verify` reads a loop's item and the value its array is read from as one value held in two
+  beliefs, so a test on the item narrows nothing of the value: a link on the value, or a record
+  reading both, where a test narrowed an item read from it at any depth, is proven as before
+  and is otherwise undecided. Under `for it in c1.items: if it in ("a",):`, on a result whose
+  items are all "a" where its `x` is 1 and all "b" where it is 2, `fx(x=c1.x)` with `fx` taking
+  `x` 1 was refuted by `x` 2, which no run calls it with, and `f(a=c1.x, b=it)` was refuted by
+  a record no result carries. A test on the value still refutes its item exactly.
+- A value found in a belief carries each field tested below another tested field inside the
+  set its test left it: under `c1.a in chk.x`, which keeps the `a` whose `b` is 2, and then
+  `c1.a.b in (1,)`, a member of `chk.x` was placed at `a` and its `b` overwritten with 1, a
+  value neither test admits, so `two(v=c1.a.b)` was refuted by 1 and the return under both
+  tests counted reached, on a side no run takes. The link is proven there and no return is
+  reached.
 - `read_task` holds a field of an input only where valgebra proves every value of the input
   carrying it inside its slot, the inclusion `read_contract` asks of a result's field, read by
   one function for both. An input `{"properties": {"a": ...}, "required": ["a"]}`, which says

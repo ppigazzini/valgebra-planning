@@ -111,14 +111,19 @@ plans, as a test's sides are: what follows a loop is walked from the states befo
 array may be empty, and from those once its body ran where it may hold an item, a side valgebra
 proves the array never takes left unwalked. So a program whose every link is proven and on which no
 path stops is strong on each unrolling, and so strong. Each reference's set is read apart
-from the others', a belief containing the real one, so a proof stands. A question asked of a
-value rather than its field is asked of the value's belief, its own set met with each field of
-it a test narrowed, so a refutation there names a value the program may hold; the verifier
-reads neither the cells nor the search. **[LOAD-BEARING: belief-execution]**
+from the others', a belief containing the real one, so a proof stands. A belief holding more
+states than the program reaches proves what holds on every path and refutes nothing (Godefroid
+2014, §7), so a refutation stands only on a value the program may hold there. A question asked
+of a value rather than its field is asked of the value's belief, its own set met with each field
+of it a test narrowed (Bertoli et al. 2006, Def. 3.4), so a refutation there names such a
+value. A loop's item and the value its array is read from are one value in two beliefs, and a
+test on the item narrows nothing of the value, so where a test narrowed an item read from the
+value, a refutation of the value is undecided. The verifier reads neither the cells nor the
+search. **[LOAD-BEARING: belief-execution]**
 
-IMPLEMENTED-BY: verify.py, verify.py::_Walk.sides, verify.py::_Walk.branch
+IMPLEMENTED-BY: verify.py, verify.py::_Walk.sides, verify.py::_Walk.branch, verify.py::_read_apart
 
-HELD-BY: test_a_loop_program_proven_strong_keeps_every_contract_on_every_array, test_a_guarded_program_is_proven_link_by_link_and_its_stop_is_a_gap, test_the_naive_chain_is_refuted_at_the_one_binding_that_is_wrong, test_a_strong_program_branches_on_every_status_and_verifies, test_a_record_the_input_schema_relates_is_asked_whole, test_a_record_no_call_makes_is_never_a_witness, test_a_record_a_call_makes_refutes_two_fields_of_one_value, test_a_loop_item_reads_no_field_of_a_value_its_name_held, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_sides_are_the_ones_its_array_may_take, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_key_test_narrows_the_case_of_the_result_it_reads
+HELD-BY: test_a_loop_program_proven_strong_keeps_every_contract_on_every_array, test_a_guarded_program_is_proven_link_by_link_and_its_stop_is_a_gap, test_the_naive_chain_is_refuted_at_the_one_binding_that_is_wrong, test_a_strong_program_branches_on_every_status_and_verifies, test_a_record_the_input_schema_relates_is_asked_whole, test_a_record_no_call_makes_is_never_a_witness, test_a_record_a_call_makes_refutes_two_fields_of_one_value, test_a_loop_item_reads_no_field_of_a_value_its_name_held, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_sides_are_the_ones_its_array_may_take, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_key_test_narrows_the_case_of_the_result_it_reads, test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the_other, test_a_record_holding_a_tested_item_s_holder_is_refuted_off_the_product_by_no_value, test_a_value_found_keeps_a_tested_record_inside_its_test, test_a_value_found_carries_a_field_tested_inside_a_tested_record
 
 **A field is read where the held set proves it present.** Selection requires the selected
 field to be defined, the record's type a subtype of a record holding it (Castagna 2023,
@@ -159,11 +164,12 @@ record of values carrying the field in that set, which valgebra decides without 
 The program's own tests prove the field carried on the path the link sits on (Bertoli et al.
 2006, Def. 3.4). A link the field's declared set does not prove is asked so, of the value's
 belief, every test on the way included, so a refutation names a value the program may hold
-there. **[LOAD-BEARING: field-links]**
+there, but where a test narrowed an item read from the value, which no belief of the value
+holds. **[LOAD-BEARING: field-links]**
 
 IMPLEMENTED-BY: verify.py::_Walk.inclusion, verify.py::_Walk.asked
 
-HELD-BY: test_a_field_its_record_narrows_is_proven_by_the_record, test_a_value_no_member_carries_is_never_a_witness, test_a_record_s_refutation_a_test_on_the_way_may_have_excluded_is_undecided, test_a_witness_drawn_for_a_field_is_reported_where_a_member_carries_it, test_a_field_link_is_proven_only_where_every_member_s_field_lies_inside, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads
+HELD-BY: test_a_field_its_record_narrows_is_proven_by_the_record, test_a_value_no_member_carries_is_never_a_witness, test_a_record_s_refutation_a_test_on_the_way_may_have_excluded_is_undecided, test_a_witness_drawn_for_a_field_is_reported_where_a_member_carries_it, test_a_field_link_is_proven_only_where_every_member_s_field_lies_inside, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the_other
 
 **A question on a loop's item is asked of every item of its array.** A loop reads its item in
 the array's declared `items`, which another keyword of the array may narrow, as an `allOf`
@@ -173,15 +179,16 @@ the tests in the body admit lies inside, the inclusion that types a selected fie
 2023, §4.2) with the array's items for the field, read in the holder's belief where the
 question sits (Bertoli et al. 2006, Def. 3.4). A refutation stands only where that belief is
 the one the program holds there: the holder is unchanged since the loop began, or the item
-took its name. A value refutes an item only where valgebra proves it held: the item's belief
+took its name, and no test narrowed another item read from it. A value refutes an item only
+where valgebra proves it held: the item's belief
 holds values carrying it, and a value of the holder's belief holds a non-empty array of them,
 a level at a time up to a value no loop reads, there proven on a value drawn or given for it
 with that array in place of its own. An item set the walk does not read, or valgebra does not
 prove, is every value, and every question on the item is asked so. **[LOAD-BEARING: item-links]**
 
-IMPLEMENTED-BY: verify.py::_Walk.asked, verify.py::_Walk.built
+IMPLEMENTED-BY: verify.py::_Walk.asked, verify.py::_Walk.answered, verify.py::_Walk.built
 
-HELD-BY: test_an_item_its_array_narrows_is_proven_by_the_narrowing, test_an_item_s_witness_is_one_an_array_of_some_result_holds, test_an_item_s_field_is_held_only_where_every_item_carries_it, test_every_held_value_is_read_as_a_result_is, test_a_binding_in_the_body_outside_its_argument_is_refuted, test_a_loop_over_items_the_walk_cannot_read_is_proven_where_each_is_inside, test_a_loop_over_items_the_walk_cannot_read_is_never_proven_where_one_is_outside, test_a_loop_over_items_the_walk_misreads_is_asked_of_the_array
+HELD-BY: test_an_item_its_array_narrows_is_proven_by_the_narrowing, test_an_item_s_witness_is_one_an_array_of_some_result_holds, test_an_item_s_field_is_held_only_where_every_item_carries_it, test_every_held_value_is_read_as_a_result_is, test_a_binding_in_the_body_outside_its_argument_is_refuted, test_a_loop_over_items_the_walk_cannot_read_is_proven_where_each_is_inside, test_a_loop_over_items_the_walk_cannot_read_is_never_proven_where_one_is_outside, test_a_loop_over_items_the_walk_misreads_is_asked_of_the_array, test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the_other
 
 **A retry is a strong cyclic solution.** A call made again in its own error block is a loop that
 can always reach the goal (Daniele et al. 2000, Def. 7), and it ends under fairness: an

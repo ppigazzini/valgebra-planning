@@ -1286,6 +1286,62 @@ def test_a_value_drawn_for_an_object_is_no_witness_where_a_test_inside_it_refuse
     assert (narrower.verdict, narrower.counterexample) == ("refuted", ({"total": 9},))
 
 
+def _nested(members: list[dict[str, int]], x: dict[str, Any]) -> dict[str, Any]:
+    """Return the tools of a program testing a result's `a` into `chk.x` and its `a.b` apart.
+
+    `a` is one of ``members``, each holding `b` and `c`; `two.v` holds 2 alone.
+    """
+    a = {
+        "type": "object",
+        "properties": {"b": {"enum": [1, 2]}, "c": {"enum": [5, 6]}},
+        "required": ["b", "c"],
+        "enum": members,
+    }
+    tools = _looked({"type": "object", "properties": {"a": a}, "required": ["a"]})
+    for name, key, value in (("chk", "x", x), ("two", "v", {"const": 2})):
+        spec = {"type": "object", "properties": {key: value}, "required": [key]}
+        tools[name] = read_contract({"name": name, "inputSchema": spec})
+    return tools
+
+
+@pytest.mark.parametrize("outer", [True, False], ids=["record-first", "field-first"])
+def test_a_value_found_carries_a_field_tested_inside_a_tested_record(
+    monkeypatch: pytest.MonkeyPatch, *, outer: bool
+) -> None:
+    """The `a` of a value found carries `b` 1 under both tests, as each value of the belief does,
+    so it is the member with `c` 6, whatever order the tests come in."""
+    asked = []
+    belief = verifier._Walk.belief
+    monkeypatch.setattr(
+        verifier._Walk, "belief", lambda self, *a: asked.append(a[1]) or belief(self, *a)
+    )
+    first, second = ("c1.a in chk.x", "c1.a.b in (1,)")[:: 1 if outer else -1]
+    tested = f"if {first}:\n    if {second}:\n        return c1.a.c\n    stop(c1)\n"
+    source = f"c1 = look()\n{tested}stop(c1)\n"
+    x = {"type": "object", "properties": {"c": {"enum": [5, 6]}}}
+    tools = _nested([{"b": 2, "c": 5}, {"b": 1, "c": 6}], x)
+    (link,) = verify(read_program(source), tools, read_task("c", {}, {"const": 5})).links
+    assert (link.verdict, link.counterexample, asked) == ("refuted", (6,), [])
+
+
+def test_a_value_found_keeps_a_tested_record_inside_its_test() -> None:
+    """`chk.x` keeps the `a` whose `b` is 2, so no value is tested into `b` 1 after it: a value
+    whose `a` were met with `chk.x` and then given `b` 1 lies in the result's set and in neither
+    test, and would show `two` called with 1 and the return reached."""
+    source = (
+        "c1 = look()\nif c1.a in chk.x:\n    if c1.a.b in (1,):\n        u = two(v=c1.a.b)\n"
+        "        return c1\n    stop(c1)\nstop(c1)\n"
+    )
+    members = [{"b": 2, "c": 5}, {"b": 1, "c": 5}]
+    tools = _nested(members, {"type": "object", "properties": {"b": {"const": 2}}})
+    task = read_task("a", {}, {"type": "object"})
+    checked = verify(read_program(source), tools, task)
+    assert ([link.verdict for link in checked.links], checked.returns) == (["proven"] * 2, ())
+    for member in members:
+        calls = {"look": lambda member=member: {"a": member}, "two": lambda **_: {}}
+        assert run(read_program(source), tools, task, {}, calls).outcome == "stopped"
+
+
 #: A run's flags: two booleans held on every run, one that may be null, one a run may lack.
 RUN_FLAGS = read_contract(
     {
