@@ -522,6 +522,27 @@ def _result_slots(
     return slots
 
 
+def _guaranteed(
+    tool: str, compiler: Compiler, schema: object, whole: Validator[Any] | None = None
+) -> tuple[Slot, ...]:
+    """Return the slot of the value ``schema`` holds and of each field valgebra proves it carries.
+
+    Selection asks the field to be defined (Castagna 2023, §3.2.2), and a read is applicable in
+    a belief only where it is in every value of it (Bertoli et al. 2006, Def. 3.1). The walk
+    reads ``properties`` and ``required`` itself, so a field it yields is kept only where
+    valgebra proves the whole set inside the set selecting the field: every value carries it,
+    inside its slot. ``whole`` is that set, the slot of ``schema`` itself where none is given. A
+    tool's result and a task's input are read alike.
+    """
+    slots = _result_slots(tool, compiler, schema, ())
+    whole = slots[0].values if whole is None else whole
+    return tuple(
+        slot
+        for slot in slots
+        if not slot.path or whole.relation_to(selecting(slot.path, slot.values)) == "subset"
+    )
+
+
 def item_slots(slot: Slot) -> tuple[Slot, ...]:
     """Return the slots of an item of the array ``slot`` holds: the item and what it guarantees.
 
@@ -638,12 +659,8 @@ def read_contract(
     if tool.result is not None:
         out_root = _root(output)
         whole = tool.result
-        results = tuple(
-            slot
-            for slot in _result_slots(
-                tool.name, Compiler(out_root, assert_format=assert_format), out_root, ()
-            )
-            if not slot.path or whole.relation_to(selecting(slot.path, slot.values)) == "subset"
+        results = _guaranteed(
+            tool.name, Compiler(out_root, assert_format=assert_format), out_root, whole
         )
         if closed_results:
             shut = closed(output)
@@ -798,13 +815,13 @@ def read_task(
         node = _object_node(compiler, root)
         properties, required = _properties(node) if node is not None else ({}, frozenset())
         for var in sorted(required & set(properties)):
-            held[var] = tuple(_result_slots(var, compiler, properties[var], ()))
+            held[var] = _guaranteed(var, compiler, properties[var])
         optional = frozenset(properties) - frozenset(held)
     else:
         for var, schema in inputs.items():
             root = _root(schema)
             compiler = Compiler(root, assert_format=assert_format)
-            held[var] = tuple(_result_slots(var, compiler, root, ()))
+            held[var] = _guaranteed(var, compiler, root)
     goals = tuple(
         (compile_schema(schema, assert_format=assert_format), schema)
         for schema in (goal, *fallbacks)

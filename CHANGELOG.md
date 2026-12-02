@@ -6,6 +6,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `read_task` holds a field of an input only where valgebra proves every value of the input
+  carrying it inside its slot, the inclusion `read_contract` asks of a result's field, read by
+  one function for both. An input `{"properties": {"a": ...}, "required": ["a"]}`, which says
+  nothing of being an object and holds `"hello"`, held `x.a` present, so `put(v=x.a)` was proven
+  and the run refused it; a field reached through a `$dynamicRef` was held in a set narrower
+  than its values, so `return x.t.sub` was proven into a goal its value lies outside.
+
 ## [0.0.14] - 2026-12-01
 
 A release of ten fixes to the planner, the command line and the verifier's hints, and of a reference

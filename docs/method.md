@@ -28,7 +28,8 @@ key its object leaves optional. The field read lies in what its record's schema 
 the key, an upper bound of its values. A field valgebra proves some value lacks, with no test
 narrowing a field on the way, reads refuted, and one whose presence valgebra leaves undecided
 reads undecided. A task holds the slots of each value the agent
-starts with, read as a result's are, and the set its goal is. A value's source is read by its
+starts with, read as a result's are, a field kept only where valgebra proves every value of the
+input carrying it inside its slot, and the set its goal is. A value's source is read by its
 name, as a flow rule names its sources by input or by tool alike, so a task names no input as
 a tool: `verify`, `critique`, `plan`, `run` and `read_library` raise `ValueError` on one.
 

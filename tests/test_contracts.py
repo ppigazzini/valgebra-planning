@@ -270,6 +270,139 @@ def test_a_task_holds_its_inputs_as_slots_and_its_goal_as_a_set() -> None:
 
 
 @pytest.mark.parametrize(
+    "schema",
+    [
+        {"properties": {"a": {"type": "integer"}}, "required": ["a"]},
+        {
+            "type": ["object", "integer"],
+            "properties": {"a": {"type": "integer"}},
+            "required": ["a"],
+        },
+    ],
+    ids=["untyped", "object-or-integer"],
+)
+@pytest.mark.parametrize("form", ["mapping", "object"])
+def test_a_task_input_holds_a_field_only_where_valgebra_proves_every_value_carries_it(
+    schema: dict[str, object], form: str
+) -> None:
+    # The walk reads `properties` and `required` alone, and a schema that does not say it is an
+    # object admits a value with no field: an input's field is kept as a result's is, only where
+    # valgebra proves the whole set inside the set selecting it.
+    inputs = (
+        {"x": schema}
+        if form == "mapping"
+        else {"type": "object", "properties": {"x": schema}, "required": ["x"]}
+    )
+    task = read_task("t", inputs, {"type": "integer"})
+    assert [slot.path for slot in task.held["x"]] == [()]
+    checked = critique("return x.a\n", {}, task)
+    assert not checked.verification.proven
+    assert checked.verification.links[0].verdict == "refuted"
+    typed = {**schema, "type": "object"}
+    task = read_task("t", {"x": typed}, {"type": "integer"})
+    assert [slot.path for slot in task.held["x"]] == [(), ("a",)]
+    assert critique("return x.a\n", {}, task).verification.proven
+
+
+def test_an_input_a_string_may_be_holds_no_field_and_a_run_on_the_string_refuses_the_read() -> None:
+    # Selecting a field asks it to be defined, which a union with a string is not (Castagna
+    # 2023, §3.2.2): the read is refuted, and the string the input admits is its witness.
+    either = {
+        "anyOf": [
+            {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+            {"type": "string"},
+        ]
+    }
+    task = read_task("t", {"x": either}, {"type": "integer"})
+    assert [slot.path for slot in task.held["x"]] == [()]
+    checked = critique("return x.a\n", {}, task)
+    assert [link.verdict for link in checked.verification.links] == ["refuted"]
+    assert run(checked.program, {}, task, {"x": "hello"}, {}).outcome == "refused"
+    assert run(checked.program, {}, task, {"x": {"a": 1}}, {}).outcome == "returned"
+
+
+def test_a_field_reached_through_a_dynamic_reference_is_held_in_no_narrower_set() -> None:
+    # Compiled apart, `sub`'s `$dynamicRef` binds the holder's string anchor, where a member
+    # entering through the root binds the root's object one: the field is not held at all.
+    holder = {
+        "$id": "https://example.com/holder",
+        "type": "object",
+        "properties": {"sub": {"anyOf": [{"$dynamicRef": "#node"}, {"type": "integer"}]}},
+        "required": ["sub"],
+        "$defs": {"leaf": {"$dynamicAnchor": "node", "type": "string", "maxLength": 1}},
+    }
+    root = {
+        "$id": "https://example.com/root",
+        "$dynamicAnchor": "node",
+        "type": "object",
+        "properties": {"t": {"$ref": "holder"}},
+        "required": ["t"],
+        "$defs": {"holder": holder},
+    }
+    goal = {"anyOf": [{"type": "string", "maxLength": 1}, {"type": "integer"}]}
+    task = read_task("t", {"x": root}, goal)
+    assert ("t", "sub") not in [slot.path for slot in task.held["x"]]
+    checked = critique("return x.t.sub\n", {}, task)
+    assert not checked.verification.proven
+    member = {"t": {"sub": {"t": {"sub": 5}}}}
+    assert task.held["x"][0].values.is_valid(member)
+    assert run(checked.program, {}, task, {"x": member}, {}).outcome == "refused"
+
+
+#: Inputs some of whose values lack `a`, or carry it outside the integers, beside inputs
+#: every value of which carries it: a field is read as a result's is, whatever the form.
+READ_INPUTS: list[dict[str, Any]] = [
+    {"properties": {"a": {"type": "integer"}}, "required": ["a"]},
+    {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+    {"type": "object", "properties": {"a": {"type": "integer"}}},
+    {"type": ["object", "integer"], "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+    {"type": "object", "properties": {"a": {"type": ["integer", "string"]}}, "required": ["a"]},
+    {
+        "anyOf": [
+            {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+            {"type": "string"},
+        ]
+    },
+    {
+        "type": "object",
+        "properties": {
+            "b": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+        },
+        "required": ["b"],
+    },
+    {
+        "type": "object",
+        "properties": {"b": {"properties": {"a": {"type": "integer"}}, "required": ["a"]}},
+        "required": ["b"],
+    },
+]
+JSON_VALUES = st.recursive(
+    st.none() | st.booleans() | st.integers(-2, 2) | st.text("ab", max_size=1),
+    lambda inner: st.lists(inner, max_size=2) | st.dictionaries(st.sampled_from("ab"), inner),
+    max_leaves=6,
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    schema=st.sampled_from(READ_INPUTS),
+    path=st.sampled_from(["a", "b.a"]),
+    values=st.lists(JSON_VALUES, min_size=1, max_size=12),
+)
+def test_a_proven_read_of_an_input_s_field_is_refused_by_no_run(
+    *, schema: dict[str, Any], path: str, values: list[object]
+) -> None:
+    task = read_task("t", {"x": schema}, {"type": "integer"})
+    checked = critique(f"return x.{path}\n", {}, task)
+    if not checked.verification.proven:
+        return
+    whole = task.held["x"][0].values
+    for value in (value for value in values if whole.is_valid(value)):
+        outcome = run(checked.program, {}, task, {"x": value}, {}).outcome
+        assert outcome != "refused", (schema, path, value)
+
+
+@pytest.mark.parametrize(
     ("output", "member", "outsider"),
     [
         ({"type": "array", "items": {"type": "string"}}, ["a"], {"a": 1}),
