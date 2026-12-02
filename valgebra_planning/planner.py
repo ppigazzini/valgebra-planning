@@ -1552,12 +1552,19 @@ def _reason(
             "bindings of each call the search tries"
         )
     needed = _needed(listed, task)
-    if sourceless := _sourceless(listed, task, needed):
+    sourceless = _sourceless(listed, task, needed)
+    if tested := [name for name, met in sourceless if met]:
         reason += (
-            f"; no tool's result guarantees a value for {', '.join(sourceless)}, which a task "
+            f"; no tool's result guarantees a value for {', '.join(tested)}, which a task "
             "input fills only under a test"
         )
-    if beside := _sourceless(listed, task, frozenset(contracts) - mattering - needed):
+    if unmet := [name for name, met in sourceless if not met]:
+        opening = "nor for" if tested else "no tool's result guarantees a value for"
+        reason += f"; {opening} {', '.join(unmet)}, which no value the task holds meets"
+    beside = [
+        name for name, _ in _sourceless(listed, task, frozenset(contracts) - mattering - needed)
+    ]
+    if beside:
         opening = "nor for" if sourceless else "no tool's result guarantees a value for"
         reason += (
             f"; {opening} {', '.join(beside)}, of tools only a policy names, whose results "
@@ -1683,20 +1690,24 @@ def _literal(block: Block, literals: Mapping[Ref, Any]) -> Block:
     return Block(calls, end)
 
 
-def _sourceless(contracts: Mapping[str, Contract], task: Task, among: frozenset[str]) -> list[str]:
-    """Return each required argument of a tool of ``among`` only a tested task input reaches.
+def _sourceless(
+    contracts: Mapping[str, Contract], task: Task, among: frozenset[str]
+) -> list[tuple[str, bool]]:
+    """Return each required argument of a tool of ``among`` only a tested task input may reach.
 
     The search fills an argument from a value the program holds, never a constant (`call`). An
     argument no result a tool guarantees meets, and no value held fills whole, is filled only by
     testing a task input into it: a free-text name tested into `left|right`, which names a
-    constant the task does not give. A field a result declares and does not guarantee is no
-    value a program holds (`valgebra_planning.contracts.read_contract`).
+    constant the task does not give. Each is returned with whether a value the task holds meets
+    it, so a test can narrow one into it; where none does, nothing the task holds fills it. A
+    field a result declares and does not guarantee is no value a program holds
+    (`valgebra_planning.contracts.read_contract`).
     """
     held = [slot.values for slots in task.held.values() for slot in slots]
     results = [slot.values for contract in contracts.values() for slot in contract.results]
     fixed = {f"{tool}.{argument}" for tool, argument, _ in task.constants}
     return sorted(
-        slot.name
+        (slot.name, any(_meets(value, slot.values) for value in held))
         for name, contract in contracts.items()
         if name in among
         for slot in contract.arguments
@@ -2319,12 +2330,17 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[s
 
     The search returns the first strong program it finds, which the tools' order decides, so
     each other tool the start may call first is tried for its own at the bound the program was
-    found within (Cimatti et al. 2003, Def. 2.10), until `RANKING` expansions are spent. A
-    program calling nothing, a return of what the task holds, has no tie.
+    found within (Cimatti et al. 2003, Def. 2.10), until `RANKING` expansions are spent. The
+    program is the search's own, before it is tidied, and the tool it calls first is read below
+    its opening tests, on the side each holds, where a guarded call makes it. A program calling
+    nothing there, a return of what the task holds, has no tie.
     """
-    if not program.calls:
+    opening = program
+    while not opening.calls and isinstance(opening.end, Branch):
+        opening = opening.end.then
+    if not opening.calls:
         return ()
-    chosen = program.calls[0].tool
+    chosen = opening.calls[0].tool
     budget = search.expanded + RANKING
     tied: list[str] = []
     for name, contract in search.contracts.items():
@@ -2593,9 +2609,9 @@ def plan(
 
     for bound in bounds:
         search.cut = 0
-        program = search.solve(start, bound, weak=False)
-        if program is not None:
-            program = tidied(program)
+        found = search.solve(start, bound, weak=False)
+        if found is not None:
+            program = tidied(found)
             expanded = search.expanded
             return Plan(
                 program,
@@ -2606,7 +2622,7 @@ def plan(
                 assumed=(*_assumed(program, types, contracts), *_alike(program, search.alike)),
                 preferred=_preferred(program, contracts, task),
                 timing=_timing(program, policies, checked),
-                ties=_ties(search, start, bound, program),
+                ties=_ties(search, start, bound, found),
             )
     if weak or task.preferred:
         # A program the search fills every stop of toward a later goal is strong for the union

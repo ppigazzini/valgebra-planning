@@ -42,7 +42,7 @@ from valgebra_planning._valgebra import (
     length,
     nothing,
 )
-from valgebra_planning.contracts import EDGES, Stream, apart
+from valgebra_planning.contracts import EDGES, Stream, apart, listed
 
 __all__ = ["Abstraction", "Cell", "Predicate", "Status", "abstract", "gather"]
 
@@ -135,14 +135,16 @@ class Abstraction:
     def members(self, cell: int) -> tuple[Any, ...]:
         """Return the values a cell holds where a predicate it lies inside lists them all.
 
-        Elsewhere, the member found for it, if any.
+        A predicate's spelling lists them all where valgebra proves its set inside what the
+        spelling lists: the goal of a task naming fallbacks is the union of its goals, spelled as
+        the first. Elsewhere, the member found for the cell, if any.
         """
         held = self.cells[cell]
         for i in sorted(held.inside):
             predicate = self.predicates[i]
-            listed = finite(predicate.schema, predicate.root)
-            if listed is not None:
-                return tuple(v for v in listed if held.values.is_valid(v))
+            found = finite(predicate.schema, predicate.root)
+            if found is not None and predicate.values.relation_to(listed(found)) == "subset":
+                return tuple(v for v in found if held.values.is_valid(v))
         return held.witness
 
     def undecided(self, cells: Iterable[int]) -> int:

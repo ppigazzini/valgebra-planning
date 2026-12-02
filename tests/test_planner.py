@@ -1972,9 +1972,9 @@ def test_the_reason_names_what_keeps_the_goal_out() -> None:
     }
     found = plan(picking, read_task("pick", {"label": mug}, grasped))
     assert found.reason is not None
+    # The label lists `mug` alone, which no test narrows into `left|right`.
     assert found.reason.endswith(
-        "; no tool's result guarantees a value for grasp.hand, which a task input fills only "
-        "under a test"
+        "; no tool's result guarantees a value for grasp.hand, which no value the task holds meets"
     )
     command = {"type": "string", "pattern": "^cmd_[0-9]+$"}
     saying = {
@@ -3097,6 +3097,27 @@ def test_the_other_first_tools_are_tried_only_within_the_expansions_ranking_spen
     assert spent.ties == ()
 
 
+def test_a_strong_program_opening_with_a_test_names_the_tool_it_ties_with() -> None:
+    # The program tests `x` into `f.v` and calls `f` on that side, `h` on the other; testing into
+    # `h.v` first is as strong within the bound, so `h` ties, as it does with no test.
+    goal = {"type": "string", "pattern": "^g"}
+
+    def tool(name: str, argument: dict[str, Any]) -> Contract:
+        shown = {"type": "object", "properties": {"o": goal}, "required": ["o"]}
+        taken = {"type": "object", "properties": {"v": argument}, "required": ["v"]}
+        return read_contract({"name": name, "inputSchema": taken, "outputSchema": shown})
+
+    tools = {
+        "f": tool("f", {"type": "string", "pattern": "^a"}),
+        "h": tool("h", {"type": "string", "not": {"pattern": "^a"}}),
+    }
+    found = plan(tools, read_task("t", {"x": {"type": "string"}}, goal), depth=2)
+    assert found.strong
+    assert found.program is not None
+    assert not found.program.calls
+    assert found.ties == ("h",)
+
+
 def test_a_field_reading_its_own_resource_s_definitions_is_cut_as_any_field() -> None:
     # The record is a resource of its own whose `k` refers to its own `$defs`: read under the
     # resource's base, as the companion compiles it, `k` is the strings of `^u_`, cut as `n` is.
@@ -4050,6 +4071,114 @@ def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_ungu
         "h.r.p, h.r.q meets the goal where present, and no record guarantees it: a program reads "
         "it under a key test on the field above it, which the search does not write"
     )
+
+
+@pytest.mark.parametrize(
+    ("inputs", "said"),
+    [
+        (
+            {"name": {"type": "string", "pattern": "^l"}},
+            "which a task input fills only under a test",
+        ),
+        ({"n": {"type": "integer"}}, "which no value the task holds meets"),
+        ({}, "which no value the task holds meets"),
+    ],
+    ids=["meets", "apart", "none"],
+)
+def test_the_reason_says_a_task_input_fills_an_argument_only_where_one_meets_it(
+    inputs: dict[str, Any], said: str
+) -> None:
+    # An argument no result fills is filled by a test of a task input into it only where some
+    # input meets it: an integer, or no input at all, fills `left|right` under no test.
+    sides = {"type": "object", "properties": {"side": {"enum": ["left", "right"]}}}
+    goal = {"type": "string", "pattern": "^g"}
+    shown = {"type": "object", "properties": {"o": goal}, "required": ["o"]}
+    f = read_contract(
+        {"name": "f", "inputSchema": sides | {"required": ["side"]}, "outputSchema": shown}
+    )
+    found = plan({"f": f}, read_task("t", inputs, goal), depth=1, weak=False)
+    assert found.reason is not None
+    assert found.reason.endswith(f"; no tool's result guarantees a value for f.side, {said}")
+
+
+def test_the_reason_names_apart_an_argument_a_test_may_fill_and_one_nothing_held_meets() -> None:
+    # An integer input meets `f.count` and no string of `f.side`: one is filled under a test, and
+    # the other by nothing the task holds.
+    taken = {
+        "type": "object",
+        "properties": {
+            "count": {"type": "integer", "minimum": 5},
+            "side": {"enum": ["left", "right"]},
+        },
+        "required": ["count", "side"],
+    }
+    goal = {"type": "string", "pattern": "^g"}
+    shown = {"type": "object", "properties": {"o": goal}, "required": ["o"]}
+    f = read_contract({"name": "f", "inputSchema": taken, "outputSchema": shown})
+    found = plan({"f": f}, read_task("t", {"n": {"type": "integer"}}, goal), depth=1, weak=False)
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; no tool's result guarantees a value for f.count, which a task input fills only under a "
+        "test; nor for f.side, which no value the task holds meets"
+    )
+
+
+def test_a_stop_inside_a_fallback_goal_names_its_members_as_one_goal_of_their_union_does() -> None:
+    # The goal of a task naming fallbacks is their union, spelled as the first goal, `g1`, which
+    # lists none of the union's strings of `^g2`: a stopped cell holding them names its own.
+    f = read_contract(
+        {
+            "name": "f",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"v": {"type": "string", "pattern": "^g2a"}, "w": {"type": "string"}},
+                "required": ["v", "w"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"o": {"enum": ["g1"]}},
+                "required": ["o"],
+            },
+        }
+    )
+    first, then = {"enum": ["g1"]}, {"type": "string", "pattern": "^g2"}
+    examples = []
+    for goal, fallbacks in ((first, [then]), ({"anyOf": [first, then]}, [])):
+        task = read_task(
+            "t", {"x": then, "y": {"type": "string"}}, goal, fallbacks=fallbacks, reads=["y"]
+        )
+        found = plan({"f": f}, task, depth=3)
+        assert [stop.where for stop in found.uncovered] == ["else.else"]
+        examples.append(sorted(found.uncovered[0].examples))
+    assert examples == [["", "g1", "g2"]] * 2
+
+
+def test_a_stop_inside_a_fallback_valgebra_cannot_compare_names_the_member_found_for_it() -> None:
+    # An asserted format is a predicate valgebra cannot compare with the first goal's listing,
+    # `g1`, so the listing is not taken for the union's values: the cell of the fallback's
+    # addresses names the member drawn for it.
+    first, then = {"enum": ["g1"]}, {"type": "string", "format": "email"}
+    taken = {
+        "type": "object",
+        "properties": {"v": {"type": "string", "pattern": "^zz"}, "w": {"type": "string"}},
+        "required": ["v", "w"],
+    }
+    shown = {"type": "object", "properties": {"o": first}, "required": ["o"]}
+    f = read_contract(
+        {"name": "f", "inputSchema": taken, "outputSchema": shown}, assert_format=True
+    )
+    task = read_task(
+        "t",
+        {"x": then, "y": {"type": "string"}},
+        first,
+        fallbacks=[then],
+        reads=["y"],
+        assert_format=True,
+    )
+    addresses, _ = task.preferred[1]
+    found = plan({"f": f}, task, depth=3)
+    assert [stop.where for stop in found.uncovered] == ["else.else"]
+    assert any(addresses.is_valid(value) for value in found.uncovered[0].examples)
 
 
 def test_each_stop_a_program_leaves_is_named_with_what_it_leaves_wherever_it_stands() -> None:

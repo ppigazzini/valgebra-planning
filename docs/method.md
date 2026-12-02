@@ -203,7 +203,8 @@ gets the same program; a weak program is searched for each tool the start may ca
 `RANKING` (`valgebra_planning/planner.py`) expansions past the first found, and of the first
 program each reaches, the one whose stops leave the fewest cells uncovered is returned, a tie
 going to the earlier name. A strong program is the first the names' order reaches, and the plan
-names in `ties` each other tool a strong program within the same bound calls first, tried until
+names in `ties` each other tool a strong program within the same bound calls first, the first
+call read below the tests a program opens with, tried until
 `RANKING` expansions are spent, so a caller sees the choice the order made. A return is the first
 value held inside the goal, by the order the values were read, so `verify(..., ties=True)` names
 in `Verification.tied` each other value held there that valgebra proves inside the goal, a field
@@ -703,9 +704,10 @@ ones.
   the search tries. `Plan.cut` counts the paths cut, which follows what the search's memo keys on
   and so moves with its speed; the reason's words do not. It also names each argument of a tool the goal needs that no tool's result
   guarantees a value for, which a task input fills only under a test, as a free-text name tested
-  into `left|right`: the planner writes no constant, so such an argument wants a task input of its
-  own. The goal needs a tool whose result meets it, callable or not, and one whose result fills a
-  required argument of such a tool that no input fills, so an argument of a tool that could only
+  into `left|right`, or which no value the task holds meets, naming apart the two: the planner
+  writes no constant, so such an argument wants a task input of its own. The goal needs a tool
+  whose result meets it, callable or not, and one whose result fills a required argument of such
+  a tool that no input fills, so an argument of a tool that could only
   fill what an input already fills is not named. It names apart those of a tool only a policy names, whose
   results lead to no goal, and each result field listing its members that meets the goal and lies
   outside it, which only a test into the goal would narrow.

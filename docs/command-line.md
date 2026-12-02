@@ -55,7 +55,7 @@ the row's `lacks` gives the key. With `--json` it
 prints one JSON document, a list holding a row per task. The exit status is 1 when a task gets no
 program, and the row says why: the depth bound cut a path short of the goal, and whether a deeper
 search finds one is not known, or no path reached it; and each argument no tool returns a value
-for, which a task input fills only under a test. `--depth` sets the calls and tests a path may take, for every task planned, a
+for, which a task input fills only under a test, or which no value the task holds meets. `--depth` sets the calls and tests a path may take, for every task planned, a
 positive integer as a task's `depth` is, and the command exits 2 on any other; a task with a `depth` of its own is planned to it
 otherwise, and any other to six.
 

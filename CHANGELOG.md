@@ -15,6 +15,21 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `Plan.ties` reads the tool a strong program calls first on the program the search found,
+  below the tests it opens with, on the side each holds, where a guarded call makes it. A
+  program opening with a test named no tie: `if x in f.v: f(...) else: h(...)` left out `h`,
+  which a program testing into `h.v` first calls as strongly within the bound. Over 1,500 drawn
+  libraries planned under two namings, the ties named disagreed with the plan the other naming
+  returns 7 times, and now none.
+- A plan's reason names an argument no tool's result fills "which no value the task holds
+  meets" where every value the task holds is proven apart from it, and "which a task input
+  fills only under a test" only where one may meet it: a task with no inputs, or an integer
+  input beside `left|right`, was told a test would fill it.
+- `Uncovered.examples` names the members of a stopped cell inside a fallback goal. The goal of a
+  task naming fallbacks is their union, read off the first goal's spelling, whose listing
+  `Abstraction.members` took for all its values: a cell of the next goal's strings named none.
+  A spelling's listing is read as all of a set's values only where valgebra proves the set
+  inside it.
 - The block a weak plan writes to read a call's effect before making it again counts its read,
   its key test and the call made again from what the failed call's own step leaves, as an error
   block does, so a path of the program takes at most `depth` calls and tests. It counted from
