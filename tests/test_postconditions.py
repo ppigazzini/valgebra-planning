@@ -828,8 +828,8 @@ def test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at() -> None:
         "c1 = retry(find_booking(parcel_id=parcel_id))\n"
         'if "label_id" in c1:\n    return c1.label_id\nelse:\n    stop(c1)'
     )
-    # The read's test is searched weak, as a stop may end a side: within 37 expansions.
-    assert found.expanded == 37
+    # The read's test is searched weak, as a stop may end a side: within 35 expansions.
+    assert found.expanded == 35
     checked = verify(found.program, BOOKING, SEND, errors=True, policies=[noted])
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
 
@@ -1023,19 +1023,28 @@ def test_the_planner_reads_the_effect_once_where_the_read_refuses_what_it_admits
 
 
 def test_a_read_and_the_call_made_again_are_written_only_within_a_bound_they_fit() -> None:
-    """The error block reading the effect and booking again takes three calls on its longest
-    path: within two the block stops on the value the booking was given, and within three it
-    reads."""
+    """The error block reading the effect and booking again takes four calls and tests on its
+    longest path, the booking, the read, its key test and the booking made again: within two
+    the block stops on the value the booking was given, within three it reads and stops where
+    the read lacks the label, and within four it books again there."""
     within = {}
-    for depth in (2, 3):
+    for depth in (2, 3, 4):
         found = plan(BOOKING, SEND, errors=True, postconditions=[ACTED], depth=depth)
         assert found.program is not None
         within[depth] = render(found.program)
-    assert within[2] == (
-        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n"
-        "return c1.label_id"
+    booked, read = (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n",
+        (
+            "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+            '    if "label_id" in c1:\n        return c1.label_id\n    else:\n'
+        ),
     )
-    assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in within[3]
+    assert within[2] == booked + "    stop(parcel_id)\nreturn c1.label_id"
+    assert within[3] == booked + read + "        stop(c1)\nreturn c1.label_id"
+    assert within[4] == booked + read + (
+        "        try:\n            c2 = book(parcel_id=parcel_id)\n        except ToolError:\n"
+        "            stop(parcel_id)\n        return c2.label_id\nreturn c1.label_id"
+    )
 
 
 def test_a_postcondition_of_another_call_makes_no_call_again_after_a_read() -> None:
@@ -1053,12 +1062,13 @@ def test_a_postcondition_of_another_call_makes_no_call_again_after_a_read() -> N
 
 
 def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_left() -> None:
-    """Within four calls, the booking, the read and the booking made again leave one: where the
-    second booking errs too, a check toward the next goal takes the stop's place."""
+    """Within five calls and tests, the booking, the read, its test and the booking made again
+    leave one: where the second booking errs too, a check toward the next goal takes the stop's
+    place."""
     task = read_task(
         "send, else check", {"parcel_id": PARCEL}, LABEL, fallbacks=[{"type": "boolean"}]
     )
-    found = plan(BOOKING, task, errors=True, postconditions=[ACTED], depth=4)
+    found = plan(BOOKING, task, errors=True, postconditions=[ACTED], depth=5)
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -1079,7 +1089,7 @@ def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.then", "error:book.else", ""),
-        18,
+        22,
     )
 
 
@@ -1094,7 +1104,7 @@ def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -
     task = read_task(
         "send, else check", {"parcel_id": PARCEL}, LABEL, fallbacks=[{"type": "boolean"}]
     )
-    found = plan(tools, task, errors=True, postconditions=[acted], depth=4)
+    found = plan(tools, task, errors=True, postconditions=[acted], depth=5)
     assert found.program is not None
     checking = "retry(check_address(parcel_id=parcel_id))"
     assert render(found.program) == (
@@ -1117,7 +1127,7 @@ def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.else", ""),
-        22,
+        26,
     )
 
 

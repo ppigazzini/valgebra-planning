@@ -15,6 +15,23 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- The block a weak plan writes to read a call's effect before making it again counts its read,
+  its key test and the call made again from what the failed call's own step leaves, as an error
+  block does, so a path of the program takes at most `depth` calls and tests. It counted from
+  the depth the call was made at, so `plan(..., depth=3)` over the bookings returned a path of
+  four: the booking, its read, the test and the booking made again. A plan that took such a path
+  needs a `depth` one greater for it now; the search writes the block within four there.
+- Under mined types, the planner remembers a failed state by what `Types.agree` reads of each
+  value: its slot's mined type or, where no observation typed it, whether it is a task input or
+  a result. It read every value's type as a result's, so an input's own type was never read
+  and an untyped input was taken for an untyped result holding the same cells, which `agree`
+  tells apart: a failure of one answered for the other, and a strong two-call program at depth
+  2 was missed.
+- With fallbacks, `plan(..., weak=False)` returns a program each path of which returns in one of
+  the task's goals, strong for their union, the task's goal: where no program is strong toward
+  the first goal, the search filling each stop toward the next runs, and a program it leaves no
+  stop in is returned. It found none there, while `plan` returned that program and called it
+  strong.
 - `read_task` holds a required input that no property of its inputs object declares, in the set
   `additionalProperties` gives it, as `read_contract` reads the same schema's argument, one
   function reading both. The input was dropped, so `return a` raised and `reads=["a"]` was

@@ -494,11 +494,12 @@ class _Search:
         """Return what the rules read of each held value beside its cells, for the failure memo.
 
         A flow rule admits a binding by the value's origin, and with a ``key`` by the argument
-        its source call took there, and a mined type by its origin and path, so two states holding
-        the same cells through origins a rule tells apart are two states: a failure of one is no
-        failure of the other. A task requiring inputs read returns only a value read from each,
-        so each value's required inputs it was read from tell two states apart too. A search with
-        none of these reads nothing more, and its key is the signature alone.
+        its source call took there, and a mined type by the slot `agree` reads, its type or,
+        where no observation typed it, whether it is a task input or a result, so two states
+        holding the same cells through origins a rule tells apart are two states: a failure of
+        one is no failure of the other. A task requiring inputs read returns only a value read
+        from each, so each value's required inputs it was read from tell two states apart too. A
+        search with none of these reads nothing more, and its key is the signature alone.
         """
         if not self.flows and self.types is None and not state.reading:
             return None
@@ -507,9 +508,7 @@ class _Search:
             (
                 cells,
                 tuple(flow.holds(state.origin(ref)) for flow in self.flows),
-                None
-                if self.types is None
-                else self.types.of.get(_result_key(state.origin(ref), ref)),
+                None if self.types is None else _mined(self.types, state, ref),
                 tuple(
                     dict(given.get(ref.variable, ())).get(flow.key)
                     for flow in self.flows
@@ -1152,9 +1151,12 @@ class _Search:
         shows, the block reads it on the values the call was given, tests the key, and, where
         the read lacks it, makes the call once more, a stop on its error, and plans the rest as
         after a first success; where the read holds it, the field it opens is held, and a
-        program is searched from there. A read that may act gets no block.
+        program is searched from there. A read that may act gets no block. ``depth`` is the one
+        the call was made at, and the block is searched within what its own step leaves, as
+        `_Search.failure` searches one.
         """
-        if depth <= _GUARD:
+        left = depth - 1
+        if left <= _GUARD:
             return None
         given = dict(bindings)
         for post in self.postconditions:
@@ -1179,10 +1181,10 @@ class _Search:
             if self.holds(name):
                 # The key test makes the field it opens a value the program holds.
                 opened = (self.ref(read, (key,)), self.cells_of(name))
-                then = self.solve(seen._replace(refs=(*seen.refs, opened)), depth - 2, weak=True)
+                then = self.solve(seen._replace(refs=(*seen.refs, opened)), left - 2, weak=True)
             if then is None and self.settled(seen) and bindings:
-                then = self.stopping(seen, bindings[0][1], depth - 2)
-            again = self.again(seen, contract, bindings, depth - 2)
+                then = self.stopping(seen, bindings[0][1], left - 2)
+            again = self.again(seen, contract, bindings, left - 2)
             if then is not None and again is not None:
                 test = Branch(Ref(read), "", "", then, again, key=key)
                 # A read-only read is retried on its error, as any read-only call is.
@@ -1464,11 +1466,7 @@ class _Search:
         """Return whether the mined types let ``ref`` fill ``slot``; always, with none mined."""
         if self.types is None:
             return True
-        origins = dict(state.origins)
-        source = (
-            _result_key(origins[ref.variable], ref) if ref.variable in origins else _input_key(ref)
-        )
-        return self.types.agree(source, ("argument", slot.name))
+        return self.types.agree(_source(state, ref), ("argument", slot.name))
 
     @staticmethod
     def current(
@@ -1805,6 +1803,40 @@ def _result_key(origin: str, ref: Ref) -> SlotKey:
 def _input_key(ref: Ref) -> SlotKey:
     """Return the slot a reference to a task input reads, as the miner names it."""
     return ("input", ".".join((ref.variable, *ref.path)))
+
+
+def _weakly(
+    search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
+) -> Block | None:
+    """Return the weak program toward the search's goal, each stop filled toward a later goal.
+
+    One search at the full bound: a branch stops only where no continuation exists within the
+    depth its path has left, not where a shallower bound ran out. Where it finds none, a
+    program toward the next goal is the one returned.
+    """
+    search.failed.clear()
+    search.cut = 0
+    program = _ranked(search, start, depth, tidied)
+    if program is None and search.fallback is not None:
+        found = search.fallback.toward(start, depth)
+        program = None if found is None else tidied(found)
+    return program
+
+
+def _source(state: _State, ref: Ref) -> SlotKey:
+    """Return the slot a held value reads, as the miner names it: a result's, or an input's."""
+    origins = dict(state.origins)
+    return _result_key(origins[ref.variable], ref) if ref.variable in origins else _input_key(ref)
+
+
+def _mined(types: Types, state: _State, ref: Ref) -> object:
+    """Return what `_Search.agree` reads of a held value: its mined type, else its slot's kind.
+
+    `valgebra_planning.mining.Types.agree` lets a value no observation typed fill an argument by
+    whether it is a task input or a result, so that kind tells two untyped values apart.
+    """
+    source = _source(state, ref)
+    return types.of.get(source, source[0])
 
 
 def _timing(
@@ -2469,7 +2501,10 @@ def plan(
     rules. With mined ``types``, a value fills an argument only where their types agree, and the
     plan names every binding that rests on one. Where ``errors`` is set, a weak program answers
     an error of a call an acted postcondition covers by reading its effect first
-    (`_Search.checked`).
+    (`_Search.checked`). A task naming fallbacks has the union of its goals for a goal (Cimatti
+    et al. 2003, Def. 2.9): where no program is strong toward the first, the search filling each
+    stop toward the next is run whether or not ``weak`` is asked, and a program it leaves no
+    stop in is strong, and returned.
     Raises `ValueError` for a task naming an input as a tool, for two tools one alias spells
     (`valgebra_planning.program.aliases`), as the program written would call one for the other,
     and for a negative ``depth``, which bounds no search.
@@ -2573,17 +2608,13 @@ def plan(
                 timing=_timing(program, policies, checked),
                 ties=_ties(search, start, bound, program),
             )
-    if weak:
-        # One search at the full bound: a branch stops only where no continuation exists
-        # within the depth its path has left, not where a shallower bound ran out.
-        search.failed.clear()
-        search.cut = 0
-        program = _ranked(search, start, depth, tidied)
-        if program is None and search.fallback is not None:
-            found = search.fallback.toward(start, depth)
-            program = None if found is None else tidied(found)
-        if program is not None:
-            gaps = tuple(_uncovered(program, search))
+    if weak or task.preferred:
+        # A program the search fills every stop of toward a later goal is strong for the union
+        # of the goals.
+        cut = search.cut
+        program = _weakly(search, start, depth, tidied)
+        gaps = () if program is None else tuple(_uncovered(program, search))
+        if program is not None and (weak or not gaps):
             return Plan(
                 program,
                 strong=bool(task.preferred) and not gaps,
@@ -2594,6 +2625,9 @@ def plan(
                 preferred=_preferred(program, contracts, task),
                 timing=_timing(program, policies, checked),
             )
+        if not weak:
+            # The reason is the strong search's, which a weak program was not asked of.
+            search.cut = cut
     return Plan(
         None,
         strong=False,

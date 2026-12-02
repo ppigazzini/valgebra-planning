@@ -186,7 +186,8 @@ program is strong when every path returns a value whose cells lie inside the goa
 planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being an observation
 (Bertoli et al. 2006). The search deepens on the calls and tests along a
 path, so the first strong program is a shallowest one. A state that fails is remembered by what
-every rule reads of it, each value's cells and, under a flow rule or mined types, its origin, and,
+every rule reads of it, each value's cells, under a flow rule its origin, under mined types its
+slot's type or, where no observation typed it, whether it is a task input or a result, and,
 where a fresh argument or a fresh flow rule reads it, the cells of the values no call that may act
 has left stale, so a failure through one origin is never taken for a state another origin reaches.
 Under a policy, a failure answers a state alike only where that state can make no call it could
@@ -212,7 +213,9 @@ prefers them, as "grasp, else say why not": its goal is their union, which every
 verified in, and the planner searches a strong program for the first, else a weak one whose
 stops a program toward the next fills, so "grasp or say" grasps where the object is in reach
 and says where it would have stopped, where a search toward the union returns the shallowest,
-`say` alone. `Plan.preferred` names where each return inside the first goal lies.
+`say` alone. A program that search leaves no stop in is strong for the union, and
+`plan(..., weak=False)` returns it too. `Plan.preferred` names where each return inside the first
+goal lies.
 
 A call whose result no later step reads is dropped, since a call can act on the world, and a
 branch whose two sides then read the same is collapsed. A call before a test that only one of
@@ -609,7 +612,8 @@ ones.
 - **The planner writes the block for one key alone.** Where an acted postcondition's `shows`
   requires one key, `{"required": ["label_id"]}`, a weak program answers the call's error with
   the read retried on its own error, `if "label_id" in c1:`, the field it opens returned or
-  passed on, and on the other side the call made once more with a stop on its error; any other
+  passed on, and on the other side the call made once more with a stop on its error, within the
+  calls and tests the failed call's own step leaves, as any error block; any other
   `shows` gets no block, since the language writes no other test whose side valgebra proves
   outside it.
 - **The planner reads no postcondition on a call that returned.** Its search holds each value

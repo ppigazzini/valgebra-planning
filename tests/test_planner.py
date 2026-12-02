@@ -990,6 +990,30 @@ def test_where_no_program_reaches_the_preferred_goal_the_plan_returns_in_the_nex
     assert found.preferred == ()
 
 
+def test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals() -> None:
+    # Any set of states is a goal (Cimatti et al. 2003, Def. 2.9): a program each path of which
+    # returns in one of the goals is strong for their union, the task's goal, so a search asked
+    # for no weak program returns the one a search filling its stops calls strong.
+    tools = _speaking()
+    ordered = read_task(
+        "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
+    )
+    found = plan(tools, ordered, depth=8)
+    strong = plan(tools, ordered, depth=8, weak=False)
+    assert found.program is not None
+    assert strong.program is not None
+    assert (render(strong.program), strong.strong) == (render(found.program), True)
+    assert verify(strong.program, tools, ordered).proven
+    # Without `say` a stop is left, so there is no strong program, and the reason is the
+    # strong search's.
+    unsaid = {name: tool for name, tool in tools.items() if name != "say"}
+    assert not plan(unsaid, ordered, depth=8).strong
+    refused = plan(unsaid, ordered, depth=8, weak=False)
+    assert (refused.program, refused.cut) == (None, 8)
+    assert refused.reason is not None
+    assert refused.reason.startswith("no program within the bound of 8 calls and tests")
+
+
 def _confirming() -> dict[str, Contract]:
     """Return a pick's tools and a confirmation whose answer nothing reads."""
     tools = {tool.name: tool for tool in _robot() if tool.name != "say"}
@@ -2217,9 +2241,33 @@ def test_a_policy_refusing_what_the_block_makes_after_a_booking_keeps_it_out(
 NOTICE = {"type": "string", "pattern": "^ntc_[0-9]+$"}
 
 
+def _longest(block: Block, made: int = 0) -> int:
+    """Return the most calls and tests a path of ``block`` takes, an error block's among them."""
+    longest = made
+    for call in block.calls:
+        made += 1
+        if call.on_error is not None:
+            longest = max(longest, _longest(call.on_error, made))
+    end = block.end
+    if isinstance(end, Branch):
+        return max(longest, _longest(end.then, made + 1), _longest(end.otherwise, made + 1))
+    return max(longest, made)
+
+
+@pytest.mark.parametrize("depth", range(1, 8))
+def test_a_block_verifying_before_a_booking_again_takes_no_path_past_the_bound(depth: int) -> None:
+    # The block counts from what the failed booking's own step leaves, as an error block does:
+    # the read, its test and the booking made again are three steps past the booking.
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
+    post = read_postcondition(BOOKED, tools)
+    found = plan(tools, BOOK, depth=depth, errors=True, postconditions=[post])
+    assert found.program is not None
+    assert _longest(found.program) <= depth
+
+
 def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_follows_it() -> None:
-    # A notice follows the booking: within three calls and tests the block booking again could
-    # not send it, so the error stops; within four the block reads, books again and sends.
+    # A notice follows the booking: within four calls and tests the block booking again could
+    # not send it, so the error stops; within five the block reads, books again and sends.
     notify = _closed(
         "notify", {"label_id": LABEL}, {"notice_id": NOTICE}, hints={"idempotentHint": True}
     )
@@ -2227,14 +2275,14 @@ def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_fo
     post = read_postcondition(BOOKED, tools)
     task = read_task("a notice of a booking", {"parcel_id": PARCEL}, NOTICE)
     sent = "c2 = retry(notify(label_id=c1.label_id))\nreturn c2.notice_id"
-    short = plan(tools, task, errors=True, postconditions=[post], depth=3)
-    assert short.expanded == 9
+    short = plan(tools, task, errors=True, postconditions=[post], depth=4)
+    assert short.expanded == 10
     assert short.program is not None
     assert render(short.program) == (
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
     )
-    found = plan(tools, task, errors=True, postconditions=[post], depth=4)
-    assert found.expanded == 17
+    found = plan(tools, task, errors=True, postconditions=[post], depth=5)
+    assert found.expanded == 18
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -3915,6 +3963,69 @@ def test_a_guard_a_test_can_read_is_one_a_tool_s_listed_result_takes() -> None:
     assert [(guard.path, guard.values) for guard in found["ask"]] == [(("status",), ("yes",))]
 
 
+#: A strong program of two calls under mined types, `f`'s result untyped: with an input typed
+#: as `h.v` beside one typed as `g.v` (Guo et al. 2022), and with an input no observation types.
+_MINED = {
+    "typed-inputs": (
+        {"p": "^a", "q": "^b"},
+        {"f": ("", "^b"), "g": ("^b", "^g"), "h": ("^a", "^g")},
+        [
+            {"inputs": {"p": "shared-0"}},
+            {"tool": "g", "arguments": {"v": "shared-0"}, "result": {"o": "r0"}},
+            {"inputs": {"q": "shared-1"}},
+            {"tool": "h", "arguments": {"v": "shared-1"}, "result": {"o": "r1"}},
+        ],
+        "c1 = f(v=p)\nc2 = g(v=c1.o)\nreturn c2.o",
+    ),
+    "untyped-input": (
+        {"q": "^b"},
+        {"f": ("", "^b"), "g": ("^b", "^g"), "k": (None, "^b")},
+        [
+            {"tool": "k", "arguments": {"v": 5000}, "result": {"o": "b-shared"}},
+            {"tool": "g", "arguments": {"v": "b-shared"}, "result": {"o": "g0"}},
+        ],
+        "c1 = f(v=q)\nc2 = g(v=c1.o)\nreturn c2.o",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_MINED))
+def test_a_failure_under_mined_types_is_not_taken_for_a_state_holding_an_input_for_a_result(
+    case: str,
+) -> None:
+    # A state holding an input and one holding `f`'s untyped result hold the same cells, and
+    # the types tell them apart: the memo keys each by the slot `agree` reads, its kind among
+    # them, so the search finds what a search remembering no failure finds.
+    held, listed, observed, written = _MINED[case]
+
+    def pattern(text: str | None) -> dict[str, Any]:
+        return {"type": "integer"} if text is None else {"type": "string", "pattern": text}
+
+    tools = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"v": pattern(taken)},
+                    "required": ["v"],
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"o": pattern(given)},
+                    "required": ["o"],
+                },
+            }
+        )
+        for name, (taken, given) in listed.items()
+    }
+    task = read_task("t", {name: pattern(text) for name, text in held.items()}, pattern("^g"))
+    found = plan(tools, task, depth=2, types=mine(observed, tools), weak=False)
+    assert found.strong
+    assert found.program is not None
+    assert render(found.program) == written
+
+
 def test_a_test_writes_each_listed_member_but_an_infinity() -> None:
     assert _written([float("inf"), 1, float("-inf"), "a"]) == (1, "a")
 
@@ -4932,7 +5043,9 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
     booking made again, the rest reads the shipment under a key test whose other side stops,
     a weak program, as the read-back block's first side does."""
     tools, posts, task = _shipping()
-    found = plan(tools, task, errors=True, postconditions=posts)
+    # The booking, its read, the read's test, the booking made again and the shipment's read
+    # and test: six calls and tests, and the search writes its blocks within seven.
+    found = plan(tools, task, errors=True, postconditions=posts, depth=7)
     assert found.program is not None
     assert render(found.program) == (
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"
@@ -4952,7 +5065,7 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 
 
 @pytest.mark.parametrize(
-    ("per", "expanded"), [(None, 41), ("label_id", 42)], ids=["one-policy", "per-label"]
+    ("per", "expanded"), [(None, 35), ("label_id", 36)], ids=["one-policy", "per-label"]
 )
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
     per: str | None, expanded: int
@@ -5106,7 +5219,7 @@ def test_a_delivery_reads_each_read_back_and_booking_by_its_own_name() -> None:
     }
     posts = [read_postcondition(BOOKED, tools), read_postcondition(shipped, tools)]
     task = read_task("deliver a return", {"parcel_id": PARCEL}, done)
-    found = plan(tools, task, depth=10, errors=True, postconditions=posts)
+    found = plan(tools, task, depth=12, errors=True, postconditions=posts)
     assert found.program is not None
     assert not found.strong
     assert render(found.program) == (
