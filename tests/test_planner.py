@@ -419,8 +419,8 @@ def _passing(name: str, takes: dict[str, Any], gives: dict[str, Any]) -> dict[st
     }
 
 
-#: Arrays of records beside arrays of strings, whose meets valgebra leaves partly undecided: cut
-#: in their listing order, the 120 orders count 6 to 9 undecided cells, this one 8, its reverse 6.
+#: Arrays of records beside arrays of strings, whose meets valgebra leaves partly undecided, and
+#: three of whose sets more than one slot names.
 STRINGS: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
 ARRAYS: list[dict[str, Any]] = [
     _passing("t0", STRINGS | {"minItems": 1}, _arrays(("c", "string")) | {"minItems": 1}),
@@ -431,10 +431,30 @@ ARRAYS: list[dict[str, Any]] = [
 ]
 
 
-def test_the_cut_is_the_same_whatever_order_the_tools_are_listed_in() -> None:
+def _taking(name: str, takes: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": {"x": takes}, "required": ["x"]},
+    }
+
+
+#: Arrays of objects beside the values that are not arrays of three booleans or more. Cut in
+#: their listing order, these keep 9 cells, 1 undecided, and cut in the reverse 9, each
+#: decided: valgebra proves the arrays of three booleans or more inhabited in the reverse
+#: alone, and no candidate lies there.
+BOOLEAN_ARRAYS: list[dict[str, Any]] = [
+    _taking("t0", {"type": "array", "items": {"type": "object"}}),
+    _taking("t1", {"not": {"type": "array", "items": {"type": "boolean"}, "minItems": 3}}),
+]
+
+
+@pytest.mark.parametrize("tools", [ARRAYS, BOOLEAN_ARRAYS], ids=["records", "booleans"])
+def test_the_cut_is_the_same_whatever_order_the_tools_are_listed_in(
+    tools: list[dict[str, Any]],
+) -> None:
     task = read_task("a string", {"text": {"type": "string"}}, {"type": "string"})
     cuts = set()
-    for order in (ARRAYS, ARRAYS[::-1]):
+    for order in (tools, tools[::-1]):
         cut = abstract(predicates({spec["name"]: read_contract(spec) for spec in order}, task))
         names = [predicate.names for predicate in cut.predicates]
         cuts.add(
@@ -446,15 +466,14 @@ def test_the_cut_is_the_same_whatever_order_the_tools_are_listed_in() -> None:
     assert len(cuts) == 1
 
 
-def test_a_cell_is_asked_in_the_form_valgebra_decides() -> None:
-    # Asked as a meet built up cut by cut, the cut of these keeps 22 cells, 8 undecided: valgebra
-    # proves some meets empty only with the complement of a predicate the cell lies outside by a
-    # relation, and some only without the complement of one a predicate inside it excludes.
+def test_a_cut_of_arrays_of_records_keeps_each_drawn_value_in_one_cell() -> None:
+    # The cut of these keeps 16 cells, 2 undecided, each a meet of arrays of records that
+    # valgebra leaves open asked cut by cut and spelled whole alike.
     task = read_task("a string", {"text": {"type": "string"}}, {"type": "string"})
     found = predicates({spec["name"]: read_contract(spec) for spec in ARRAYS}, task)
     cut = abstract(found)
-    assert len(cut.cells) <= 19
-    assert sum(cell.status == "undecided" for cell in cut.cells) <= 5
+    assert len(cut.cells) <= 16
+    assert sum(cell.status == "undecided" for cell in cut.cells) <= 2
     # A part dropped as empty holds no value: every value drawn lies in exactly one cell.
     rng = random.Random(0)
     drawn = [v for p in found for v in Sampler(p.root, rng).draw(p.schema, 20)]
@@ -463,10 +482,9 @@ def test_a_cell_is_asked_in_the_form_valgebra_decides() -> None:
 
 
 def test_a_cell_of_many_overlapping_ranges_is_decided() -> None:
-    # Ranges sharing one value overlap, so no relation settles a cut. Asked only as its kind
-    # with the complement of every range it lies outside, a cell is a meet too wide for valgebra
-    # to decide, and the cut of these keeps 143 cells, 15 undecided; asked as the meet its cell
-    # holds with the new range first, it keeps 135, each decided.
+    # Ranges sharing one value overlap, so no relation settles a cut, and a cell is the meet of
+    # many ranges and complements: the cut of these keeps 135 cells, which valgebra decides
+    # asked cut by cut and spelled whole alike.
     rng = random.Random(2)
 
     def quota() -> dict[str, Any]:
@@ -478,6 +496,7 @@ def test_a_cell_of_many_overlapping_ranges_is_decided() -> None:
     task = read_task("a quota", held, {"type": "integer"})
     found = predicates({spec["name"]: read_contract(spec) for spec in specs}, task)
     cut = abstract(found)
+    assert len(cut.cells) == 135
     assert all(cell.status == "inhabited" for cell in cut.cells)
     # A part dropped as empty holds no value: every value drawn lies in exactly one cell.
     draw = random.Random(0)

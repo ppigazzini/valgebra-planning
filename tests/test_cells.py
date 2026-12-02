@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning import cells
-from valgebra_planning._valgebra import Validator, compile_schema, intersection, nothing
+from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection, nothing
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
@@ -339,6 +339,35 @@ def test_a_part_valgebra_decides_only_spelled_whole_is_proven_inhabited() -> Non
     ]
     (part,) = [cell for cell in read.cells if cell.inside == {1}]
     assert cells._emptiness(part.values) == "undecided"
+
+
+#: Every value but an array of records whose `a`, where one holds it, is a string.
+_NOT_STRING_A = {
+    "not": {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}
+}
+#: Arrays of one record or more with an integer `a`, none repeated: each lies in the set above.
+_INTEGER_A = {
+    "type": "array",
+    "items": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
+    "minItems": 1,
+    "uniqueItems": True,
+}
+#: Arrays of records holding no key.
+_KEYLESS = {"type": "array", "items": {"type": "object", "additionalProperties": False}}
+
+
+def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:
+    """The arrays outside the first predicate lie outside the second by a relation, so cut by
+    cut, the part outside all three holds no complement of the second, and valgebra proves it
+    inhabited where no candidate lies. Spelled whole, with that complement, it is left
+    undecided."""
+    schemas = (_NOT_STRING_A, _INTEGER_A, _KEYLESS)
+    read = _read(*schemas)
+    (part,) = [cell for cell in read.cells if cell.kind == "array" and not cell.inside]
+    assert (part.status, part.witness) == ("inhabited", ())
+    assert cells._emptiness(part.values) == "inhabited"
+    whole = intersection(KINDS["array"], *(complement(compile_schema(s)) for s in schemas))
+    assert cells._emptiness(whole) == "undecided"
 
 
 #: Outside it, the arrays are those of three booleans or more, none repeated: there are none.
