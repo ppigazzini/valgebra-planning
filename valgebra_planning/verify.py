@@ -488,10 +488,13 @@ class _Walk:
         """Return what a binding reads, as a key compares it (`_Key`).
 
         One version read at one path is one value, and so is one literal: the slice of the trace
-        a key's value names (Roşu and Chen 2012, Def. 11).
+        a key's value names (Roşu and Chen 2012, Def. 11). A literal is the JSON value it writes,
+        as the runner compares a key, so `1` and `1.0` are one key (`_canonical`).
         """
-        if ref is None or isinstance(ref, Const):
-            return ref
+        if ref is None:
+            return None
+        if isinstance(ref, Const):
+            return _equated(ref.text)
         root = env.get(_ref(ref.variable))
         return None if root is None else (root.version, ref.path)
 
@@ -1220,7 +1223,8 @@ class _Walk:
         tool, bindings, result = path.last
         if _ref(result) not in env:
             return []
-        given, reading = dict(bindings), dict(call.bindings)
+        given = {name: _canonical(ref) for name, ref in bindings}
+        reading = {name: _canonical(ref) for name, ref in call.bindings}
         found = []
         for post in self.postconditions:
             if post.acted or post.read != call.tool or post.after != tool:
@@ -1953,7 +1957,8 @@ class _Walk:
                 self.links.append(Link(where, claim, "refuted"))
                 continue
             if isinstance(ref, Const):
-                same = ref == Const.of(value)
+                # The JSON values the runner compares: a literal `1.0` is the task's `1`.
+                same = json_key(ref.value) == json_key(value)
                 found = () if same else (ref.value,)
                 self.links.append(Link(where, claim, "proven" if same else "refuted", found))
                 continue
@@ -2162,6 +2167,34 @@ def _cells(values: Validator[Any], guards: Sequence[Validator[Any]]) -> list[Val
                     split.append(part)
         cells = split
     return cells
+
+
+def _canonical(ref: Ref | Const) -> Ref | Const:
+    """Return ``ref``, a literal written as one text for every JSON value equal to it.
+
+    Two JSON values are equal where both are numbers of one mathematical value, or are equal
+    as their type reads equality, an array member by member and an object key by key (JSON
+    Schema 2020-12 Core, §4.2.2), as `json_key` compares them: a number with no fraction is
+    written as an integer, ``-0.0`` as ``0``, each member so, and a boolean stays apart from a
+    number. The key order is `Const.of`'s.
+    """
+    return _equated(ref.text) if isinstance(ref, Const) else ref
+
+
+@lru_cache(maxsize=_REFS)
+def _equated(text: str) -> Const:
+    """Return the literal ``text`` writes, its numbers with no fraction written as integers."""
+
+    def equated(value: Any) -> Any:
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, list):
+            return [equated(member) for member in value]
+        if isinstance(value, dict):
+            return {key: equated(member) for key, member in value.items()}
+        return value
+
+    return Const.of(equated(json.loads(text)))
 
 
 def _join(where: str, branch: str) -> str:

@@ -333,9 +333,10 @@ call of another's, and a value one was returned grounds no call of another's. A 
 one principal, so the walk reads either scope alike. The walk holds the instances too: a
 policy with `per` is the states of the base, the instance of a value no call has carried, beside
 the states of each instance by the set of keys holding its value exactly, a key one version read
-at one path or one literal, which tells may and must alias apart at once (Naeem and Lhoták 2008,
-§3.1). A call carrying no value steps every instance (Roşu and Chen 2012, Def. 11); a call carrying
-a key first splits each instance the key may hold in two, the one it holds and the one it does
+at one path or one literal, the JSON value it writes (JSON Schema 2020-12 Core, §4.2.2), which
+tells may and must alias apart at once (Naeem and Lhoták 2008, §3.1). A call carrying no value steps
+every instance (Roşu and Chen 2012, Def. 11); a call carrying a key first splits each instance the
+key may hold in two, the one it holds and the one it does
 not (Fink et al. 2008, §5.2), a new value's instance starting from the base (Roşu and Chen 2012,
 Fig. 3), and steps those it holds alone, a strong update, one key holding one value (Fink et al.
 2008, §2.2.3). Two keys hold one value only where valgebra does not prove their sets apart. An
@@ -350,7 +351,7 @@ makes a call only where no instance it may step reaches a bad state. **[LOAD-BEA
 
 IMPLEMENTED-BY: policy.py, policy.py::Monitor.stepping, proxy.py::Gate.watching, policy.py::Monitor.ways_out, _instances.py, _instances.py::Instances, _instances.py::Instances.dropped, _instances.py::resolved, _instances.py::stepped
 
-HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_a_yes_one_principal_relays_admits_another_s_walk_only_under_a_shared_policy, test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_shared_rule, test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only, test_a_policy_per_value_holds_an_instance_for_each_value_its_argument_takes, test_a_call_carrying_no_value_steps_every_instance_and_the_ones_to_come, test_a_run_refuses_a_grasp_of_an_object_no_confirmation_was_for, test_a_refusal_under_per_names_the_ways_out_of_its_own_instance, test_a_gate_names_the_ways_out_of_the_refused_call_s_instance, test_the_walk_and_the_planner_hold_a_per_policy_s_instances, test_a_yes_admits_the_grasp_of_its_own_object, test_two_inputs_valgebra_proves_apart_are_two_objects, test_each_item_confirmed_and_grasped_is_proven, test_a_past_item_is_held_by_no_key_once_its_iteration_ends, test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran, test_an_error_block_holds_the_instances_before_the_call_and_after_it, test_past_six_keys_the_policy_steps_as_one_set_of_states, test_a_lapse_is_named_where_the_proof_rests_on_it, test_a_program_the_walk_proves_has_no_run_the_policy_refuses, test_the_planner_asks_of_two_inputs_only_where_they_are_two_objects, test_the_planner_steps_an_instance_on_what_each_call_passes, test_a_step_read_back_is_the_step_a_search_reading_none_back_takes
+HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_a_yes_one_principal_relays_admits_another_s_walk_only_under_a_shared_policy, test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_shared_rule, test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only, test_a_policy_per_value_holds_an_instance_for_each_value_its_argument_takes, test_a_call_carrying_no_value_steps_every_instance_and_the_ones_to_come, test_a_run_refuses_a_grasp_of_an_object_no_confirmation_was_for, test_a_refusal_under_per_names_the_ways_out_of_its_own_instance, test_a_gate_names_the_ways_out_of_the_refused_call_s_instance, test_the_walk_and_the_planner_hold_a_per_policy_s_instances, test_a_yes_admits_the_grasp_of_its_own_object, test_two_inputs_valgebra_proves_apart_are_two_objects, test_each_item_confirmed_and_grasped_is_proven, test_a_past_item_is_held_by_no_key_once_its_iteration_ends, test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran, test_an_error_block_holds_the_instances_before_the_call_and_after_it, test_past_six_keys_the_policy_steps_as_one_set_of_states, test_a_lapse_is_named_where_the_proof_rests_on_it, test_a_program_the_walk_proves_has_no_run_the_policy_refuses, test_the_planner_asks_of_two_inputs_only_where_they_are_two_objects, test_the_planner_steps_an_instance_on_what_each_call_passes, test_a_step_read_back_is_the_step_a_search_reading_none_back_takes, test_a_literal_key_is_the_json_value_the_run_compares
 
 ## Vacuity
 
@@ -447,7 +448,7 @@ by the key's value (Roşu and Chen 2012, Def. 11). **[LOAD-BEARING: grounded-ide
 
 IMPLEMENTED-BY: flows.py, flows.py::Flow.withdraws, verify.py::_Walk.current, verify.py::_Walk.fresh_read, proxy.py::Gate.made
 
-HELD-BY: test_only_refutes_an_identifier_written_into_the_program, test_only_refutes_an_input_or_a_tool_it_does_not_name, test_a_rule_reads_fresh_and_key_with_only_alone, test_a_fresh_keyed_rule_admits_the_latest_reading_of_the_same_object, test_the_planner_grasps_at_the_distance_measured_for_its_object, test_a_proxy_admits_a_fresh_keyed_rule_s_latest_reading_of_the_same_object, test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_action, test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_an_action, test_only_lets_a_literal_inside_the_endorsed_set_through, test_the_planner_grounds_every_identifier_a_rule_names, test_a_task_naming_an_input_as_a_rule_s_source_tool_is_refused, test_a_listed_rule_is_withdrawn_by_the_calls_it_names, test_a_replayed_grasp_keeps_the_reading_a_listed_rule_does_not_withdraw
+HELD-BY: test_only_refutes_an_identifier_written_into_the_program, test_only_refutes_an_input_or_a_tool_it_does_not_name, test_a_rule_reads_fresh_and_key_with_only_alone, test_a_fresh_keyed_rule_admits_the_latest_reading_of_the_same_object, test_the_planner_grasps_at_the_distance_measured_for_its_object, test_a_proxy_admits_a_fresh_keyed_rule_s_latest_reading_of_the_same_object, test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_action, test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_an_action, test_only_lets_a_literal_inside_the_endorsed_set_through, test_the_planner_grounds_every_identifier_a_rule_names, test_a_task_naming_an_input_as_a_rule_s_source_tool_is_refused, test_a_listed_rule_is_withdrawn_by_the_calls_it_names, test_a_replayed_grasp_keeps_the_reading_a_listed_rule_does_not_withdraw, test_a_literal_key_is_the_json_value_the_run_compares
 
 **A value's provenance is the path's, not its name's.** A `fresh` or `key` rule reads when and
 for what a value was returned, facts of the value: CaMeL tags each value with its provenance
@@ -527,8 +528,8 @@ HELD-BY: test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_
 **What a call that returned leaves a later read showing is the library's claim.** An action's
 postcondition encodes domain knowledge no system infers from the call alone (Mansoor et al.
 2026, §4.3), so a library declares one: whenever a call returns a result in a set, a read of
-another tool on the values it was given, made before any other call that may act, returns a
-value in another. The verifier meets such a read with that set, as a belief is met with an
+another tool on the values it was given, a literal read as the JSON value it writes, made before
+any other call that may act, returns a value in another. The verifier meets such a read with that set, as a belief is met with an
 observation (Bertoli et al. 2006, Def. 3.4), only where valgebra proves every result the call
 may have returned there inside the condition, and each link over the read names the
 declaration; the runner refuses a read outside it. The planner reads none, and a read after an
@@ -537,7 +538,7 @@ error is narrowed by none: what it says of the call's acting is the next claim's
 
 IMPLEMENTED-BY: contracts.py::Postcondition, verify.py::_Walk.shown
 
-HELD-BY: test_a_read_after_the_call_returned_in_when_is_read_in_what_it_shows, test_a_branch_the_read_s_shown_set_misses_is_no_path, test_a_read_no_postcondition_covers_is_read_as_its_contract_says, test_a_run_refuses_a_read_outside_what_a_postcondition_says_it_shows, test_a_key_test_on_a_read_keeps_the_postcondition_it_was_narrowed_by
+HELD-BY: test_a_read_after_the_call_returned_in_when_is_read_in_what_it_shows, test_a_branch_the_read_s_shown_set_misses_is_no_path, test_a_read_no_postcondition_covers_is_read_as_its_contract_says, test_a_run_refuses_a_read_outside_what_a_postcondition_says_it_shows, test_a_key_test_on_a_read_keeps_the_postcondition_it_was_narrowed_by, test_a_read_on_a_literal_is_under_a_claim_where_the_literals_are_one_json_value
 
 **A call made again where a read shows it did not act is no retry.** A system must not retry
 an action before a postcondition verifier says its effect is absent (Mansoor et al. 2026,

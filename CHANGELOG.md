@@ -53,6 +53,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
   task, `c1 = a_b(c=a_b)`, read back refused. A program holding a value under the name `tools`,
   bound, a parameter or a task input, is refused where it calls or tests a tool off it,
   `tools.f(...)`: Python reads the held value's attribute, where the reader read tool `f`.
+- The verifier holds a literal to the constant a task fixes as the JSON values the runner
+  compares, so `act(n=1.0)` where the task fixes `act.n` to `1`, or `-0.0` where it fixes `0`,
+  is proven, and a run passes it. The literal was compared as JSON text and refuted with a
+  counterexample no run refuses.
+- A literal a flow rule's `key`, a policy's `per` or a postcondition's `with` reads is one value
+  with every JSON value equal to it, as the runner compares them, at any depth of an array or
+  an object: `measure(id=1)` then `act(id=1.0, ...)` holds a keyed rule, `ask(id=0)` then
+  `measure(id=-0.0)` one policy instance, and `where(at=1.0)` after `go(to=1)` is the read the
+  postcondition names. Each literal was its own value, so the first was refuted and the second
+  undecided where every run returns, and the third was read as its contract says where the
+  runner holds it to the claim.
 
 ## [0.0.14] - 2026-12-01
 

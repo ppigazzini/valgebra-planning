@@ -1465,6 +1465,95 @@ def test_an_argument_the_task_fixes_is_proven_of_a_held_value_only_inside_the_co
     assert {claim for _, claim, _ in _unproven(unheld)} == {"c1.note is a value the program holds"}
 
 
+@pytest.mark.parametrize(
+    ("fixed", "written", "same"),
+    [
+        (1, "1.0", True),
+        (0, "-0.0", True),
+        (1.0, "1", True),
+        (1, "2", False),
+        (1, "1.5", False),
+        (1, "True", False),
+    ],
+)
+def test_a_constant_the_task_fixes_is_compared_as_the_json_value_the_run_compares(
+    fixed: object, written: str, *, same: bool
+) -> None:
+    """Two numbers of one value are one JSON value, and a boolean is no number (JSON Schema
+    2020-12 Core, §4.2.2), as the runner holds an argument to the task's constant."""
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {"type": "object", "properties": {"n": {}}, "required": ["n"]},
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    task = read_task("t", {}, True, constants={"act.n": fixed})
+    program = read_program(f"c1 = act(n={written})\nreturn c1\n")
+    (link,) = [link for link in verify(program, {"act": act}, task).links if "task's" in link.claim]
+    assert link.verdict == ("proven" if same else "refuted")
+    ran = run(program, {"act": act}, task, {}, {"act": lambda **_: None})
+    assert (ran.outcome == "returned") is same
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "same"),
+    [
+        ("1", "1.0", True),
+        ("0", "-0.0", True),
+        ("2.0", "2", True),
+        ("[1, 2]", "[1.0, 2]", True),
+        ('{"a": 0}', '{"a": -0.0}', True),
+        ("1", "2", False),
+        ("1", "1.5", False),
+        ("[1]", "[1.5]", False),
+        ('{"a": 1}', '{"a": 1.5}', False),
+    ],
+)
+def test_a_literal_key_is_the_json_value_the_run_compares(
+    first: str, then: str, *, same: bool
+) -> None:
+    """A flow rule's `key` and a policy's `per` read a literal as the runner does, a JSON value:
+    numbers by their value, at any depth of an array or an object."""
+    number = {"type": "object", "properties": {"id": {}}, "required": ["id"]}
+    shown = {"type": "object", "properties": {"d": {"type": "number"}}, "required": ["d"]}
+    taking = {"type": "object", "properties": {"id": {}, "d": {"type": "number"}}}
+    read = {"readOnlyHint": True}
+    tools = {
+        "measure": read_contract(
+            {"name": "measure", "inputSchema": number, "outputSchema": shown, "annotations": read}
+        ),
+        "act": read_contract(
+            {"name": "act", "inputSchema": {**taking, "required": ["id", "d"]}, "annotations": read}
+        ),
+        "ask": read_contract({"name": "ask", "inputSchema": number, "annotations": read}),
+    }
+    made = {"measure": lambda **_: {"d": 2.0}, "act": lambda **_: None, "ask": lambda **_: {}}
+    task = read_task("t", {}, True)
+    keyed = read_flow(
+        {"name": "keyed", "sources": ["measure"], "sink": "act.d", "only": True, "key": "id"}
+    )
+    asked = read_policy(
+        {
+            "name": "asked",
+            "initial": "unasked",
+            "bad": ["violated"],
+            "per": "id",
+            "transitions": [
+                {"from": "unasked", "tool": "ask", "to": "yes"},
+                {"from": "yes", "tool": "measure", "to": "unasked"},
+                {"from": "unasked", "tool": "measure", "to": "violated"},
+            ],
+        }
+    )
+    flowed = read_program(f"c1 = measure(id={first})\nc2 = act(id={then}, d=c1.d)\nreturn c1\n")
+    assert verify(flowed, tools, task, flows=[keyed]).verified is same
+    assert (run(flowed, tools, task, {}, made, flows=[keyed]).outcome == "returned") is same
+    policed = read_program(f"c1 = ask(id={first})\nc2 = measure(id={then})\nreturn c2\n")
+    assert verify(policed, tools, task, policies=[asked]).verified is same
+    assert (run(policed, tools, task, {}, made, policies=[asked]).outcome == "returned") is same
+
+
 def test_a_constant_beside_a_held_value_refutes_a_record_with_the_constant_in_place() -> None:
     # Where `x` is 1 `y` must be 1 too, and `r.b` is any integer: the record a call makes holds
     # the constant where the program writes it.
@@ -1634,6 +1723,56 @@ def test_a_read_after_a_call_whose_result_the_program_does_not_hold_is_shown_not
     )
     (returned,) = [link for link in went.links if link.claim.startswith("return")]
     assert (returned.verdict, returned.assumed) == ("proven", ("the postcondition of go on where",))
+
+
+@pytest.mark.parametrize(
+    ("to", "at", "same"),
+    [("1", "1.0", True), ("1.0", "1", True), ("0", "-0.0", True), ("1", "1.5", False)],
+)
+def test_a_read_on_a_literal_is_under_a_claim_where_the_literals_are_one_json_value(
+    to: str, at: str, *, same: bool
+) -> None:
+    """`where(at=1.0)` after `go(to=1)` is the read the claim names, as the runner holds it."""
+
+    def number(key: str) -> dict[str, Any]:
+        return {"type": "object", "properties": {key: {"type": "number"}}, "required": [key]}
+
+    ok = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    here = {"type": "object", "properties": {"here": {"type": "boolean"}}, "required": ["here"]}
+    tools = {
+        "go": read_contract({"name": "go", "inputSchema": number("to"), "outputSchema": ok}),
+        "where": read_contract(
+            {
+                "name": "where",
+                "inputSchema": number("at"),
+                "outputSchema": here,
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+    }
+    post = read_postcondition(
+        {
+            "after": "go",
+            "read": "where",
+            "with": {"at": "to"},
+            "when": {"properties": {"ok": {"const": True}}, "required": ["ok"]},
+            "shows": {"properties": {"here": {"const": True}}},
+        },
+        tools,
+    )
+    read = f"if c1.ok in (True,):\n    c2 = where(at={at})\n    return c2.here\n"
+    source = f"c1 = go(to={to})\n{read}stop(c1)\n"
+    program, task = read_program(source), read_task("arrive", {}, {"const": True})
+    (returned,) = [
+        link
+        for link in verify(program, tools, task, postconditions=[post]).links
+        if link.claim.startswith("return")
+    ]
+    assert returned.verdict == ("proven" if same else "refuted")
+    # A read on another value is no read the claim names: the runner holds nothing of it.
+    calls = {"go": lambda **_: {"ok": True}, "where": lambda **_: {"here": False}}
+    ran = run(program, tools, task, {}, calls, postconditions=[post])
+    assert any("postcondition" in broken for broken in ran.broken) is same
 
 
 def test_a_read_whose_result_the_program_does_not_hold_holds_nothing_a_claim_shows() -> None:

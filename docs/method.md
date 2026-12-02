@@ -304,7 +304,8 @@ verifier, which adds a link for it.
   path, not the name: each call's result, loop item and task input is a version of its own, so
   an error's block reads the value from before the call that failed, stale if it was, a name
   bound again holds another value, a branch's bindings stay on its side, and a key holds where
-  both calls read one version at one path, or one literal. A source's value failing either
+  both calls read one version at one path, or one literal, read as the JSON value it writes, so
+  `1` and `1.0` are one, as the runner compares them. A source's value failing either
   reaches the sink only inside the endorsed set, as a value from elsewhere does.
 - **Fresh reads** (a task's `fresh`). A call whose annotations do not say it is read-only may
   act, and an action may change what a reading before it reported: a distance read before a walk
@@ -568,10 +569,10 @@ ones.
   writes no key test on the field above it, since a program reading it under one exists past
   what the search writes. A task fixes the constants its
   intent gives in `constants`, as the action a confirmation asks about: the planner writes each
-  where its argument is, required or not, the verifier holds every call to the tool to it and
-  refutes one leaving it out, since the tool then reads its own default, and a flow rule judges
-  it as the literal it is. A choice the planner should not make, as which hand grasps, is a task
-  input, typed by its enum.
+  where its argument is, required or not, the verifier holds every call to the tool to it as
+  JSON values, a literal `1.0` holding a constant `1`, and refutes one leaving it out, since the
+  tool then reads its own default, and a flow rule judges it as the literal it is. A choice the
+  planner should not make, as which hand grasps, is a task input, typed by its enum.
 - **No Python door.** A tool is read from the JSON Schema its server publishes, never from a
   Python function's annotations. Where a call travels as JSON, the MCP SDK, FastMCP and the
   OpenAI Agents SDK publish that schema from the same annotations, so a second reading adds no

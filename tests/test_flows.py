@@ -414,6 +414,21 @@ def test_a_fresh_keyed_rule_admits_the_latest_reading_of_the_same_object(
     )
 
 
+def test_a_keyed_rule_refutes_a_call_naming_no_key() -> None:
+    """A grasp naming no object takes no object's measure: the key the rule reads binds nothing,
+    so no reading is of the object the call takes, and the flow is refuted beside the argument."""
+    source = (
+        "c1 = estimate_pose(object_id=o)\n"
+        "c2 = grasp(distance_m=c1.distance_m)\n"
+        "return c2.grasp_id\n"
+    )
+    checked = verify(read_program(source), ROBOT, PICK, flows=[MEASURED])
+    assert [link.claim for link in checked.links if link.verdict != "proven"] == [
+        f"{_SAID} c1.distance_m from estimate_pose was returned for the object_id grasp takes",
+        "grasp.object_id is bound",
+    ]
+
+
 def test_the_planner_grasps_at_the_distance_measured_for_its_object() -> None:
     planned = plan(ROBOT, PICK, flows=[MEASURED])
     assert planned.program is not None
