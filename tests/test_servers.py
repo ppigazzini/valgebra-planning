@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import random
 import threading
@@ -93,6 +94,24 @@ def test_a_listing_is_read_tool_by_tool_one_valgebra_refuses_left_out() -> None:
     assert set(live) == set(TOOLS)
     # The warning names a frame past the reader's own, the one awaiting the reading.
     assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
+
+
+def test_a_tool_left_out_is_warned_of_at_the_line_awaiting_the_reading() -> None:
+    # mutmut awaits a mutated coroutine through its trampoline's frame, which a warning's level
+    # counts: the line the warning names is read where the function is its own.
+    if hasattr(read_server, "__wrapped__"):
+        pytest.skip("the trampoline's frame stands between the warning and its reader")
+    unread = {"name": "odd", "inputSchema": {"type": "object", "$schema": "https://example.com/d"}}
+
+    async def listed() -> dict[str, Any]:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            return await read_server(client, listing=[types.Tool.model_validate(unread)])
+
+    with pytest.warns(UserWarning, match="^odd is left out: ") as warned:
+        asyncio.run(listed())
+    lines, start = inspect.getsourcelines(listed)
+    awaiting = start + next(at for at, line in enumerate(lines) if "await read_server(" in line)
+    assert [(Path(w.filename), w.lineno) for w in warned] == [(Path(__file__), awaiting)]
 
 
 def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:

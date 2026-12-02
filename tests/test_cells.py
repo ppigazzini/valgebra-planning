@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning import cells
-from valgebra_planning._valgebra import Validator, compile_schema, intersection
+from valgebra_planning._valgebra import Validator, compile_schema, intersection, nothing
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
@@ -312,6 +312,59 @@ def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None
     assert read.asked == 3
 
 
+#: An array of unique booleans, which holds no record.
+_UNIQUE = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True}
+#: An array holding a record, from which the sampler draws none.
+_HOLDING = {
+    "type": "array",
+    "contains": {"type": "object", "properties": {"c": {"type": "integer"}}, "required": ["c"]},
+}
+
+
+def test_a_part_valgebra_decides_only_spelled_whole_is_proven_inhabited() -> None:
+    """Cut by cut, the arrays holding a record are asked outside the unique ones with their
+    complement, which valgebra leaves undecided, and no candidate lies there. Spelled whole, the
+    complement of a predicate sharing no value with one the part lies inside is left out, and
+    valgebra proves the part inhabited."""
+    read = _read(_UNIQUE, _HOLDING)
+    arrays = [
+        (sorted(cell.inside), cell.status, cell.witness)
+        for cell in read.cells
+        if cell.kind == "array"
+    ]
+    assert arrays == [
+        ([0], "inhabited", ([],)),
+        ([1], "inhabited", ()),
+        ([], "inhabited", ([None],)),
+    ]
+    (part,) = [cell for cell in read.cells if cell.inside == {1}]
+    assert cells._emptiness(part.values) == "undecided"
+
+
+#: Outside it, the arrays are those of three booleans or more, none repeated: there are none.
+_NOT_THREE_UNIQUE = {
+    "not": {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
+}
+
+
+def test_a_part_no_value_lies_in_is_not_read_inhabited_off_a_wider_set() -> None:
+    """The arrays outside the predicate hold no value, which valgebra leaves undecided cut by cut
+    and spelled whole. The part is kept undecided: the arrays it lies in, which are inhabited,
+    are not asked in its place."""
+    read = _read(_NOT_THREE_UNIQUE)
+    arrays = [(sorted(cell.inside), cell.status) for cell in read.cells if cell.kind == "array"]
+    assert arrays == [([0], "inhabited"), ([], "undecided")]
+
+
+def test_a_part_s_emptiness_is_valgebra_s_answer_about_the_part_itself() -> None:
+    """Empty where valgebra proves the part inside nothing, inhabited where it refutes that, and
+    undecided where it does neither: the null kind holds `None`, and is inhabited."""
+    assert cells._emptiness(nothing) == "empty"
+    assert cells._emptiness(KINDS["null"]) == "inhabited"
+    unique = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
+    assert cells._emptiness(compile_schema(unique)) == "undecided"
+
+
 def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
     pattern = {"type": "string", "pattern": "^q[a-z]{5}$"}
 
@@ -384,6 +437,21 @@ def test_a_slot_s_cell_lists_what_its_root_s_definitions_leave_under_either_name
     assert [predicate.names for predicate in cut.predicates] == [("k", "again")]
     inside = [(cell.status, cut.members(i)) for i, cell in enumerate(cut.cells) if cell.inside]
     assert inside == [("inhabited", ("a",))]
+
+
+def test_the_pool_lists_what_a_slot_s_schema_names_read_under_its_root() -> None:
+    """`k` lists `p` and `q`, and a definition the result's root holds takes `q` out: `p` is a
+    candidate beside the draw that also holds it, and `q` is none."""
+    output = {
+        "type": "object",
+        "$defs": {"notq": {"not": {"const": "q"}}},
+        "properties": {"k": {"enum": ["p", "q"], "$ref": "#/$defs/notq"}},
+        "required": ["k"],
+    }
+    spec = {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
+    k = read_contract(spec).result("k")
+    pool = _pool([Predicate(("k",), k.values, k.schema, k.root)], random.Random(0))
+    assert (pool.count("p"), pool.count("q")) == (2, 0)
 
 
 def test_a_cell_only_a_draw_against_the_root_finds_a_member_of_is_inhabited() -> None:

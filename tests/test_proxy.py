@@ -3102,6 +3102,29 @@ def test_a_tool_is_listed_spelled_out_with_the_formats_the_proxy_asserts() -> No
     assert "^a" in tool.input_schema["properties"]["e"]["description"]
 
 
+def test_a_spelling_is_proven_equal_under_the_formats_the_proxy_asserts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every date begins with a digit, so with `date` asserted, a spelling without the pattern
+    # saying so admits what the published schema admits, and the tool is listed spelled out.
+    # Read as an annotation, the format bounds nothing, and the pattern would be the only bound.
+    monkeypatch.setattr("valgebra_planning.proxy._spelled", _unpatterned)
+    argument = {"type": "string", "format": "date", "pattern": "^[0-9]"}
+    dated = {"name": "t", "inputSchema": {"type": "object", "properties": {"e": argument}}}
+
+    async def listed() -> types.Tool:
+        async with Client(_upstream([], ANSWERS, [dated])) as upstream:
+            front = await read_proxy(upstream, spell_out=True, assert_format=True)
+            async with Client(front) as client:
+                (tool,) = (await client.list_tools()).tools
+                return tool
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tool = asyncio.run(listed())
+    assert tool.input_schema["properties"]["e"] == {"type": "string", "format": "date"}
+
+
 def test_a_spelling_left_published_is_warned_of_at_the_line_listing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

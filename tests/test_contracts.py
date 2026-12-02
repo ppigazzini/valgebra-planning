@@ -1060,6 +1060,14 @@ def test_a_slot_the_sampler_cannot_draw_from_has_no_member_and_leaves_the_seed_s
     assert slot.stream(7, 4) == (values, state)
 
 
+def test_a_slot_the_sampler_cannot_draw_from_holds_the_value_its_const_names() -> None:
+    """A value the schema names is tried before any draw, so the slot knows it undrawn."""
+    named = OLDER | {"const": "ord_7"}
+    slot = Slot("look", ("id",), named, compile_schema(named), required=True, root=named)
+    assert slot.stream(7, 4)[0] == ()
+    assert slot.members() == ("ord_7",)
+
+
 def test_a_draw_the_sampler_refuses_raises_and_no_draw_after_it_is_kept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
