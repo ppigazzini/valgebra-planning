@@ -686,19 +686,22 @@ class _Walk:
         """Walk a loop's body; return the states its iterations end in, and what ends the run.
 
         The second list holds, for each path ending the run in the body, the origins it tested.
+        A silent walk records nothing the walk reports: its links, gaps and hints, and the
+        returns and ties the walk read aloud records once.
         """
-        recorded = self.links, self.gaps, self.missing, self.disjoint
+        recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
         ends, exits = self.ends, self.exits
         self.ends, self.exits = [], []
         if silent:
             # The hints are keyed by a link's index, so a silent walk keeps its own beside its
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
+            self.returns, self.ties = [], None if self.ties is None else []
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
         self.ends, self.exits = ends, exits
         if silent:
-            self.links, self.gaps, self.missing, self.disjoint = recorded
+            self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)

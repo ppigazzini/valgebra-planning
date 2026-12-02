@@ -18,6 +18,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   an older draft upgraded, where it read the document as written in 2020-12's meaning: under a
   draft-07 `shows` whose field is `{"$ref": ..., "maxItems": 2}`, the field was read capped at
   two items, though the `$ref` overrides its siblings there and `shows` holds a longer array.
+- `verify` records a return in a loop's body, and its tie, once: under a policy, each walk taking
+  the policy's states to a fixpoint recorded them again, so `Verification.returns` read
+  `("for:row", "for:row", "")` and the command line wrote the tie twice.
 
 ## [0.0.14] - 2026-12-01
 

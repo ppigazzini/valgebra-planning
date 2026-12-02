@@ -331,6 +331,43 @@ def test_an_obligation_at_a_return_in_a_body_is_read_after_any_number_of_iterati
     assert at_the_return(settled) == "proven"
 
 
+@pytest.mark.parametrize("policed", [False, True], ids=["alone", "under a policy"])
+def test_a_return_in_a_body_and_its_tie_are_recorded_once(*, policed: bool) -> None:
+    # A policy's states are taken to a fixpoint by walking the body silently: those walks
+    # record no return and no tie, which the walk read aloud records once.
+    record = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+    held = {
+        "type": "object",
+        "properties": {"rows": {"type": "array", "items": record}},
+        "required": ["rows"],
+    }
+    tools = {
+        contract.name: contract
+        for contract in (
+            read_contract(
+                {"name": "rows", "inputSchema": {"type": "object"}, "outputSchema": held}
+            ),
+            read_contract(
+                {"name": "mark", "inputSchema": {"type": "object"}, "outputSchema": record}
+            ),
+        )
+    }
+    marked = read_policy(
+        {
+            "name": "marked",
+            "initial": "start",
+            "bad": [],
+            "transitions": [{"from": "start", "tool": "mark", "to": "done"}],
+        }
+    )
+    source = "c1 = rows()\nfor row in c1.rows:\n    c2 = mark()\n    return row\nreturn c1\n"
+    task = read_task("t", {}, {"type": "object"})
+    policies = [marked] if policed else []
+    checked = verify(read_program(source), tools, task, policies=policies, ties=True)
+    assert checked.returns == ("for:row", "")
+    assert [tie.where for tie in checked.tied] == ["for:row"]
+
+
 TAG = {"enum": ["a", "b"]}
 RUN = {
     "type": "object",
