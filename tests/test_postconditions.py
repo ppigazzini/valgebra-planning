@@ -432,6 +432,30 @@ def test_a_field_below_an_array_s_items_takes_any_value_whatever_shows_names() -
     assert not post.field(("seen",)).is_valid({"[]": 1})
 
 
+@pytest.mark.parametrize(
+    ("dialect", "capped"),
+    [({"$schema": "http://json-schema.org/draft-07/schema#"}, False), ({}, True)],
+    ids=["draft-07", "2020-12"],
+)
+def test_a_field_is_read_from_the_document_shows_is_compiled_from(
+    dialect: dict[str, str], *, capped: bool
+) -> None:
+    # The suite's draft-07 case "ref overrides any sibling keywords": a draft-07 `$ref` takes
+    # its target alone, where a 2020-12 one applies beside its siblings (Core §8.2.3.1).
+    shows = {
+        **dialect,
+        "definitions": {"reffed": {"type": "array"}},
+        "properties": {"foo": {"$ref": "#/definitions/reffed", "maxItems": 2}},
+        "required": ["foo"],
+    }
+    post = read_postcondition({**ARRIVED, "shows": shows}, TOOLS)
+    field = post.field(("foo",))
+    for length in range(5):
+        held = not capped or length <= 2
+        assert post.shows.is_valid({"foo": list(range(length))}) == held, length
+        assert field.is_valid(list(range(length))) == held, length
+
+
 def test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found() -> None:
     never = read_postcondition(
         ARRIVED | {"when": {"properties": {"arrived": {"const": "yes"}}, "required": ["arrived"]}},

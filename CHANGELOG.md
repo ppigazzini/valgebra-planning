@@ -14,6 +14,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   nothing of being an object and holds `"hello"`, held `x.a` present, so `put(v=x.a)` was proven
   and the run refused it; a field reached through a `$dynamicRef` was held in a set narrower
   than its values, so `return x.t.sub` was proven into a goal its value lies outside.
+- `Postcondition.field` reads a field from the document `shows` is compiled from, a document of
+  an older draft upgraded, where it read the document as written in 2020-12's meaning: under a
+  draft-07 `shows` whose field is `{"$ref": ..., "maxItems": 2}`, the field was read capped at
+  two items, though the `$ref` overrides its siblings there and `shows` holds a longer array.
 
 ## [0.0.14] - 2026-12-01
 

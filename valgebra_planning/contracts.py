@@ -1073,16 +1073,13 @@ class Postcondition:
 
         A value inside ``shows`` carries each field inside the set the ``properties`` of
         ``shows`` give it, read as `field_slot` reads a record's field; below an array's items
-        it takes any value.
+        it takes any value. The field is read from the document ``shows`` is compiled from, an
+        older draft's upgraded, so a draft-07 ``$ref`` overrides the keywords beside it there as
+        in ``shows``.
         """
+        shown = _root(self.schemas[1])
         slot = Slot(
-            self.read,
-            (),
-            self.schemas[1],
-            self.shows,
-            required=True,
-            root=self.schemas[1],
-            asserted=self.asserted,
+            self.read, (), shown, self.shows, required=True, root=shown, asserted=self.asserted
         )
         for key in path:
             if key == "[]":
