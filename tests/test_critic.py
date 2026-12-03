@@ -1862,3 +1862,90 @@ def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
         f"unreached: return {returned} (at {where}); {_LEFT.format(', '.join(tested))}"
         for where, returned, tested in unreached
     ]
+
+
+_TAGGED = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string"},
+        "tag": {"type": "string"},
+        "a": {"type": "object", "properties": {"b": {"type": "string"}}},
+        "c": {"type": "object", "properties": {"d": {"type": "string"}}, "required": ["d"]},
+    },
+    "required": ["id"],
+    "additionalProperties": False,
+}
+_LIMITED = {
+    "rows": read_contract(
+        {
+            "name": "rows",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"rows": {"type": "array", "items": _TAGGED}},
+                "required": ["rows"],
+                "additionalProperties": False,
+            },
+        }
+    ),
+    "one": read_contract(
+        {
+            "name": "one",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "limit": {"type": "integer", "maximum": 50},
+                },
+                "required": ["id"],
+            },
+            "outputSchema": _ONE,
+        }
+    ),
+}
+_LIMIT = (
+    "refuted: 500 <= one.limit (at for:r.then); 500 lies outside; write a constant one.limit admits"
+)
+
+
+@pytest.mark.parametrize(
+    ("test", "read", "key", "after"),
+    [
+        ("r.tag in ('x',)", "r.tag", "tag", _LIMIT),
+        ("r.a.b in ('x',)", "r.a.b", "a", _LIMIT),
+        ("r.c.d in ('x',)", "r.c.d", "c", _LIMIT),
+        ("'b' in r.a", "r.a", "a", _LIMIT),
+        ("r.tag not in ('x',)", "r.tag", "tag", _LIMIT),
+        ("r.tag in nowhere.x", "r.tag", "tag", "refuted: nowhere is a tool (at for:r)"),
+        ("zz.tag in ('x',)", "zz.tag", "", ""),
+    ],
+    ids=[
+        "a-field",
+        "two-keys",
+        "a-key-held-below-one-shown",
+        "a-key-test",
+        "negated",
+        "a-tool-the-library-lacks",
+        "unbound",
+    ],
+)
+def test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key_shown(
+    test: str, read: str, key: str, after: str
+) -> None:
+    """A run reads the test's value before either side, so a side runs only where every key on
+    the path is present: its notes come beside the read's, in one round, and its return is
+    reached. A test reading no set, or a value bound to no name, walks neither side."""
+    source = (
+        "c1 = rows()\nfor r in c1.rows:\n"
+        f"    if {test}:\n        c2 = one(id=r.id, limit=500)\n        return c2\nstop(c1)\n"
+    )
+    notes = critique(source, _LIMITED, read_task("t", {}, _ONE)).notes
+    holds = f"refuted: {read} is a value the program holds (at for:r)"
+    keyed = (
+        f"; {{'id': ''}} lies outside; test `if \"{key}\" in r:` and read `{read}` in that branch"
+    )
+    assert notes == (
+        holds + (keyed if key else ""),
+        *[after] * bool(after),
+        "uncovered: c1 (at top)",
+    )

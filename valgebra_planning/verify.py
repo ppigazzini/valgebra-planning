@@ -892,6 +892,8 @@ class _Walk:
         each link over a side names what the value rests on.
         """
         held = self.held(env, test.ref, where)
+        if held is None:
+            env, held = self.with_keys(env, test.ref)
         if test.key:
             tested = having(test.key)
         elif test.tool:
@@ -2107,6 +2109,27 @@ class _Walk:
             self.missing[len(self.links)] = ref.path[: read.at + 1]
         self.links.append(Link(where, claim, verdict, _own(lacking)))
         return None
+
+    def with_keys(self, env: dict[Ref, _Held], ref: Ref) -> tuple[dict[Ref, _Held], _Held | None]:
+        """Return ``env`` with each key the read of ``ref`` may lack shown, and ``ref``'s set there.
+
+        A run reads a test's value before either side runs and refuses a value it cannot read
+        (`valgebra_planning.run`), so each side runs only where every key on the path is
+        present, as a test showing the key narrows its record to (Bertoli et al. 2006, Def.
+        3.4): a side is walked in that belief, and its links are read in the round that refutes
+        the read. The set is None where the value is bound to no name, or no key shown holds it.
+        """
+        shown = dict(env)
+        read = self.resolve(shown, ref)
+        # A read stops at a record only at a key it cannot show present. Each pass shows that key,
+        # so a read after one pass a key reads the value under every key of the path.
+        for _ in ref.path:
+            if read.record is None:
+                break
+            kept, _ = sides(read.record.values, having(ref.path[read.at]))
+            shown[_ref(ref.variable, ref.path[: read.at])] = read.record._replace(values=kept)
+            read = self.resolve(shown, ref)
+        return shown, read.held
 
     def argument(self, tool: str, name: str, where: str) -> Slot | None:
         """Return the slot of ``tool.name``, or None with the link it fails added.

@@ -38,7 +38,11 @@ program, or a side of a test, holding `pass` alone is refused at the line of the
 it. Text Python cannot parse is refused the same way, by its own line and Python's message, `line 1:
 '(' was never closed`, so `repair` hands it back for a round and the command line exits 2.
 A test against a tool or an argument the library lacks, `if x in grasp_object.distance_m:`,
-reads no set: it is refuted as a call to that tool is, and neither side it guards is walked.
+reads no set: it is refuted as a call to that tool is, and neither side it guards is walked. A
+test on a field the program may not hold, `if r.tag in ("x",):` where a row may lack `tag`, is
+refuted with the key test to write, and its sides are walked with the key shown, as that test
+would show it, so their notes come in the same round: a run refuses the read before either side
+runs.
 
 Run from the repository root:
 

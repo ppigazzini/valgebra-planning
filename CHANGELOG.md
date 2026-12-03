@@ -25,6 +25,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A test on a field the program may not hold, `if r.tag in ("x",):` where a row may lack `tag`,
+  walks its sides with each key on the path shown, as the key test the note asks for would show
+  it: a run refuses the read before either side runs. Their notes come in the round that refutes
+  the read, where they came one round after the key test was written. A test against a tool or
+  an argument the library lacks, or on a value bound to no name, still walks neither side.
 - A note names the sides of a negated test as the program writes them: the body of
   `if r.u != "a":` is `then`, as the body of `if r.u == "b":` is, where it was `else`, and the
   notes of the two sides come in the order the program writes them. The method page says what

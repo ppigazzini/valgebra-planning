@@ -135,12 +135,15 @@ the record to (Bertoli et al. 2006, Def. 3.4), and otherwise where it proves eve
 root's belief carries the path: the root's set met with each field of it a test on the way
 narrowed. A field valgebra proves absent from some value of that belief, or one a value of it
 is proven to lack, is refuted; any other is undecided, so an undecided presence can cost a
-program and never admit a wrong one.
+program and never admit a wrong one. A test reading such a field runs neither side where the
+read fails, since a run refuses it there, so each side is walked in the belief a test showing
+each key narrows its record to (Bertoli et al. 2006, Def. 3.4), and its links are read beside
+the refutation of the read.
 **[LOAD-BEARING: field-selection]**
 
-IMPLEMENTED-BY: verify.py::_Walk.resolve, verify.py::_Walk.present, verify.py::_Walk.belief, contracts.py::_guaranteed
+IMPLEMENTED-BY: verify.py::_Walk.resolve, verify.py::_Walk.present, verify.py::_Walk.belief, contracts.py::_guaranteed, verify.py::_Walk.with_keys
 
-HELD-BY: test_a_key_test_on_an_item_makes_its_field_a_value_the_program_holds, test_a_field_two_objects_down_an_item_is_read_as_a_result_s_is, test_a_field_below_an_optional_one_is_held_under_both_tests, test_a_key_test_on_a_task_input_holds_its_field, test_a_field_another_keyword_requires_is_held, test_a_field_only_a_predicate_holds_present_is_undecided, test_a_field_is_held_only_where_every_member_carries_it_and_refuted_where_one_lacks_it, test_a_field_a_test_on_the_way_may_have_kept_is_never_refuted, test_every_held_value_is_read_as_a_result_is, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_hints_name_its_own_links_where_a_policy_walks_it_silently_first, test_a_task_input_holds_a_field_only_where_valgebra_proves_every_value_carries_it, test_an_input_a_string_may_be_holds_no_field_and_a_run_on_the_string_refuses_the_read, test_a_proven_read_of_an_input_s_field_is_refused_by_no_run
+HELD-BY: test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key_shown, test_a_key_test_on_an_item_makes_its_field_a_value_the_program_holds, test_a_field_two_objects_down_an_item_is_read_as_a_result_s_is, test_a_field_below_an_optional_one_is_held_under_both_tests, test_a_key_test_on_a_task_input_holds_its_field, test_a_field_another_keyword_requires_is_held, test_a_field_only_a_predicate_holds_present_is_undecided, test_a_field_is_held_only_where_every_member_carries_it_and_refuted_where_one_lacks_it, test_a_field_a_test_on_the_way_may_have_kept_is_never_refuted, test_every_held_value_is_read_as_a_result_is, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_hints_name_its_own_links_where_a_policy_walks_it_silently_first, test_a_task_input_holds_a_field_only_where_valgebra_proves_every_value_carries_it, test_an_input_a_string_may_be_holds_no_field_and_a_run_on_the_string_refuses_the_read, test_a_proven_read_of_an_input_s_field_is_refused_by_no_run
 
 **The field read lies in its declared schema, not in its projection.** The type selected is
 the projection of the record's type on the label (Castagna 2023, §4.2), which valgebra does not
