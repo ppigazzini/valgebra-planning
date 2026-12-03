@@ -266,6 +266,13 @@ unasked, and is named with the code that owns it.
   it read before binding, and a block shared by two loops, or by a loop and the one inside it,
   is read once, its answer kept by the block for the reading (`_scope` and `_SCOPES` in
   `valgebra_planning/critic.py`, `test_loops_in_a_row_are_read_in_work_linear_in_their_count`).
+- **What Python refuses, asked where it may stand.** A loop's header and a handler's end in a
+  colon, so a text writing no more colons than `MAX_BLOCKS` is not walked for its nesting; an
+  `await`, and a name `_bindable` refuses, are tested where the reader reads a call, a function
+  called only where one stands; and a text of ASCII alone, which `str.isascii` answers without
+  reading it, is not encoded to find a surrogate. Over 20 against 60 calls of
+  `read_program:parcels:0`, the reading took 1.020 of the instructions before them and takes 1.009
+  (`read_program`, `_call` and `_parsed` in `valgebra_planning/critic.py`).
 - **A name is read once.** Whether Python spells a name, and how a program writes it as a member,
   are kept by the name, and an ASCII name is in NFKC as it stands (`spelled`, `member` and
   `alias` in `valgebra_planning/program.py`).

@@ -21,7 +21,7 @@ from hypothesis import strategies as st
 
 from valgebra_planning import verify as verifier
 from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import ProgramError, read_program
+from valgebra_planning.critic import MAX_BLOCKS, ProgramError, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.planner import plan
@@ -71,14 +71,16 @@ def _block(
     name and one by value part. A loop's body binds no name held before the loop, its item
     included, nor one an object it may read was read from, and what follows the loop reads none
     the body binds: the reader refuses a loop binding a name read past its iteration, where
-    Python reads what the last iteration bound.
+    Python reads what the last iteration bound. No block nests past `MAX_BLOCKS`, which the
+    reader refuses below Python's compiler's limit.
     """
     lines: list[str] = []
     shapes = ["call", "call", "grasp", "grasp", "try", "if", "for"]
     names = [name for name in (*NAMES, *_BODY_NAMES) if name not in held][:3]
     for _ in range(draw(st.integers(1, 4))):
         objects = ["o", "p", *(f"{n}.object_id" for n, (k, _) in bound.items() if k in _OBJECTS)]
-        shape = draw(st.sampled_from(shapes if depth < 2 else shapes[:5]))
+        # A loop stands two blocks deep at most, and a handler inside fewer than MAX_BLOCKS.
+        shape = draw(st.sampled_from(shapes[: 7 if depth < 2 else 5 if depth < MAX_BLOCKS else 4]))
         name = draw(st.sampled_from(names))
         if shape in ("call", "try"):
             tool = draw(

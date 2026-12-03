@@ -37,6 +37,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   values a listed one equals as JSON does; None where no listed value holds a boolean, a 0 or a
   1. `Verification.parted` and `Parted` name each test whose value's belief valgebra does not
   prove apart from that set, by its line and the value tested.
+- `critic.MAX_DEPTH`, 128: a program a path through which takes more tests, loops and handlers,
+  each in a row holding what follows it, is a `ProgramError` naming the count, as one past
+  `MAX_PATHS` paths is. The reader reads each block inside the one holding it, and a run of 331
+  tests, each returning on one side, overflowed Python's recursion with `RecursionError`.
+  Reading and verifying take about four of Python's frames a level, so 128 take about 530 of
+  the default limit; a reading from deeper in the stack than the rest leaves is refused.
+- `critic.MAX_BLOCKS`, 8: a loop or a handler standing inside eight others is refused at its
+  line. Python's compiler refuses blocks nested past a limit of its own and documents none;
+  CPython 3.11 to 3.16 compile 20 nested loops or 10 nested handlers, and the reader read 22
+  nested loops, which none of them compiles.
 
 ### Changed
 
@@ -96,6 +106,33 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- The reader refuses at a line, or naming none where Python names none, and raises no other
+  class. A literal Python does not evaluate, `{[]: 0}` or `{[1]}`, raised `TypeError`; a lone
+  surrogate in the text raised `UnicodeEncodeError`; an integer constant past the digits Python
+  converts to text, `0x` and 3,572 `f`s, raised `ValueError`; and an expression nested past what
+  Python's parser holds, `- ` written 200,000 times, raised `MemoryError`. Each is a
+  `ProgramError` now, the first three at their lines, and a null character is refused at its
+  line, where the reader named `line ?`.
+- A text Python parses and its compiler refuses is refused at the line the compiler names: an
+  `await` in a function written `def`, which the reader read and proved, a parameter named
+  twice, and `__debug__` bound, passed as a keyword or named by a handler. A block and an
+  `async def` read an awaited call, as before.
+- A key or a field an escape writes a lone surrogate into, `c1["\ud800"]`, is refused at its
+  line, where a critique raised valgebra's `ValueError` and an argument unpacked so,
+  `**{"\ud800": 1}`, was read as named so; no JSON record is keyed by one.
+- A statement after a test each of whose sides ends is refused at its line, since no path
+  reaches it; the reader dropped it unread, a `while` holding `import os` among them.
+- A program indented whole is refused at the line of its text, where a refusal named the line
+  below it.
+- The warnings Python gives of a program's text, as of the escape `"\d"`, are dropped, in any
+  thread, and no other warning is: they were printed to the caller's stderr, and under `-W
+  error` the escape was refused as a `SyntaxError`. The reader parses under a file name of its
+  own, `<valgebra-planning program>`, and puts a filter keyed on it first where it is not.
+  Counted by tools/perf.py against the tree before it, a reading takes 1.02 of the
+  instructions, 1.009 over 20 against 60 calls, a critique 1.00 to 1.01 and a verification and
+  a search 1.00 to 1.01, as before: an `await` and `__debug__` are tested where the reader reads
+  a call, a text's nesting is walked only where it writes more colons than `MAX_BLOCKS`, and a
+  text of ASCII alone is not encoded to find a surrogate.
 - A loop whose item, or a name its body binds, is read past the iteration binding it is refused
   at the loop's line, naming the name and whether the item or the body binds it: `return it`
   after `for it in c1.items:`, or `c2` read after a loop whose body binds it, or by the body

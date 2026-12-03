@@ -157,5 +157,8 @@ directions.
   `True` equal to `1` and `False` to `0`, which the reader refuses a test on where JSON's
   equality parts from it; §8.3, a loop's names stay bound past their iteration, which the reader
   refuses a loop reading.
+- [The Python Standard Library, 3.15](https://docs.python.org/3.15/library/functions.html#compile):
+  Built-in Functions, the five classes `compile` raises on a text, each of which the reader
+  refuses as a `ProgramError`.
 - [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12), read by
   [valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema).

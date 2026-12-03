@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
@@ -1738,10 +1738,18 @@ def test_a_block_of_pass_alone_is_refused_at_the_statement_holding_it(
     assert str(refused.value) == f"line {line}: a block ends in a return, a stop or a test"
 
 
-def test_a_text_python_cannot_parse_at_any_line_is_refused_as_at_none() -> None:
+def test_a_text_python_refuses_at_no_line_is_refused_as_at_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Python names no line for a null character, which the reader places itself (test_parsing);
+    # a refusal of no line it does not place is refused at none.
+    def unplaced(source: str) -> NoReturn:
+        raise SyntaxError("refused " + source[:2])
+
+    monkeypatch.setattr(critic, "_parse", unplaced)
     with pytest.raises(ProgramError) as refused:
-        read_program("c1 = f()\x00")
-    assert str(refused.value) == "line ?: source code string cannot contain null bytes"
+        read_program("c1 = f()\n")
+    assert str(refused.value) == "line ?: refused c1"
 
 
 @pytest.mark.parametrize(
@@ -2324,7 +2332,8 @@ def test_loops_in_a_row_are_read_in_work_linear_in_their_count(
 
     monkeypatch.setattr(critic, "_scope", counted)
     counts = []
-    for loops in (100, 200):
+    # 120 loops in a row nest 120 levels, inside MAX_DEPTH.
+    for loops in (60, 120):
         asked = 0
         read_program(
             "c1 = g()\n" + "for it in c1.items:\n    c2 = h(s=it)\n" * loops + "return c1\n"

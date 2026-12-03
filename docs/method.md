@@ -592,6 +592,19 @@ ones.
   follows doubles the paths, and the verifier walks each, so twelve in a row are the most a
   program holds and a thirteenth is refused, naming the count; the planner's programs over the
   examples take at most five.
+- **A path takes at most 128 tests, loops and handlers** (`MAX_DEPTH`). Each in a row holds
+  what follows it, and the reader reads each block inside the one holding it, so a run of 331
+  tests, each returning on one side and far inside `MAX_PATHS`, overflowed Python's recursion
+  where it should have been read or refused; a program past the bound is refused, naming the
+  count. Reading and verifying take about four of Python's frames a level, so 128 take about 530
+  of the default limit, 1000. A reading from deeper in the stack than the rest leaves is refused,
+  and a verification there raises `RecursionError`.
+- **A path nests at most 8 loops and handlers one inside another** (`MAX_BLOCKS`). Python's
+  compiler refuses blocks nested past a limit of its own, "too many statically nested blocks",
+  and documents none: CPython 3.11 to 3.16 compile 20 loops nested in a function and 10
+  handlers, a handler holding two of its blocks, and the reader read 22 nested loops, which
+  none of them compiles. Eight hold at most 16 blocks, an `async def` one more, and a loop or a
+  handler past them is refused at its line.
 - **A program writes at most 1024 calls** (`MAX_CALLS`), counted in its text.
   The verifier holds what a path returned at each call it walks and copies it there, so its walk
   grows with the square of a path's calls; a program past the bound is refused, naming the count.

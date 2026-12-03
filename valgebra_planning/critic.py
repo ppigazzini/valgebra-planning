@@ -8,8 +8,9 @@ that makes the call safe; for a rule, the order, the source or the error block i
 
 The reader takes the Python an agent writes against typed tool APIs: a function or a bare
 block of statements; ``c1 = find_parcel(tracking=tracking)`` or ``tools.find_parcel(...)``,
-awaited or not; fields as attributes or as string subscripts; ``return``; ``stop(ref)``; and
-an argument as a value the program holds or a JSON constant (``state="delivered"``);
+awaited or not, an ``await`` in a block or an ``async def``; fields as attributes or as string
+subscripts; ``return``; ``stop(ref)``; and an argument as a value the program holds or a JSON
+constant (``state="delivered"``);
 ``if``/``elif``/``else`` testing a value against a tool's argument (``ref in tool.argument``),
 against a constant (``==``, ``!=``) or constants a tuple or a list lists (``in``, ``not in``),
 the two read by JSON's equality and refused where Python's would part from it, or a key of a record
@@ -18,9 +19,10 @@ reads as ``ref not in (...)``; ``retry(tool(...))``; and
 ``try:`` around one call with ``except ToolError:``; ``for item in ref:`` over an array, whose
 body ends each iteration where its statements run out, and which binds no name read past the
 iteration binding it; and ``pass``. Anything
-else is refused by line, never skipped, and so is what Python would run otherwise than it is
-read: a decorated function, a call to a name the program binds, and a function whose parameters
-are not the task's inputs.
+else is refused by line, never skipped, a statement no path reaches among it, and so is what
+Python would run otherwise than it is read: a decorated function, a call to a name the program
+binds, a function whose parameters are not the task's inputs, and a text Python's compiler
+refuses.
 """
 
 from __future__ import annotations
@@ -30,10 +32,11 @@ import math
 import re
 import sys
 import unicodedata
+import warnings
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, overload
 
 from valgebra_planning.contracts import Contract, Postcondition, Task
 from valgebra_planning.flows import Flow
@@ -65,7 +68,9 @@ class ProgramError(ValueError):
 
 
 def _fail(node: ast.AST, what: str) -> ProgramError:
-    return ProgramError(f"line {getattr(node, 'lineno', '?')}: {what}")
+    """Return the refusal of ``node``, at the line of the text it stands on."""
+    line = getattr(node, "lineno", None)
+    return ProgramError(f"line {'?' if line is None else line - _ADDED.get()}: {what}")
 
 
 #: The lines a reading's parse adds before the text: one where the text, indented whole, is
@@ -95,7 +100,7 @@ def _ref(node: ast.expr) -> Ref:
                     "a field is read by its name, as `c1.items`, and an array's items by a loop, "
                     "`for item in c1.items:`",
                 )
-            path.append(node.slice.value)
+            path.append(_text(node, node.slice.value))
             node = node.value
         elif isinstance(node, ast.Name):
             return Ref(node.id, tuple(reversed(path)))
@@ -109,11 +114,12 @@ def _argument(node: ast.expr) -> Ref | Const:
         return _ref(node)
     try:
         value = ast.literal_eval(node)
-    except ValueError:
+    except _UNEVALUATED:
         raise _fail(node, "an argument is a value the program holds or a JSON constant") from None
     if not _json(value):
         raise _fail(node, _unwritten(value))
     _deep(node, value)
+    _writable(node, value)
     return Const.of(value)
 
 
@@ -146,6 +152,58 @@ def _json(value: Any) -> bool:
     if isinstance(value, dict):
         return all(isinstance(key, str) and _json(item) for key, item in value.items())
     return False
+
+
+#: What `ast.literal_eval` raises on a literal it does not evaluate, as its documentation names
+#: each: a list keying a dictionary or held in a set raises `TypeError`, as Python building the
+#: display raises it.
+_UNEVALUATED = (ValueError, TypeError, SyntaxError, MemoryError, RecursionError)
+
+
+def _text(node: ast.AST, name: str) -> str:
+    r"""Return ``name``, a key, a field or an argument a program writes, where it is Unicode text.
+
+    A string literal's escape writes a lone surrogate, as `"\ud800"` in a text of ASCII alone,
+    and no record JSON carries is keyed by one: such a name is refused at its line, where
+    valgebra would refuse the record holding it.
+    """
+    if not name.isascii():
+        try:
+            name.encode()
+        except UnicodeEncodeError:
+            what = f"a key is Unicode text, and {name!r} holds a lone surrogate"
+            raise _fail(node, what) from None
+    return name
+
+
+def _writable(node: ast.expr, value: Any) -> None:
+    """Refuse at ``node`` a constant whose object keys or integers JSON does not carry as written.
+
+    An object's key holding a lone surrogate is no Unicode text (`_text`). JSON writes an integer
+    as its decimal digits, which Python writes up to `sys.get_int_max_str_digits`, 4300 unless
+    set otherwise: a decimal literal past it does not parse, but a hexadecimal one does, 3572
+    `f`s writing 4302 digits. A digit takes more than three bits, so an integer of no more bits
+    than three a digit is written whatever it is.
+    """
+    limit = sys.get_int_max_str_digits()
+    held = [value]
+    while held:
+        here = held.pop()
+        if isinstance(here, dict):
+            for key in here:
+                _text(node, key)
+            held += here.values()
+        elif isinstance(here, list):
+            held += here
+        elif limit and isinstance(here, int) and here.bit_length() > 3 * limit:
+            try:
+                str(here)
+            except ValueError:
+                what = (
+                    f"an integer constant takes more than {limit} digits, the most Python "
+                    "converts to decimal text"
+                )
+                raise _fail(node, what) from None
 
 
 def _tool(node: ast.expr) -> str:
@@ -188,9 +246,40 @@ def _guarded_call(
     handler = statement.handlers[0]
     if handler.type is None or _tool(handler.type) != "ToolError":
         raise _fail(statement, "a try catches `ToolError` alone")
+    if handler.name is not None:
+        _bindable(handler, handler.name)
     call = _call(statement.body[0])
     handled = _block(_onto(handler.body, rest), handler, looping=looping)
     return Call(call.tool, call.bindings, call.result, call.retry, handled, call.line)
+
+
+#: Whether the program may await: a block, read with Python's top-level `await`, or a function
+#: written `async def`. `read_program` sets it, and a plain `def` awaits nothing.
+_AWAITS: ContextVar[bool] = ContextVar("_AWAITS", default=True)
+
+
+def _awaited(value: ast.Await) -> ast.expr:
+    """Return what ``value`` awaits; refuse an `await` where Python refuses it.
+
+    Its callers ask whether a value is awaited before calling, a call each call the reader
+    reads costing more than the test.
+    """
+    if not _AWAITS.get():
+        raise _fail(value, "'await' outside async function")
+    return value.value
+
+
+def _bindable(node: ast.AST, name: str) -> str:
+    """Return ``name``, which a statement binds or a keyword passes; refuse `__debug__`.
+
+    Python's compiler refuses `__debug__` as a name bound, a parameter, a keyword argument and
+    a handler's `as`, at the line of the node naming it; a dictionary unpacked into a call may
+    hold it as a key. A call's result and its keywords, read at every call, are compared with
+    `__debug__` where they stand and passed here where they are it.
+    """
+    if name == "__debug__":
+        raise _fail(node, "cannot assign to __debug__")
+    return name
 
 
 def _call(statement: ast.Assign) -> Call:
@@ -198,7 +287,7 @@ def _call(statement: ast.Assign) -> Call:
         raise _fail(statement, "a call's result is bound to one name")
     value = statement.value
     if isinstance(value, ast.Await):
-        value = value.value
+        value = _awaited(value)
     retry = (
         isinstance(value, ast.Call)
         and _named(value.func) == "retry"
@@ -208,10 +297,12 @@ def _call(statement: ast.Assign) -> Call:
     if retry and isinstance(value, ast.Call):
         value = value.args[0]
         if isinstance(value, ast.Await):
-            value = value.value
+            value = _awaited(value)
     if not isinstance(value, ast.Call) or value.args:
         raise _fail(statement, "a call passes every argument by name")
     result = statement.targets[0].id
+    if result == "__debug__":
+        _bindable(statement, result)
     return Call(_tool(value.func), _bindings(value), result, retry=retry, line=_line(statement))
 
 
@@ -223,6 +314,8 @@ def _bindings(call: ast.Call) -> tuple[tuple[str, Ref | Const], ...]:
     """
     bindings: dict[str, Ref | Const] = {}
     for keyword in call.keywords:
+        if keyword.arg == "__debug__":
+            _bindable(keyword, keyword.arg)
         if keyword.arg is not None and keyword.arg not in bindings:
             bindings[keyword.arg] = _argument(keyword.value)
             continue
@@ -241,7 +334,7 @@ def _unpacked(call: ast.Call, display: ast.expr) -> Iterator[tuple[str, ast.expr
     for key, value in zip(display.keys, display.values, strict=True):
         if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
             raise _fail(call, "a call passes every argument by name")
-        yield key.value, value
+        yield _text(key, key.value), value
 
 
 def _constants(node: ast.expr) -> tuple[Any, ...]:
@@ -256,13 +349,14 @@ def _constants(node: ast.expr) -> tuple[Any, ...]:
     for item in items:
         try:
             value = ast.literal_eval(item)
-        except ValueError:
+        except _UNEVALUATED:
             raise _fail(
                 node, "a value is tested against a tool's argument or listed constants"
             ) from None
         if not _json(value):
             raise _fail(item, f"a test lists JSON values, and {value!r} is none")
         _deep(item, value)
+        _writable(item, value)
         values.append(value)
     return tuple(values)
 
@@ -276,7 +370,7 @@ def _slot(node: ast.expr) -> tuple[str, str] | None:
         and isinstance(node.slice, ast.Constant)
         and isinstance(node.slice.value, str)
     ):
-        return _tool(node.value), node.slice.value
+        return _tool(node.value), _text(node, node.slice.value)
     return None
 
 
@@ -312,9 +406,8 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
         if not left.value:
             raise _fail(statement, "a key is tested by its name, and an empty one is none")
         line = _line(statement)
-        return Branch(
-            _ref(right), "", "", then, otherwise, key=left.value, negated=negated, line=line
-        )
+        key = _text(statement, left.value)
+        return Branch(_ref(right), "", "", then, otherwise, key=key, negated=negated, line=line)
     ref = _ref(left)
     if isinstance(op, (ast.In, ast.NotIn)) and (tested := _slot(right)) is not None:
         return Branch(ref, *tested, then, otherwise, negated=negated, line=_line(statement))
@@ -401,7 +494,7 @@ def _loop(statement: ast.For, rest: Block) -> For:
     """
     if not isinstance(statement.target, ast.Name) or statement.orelse:
         raise _fail(statement, "a loop names one item and has no `else`")
-    item = statement.target.id
+    item = _bindable(statement, statement.target.id)
     body = _block(statement.body, statement, looping=True)
     memo = _SCOPES.get()
     read, runs = _scope(body, memo)
@@ -512,7 +605,7 @@ def _unbound(statement: ast.stmt, value: ast.expr, ending: str) -> None:
             return
         value = value.value
     if isinstance(value, ast.Await):
-        value = value.value
+        value = _awaited(value)
     if not isinstance(value, ast.Call) or (tool := _called(value.func)) in {None, "stop"}:
         return
     name = _fresh()
@@ -554,7 +647,7 @@ def _misplaced(statement: ast.stmt) -> str:
         return unread
     value = statement.value if isinstance(statement, ast.Expr) else None
     if isinstance(value, ast.Await):
-        value = value.value
+        value = _awaited(value)
     if isinstance(value, ast.Call):
         called = value.func
         if isinstance(called, ast.Name) and called.id == "stop":
@@ -639,7 +732,11 @@ def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, loopi
             return Block(tuple(calls), _loop(statement, _block(rest, statement, looping=looping)))
         if isinstance(statement, ast.If) and rest:
             # Python runs what follows an `if` after each side that runs out, an absent
-            # `else` among them: each such side carries the rest.
+            # `else` among them: each such side carries the rest. Where none does, Python runs
+            # none of it, and a statement is refused at its line, never skipped.
+            if not _runs_out([statement]):
+                what = "no path reaches this statement: each side of the test before it ends"
+                raise _fail(rest[0], what)
             return Block(tuple(calls), _branch(_falling(statement, rest), looping=looping))
         if isinstance(statement, ast.Try):
             calls.append(_guarded_call(statement, rest, looping=looping))
@@ -655,6 +752,150 @@ def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, loopi
     )
 
 
+#: The file name every text the reader parses is given: Python names the module a warning of the
+#: parse comes from after it, so a filter keyed on it drops the warnings of these parses and of
+#: no other, in any thread, with no filter swapped (`_parse`).
+_SOURCE = "<valgebra-planning program>"
+#: The filters `_parse` puts first, as `warnings.filters` holds them.
+_QUIET = [
+    ("ignore", None, category, re.compile(re.escape(_SOURCE) + r"\Z"), 0)
+    for category in (SyntaxWarning, DeprecationWarning)
+]
+
+
+@overload
+def _parse(source: str) -> ast.Module: ...
+@overload
+def _parse(source: str, mode: Literal["eval"]) -> ast.Expression: ...
+def _parse(source: str, mode: Literal["exec", "eval"] = "exec") -> ast.Module | ast.Expression:
+    r"""Parse a text as Python reads it, dropping the warnings Python gives of it.
+
+    Python warns of a text it reads as written, as an escape it does not know, `"\d"`, read as
+    its two characters, and the reading is Python's: the warning is neither printed to the
+    caller's stderr nor raised as an error under its `-W error`, which would make the reading
+    hang on the caller's filters. The filter is put first before each parse, since a caller's
+    filters put later would come before it, and it matches the warnings of these parses alone,
+    so it suppresses nothing another thread is told.
+    """
+    # Changing the filters makes Python forget which warnings it showed once, in every module,
+    # so they are put first only where they are not first already. Where warnings are
+    # context-aware (`sys.flags.context_aware_warnings`, a free-threaded build's default), a
+    # caller's `catch_warnings` holds the filters in force apart from `warnings.filters`, and
+    # inside one they are put first again at each parse.
+    if warnings.filters[: len(_QUIET)] != _QUIET:
+        for category in (DeprecationWarning, SyntaxWarning):
+            warnings.filterwarnings("ignore", category=category, module=re.escape(_SOURCE) + r"\Z")
+    if mode == "eval":
+        return ast.parse(source, filename=_SOURCE, mode="eval")
+    return ast.parse(source, filename=_SOURCE)
+
+
+def _parsed(source: str) -> tuple[ast.Module, bool]:
+    """Parse a program's text, and say whether it was read as a function's body, indented whole.
+
+    `compile`, which `ast.parse` calls, documents five classes (The Python Standard Library,
+    3.15, Built-in Functions): `SyntaxError` for an invalid text, refused at the line Python
+    names; `ValueError` for a lone surrogate, refused at its line before parsing; `MemoryError`
+    or `RecursionError` for a text too complex; and `OverflowError` for one too large. The last
+    three name no line, and are refused naming none. Python names no line for a null character
+    either, and the reader names its line.
+    """
+    try:
+        # A text of ASCII alone, which `isascii` answers without reading it, holds no surrogate.
+        if not source.isascii():
+            source.encode()
+    except UnicodeEncodeError as unencoded:
+        # Python parses a text as UTF-8, which holds no code point a surrogate pair's half takes.
+        line = source.count("\n", 0, unencoded.start) + 1
+        what = f"line {line}: a program is Unicode text, and a lone surrogate is none of it"
+        raise ProgramError(what) from None
+    null = source.find("\0")
+    if null != -1:
+        line = source.count("\n", 0, null) + 1
+        what = f"line {line}: source code string cannot contain null bytes"
+        raise ProgramError(what)
+    try:
+        try:
+            return _parse(source), False
+        except SyntaxError as unparsed:
+            # A block indented whole, as one copied from inside a function is, parses as a
+            # function's body; a bare `return` parses on its own.
+            try:
+                lines = "\n".join("    " + line for line in source.splitlines())
+                return _parse("def plan():\n" + lines), True
+            except SyntaxError:
+                line = unparsed.lineno if unparsed.lineno is not None else "?"
+                what = f"line {line}: {unparsed.msg}"
+                raise ProgramError(what) from unparsed
+    except ProgramError:
+        raise
+    except (RecursionError, MemoryError):
+        # Python's parser overflows its stack on an expression nested deep enough, as a chain of
+        # 100,000 signs, by `RecursionError` or by `MemoryError`.
+        what = "the program's text nests too deep for Python to parse"
+        raise ProgramError(what) from None
+    except (ValueError, OverflowError) as unparsed:
+        what = f"Python does not parse the program's text: {unparsed}"
+        raise ProgramError(what) from None
+
+
+def _depth(statements: Sequence[ast.stmt]) -> int:
+    """Return the most tests, loops and handlers a path through ``statements`` takes, or more.
+
+    Each side of a test and each handler that runs out runs on into what follows its statement,
+    and a loop's body is read inside the loop, so each adds a level to the block it stands in.
+    A body is indented, which Python's parser bounds at 100 levels; an `elif` is a test in the
+    `else` before it, written unindented, so a chain of them is walked in a loop.
+    """
+    total = ended = 0
+    for statement in statements:
+        if isinstance(statement, ast.If):
+            chain = [statement]
+            while len(chain[-1].orelse) == 1 and isinstance(chain[-1].orelse[0], ast.If):
+                chain.append(chain[-1].orelse[0])
+            level = _depth(chain[-1].orelse)
+            for test in reversed(chain):
+                level = 1 + max(_depth(test.body), level)
+            total += level
+        elif isinstance(statement, ast.For):
+            total += 1 + _depth(statement.body)
+        elif isinstance(statement, ast.Try):
+            level = 1 + max((_depth(handler.body) for handler in statement.handlers), default=0)
+            # A handler that ends holds nothing after it: what follows is read in a row.
+            if any(_runs_out(handler.body) for handler in statement.handlers):
+                total += level
+            else:
+                ended = max(ended, total + level)
+    return max(total, ended)
+
+
+def _nested(statements: Sequence[ast.stmt], held: int = 0) -> None:
+    """Refuse a loop or a handler standing inside `MAX_BLOCKS` others, at its line.
+
+    A test holds no block of Python's compiler, and a chain of `elif`s is walked in a loop.
+    """
+    for statement in statements:
+        test: ast.stmt | None = statement
+        while isinstance(test, ast.If):
+            _nested(test.body, held)
+            chained = len(test.orelse) == 1 and isinstance(test.orelse[0], ast.If)
+            if not chained:
+                _nested(test.orelse, held)
+            test = test.orelse[0] if chained else None
+        if isinstance(statement, (ast.For, ast.Try)):
+            if held == MAX_BLOCKS:
+                what = (
+                    f"a path nests at most {MAX_BLOCKS} loops and handlers one inside another, "
+                    "below the limit past which Python's compiler refuses them as too many "
+                    "statically nested blocks"
+                )
+                raise _fail(statement, what)
+            if isinstance(statement, ast.For):
+                _nested(statement.body, held + 1)
+            for handler in statement.handlers if isinstance(statement, ast.Try) else ():
+                _nested(handler.body, held + 1)
+
+
 def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     """Read a program from Python source: one function, or a block of statements.
 
@@ -667,24 +908,16 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     a function's parameters are some of the inputs, and it reads no other: Python passes a
     function nothing beside its parameters, and a name it reads and binds nowhere is none.
 
+    The reader refuses what Python's compiler refuses of a text it parses, at the line Python
+    names: an `await` in a function written `def`, a parameter named twice, a binding of
+    `__debug__`, and blocks nested past the compiler's limit (`MAX_BLOCKS`). A block's `await`
+    is read as Python reads it at a module's top level.
+
     Raises `ProgramError` naming the line of a construct it does not read, and the line of
-    text Python cannot parse, as Python names it.
+    text Python cannot parse, as Python names it; a text Python's parser refuses naming no line,
+    nested or long past what it holds, is refused naming none. It raises no other class.
     """
-    wrapped = False
-    try:
-        module = ast.parse(source)
-    except SyntaxError as unparsed:
-        # A block indented whole, as one copied from inside a function is, parses as a
-        # function's body; a bare `return` parses on its own.
-        try:
-            module = ast.parse(
-                "def plan():\n" + "\n".join("    " + line for line in source.splitlines())
-            )
-        except SyntaxError:
-            line = unparsed.lineno if unparsed.lineno is not None else "?"
-            what = f"line {line}: {unparsed.msg}"
-            raise ProgramError(what) from unparsed
-        wrapped = True
+    module, wrapped = _parsed(source)
     # A value or a key is a character at least, so a shorter text writes fewer than the bound.
     values = _values(module) if len(source) > MAX_VALUES else 0
     if values > MAX_VALUES:
@@ -702,15 +935,46 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     # its first statement, as a block is by the statement holding it.
     first = function or (body[0] if body else None)
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    # A level is a statement of five characters at least, `if a:`, so a shorter text nests fewer.
+    depth = _depth(body) if len(source) > 5 * MAX_DEPTH else 0
+    if depth > MAX_DEPTH:
+        what = (
+            f"the program takes {depth} tests, loops and handlers on one path, past {MAX_DEPTH}: "
+            "each in a row holds what follows it; test a value against its listed constants "
+            "in one `in (...)`"
+        )
+        raise ProgramError(what)
     reading, added, scoped = _MODULE.set(module), _ADDED.set(int(wrapped)), _SCOPES.set({})
+    # Python refuses `await` in a function written `def`, and reads it at a block's top level.
+    awaits = _AWAITS.set(False) if isinstance(function, ast.FunctionDef) else None
     try:
+        # A loop's header and a handler's end in a colon, so a text writing fewer nests fewer.
+        if source.count(":") > MAX_BLOCKS:
+            _nested(body)
         program = _block(body, first)
+        _bounded(program, module, source, shared=_READ.get() is not None)
+        _as_python(module, program, function, inputs)
+    except RecursionError:
+        # The bound leaves the caller most of Python's stack; one standing deep in its own
+        # leaves the reader less.
+        what = (
+            "the program nests deeper than Python's stack holds where it is read: read it "
+            "nearer the stack's base"
+        )
+        raise ProgramError(what) from None
     finally:
         _MODULE.reset(reading)
         _ADDED.reset(added)
         _SCOPES.reset(scoped)
-        if shared := _READ.get() is not None:
+        if awaits is not None:
+            _AWAITS.reset(awaits)
+        if _READ.get() is not None:
             _READ.set(None)
+    return program
+
+
+def _bounded(program: Block, module: ast.Module, source: str, *, shared: bool) -> None:
+    """Refuse a program past `MAX_PATHS` or `MAX_CALLS`; ``shared`` says a block is read twice."""
     # A program sharing nothing writes out the end of each path, so its text bounds them.
     paths = _paths(program, {}) if shared or len(source) > MAX_PATHS else 0
     if paths > MAX_PATHS:
@@ -727,8 +991,6 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
             "returned at each call it walks, so its walk grows with the square of a path's calls"
         )
         raise ProgramError(what)
-    _as_python(module, program, function, inputs)
-    return program
 
 
 def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[str]]) -> None:
@@ -812,6 +1074,25 @@ def _named_at(module: ast.Module, name: str) -> ast.AST:
     return min(loads, key=lambda node: (node.lineno, node.col_offset), default=module)
 
 
+def _parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.arg]:
+    """Return a program's function's parameters, refusing what Python refuses of them.
+
+    The function takes the task's inputs by name and no other, and Python refuses a parameter
+    named twice or named `__debug__`, at the function's line.
+    """
+    signature = function.args
+    if signature.vararg is not None or signature.kwarg is not None:
+        what = "a program's function takes the task's inputs by name, and no other"
+        raise _fail(function, what)
+    parameters = [*signature.posonlyargs, *signature.args, *signature.kwonlyargs]
+    for at, parameter in enumerate(parameters):
+        _bindable(parameter, parameter.arg)
+        if any(other.arg == parameter.arg for other in parameters[:at]):
+            what = f"duplicate parameter '{parameter.arg}' in function definition"
+            raise _fail(parameter, what)
+    return parameters
+
+
 def _as_python(
     module: ast.Module,
     program: Block,
@@ -839,11 +1120,7 @@ def _as_python(
         if function.decorator_list:
             what = "a program's function has no decorator: Python runs what it returns"
             raise _fail(function.decorator_list[0], what)
-        signature = function.args
-        if signature.vararg is not None or signature.kwarg is not None:
-            what = "a program's function takes the task's inputs by name, and no other"
-            raise _fail(function, what)
-        parameters = [*signature.posonlyargs, *signature.args, *signature.kwonlyargs]
+        parameters = _parameters(function)
         bound.update(parameter.arg for parameter in parameters)
     # A block of no function holds the task's inputs by their names, in the NFKC form Python
     # reads an identifier in, as a function its parameters, which `bound` holds.
@@ -873,6 +1150,16 @@ def _as_python(
 #: The paths a program may take: each `if` whose sides run on into what follows doubles them,
 #: and the verifier walks each.
 MAX_PATHS = 4096
+#: The tests, loops and handlers a path through a program may take, each in a row holding what
+#: follows it. The reader reads each block inside the one holding it, and reading and verifying
+#: take at most about four of Python's frames a level: 128 take about 530 of Python's default
+#: recursion limit, 1000, and leave the rest to the caller.
+MAX_DEPTH = 128
+#: The loops and handlers a path may nest one inside another. Python's compiler refuses blocks
+#: nested past a limit of its own, "too many statically nested blocks", and documents none:
+#: CPython 3.11 to 3.16 compile 20 loops nested in a function, and 10 handlers, each holding two
+#: of its blocks. Eight handlers hold 16, an `async def` one more.
+MAX_BLOCKS = 8
 #: The calls a program's text may write: the verifier copies what a path holds at each call it
 #: walks, so a path's walk grows with the square of its calls, which its text bounds.
 MAX_CALLS = 1024
@@ -1053,7 +1340,7 @@ def _key_test(link: Link, lacking: tuple[str, ...] = ()) -> tuple[str, str] | No
     if subject == link.claim or not (link.counterexample or link.verdict == "undecided"):
         return None
     try:
-        ref = _ref(ast.parse(subject, mode="eval").body)
+        ref = _ref(_parse(subject, mode="eval").body)
     except (SyntaxError, ProgramError):
         return None
     # A claim the walk writes names the reference as the program does; another only ends alike.

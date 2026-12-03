@@ -42,6 +42,17 @@ verifier reads every iteration alike. A test `c1.ok == 1` is refused at its line
 be `true`, which Python holds equal to `1` and a run, reading JSON, does not; the answer asks
 for both to be listed where both belong on one side, as `c1.ok in (True, 1)` reads. Text Python cannot parse is refused the same way, by its own line and Python's message, `line 1:
 '(' was never closed`, so `repair` hands it back for a round and the command line exits 2.
+So is text Python parses and its compiler refuses, at the line the compiler names: an `await` in
+a function written `def`, a parameter named twice, and `__debug__` bound, passed as a keyword or
+named by a handler. A block and an `async def` read an awaited call, as Python reads one at a
+module's top level and in a coroutine. A statement after a test each of whose sides ends is
+refused at its line, since no path reaches it. A text holding a lone surrogate or a null
+character is refused at the line holding it, and so are a key or a field an escape writes a lone
+surrogate into, `c1["\ud800"]`, which no JSON record carries, and an integer constant longer
+than the digits Python converts to text, `sys.get_int_max_str_digits()`. A text nested past what
+Python's parser holds is refused naming no line, as Python names none. The reader parses under a
+file name of its own, so the warnings Python gives of a program, as of the escape `"\d"`, are
+neither shown nor raised under `-W error`, in any thread, while every other warning is.
 A test against a tool or an argument the library lacks, `if x in grasp_object.distance_m:`,
 reads no set: it is refuted as a call to that tool is, and neither side it guards is walked. A
 test on a field the program may not hold, `if r.tag in ("x",):` where a row may lack `tag`, is
