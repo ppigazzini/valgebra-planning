@@ -6040,3 +6040,58 @@ def test_a_reason_names_no_argument_the_task_fixes_and_writes_each_place_as_a_pr
     assert found.reason.endswith(
         "; no tool's result guarantees a value for a_b.to, which no value the task holds meets"
     )
+
+
+def _counting(arguments: dict[str, Any]) -> Contract:
+    return read_contract(
+        {
+            "name": "count",
+            "inputSchema": {"type": "object", "properties": arguments, "required": [*arguments]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"n": {"type": "integer"}},
+                "required": ["n"],
+            },
+            "annotations": {"readOnlyHint": True},
+        },
+        refuses=True,
+    )
+
+
+def test_a_task_holding_no_value_whose_call_may_refuse_names_the_tool() -> None:
+    # A path ends in a return or a stop naming a value the program holds, and an error binds
+    # nothing: over a tool that may refuse, a task holding no value has no program.
+    found = plan({"count": _counting({})}, read_task("how many", {}, {"type": "integer"}))
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.startswith("no program: ")
+    assert found.reason.endswith("; count may refuse, and the task holds no value to stop on")
+
+
+def test_a_refusal_the_search_stops_on_nothing_of_names_the_program_past_it() -> None:
+    # The search stops after an error on a value the call was given, never a constant the task
+    # fixes; a program stopping on the task's input is read, weak, by the critic.
+    tools = {"count": _counting({"scope": {"type": "string"}})}
+    task = read_task(
+        "how many",
+        {"k": {"type": "string"}},
+        {"type": "integer"},
+        constants={"count": {"scope": "all"}},
+    )
+    found = plan(tools, task)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.startswith("no program the search writes: ")
+    assert found.reason.endswith(
+        "; count may refuse and takes no value to stop on: a program stops after its error on a "
+        "value the task holds, which the search does not write"
+    )
+    written = 'try:\n    c1 = count(scope="all")\nexcept ToolError:\n    stop(k)\nreturn c1.n\n'
+    assert critique(written, tools, task).notes == ("uncovered: k (at error:count)",)
+
+
+def test_a_refusal_of_a_call_given_a_value_stops_on_it() -> None:
+    tools = {"count": _counting({"scope": {"type": "string"}})}
+    found = plan(tools, read_task("how many", {"k": {"type": "string"}}, {"type": "integer"}))
+    assert found.program is not None
+    assert "stop(k)" in render(found.program)

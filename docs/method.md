@@ -262,7 +262,16 @@ verifier, which adds a link for it.
   bare retry of it is refuted, since the same arguments are refused again. Inside a `try` the
   attempts end in the block, which takes the refusal, and the retry rests on the annotations
   alone. A run given the set a tool's refusal text lies in (`refusal_texts`, a library's
-  `"refusalTexts"`) makes the call no more once it answers one.
+  `"refusalTexts"`) makes the call no more once it answers one. A path ends in a return or a
+  stop naming a value the program holds, and an error binds nothing, so a task that holds no
+  value and whose first call may refuse has no program, and the plan's reason says so: `count
+  may refuse, and the task holds no value to stop on`. `stop(count)` names no value the
+  program holds and is refuted, and `stop()` and `stop(None)` are no program the reader reads.
+  A caller gives the task an input to stop on, which its `stops` may tolerate, or calls first a
+  tool whose result a stop may name. The planner stops after an error only on a value the call
+  was given, never a constant the task fixes, so over a tool given neither it writes no such
+  stop, and its reason names the tool and the program past it; the critic reads that program,
+  weak where `stops` does not tolerate its stop.
 - **Policies** (`valgebra_planning/policy.py`). An automaton over a program's calls whose guards
   are valgebra sets over the argument record. Along each path a guard is taken surely, possibly or
   never, and a path surely reaching a bad state is refuted, possibly undecided. A state's

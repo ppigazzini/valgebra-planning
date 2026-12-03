@@ -35,6 +35,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- The planner's reason names each tool the goal may be reached through that may refuse and is
+  given no value to stop on, only constants or no argument: `count may refuse, and the task
+  holds no value to stop on`, or, where the task holds a value, that a program stops on it
+  past what the search writes.
 - `read_contract` refuses a hint of MCP's that is no boolean, and annotations that are no
   object, a `TypeError` naming the tool and the hint, where it read the hint as absent, MCP's
   default. A key MCP does not declare is no hint: `x-vendor: true` gave a hint `x-vendor`,

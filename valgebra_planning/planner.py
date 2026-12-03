@@ -1544,9 +1544,14 @@ def _reason(
     meets the goal where present, below a field its record guarantees, is read only under a
     test of its key on that field, which the search does not write (`_unguaranteed`): a program
     reaching the goal through it
-    exists past what the search writes, so the reason names it and says so.
+    exists past what the search writes, so the reason names it and says so. So it does of each
+    tool the goal may be reached through that may refuse and takes no value to stop on
+    (`_unstoppable`): where the task holds none, the reason says so; where it holds some, a
+    program stops on one of them, which the search does not write.
     """
     unguaranteed = _unguaranteed(listed, task)
+    refusing = _unstoppable(listed, mattering, task)
+    unwritten = bool(unguaranteed) or (bool(refusing) and bool(task.held))
     if cut:
         reason = (
             f"no program within the bound of {depth} calls and tests, which cut paths short of "
@@ -1554,7 +1559,7 @@ def _reason(
         )
     else:
         reason = (
-            f"no program{' the search writes' if unguaranteed else ''}: no path reached the "
+            f"no program{' the search writes' if unwritten else ''}: no path reached the "
             f"bound of {depth}, so no deeper search finds one from the first {MAX_BINDINGS} "
             "bindings of each call the search tries"
         )
@@ -1589,7 +1594,34 @@ def _reason(
             f"; {meets} meets the goal where present, and no record guarantees it: a program "
             "reads it under a key test on the field above it, which the search does not write"
         )
+    if refusing:
+        named = refusing[0] if len(refusing) == 1 else f"each of {', '.join(refusing)}"
+        if task.held:
+            reason += (
+                f"; {named} may refuse and takes no value to stop on: a program stops after its "
+                "error on a value the task holds, which the search does not write"
+            )
+        else:
+            reason += f"; {named} may refuse, and the task holds no value to stop on"
     return reason
+
+
+def _unstoppable(contracts: Mapping[str, Contract], tools: frozenset[str], task: Task) -> list[str]:
+    """Return each of ``tools`` that may refuse and takes no value to stop on, by name.
+
+    A weak plan may end where no action applies (Cimatti et al. 2003, Def. 2.10); a path here
+    ends in a return or a stop naming a value the program holds, and an error binds nothing.
+    The search stops after an error on a value the call was given, never a constant the task
+    fixes (`_Search.stopped`), so a refusal of a tool given only constants, or no argument at
+    all, ends no path unless a program reaches the goal from there.
+    """
+    fixed = {(tool, argument) for tool, argument, _ in task.constants}
+    return sorted(
+        name
+        for name in tools
+        if contracts[name].refuses
+        and all((name, slot.path[0]) in fixed for slot in contracts[name].arguments)
+    )
 
 
 def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
