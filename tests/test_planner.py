@@ -5835,3 +5835,80 @@ def test_a_goal_test_meets_the_failure_a_guard_on_the_same_values_found() -> Non
         "else:\n    stop(c3.f)"
     )
     assert found.expanded == 46
+
+
+_PATTERNED = {"type": "object", "patternProperties": {"^a": {}}}
+_NOTHING = {"type": "object", "properties": {}}
+#: A JSON value, as a recursion: the set `{}` compiles to beside a pattern.
+_JSON = {
+    "anyOf": [
+        {"type": ["null", "boolean", "number", "string"]},
+        {"type": "array", "items": {"$ref": "#/$defs/json"}},
+        {"type": "object", "additionalProperties": {"$ref": "#/$defs/json"}},
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"type": "object", "properties": {"a": {}}},
+        {"type": "object", "properties": {"a": {}}, "required": ["a"]},
+        {"type": "object", "properties": {"a": {"type": "integer"}}},
+        {"type": "object", "properties": {"a": {}, "b": {"type": "string"}}},
+        {"type": "object", "properties": {"ab": {"type": "array"}}, "additionalProperties": False},
+    ],
+    ids=["a-field", "a-required-field", "an-integer-field", "two-fields", "a-closed-record"],
+)
+def test_a_strong_program_toward_a_goal_keyed_by_a_pattern_is_proven(
+    result: dict[str, object],
+) -> None:
+    """The goal's clause keyed by `^a` holds any value, and a field of the result named by the
+    pattern holds one: valgebra reads the field's name as a word of the pattern's language."""
+    tools = _library({"name": "get", "inputSchema": _NOTHING, "outputSchema": result})
+    task = read_task("t", {}, _PATTERNED)
+    found = plan(tools, task)
+    assert found.strong
+    assert found.program is not None
+    assert render(found.program) == "c1 = get()\nreturn c1"
+    checked = verify(found.program, tools, task)
+    assert checked.count("proven") == len(checked.links), checked.links
+
+
+def test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven() -> None:
+    """The planner's cells and the verifier read one result against one goal alike: a program
+    the planner calls strong toward a goal whose clauses are keyed by patterns, beside a catch-all
+    or none, holds every link proven, over results naming fields some pattern names."""
+    values = [{}, True, {"type": "integer"}, {"type": "string"}, {"$ref": "#/$defs/json"}]
+    patterns = ["^a", "b$", "^a.", "."]
+    draw = random.Random(0)
+    strong = 0
+    for _ in range(60):
+        names = draw.sample(["a", "ab", "b", "ba"], draw.randint(1, 3))
+        result: dict[str, Any] = {
+            "type": "object",
+            "properties": {name: draw.choice(values) for name in names},
+            "$defs": {"json": _JSON},
+        }
+        if draw.random() < 0.5:
+            result["required"] = draw.sample(names, draw.randint(1, len(names)))
+        if draw.random() < 0.4:
+            result["additionalProperties"] = False
+        keyed = draw.sample(patterns, draw.randint(1, 2))
+        goal: dict[str, Any] = {
+            "type": "object",
+            "patternProperties": {pattern: draw.choice(values) for pattern in keyed},
+            "$defs": {"json": _JSON},
+        }
+        if draw.random() < 0.3:
+            goal["additionalProperties"] = draw.choice([False, {"type": "integer"}, {}])
+        tools = _library({"name": "get", "inputSchema": _NOTHING, "outputSchema": result})
+        task = read_task("t", {}, goal)
+        found = plan(tools, task, weak=False)
+        if found.program is None:
+            continue
+        strong += 1
+        checked = verify(found.program, tools, task)
+        assert checked.count("proven") == len(checked.links), (result, goal, checked.links)
+    # The draws reach both outcomes: a result inside the goal, and one outside it.
+    assert 10 < strong < 50

@@ -30,6 +30,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- valgebra's floor is 0.0.39, which reads a field's name as a word of a pattern's language
+  where the field's set holds a recursion: a program the planner calls strong toward a goal
+  keyed by a pattern, `{"type": "object", "patternProperties": {"^a": {}}}`, from a result
+  declaring `a`, is proven, where 0.0.38 left `return c1 <= goal` undecided.
 - The reads of a field a record may lack that one key test holds at one place take one note,
   naming the key test, each read and the line of each statement reading them, `refuted: r.tag is
   a value the program holds (at for:r, lines 3, 4 and 5)`, where each read took a note of its
