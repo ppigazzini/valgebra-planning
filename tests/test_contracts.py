@@ -46,6 +46,7 @@ from valgebra_planning.contracts import (
     keys_read,
     listed,
     meet,
+    parting,
     read_contract,
     read_postcondition,
     read_task,
@@ -2054,3 +2055,69 @@ def test_a_refusal_writes_each_path_apart_and_a_withheld_key_apart_from_all() ->
         '["*"]: type',
         "*: additionalProperties",
     ]
+
+
+#: JSON values built of the scalars Python's equality and JSON's part on, and of others.
+_EQUALITIES = st.recursive(
+    st.sampled_from([True, False, 0, 1, 2, 0.0, 1.0, 0.5, "a", None]),
+    lambda inner: (
+        st.lists(inner, max_size=3)
+        | st.dictionaries(st.sampled_from(["a", "b"]), inner, max_size=2)
+    ),
+    max_leaves=6,
+)
+
+
+@settings(max_examples=600, deadline=None)
+@given(st.lists(_EQUALITIES, min_size=1, max_size=3), _EQUALITIES)
+def test_the_parting_set_holds_every_value_python_s_in_and_json_s_answer_apart(
+    values: list[Any], value: Any
+) -> None:
+    """Every value on which Python's ``in`` and JSON's equality answer apart lies in the set.
+
+    JSON's equality is the `enum` of the listed values (JSON Schema Core 2020-12, §4.2.2);
+    Python's is ``in`` a tuple of them (The Python Language Reference, 3.15, §6.10.2). The set
+    is None only where the two agree on every value.
+    """
+    python = value in tuple(values)
+    json_ = compile_schema({"enum": values}).is_valid(value)
+    parted = parting(values)
+    if python != json_:
+        assert parted is not None
+        assert parted.is_valid(value)
+    if parted is not None and parted.is_valid(value):
+        # The set holds no value JSON's equality holds equal to a listed one.
+        assert not json_
+
+
+@pytest.mark.parametrize(
+    ("values", "held", "apart"),
+    [
+        ((True,), [1, 1.0], [True, 0, 2, "a"]),
+        ((0,), [False], [0, 0.0, True, None]),
+        # A place is read alone, so the set holds `[False, "b"]` too, which no listed value
+        # equals: it may hold more than the values the two part on.
+        (([0, "a"],), [[False, "a"], [False, "b"]], [[0, "a"], [True, "a"], [0], []]),
+        (({"a": 1.0},), [{"a": True}, {"a": True, "b": 2}], [{"a": 1}, {"a": False}, {}]),
+        ((True, 1), [], [True, 1, 0, False]),
+    ],
+)
+def test_the_parting_set_holds_the_other_kind_at_each_place(
+    values: tuple[Any, ...], held: list[Any], apart: list[Any]
+) -> None:
+    parted = parting(values)
+    assert parted is not None
+    assert [value for value in held if not parted.is_valid(value)] == []
+    assert [value for value in apart if parted.is_valid(value)] == []
+
+
+@pytest.mark.parametrize("values", [("a", 2, None), ([2, "b"],), ({"a": 0.5},), ()])
+def test_no_parting_set_is_built_where_no_listed_value_holds_a_boolean_0_or_1(
+    values: tuple[Any, ...],
+) -> None:
+    assert parting(values) is None
+
+
+def test_a_value_no_json_holds_is_refused_by_parting() -> None:
+    with pytest.raises(TypeError):
+        parting((Decimal(1),))

@@ -32,6 +32,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   program writes them. The reader reads `not` before a test as the negated test, `not v in (...)`
   as `v not in (...)` and `not not` as no `not`, where it refused it as "a test compares one value
   once". The stubs' preamble names the negated tests.
+- `contracts.parting(values)`, a set holding each value Python's `==` and JSON's part on against
+  `values`: a boolean where a listed value holds 0 or 1 at that place, or the reverse, less the
+  values a listed one equals as JSON does; None where no listed value holds a boolean, a 0 or a
+  1. `Verification.parted` and `Parted` name each test whose value's belief valgebra does not
+  prove apart from that set, by its line and the value tested.
 
 ### Changed
 
@@ -91,6 +96,29 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A loop whose item, or a name its body binds, is read past the iteration binding it is refused
+  at the loop's line, naming the name and whether the item or the body binds it: `return it`
+  after `for it in c1.items:`, or `c2` read after a loop whose body binds it, or by the body
+  before binding it again. The walk read such a name as before the loop, and Python reads what
+  the last iteration bound (The Python Language Reference, 3.15, §8.3), so a program proven so
+  could run otherwise. A body every path of which returns or stops is read, since what follows
+  runs only over an empty array. The robot-skills library holds 24 programs, where it held 26:
+  "the same loop, its item named as a call's result" and "a loop rebinds the reading the grasp
+  after it reads" are refused at their loops' lines. The stubs' preamble names the rule.
+- A test Python's equality and JSON's part on is refused at its line: `c1.x == 1`, or
+  `in (1,)`, where `x` may be `true`, which Python holds equal to `1` and a run, comparing JSON,
+  does not, and the same at any depth, `c1.x in ([0, "a"],)` where `x` may be `[false, "a"]`.
+  The walk read the test by JSON's equality, so a program proven so could run otherwise in
+  Python. A test listing both, `in (True, 1)`, is read, and the planner writes no test that
+  parts. Counted by tools/perf.py against the tree before it, a verification takes 1.00 to
+  1.02 of the instructions, a critique and a reading 1.01, and a search 1.00 to 1.01: each test
+  against constants asks whether its value may hold one the two equalities part on, a test
+  listing only text or null answered before any set is built, and the search keeps each
+  answer by the cells, the values and each value's type.
+- `in` reads a tuple or a list display alone: a dict, which Python tests by its keys, a set
+  display, which hashes its items and raises on a list among them, and a number, `None` or a
+  boolean, on which Python raises, are refused at the test's line, naming the form to write,
+  `in (1,)`. The reader read `in {'a': 1}` as a test against the object and `in 5` as `== 5`.
 - One tool's hints read alike from a library and from a live server. The mcp SDK reads a live
   listing's `{"destructiveHint": 0}` as not destructive and `{"readOnlyHint": "yes"}` as
   read-only, and drops `auditedHint`, where a library read the first two as MCP's defaults and

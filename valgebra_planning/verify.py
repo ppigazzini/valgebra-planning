@@ -57,6 +57,7 @@ from valgebra_planning.contracts import (
     inside,
     item_slots,
     listed,
+    parting,
     placed,
     record_of,
     retry_assumptions,
@@ -82,7 +83,7 @@ from valgebra_planning.program import (
     place,
 )
 
-__all__ = ["Gap", "Link", "Tie", "Unreached", "Verdict", "Verification", "verify"]
+__all__ = ["Gap", "Link", "Parted", "Tie", "Unreached", "Verdict", "Verification", "verify"]
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
@@ -143,6 +144,19 @@ class Tie(NamedTuple):
     others: tuple[str, ...]
 
 
+class Parted(NamedTuple):
+    """A test against constants where Python's equality and a run's may part on a value tested.
+
+    Python holds a boolean equal to the number it behaves as, and a run compares as JSON does
+    (`valgebra_planning.contracts.parting`); the critic refuses the test at its line.
+    """
+
+    #: The test's line, 0 in a program built rather than read.
+    line: int
+    #: The value tested, as the program writes it.
+    tested: str
+
+
 class Unreached(NamedTuple):
     """A return no execution reaches, and the values tested on the way that leave it none.
 
@@ -182,6 +196,9 @@ class Verification:
     #: Each return no execution reaches, on any path the walk takes to it: the tests on the way
     #: leave a value valgebra proves has no member, so the return is left out of ``returns``.
     unreached: tuple[Unreached, ...] = ()
+    #: Each test against constants where the value tested may hold a boolean where a constant
+    #: holds the number it behaves as, or that number where it holds the boolean, by its line.
+    parted: tuple[Parted, ...] = ()
 
     @property
     def proven(self) -> bool:
@@ -326,6 +343,8 @@ class _Walk:
     #: the first place it was: those no walk reaches are `Verification.unreached`.
     reaching: set[int] = field(default_factory=set)
     left: dict[int, Unreached] = field(default_factory=dict)
+    #: Each test against constants Python's equality and a run's may part on (`Parted`).
+    parted: dict[Parted, None] = field(default_factory=dict)
     #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
     awaits: list[_Awaited] = field(default_factory=list)
     #: The set each key a `per` argument held was bound in, read when two keys are asked apart,
@@ -657,9 +676,10 @@ class _Walk:
     def loop(self, end: For, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Walk a loop's body for an arbitrary item, the policies at a fixpoint; then what follows.
 
-        No value crosses iterations, so one walk over the item's set holds for every item. The
-        body may run any number of times, so the states a policy may be in when it starts are
-        taken to a fixpoint, the states being finite. How many times it runs is the array's, so
+        No value crosses iterations, the reader refusing a text that would carry one, so one walk
+        over the item's set holds for every item. The body may run any number of times, so the
+        states a policy may be in when it starts are taken to a fixpoint, the states being
+        finite. How many times it runs is the array's, so
         its calls run under a test on the array's source (Debenedetti et al. 2025, §5.4). What
         follows runs only where no iteration ended the run, the returns in the body being terminal
         states of the program (Cimatti et al. 2003, Def. 2.10), so it runs under every test a path
@@ -952,6 +972,8 @@ class _Walk:
             tested = listed(test.values)
         if held is None or tested is None:
             return
+        if (parted := parting(test.values)) is not None and not apart(held.values, parted):
+            self.parted.setdefault(Parted(test.line, str(test.ref)))
         if test.key and inside(held.values, OBJECT) != "subset":
             # Python reads `in` on an array as membership and on a string as a substring test,
             # and a run reads a key: the two agree on an object alone.
@@ -2835,6 +2857,7 @@ def verify(
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
         tuple(left for end, left in walk.left.items() if end not in walk.reaching),
+        tuple(sorted(walk.parted)),
     )
 
 

@@ -224,7 +224,10 @@ class Next:
 class For:
     """Run ``body`` once for each item of the array ``ref`` holds, named ``item``; then ``after``.
 
-    What the body calls is scoped to its iteration: ``after`` reads nothing of it.
+    What the loop binds, its item and the body's calls, is scoped to its iteration: the next
+    iteration and ``after`` read nothing of it. Python scopes no name to an iteration, so
+    `valgebra_planning.critic.read_program` refuses a text binding a name read past the
+    iteration binding it, where the two would part.
     """
 
     ref: Ref

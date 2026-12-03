@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -103,7 +104,15 @@ def test_a_binding_in_the_body_outside_its_argument_is_refuted() -> None:
 
 
 def test_what_the_body_calls_is_scoped_to_its_iteration() -> None:
-    claims = _claims(LOOP.replace("return c1.count", "return c2.sent"))
+    # Python scopes no name to an iteration, so the reader refuses the text reading `c2` past
+    # the loop; the walk, handed the block, holds nothing of the body after it.
+    with pytest.raises(ProgramError, match=r"^line 2: the loop's body binds c2, which is read"):
+        read_program(LOOP.replace("return c1.count", "return c2.sent"))
+    program = read_program(LOOP)
+    assert isinstance(program.end, For)
+    after = Block((), Return(Ref("c2", ("sent",))))
+    looped = replace(program, end=replace(program.end, after=after))
+    claims = {link.claim: link.verdict for link in verify(looped, TOOLS, TASK).links}
     assert claims["c2.sent is a value the program holds"] == "refuted"
 
 
@@ -593,7 +602,7 @@ def test_an_item_its_array_narrows_is_proven_by_the_narrowing(
     ("source", "read"),
     [
         ("r = get()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", "x.k"),
-        ("r = get()\nfor r in r.rs:\n    u = use(tag=r.k)\nstop(r)", "r.k"),
+        ("r = get()\ns = get()\nfor r in r.rs:\n    u = use(tag=r.k)\nstop(s)", "r.k"),
         (
             "r = get()\nfor x in r.rs:\n    if r.n in (1,):\n        u = use(tag=x.k)\nstop(r)",
             "x.k",
@@ -809,7 +818,8 @@ def test_an_item_is_refuted_off_its_array_only_as_the_program_holds_the_array_no
     # The item's own set takes any value, so its array decides the link. A body rebinding `r`
     # leaves the item read off `r` as the loop began, which holds every array the item came
     # from: it proves the link, and a value it holds outside refutes nothing.
-    source = f"r = get()\nfor x in r.rs:\n{body}    u = use(tag=x)\nstop(r)"
+    # The program stops on `s`: one reading `r` past a body rebinding it is refused.
+    source = f"r = get()\ns = get()\nfor x in r.rs:\n{body}    u = use(tag=x)\nstop(s)"
     [link] = [
         link
         for link in verify(read_program(source), _holding(rs, {}), LISTED_ANY).links

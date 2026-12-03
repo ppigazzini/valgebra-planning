@@ -153,6 +153,9 @@ directions.
   a tool's `inputSchema`, `outputSchema` and annotations, and a result's `isError`.
 - [The Python Language Reference, 3.15](https://docs.python.org/3.15/reference/lexical_analysis.html):
   §2.3.4, a name is read in its NFKC form, so two spellings may name one value, the reader's
-  comparison of a task's inputs with the names a program calls.
+  comparison of a task's inputs with the names a program calls; §3.2.4.1, §6.10.1 and §6.10.2,
+  `True` equal to `1` and `False` to `0`, which the reader refuses a test on where JSON's
+  equality parts from it; §8.3, a loop's names stay bound past their iteration, which the reader
+  refuses a loop reading.
 - [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12), read by
   [valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema).

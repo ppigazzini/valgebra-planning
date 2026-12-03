@@ -996,6 +996,72 @@ def _listed(text: str) -> Validator[Any]:
     return compile_schema({"enum": json.loads(text)})
 
 
+def parting(values: Sequence[Any]) -> Validator[Any] | None:
+    """Return a set holding each value Python's ``==`` and JSON's part on against ``values``.
+
+    ``values`` are JSON values, as `json.loads` returns them; another raises `TypeError`.
+
+    The set holds each value Python holds equal to one of ``values`` and JSON does not, or is
+    None where no listed value holds a boolean or a number equal to 0 or 1. JSON holds two
+    values equal only where they are of one type (JSON Schema Core 2020-12, §4.2.2). Python
+    holds a boolean equal to the number it behaves as, ``True == 1.0`` and ``False == 0`` (The
+    Python Language Reference, 3.15, §3.2.4.1, §6.10.1), at any depth of a list or an object,
+    ``[True] == [1]``, and ``in`` a tuple or a list compares by ``==`` (§6.10.2). On JSON values
+    each pair JSON holds equal Python holds equal, so the two part only at a place where one
+    value holds a boolean and the other the number it behaves as. The set is each value holding
+    the other at such a place of a listed value, less those a listed value equals as JSON does:
+    it may hold more than the values the two part on, never fewer. A test narrows the belief of
+    the value it reads to the values it holds of (Bertoli et al. 2006, Def. 3.4), and the walk
+    narrows by JSON's equality: where the belief meets this set, Python's test may answer
+    otherwise than the one the walk read.
+    """
+    # A text or null holds no boolean and no number, and a key test lists nothing: most tests
+    # are answered here, before the values are written to be cached.
+    if all(isinstance(value, str) or value is None for value in values):
+        return None
+    return _parted(json.dumps(list(values)))
+
+
+@functools.lru_cache(maxsize=_TESTS)
+def _parted(text: str) -> Validator[Any] | None:
+    """Return `parting`'s set for the JSON array ``text``, kept by its text."""
+    values = json.loads(text)
+    places = [_holding(path, other) for value in values for path, other in _kinds(value, ())]
+    if not places:
+        return None
+    return compile_schema({"anyOf": places, "not": {"enum": values}})
+
+
+def _kinds(
+    value: Any, path: tuple[str | int, ...]
+) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+    """Yield each place of ``value`` holding a boolean or a number equal to 0 or 1, and its other.
+
+    The other is the schema of the number a boolean behaves as, or of the boolean a number is.
+    """
+    if isinstance(value, bool):
+        yield path, {"enum": [int(value)]}
+    elif isinstance(value, (int, float)) and value in (0, 1):
+        yield path, {"const": bool(value)}
+    elif isinstance(value, list):
+        for at, item in enumerate(value):
+            yield from _kinds(item, (*path, at))
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from _kinds(item, (*path, key))
+
+
+def _holding(path: tuple[str | int, ...], schema: dict[str, Any]) -> dict[str, Any]:
+    """Return the schema of the values holding a member of ``schema`` at ``path``."""
+    for step in reversed(path):
+        if isinstance(step, int):
+            items = [True] * step + [schema]
+            schema = {"type": "array", "minItems": step + 1, "prefixItems": items}
+        else:
+            schema = {"type": "object", "required": [step], "properties": {step: schema}}
+    return schema
+
+
 def record_of(fields: Mapping[str, Validator[Any]], *, closed: bool) -> Validator[Any]:
     """Return the objects holding every key of ``fields`` as written, each value in its set.
 

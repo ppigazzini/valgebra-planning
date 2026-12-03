@@ -53,6 +53,7 @@ from valgebra_planning.contracts import (
     field_slot,
     fixes,
     listed,
+    parting,
     record_of,
     retry_assumptions,
 )
@@ -156,6 +157,10 @@ RANKING = 2_000
 
 #: A guarded call takes a test and a call on its path.
 _GUARD = 2
+
+#: The types of the JSON values a key of `_Search.parted` holds: each is hashable, and its type
+#: tells `True` from `1`, which Python holds equal.
+_SCALARS = frozenset({str, int, float, bool, type(None)})
 
 
 def _argument_name(slot: Slot) -> _Name:
@@ -370,6 +375,13 @@ class _Search:
     #: index, the tool, each binding's cells or constant and the state: the call's record is
     #: theirs alone, so the search asks valgebra its guards once for each (`_Search.policed`).
     instance_steps: dict[tuple[Any, ...], frozenset[str]] = field(default_factory=dict)
+    #: Whether Python's equality and a run's may part on a test of some cells against listed
+    #: scalars, by the cells, the values and each value's type, since Python holds `True` equal
+    #: to `1` and a key of the values alone would read a test of one as a test of the other
+    #: (`_Search.parts`).
+    parted: dict[tuple[frozenset[int], tuple[Any, ...], tuple[type, ...]], bool] = field(
+        default_factory=dict
+    )
     gives: dict[str, tuple[tuple[tuple[str, ...], frozenset[int]], ...]] = field(
         default_factory=dict
     )
@@ -856,7 +868,9 @@ class _Search:
             # depth left, the call and the test a step each: a side that returns or stops takes
             # none, and one that calls is cut where no step is left, as `solve` counts it.
             sure = bool(cells) and tested == cells
-            if not sure and self.untestable(after, ref, tested, depth):
+            if not sure and (
+                self.parts(cells, guard.values) or self.untestable(after, ref, tested, depth)
+            ):
                 continue
             sides = []
             for narrowed, meets in (
@@ -964,7 +978,7 @@ class _Search:
             values = tuple(v for v in members if self.goal_values.is_valid(v))
             cells = held[ref]
             tested = frozenset(i for i in cells if values and self._inside(i, values))
-            if not tested:
+            if not tested or self.parts(cells, values):
                 continue
             then = self.solve(after.narrowed(ref, tested), depth - 2, weak=weak)
             if then is None:
@@ -1023,6 +1037,28 @@ class _Search:
             if otherwise is not None:
                 return Block((), Branch(Ref(result), "", "", then, otherwise, key=slot.path[0]))
         return None
+
+    def parts(self, cells: frozenset[int], values: tuple[Any, ...]) -> bool:
+        """Return whether Python's equality and a run's may part on a test of ``cells``.
+
+        A test narrows the cells it reads on each side (Bertoli et al. 2006, Def. 3.4) by a run's
+        equality, and a value of a cell may hold a boolean where one of ``values`` holds the
+        number it behaves as, or the number where it holds the boolean
+        (`valgebra_planning.contracts.parting`): the critic refuses such a test, so the search
+        writes none.
+        """
+        types = tuple(map(type, values))
+        # A list or an object among the values takes no key, and its test is asked each time.
+        key = (cells, values, types) if _SCALARS.issuperset(types) else None
+        if key is not None and (known := self.parted.get(key)) is not None:
+            return known
+        parted = parting(values)
+        known = parted is not None and not all(
+            apart(self.abstraction.cells[cell].values, parted) for cell in cells
+        )
+        if key is not None:
+            self.parted[key] = known
+        return known
 
     def _inside(self, cell: int, values: tuple[Any, ...]) -> bool:
         """Return whether valgebra proves a cell inside the members a guard lists."""

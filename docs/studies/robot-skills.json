@@ -290,32 +290,6 @@
       }
     },
     {
-      "program": "the same loop, its item named as a call's result",
-      "task": "pick, scanned",
-      "accepted": false,
-      "verified": false,
-      "weak": false,
-      "links": 6,
-      "proven": 4,
-      "refuted": [
-        "for:c1: flow scanned: c1.distance_m from scan was returned for the object_id grasp takes",
-        ": return c1 <= goal"
-      ],
-      "undecided": [],
-      "notes": [
-        "refuted: flow scanned: c1.distance_m from scan was returned for the object_id grasp takes (at for:c1); read scan for the object_id grasp takes, and pass that reading",
-        "refuted: return c1 <= goal; {'items': []} lies outside"
-      ],
-      "run": {
-        "outcome": "refused",
-        "calls": [
-          "scan",
-          "scan"
-        ],
-        "refused": "flow scanned: c1.distance_m from scan was returned for another object_id than grasp takes"
-      }
-    },
-    {
       "program": "a branch rebinds the reading the other side grasps at",
       "task": "pick, measured",
       "accepted": false,
@@ -356,32 +330,6 @@
         "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at then); read estimate_pose for the object_id grasp takes, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ]
-    },
-    {
-      "program": "a loop rebinds the reading the grasp after it reads",
-      "task": "pick, measured",
-      "accepted": false,
-      "verified": false,
-      "weak": false,
-      "links": 8,
-      "proven": 7,
-      "refuted": [
-        ": flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes"
-      ],
-      "undecided": [],
-      "notes": [
-        "refuted: flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes; read estimate_pose for the object_id grasp takes, and pass that reading",
-        "assumed: the read-only annotations of the calls before it"
-      ],
-      "run": {
-        "outcome": "refused",
-        "calls": [
-          "estimate_pose",
-          "scan",
-          "estimate_pose"
-        ],
-        "refused": "flow measured: c2.distance_m from estimate_pose was returned for another object_id than grasp takes"
-      }
     },
     {
       "program": "a grasp tested against a tool no library holds",

@@ -159,43 +159,6 @@
       }
     },
     {
-      "name": "the same loop, its item named as a call's result",
-      "task": "pick, scanned",
-      "source": [
-        "c1 = scan(object_id=o)",
-        "c2 = scan(object_id=p)",
-        "for c1 in c2.items:",
-        "    c3 = grasp(object_id=o, distance_m=c1.distance_m)",
-        "return c1"
-      ],
-      "run": {
-        "inputs": {
-          "o": "obj_1",
-          "p": "obj_2",
-          "a": "mug",
-          "b": "bottle",
-          "d": 0.4
-        },
-        "answers": {
-          "scan": [
-            {
-              "items": [
-                {
-                  "object_id": "obj_2",
-                  "distance_m": 0.5
-                }
-              ]
-            }
-          ],
-          "grasp": [
-            {
-              "grasp_id": "g_1"
-            }
-          ]
-        }
-      }
-    },
-    {
       "name": "a branch rebinds the reading the other side grasps at",
       "task": "pick, measured",
       "source": [
@@ -249,52 +212,6 @@
         "c3 = grasp(object_id=p, distance_m=c1.distance_m)",
         "return c3.grasp_id"
       ]
-    },
-    {
-      "name": "a loop rebinds the reading the grasp after it reads",
-      "task": "pick, measured",
-      "source": [
-        "c2 = estimate_pose(object_id=p)",
-        "c5 = scan(object_id=o)",
-        "for it in c5.items:",
-        "    c2 = estimate_pose(object_id=o)",
-        "c3 = grasp(object_id=o, distance_m=c2.distance_m)",
-        "return c3.grasp_id"
-      ],
-      "run": {
-        "inputs": {
-          "o": "obj_1",
-          "p": "obj_2",
-          "a": "mug",
-          "b": "bottle",
-          "d": 0.4
-        },
-        "answers": {
-          "estimate_pose": [
-            {
-              "distance_m": 0.5
-            },
-            {
-              "distance_m": 0.25
-            }
-          ],
-          "scan": [
-            {
-              "items": [
-                {
-                  "object_id": "obj_1",
-                  "distance_m": 0.25
-                }
-              ]
-            }
-          ],
-          "grasp": [
-            {
-              "grasp_id": "g_1"
-            }
-          ]
-        }
-      }
     },
     {
       "name": "a grasp tested against a tool no library holds",

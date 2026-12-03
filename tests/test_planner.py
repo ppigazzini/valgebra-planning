@@ -6095,3 +6095,119 @@ def test_a_refusal_of_a_call_given_a_value_stops_on_it() -> None:
     found = plan(tools, read_task("how many", {"k": {"type": "string"}}, {"type": "integer"}))
     assert found.program is not None
     assert "stop(k)" in render(found.program)
+
+
+@pytest.mark.parametrize(("members", "written"), [([True, 1], None), ([2, 1], "if c1.x in (1,):")])
+def test_the_planner_writes_no_test_python_s_equality_and_a_run_s_part_on(
+    members: list[Any], written: str | None
+) -> None:
+    # The goal holds 1 and the field may hold True, which Python holds equal to 1: the critic
+    # refuses `c1.x in (1,)` there, so the search writes no such test.
+    tools = {
+        "g": read_contract(
+            {
+                "name": "g",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"x": {"enum": members}},
+                    "required": ["x"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        )
+    }
+    task = read_task("one", {}, {"const": 1}, stops={"g": {"type": "object"}})
+    found = plan(tools, task)
+    if written is None:
+        assert found.program is None
+        return
+    assert found.program is not None
+    text = render(found.program)
+    assert written in text
+    assert critique(text, tools, task).verification.verified
+
+
+def test_the_planner_writes_no_guard_test_python_s_equality_and_a_run_s_part_on() -> None:
+    # The policy allows a grasp after an answer that is True, and the answer may be 1, which
+    # Python holds equal to True: the critic refuses `c2.confirmed in (True,)`, so the search
+    # writes no such test, and no grasp.
+    tools = _enumerated()
+    either = read_contract(
+        {
+            "name": "confirm_with_user",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"action": ACTIONS, "purpose": PURPOSES, "object_id": OBJECT},
+                "required": ["action", "purpose", "object_id"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"confirmed": {"type": ["boolean", "integer"]}},
+                "required": ["confirmed"],
+                "additionalProperties": False,
+            },
+        }
+    )
+    task = read_task("pick", {"name": {"type": "string"}, "hand": SIDES}, GRASPED, constants=INTENT)
+    yes = read_policy(YES_FIRST)
+    assert plan(tools, task, depth=8, policies=[yes]).program is not None
+    found = plan({**tools, "confirm_with_user": either}, task, depth=8, policies=[yes])
+    assert found.program is None or not _value_tests(found.program)
+
+
+def test_the_search_tells_a_test_of_true_from_a_test_of_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Python holds `(True,) == (1,)`, so the search keeps each answer by the values' types too:
+    # a boolean's cells part with 1, which Python holds equal to True, and not with True.
+    searches: list[Any] = []
+    solve = planner._Search.solve
+
+    def seen(search: Any, *args: Any, **named: Any) -> Any:
+        searches.append(search)
+        return solve(search, *args, **named)
+
+    monkeypatch.setattr(planner._Search, "solve", seen)
+    tools = {
+        "g": read_contract(
+            {
+                "name": "g",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"x": {"type": "boolean"}},
+                    "required": ["x"],
+                },
+            }
+        )
+    }
+    plan(tools, read_task("one", {}, {"const": 1}, stops={"g": {"type": "object"}}))
+    search = searches[0]
+    cells = frozenset(
+        at for at, cell in enumerate(search.abstraction.cells) if cell.values.is_valid(True)
+    )
+    assert cells
+    assert [search.parts(cells, values) for values in [(True,), (1,), (True,), (1.0,)]] == [
+        False,
+        True,
+        False,
+        True,
+    ]
+    # Each answer is kept: a test asked again asks valgebra nothing.
+    asked = 0
+    apart = planner.apart
+
+    def counted(*args: Any) -> bool:
+        nonlocal asked
+        asked += 1
+        return apart(*args)
+
+    monkeypatch.setattr(planner, "apart", counted)
+    assert [search.parts(cells, values) for values in [(True,), (1,), (1.0,)]] == [
+        False,
+        True,
+        True,
+    ]
+    assert asked == 0
+    # A list among the values takes no key, and is asked each time.
+    assert [search.parts(cells, ([1],)) for _ in range(2)] == [False, False]
+    assert asked == 2 * len(cells)

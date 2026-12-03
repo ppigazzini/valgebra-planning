@@ -82,7 +82,7 @@ the parcels' are.
 - Under `a grasp needs its own yes` the planner asks for the yes on the object it then grasps, and
   stops where the answer is no: it holds each object's instance as the walk does.
 
-The library also holds 26 programs written as an agent writes one (`programs.json`). Each is
+The library also holds 24 programs written as an agent writes one (`programs.json`). Each is
 read, critiqued under its task's rules, and run where a row of the file scripts the tools'
 answers. A verdict is `accepted` where every link is proven and no path stops, `proven, weak`
 where a stop the task tolerates is left, and `proven, no return` where no execution returns.
@@ -93,10 +93,8 @@ where a stop the task tolerates is left, and `proven, no return` where no execut
 | an error block grasps one object at another's reading | pick, measured | refuted: `flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes` | refused: estimate_pose, estimate_pose |
 | a grasp reads a detection the program has since replaced | pick, measured | refuted: `flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes` | refused: detect, estimate_pose, detect |
 | a loop grasps one object at the distance of another's item | pick, scanned | refuted: `flow scanned: it.distance_m from scan was returned for the object_id grasp takes`; `return c1 <= goal` | refused: scan, scan |
-| the same loop, its item named as a call's result | pick, scanned | refuted: `flow scanned: c1.distance_m from scan was returned for the object_id grasp takes`; `return c1 <= goal` | refused: scan, scan |
 | a branch rebinds the reading the other side grasps at | pick, measured | refuted: `flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes` | refused: estimate_pose, detect |
 | the same branch, the faulty grasp on the side the test names | pick, measured | refuted: `flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes` |  |
-| a loop rebinds the reading the grasp after it reads | pick, measured | refuted: `flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes` | refused: estimate_pose, scan, estimate_pose |
 | a grasp tested against a tool no library holds | pick, never grasping | refuted: `grasp_object is a tool` |  |
 | a grasp tested against an argument the grasp lacks | pick, never grasping | refuted: `grasp.distance is an argument` |  |
 | a failed grasp retried on the walked-to object's other name | pick | refuted: `grasp may be retried` |  |

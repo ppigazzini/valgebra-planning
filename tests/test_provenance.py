@@ -45,6 +45,9 @@ TASK = read_task(
 )
 GIVEN = {"o": "obj_1", "p": "obj_2", "a": "mug", "b": "bottle", "d": 0.4}
 NAMES = ("c1", "c2", "c3")
+#: The names a loop's body binds beside those, none held before its loop, and its item's names.
+_BODY_NAMES = tuple(f"c{n}" for n in range(4, 17))
+_ITEMS = ("it", "jt", "kt")
 #: The results an object or a distance is read from: a loop's item holds both.
 _OBJECTS = ("detect", "walk_to", "item")
 _DISTANCES = ("estimate_pose", "item")
@@ -57,20 +60,26 @@ _Bound = dict[str, tuple[str, str]]
 
 
 @st.composite
-def _block(draw: st.DrawFn, bound: _Bound, depth: int) -> list[str]:
-    """Draw a block's lines over the names ``bound`` before it.
+def _block(
+    draw: st.DrawFn, bound: _Bound, depth: int, held: frozenset[str] = frozenset()
+) -> list[str]:
+    """Draw a block's lines over the names ``bound`` before it, binding none of ``held``.
 
     A grasp mostly reads a distance measured or scanned under a name at the object that name was
     measured for, so the rules hold on many paths, while the calls drawn between them rebind
     the names, act, fail into an error block, branch and loop, which is where a reading by
-    name and one by value part.
+    name and one by value part. A loop's body binds no name held before the loop, its item
+    included, nor one an object it may read was read from, and what follows the loop reads none
+    the body binds: the reader refuses a loop binding a name read past its iteration, where
+    Python reads what the last iteration bound.
     """
     lines: list[str] = []
     shapes = ["call", "call", "grasp", "grasp", "try", "if", "for"]
+    names = [name for name in (*NAMES, *_BODY_NAMES) if name not in held][:3]
     for _ in range(draw(st.integers(1, 4))):
         objects = ["o", "p", *(f"{n}.object_id" for n, (k, _) in bound.items() if k in _OBJECTS)]
         shape = draw(st.sampled_from(shapes if depth < 2 else shapes[:5]))
-        name = draw(st.sampled_from(NAMES))
+        name = draw(st.sampled_from(names))
         if shape in ("call", "try"):
             tool = draw(
                 st.sampled_from(["estimate_pose", "estimate_pose", "walk_to", "detect", "scan"])
@@ -87,7 +96,7 @@ def _block(draw: st.DrawFn, bound: _Bound, depth: int) -> list[str]:
                 bound[name] = (tool, target)
                 continue
             handler = dict(bound)
-            block = draw(_block(handler, depth + 1))
+            block = draw(_block(handler, depth + 1, held))
             lines += [
                 "try:",
                 f"    {call}",
@@ -99,7 +108,7 @@ def _block(draw: st.DrawFn, bound: _Bound, depth: int) -> list[str]:
             measured = [(n, at) for n, (k, at) in bound.items() if k in _DISTANCES]
             if not measured:
                 # Nothing is measured yet: measure first, under a name drawn as freely.
-                source, target = draw(st.sampled_from(NAMES)), draw(st.sampled_from(objects))
+                source, target = draw(st.sampled_from(names)), draw(st.sampled_from(objects))
                 lines.append(f"{source} = estimate_pose(object_id={target})")
                 bound[source] = ("estimate_pose", target)
                 measured = [(source, target)]
@@ -114,7 +123,7 @@ def _block(draw: st.DrawFn, bound: _Bound, depth: int) -> list[str]:
             if not tested:
                 continue
             then = dict(bound)
-            block = draw(_block(then, depth + 1))
+            block = draw(_block(then, depth + 1, held))
             lines += [
                 f"if {draw(st.sampled_from(tested))}.found in (True,):",
                 *(f"    {line}" for line in block),
@@ -125,11 +134,20 @@ def _block(draw: st.DrawFn, bound: _Bound, depth: int) -> list[str]:
             if not scanned:
                 continue
             array, target = draw(st.sampled_from(scanned))
-            # What follows a loop reads the values held before it, the runner's and the verifier's
-            # reading alike, so the body's names are its own.
-            block = draw(_block({**bound, "it": ("item", target)}, depth + 1))
-            lines += [f"for it in {array}.items:", *(f"    {line}" for line in block)]
-    return lines or ["c1 = detect(label=a)"]
+            item = next(item for item in _ITEMS if item not in held | {*bound})
+            inner = {**bound, item: ("item", target)}
+            block = draw(_block(inner, depth + 1, held | _named(inner)))
+            lines += [f"for {item} in {array}.items:", *(f"    {line}" for line in block)]
+    return lines or [f"{names[0]} = detect(label=a)"]
+
+
+def _named(bound: _Bound) -> set[str]:
+    """Return each name ``bound`` holds, and each name an object it holds was read from.
+
+    An object is held as the text it was read from, `c2.object_id`, which a loop's body reads
+    again wherever it reads the object.
+    """
+    return {*bound, *(at.split(".")[0] for _, at in bound.values())}
 
 
 def _joined(bound: _Bound, paths: list[_Bound]) -> None:
@@ -137,7 +155,7 @@ def _joined(bound: _Bound, paths: list[_Bound]) -> None:
     for name in {*bound, *(n for path in paths for n in path)}:
         held = {path.get(name) for path in paths}
         kept = held.pop() if len(held) == 1 else None
-        if kept is None or name == "it":
+        if kept is None or name in _ITEMS:
             bound.pop(name, None)
         else:
             bound[name] = kept
@@ -250,22 +268,9 @@ _KEYED = "from estimate_pose was returned for the object_id grasp takes"
             None,
         ),
         (
-            "the same loop, its item named as a call's result",
-            (
-                "for:c1: flow scanned: c1.distance_m from scan was returned for the object_id "
-                "grasp takes"
-            ),
-            None,
-        ),
-        (
             "a branch rebinds the reading the other side grasps at",
             f"else: flow measured: c1.distance_m {_KEYED}",
             f"then: flow measured: c1.distance_m {_KEYED}",
-        ),
-        (
-            "a loop rebinds the reading the grasp after it reads",
-            f": flow measured: c2.distance_m {_KEYED}",
-            None,
         ),
     ],
 )
@@ -275,9 +280,8 @@ def test_a_value_read_under_a_rebound_name_is_the_value_its_path_holds(
     """A value read under a name is the one the path reaching the read bound to it.
 
     A failed call binds nothing, so its block reads the value from before, stale if it was; a
-    rebinding is a new value, so a key compares values, not names; and a branch's or a loop's
-    bindings stay on their own path. A loop's item, named like a result, was returned by the
-    call returning its array.
+    rebinding is a new value, so a key compares values, not names; and a branch's bindings stay
+    on their own path. A loop binding a name read past its iteration is refused by the reader.
     """
     links = _flow_links(*_programs()[name])
     assert links[refuted] == "refuted"

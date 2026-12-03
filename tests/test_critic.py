@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -827,12 +828,14 @@ TAKING = {
 COUNT = read_task("an n", {}, {"type": "integer"}, stops={"f": {}})
 
 
+# The innermost value is 2, which no boolean equals: Python's equality and JSON's part on none
+# of these tests.
 def _arrays(depth: int) -> str:
-    return "[" * depth + "1" + "]" * depth
+    return "[" * depth + "2" + "]" * depth
 
 
 def _objects(depth: int) -> str:
-    return '{"a": ' * depth + "1" + "}" * depth
+    return '{"a": ' * depth + "2" + "}" * depth
 
 
 @pytest.mark.parametrize(
@@ -841,7 +844,7 @@ def _objects(depth: int) -> str:
         (lambda d: f"c1 = f(x={_arrays(d)})\nreturn c1.n\n", 1),
         (lambda d: f"c1 = f(x={_objects(d)})\nreturn c1.n\n", 1),
         (lambda d: f"c1 = f(x=1)\nif c1.v in ({_arrays(d)},):\n    return c1.n\nstop(c1)\n", 2),
-        (lambda d: f"c1 = f(x=1)\nif c1.v in (1, {_objects(d)}):\n    return c1.n\nstop(c1)\n", 2),
+        (lambda d: f"c1 = f(x=1)\nif c1.v in (2, {_objects(d)}):\n    return c1.n\nstop(c1)\n", 2),
     ],
 )
 def test_a_constant_nesting_past_the_bound_is_refused_at_its_line(
@@ -2076,3 +2079,355 @@ def test_no_hint_names_a_test_of_the_empty_key_which_the_reader_refuses() -> Non
     assert critic._keyed(link) is None
     with pytest.raises(ProgramError, match="an empty one is none"):
         read_program(f'c1 = f()\nif "" in c1.n:\n    return {subject}\nstop(c1)\n')
+
+
+_BODY = (
+    "line {}: the loop's body binds {}, which is read past the iteration binding it, where Python "
+    "reads what the last iteration bound: give the body's binding a name of its own"
+)
+_ITEM = (
+    "line {}: the loop's item {} is read past the loop, where Python reads the last item: give "
+    "the item a name of its own"
+)
+
+
+def _lines(*lines: str) -> str:
+    return "".join(f"{line}\n" for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("source", "refused"),
+    [
+        (
+            _lines(
+                "c1 = f()", "c2 = g()", "for it in c2.items:", "    c1 = h(s=it)", "return c1.n"
+            ),
+            (_BODY, 3, "c1"),
+        ),
+        (
+            _lines(
+                "c1 = f()",
+                "c2 = g()",
+                "for it in c2.items:",
+                "    c3 = u(k=c1.n)",
+                "    c1 = h(s=it)",
+                "return c2",
+            ),
+            (_BODY, 3, "c1"),
+        ),
+        (
+            _lines("c1 = g()", "for it in c1.items:", "    c2 = h(s=it)", "return c2"),
+            (_BODY, 2, "c2"),
+        ),
+        (
+            _lines("c1 = g()", "for it in c1.items:", "    c2 = h(s=it)", "return it"),
+            (_ITEM, 2, "it"),
+        ),
+        (
+            _lines("c1 = g()", "for c1 in c1.items:", "    c2 = h(s=c1)", "stop(c1)"),
+            (_ITEM, 2, "c1"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    if it.n in (1,):",
+                "        c2 = h(s=it)",
+                "    else:",
+                "        c3 = u(k=c2.n)",
+                "return c1",
+            ),
+            (_BODY, 2, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    try:",
+                "        c2 = h(s=it)",
+                "    except ToolError:",
+                "        pass",
+                "return c2",
+            ),
+            (_BODY, 2, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    for x in it.xs:",
+                "        c2 = h(s=x)",
+                "    c3 = u(k=it)",
+                "return x",
+            ),
+            (_BODY, 2, "x"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "c4 = g()",
+                "for it in c1.items:",
+                "    try:",
+                "        c2 = h(s=it)",
+                "    except ToolError:",
+                "        c3 = u(k=c4.n)",
+                "    c4 = h(s=it)",
+                "return c1",
+            ),
+            (_BODY, 3, "c4"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    if it.n in (1,):",
+                "        return it",
+                "    c2 = h(s=it)",
+                "return c2",
+            ),
+            (_BODY, 2, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "c2 = g()",
+                "for it in c1.items:",
+                "    for x in it.xs:",
+                "        c3 = u(k=c2.n)",
+                "    c2 = h(s=it)",
+                "return c1",
+            ),
+            (_BODY, 3, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = scan(object_id=o)",
+                "c2 = scan(object_id=p)",
+                "for c1 in c2.items:",
+                "    c3 = grasp(object_id=o, distance_m=c1.distance_m)",
+                "return c1",
+            ),
+            (_ITEM, 3, "c1"),
+        ),
+        (
+            _lines(
+                "c2 = estimate_pose(object_id=p)",
+                "c5 = scan(object_id=o)",
+                "for it in c5.items:",
+                "    c2 = estimate_pose(object_id=o)",
+                "c3 = grasp(object_id=o, distance_m=c2.distance_m)",
+                "return c3.grasp_id",
+            ),
+            (_BODY, 3, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    c2 = h(s=it)",
+                "    c3 = u(k=c2.n)",
+                "return c1",
+            ),
+            None,
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    c2 = h(s=it)",
+                "for it in c1.items:",
+                "    c2 = h(s=it)",
+                "return c1",
+            ),
+            None,
+        ),
+        (
+            _lines(
+                "c1 = g()", "for it in c1.items:", "    c1 = h(s=it)", "    return c1", "stop(c1)"
+            ),
+            None,
+        ),
+        (
+            _lines(
+                "c1 = g()", "for it in c1.items:", "    c2 = h(s=it)", "c2 = h(s=c1)", "return c2"
+            ),
+            None,
+        ),
+    ],
+    ids=[
+        "rebound-and-read-after",
+        "read-on-the-next-iteration",
+        "bound-in-the-body-alone",
+        "the-item-read-after",
+        "the-item-named-as-its-holder",
+        "bound-on-one-side-read-on-the-other",
+        "bound-in-a-try-whose-handler-runs-on",
+        "an-inner-loop-s-item",
+        "read-in-a-handler-before-the-body-binds-it",
+        "bound-where-the-test-s-other-side-runs-on",
+        "read-in-an-inner-loop-before-the-body-binds-it",
+        "robot-skills-the-same-loop-its-item-named-as-a-call-s-result",
+        "robot-skills-a-loop-rebinds-the-reading-the-grasp-after-it-reads",
+        "read-after-its-binding",
+        "two-loops-naming-alike",
+        "a-body-that-cannot-run-out",
+        "bound-again-before-it-is-read",
+    ],
+)
+def test_a_loop_binding_a_name_read_past_its_iteration_is_refused_naming_the_binder(
+    source: str, refused: tuple[str, int, str] | None
+) -> None:
+    """Python scopes no name to an iteration (The Python Language Reference, 3.15, §8.3): a name
+    the loop binds that its body reads before binding it, or the program reads past the loop,
+    holds what an earlier iteration bound, where the walk reads it as before the loop. A body
+    that cannot run out leaves the loop in its first iteration, and past the loop only an empty
+    array, which binds nothing."""
+    if refused is None:
+        read_program(source)
+        return
+    message, line, name = refused
+    with pytest.raises(ProgramError) as raised:
+        read_program(source)
+    assert str(raised.value) == message.format(line, name)
+
+
+def test_a_block_runs_on_where_its_error_block_alone_reaches_the_iteration_s_end() -> None:
+    # A read handler carries what follows its `try`, so it runs on only where the call's path
+    # does; a block built otherwise still runs on through its error block.
+    program = read_program(
+        _lines("c1 = g()", "for it in c1.items:", "    try:", "        c2 = h(s=it)")
+        + _lines("    except ToolError:", "        pass", "return c1")
+    )
+    assert isinstance(program.end, For)
+    body = replace(program.end.body, end=Return(Ref("c2")))
+    assert critic._scope(body, {}) == (frozenset({"it"}), True)
+
+
+def test_the_item_a_task_input_names_read_past_the_loop_is_refused() -> None:
+    with pytest.raises(ProgramError) as raised:
+        read_program("for c1 in c1.items:\n    pass\nreturn c1\n", ["c1"])
+    assert str(raised.value) == _ITEM.format(1, "c1")
+
+
+def test_loops_in_a_row_are_read_in_work_linear_in_their_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each loop asks what the program past it reads; one memo over the reading answers each
+    # block once, where a memo for each loop asked the rest again, its square in all.
+    asked = 0
+    scope = critic._scope
+
+    def counted(*args: Any) -> Any:
+        nonlocal asked
+        asked += 1
+        return scope(*args)
+
+    monkeypatch.setattr(critic, "_scope", counted)
+    counts = []
+    for loops in (100, 200):
+        asked = 0
+        read_program(
+            "c1 = g()\n" + "for it in c1.items:\n    c2 = h(s=it)\n" * loops + "return c1\n"
+        )
+        counts.append(asked)
+    assert counts[1] <= 2 * counts[0] + 4
+
+
+@pytest.mark.parametrize(
+    ("right", "read"),
+    [
+        ("{'a': 1}", None),
+        ("5", None),
+        ("None", None),
+        ("True", None),
+        ("{1, 2}", None),
+        ("{1, [2]}", None),
+        ("-1", None),
+        ("'ab'", "`in` a string tests a substring; list the members as a tuple"),
+        ("(1,)", (1,)),
+        ("[1, 2]", (1, 2)),
+    ],
+)
+def test_in_is_read_against_a_tuple_or_a_list_display_alone(
+    right: str, read: tuple[Any, ...] | str | None
+) -> None:
+    # Python tests `in` a dict by its keys and raises on a number, `None` or a boolean; a set
+    # display hashes, and raises on a list among its items or a value tested that is one.
+    source = f"c1 = g()\nif c1.x in {right}:\n    return c1\nstop(c1)\n"
+    if isinstance(read, tuple):
+        end = read_program(source).end
+        assert isinstance(end, Branch)
+        assert end.values == read
+        return
+    with pytest.raises(ProgramError) as raised:
+        read_program(source)
+    expected = read or "`in` tests a value against listed constants: list them, `in (1,)`"
+    assert str(raised.value) == f"line 2: {expected}"
+
+
+def _held(field: dict[str, Any]) -> dict[str, Contract]:
+    return {
+        "g": read_contract(
+            {
+                "name": "g",
+                "inputSchema": {"type": "object"},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"x": field},
+                    "required": ["x"],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        )
+    }
+
+
+_PARTED = (
+    "line 2: Python holds True equal to 1 and False to 0, where a run holds a boolean apart from "
+    "every number, and c1.x may hold one where the test lists the other: list both, where both "
+    "belong on one side"
+)
+
+
+@pytest.mark.parametrize(
+    ("field", "test", "verdict"),
+    [
+        ({"enum": [True, 1]}, "c1.x == 1", "refused"),
+        ({"enum": [True, 1]}, "c1.x in (1,)", "refused"),
+        ({"enum": [True, 1]}, "c1.x != 1", "refused"),
+        ({"enum": [True, 1]}, "c1.x not in (1,)", "refused"),
+        ({"type": ["boolean", "integer"]}, "c1.x in (True,)", "refused"),
+        ({"type": "array"}, "c1.x in ([0, 'a'],)", "refused"),
+        ({"type": "object"}, "c1.x == 2", "read"),
+        ({"type": "integer"}, "c1.x == 1", "read"),
+        ({"type": "integer"}, "c1.x in (1,)", "read"),
+        ({"enum": [True, 1]}, "c1.x in (True, 1)", "read"),
+        ({"type": "boolean"}, "c1.x in (True,)", "read"),
+        ({"type": "array", "items": {"type": "string"}}, "c1.x in ([1],)", "read"),
+    ],
+)
+def test_a_test_python_s_equality_and_a_run_s_part_on_is_refused_at_its_line(
+    field: dict[str, Any], test: str, verdict: str
+) -> None:
+    # JSON holds a boolean apart from every number (JSON Schema Core 2020-12, §4.2.2), and
+    # Python holds True equal to 1, at any depth: where the field may hold one where the test
+    # lists the other, the text would run otherwise than it is read.
+    task = read_task("an x", {}, {"type": "object"}, stops={"g": {}})
+    source = f"c1 = g()\nif {test}:\n    return c1\nstop(c1)\n"
+    if verdict == "read":
+        assert critique(source, _held(field), task).verification.verified
+        return
+    with pytest.raises(ProgramError) as raised:
+        critique(source, _held(field), task)
+    assert str(raised.value) == _PARTED
+
+
+def test_a_test_parts_only_where_the_walk_has_not_narrowed_the_other_kind_out() -> None:
+    # A test on the way leaves `c1.x` an integer: the second test lists True of a value that can
+    # no longer be 1.
+    task = read_task("an x", {}, {"type": "object"}, stops={"g": {}})
+    narrowed = (
+        "c1 = g()\nif c1.x in (2, 3):\n    if c1.x == True:\n        return c1\n"
+        "    stop(c1)\nstop(c1)\n"
+    )
+    assert critique(narrowed, _held({"enum": [True, 2, 3]}), task).verification.verified

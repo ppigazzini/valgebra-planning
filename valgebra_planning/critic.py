@@ -10,12 +10,14 @@ The reader takes the Python an agent writes against typed tool APIs: a function 
 block of statements; ``c1 = find_parcel(tracking=tracking)`` or ``tools.find_parcel(...)``,
 awaited or not; fields as attributes or as string subscripts; ``return``; ``stop(ref)``; and
 an argument as a value the program holds or a JSON constant (``state="delivered"``);
-``if``/``elif``/``else`` testing a value against a tool's argument (``ref in tool.argument``)
-or against listed constants (``==``, ``!=``, ``in``, ``not in``), or a key of a record
+``if``/``elif``/``else`` testing a value against a tool's argument (``ref in tool.argument``),
+against a constant (``==``, ``!=``) or constants a tuple or a list lists (``in``, ``not in``),
+the two read by JSON's equality and refused where Python's would part from it, or a key of a record
 (``"field" in ref``), each test also negated by ``not``, as ``not ref in (...)``, which Python
 reads as ``ref not in (...)``; ``retry(tool(...))``; and
 ``try:`` around one call with ``except ToolError:``; ``for item in ref:`` over an array, whose
-body ends each iteration where its statements run out and never returns; and ``pass``. Anything
+body ends each iteration where its statements run out, and which binds no name read past the
+iteration binding it; and ``pass``. Anything
 else is refused by line, never skipped, and so is what Python would run otherwise than it is
 read: a decorated function, a call to a name the program binds, and a function whose parameters
 are not the task's inputs.
@@ -249,7 +251,7 @@ def _constants(node: ast.expr) -> tuple[Any, ...]:
     ``{"a": 1}`` read back as the planner wrote them; an item that is no JSON value, as
     ``b"obj_1"``, ``...`` or ``1j``, is refused at its line, since no tool's argument holds it.
     """
-    items = node.elts if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else [node]
+    items = node.elts if isinstance(node, (ast.Tuple, ast.List)) else [node]
     values = []
     for item in items:
         try:
@@ -316,18 +318,28 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
     ref = _ref(left)
     if isinstance(op, (ast.In, ast.NotIn)) and (tested := _slot(right)) is not None:
         return Branch(ref, *tested, then, otherwise, negated=negated, line=_line(statement))
-    if (
-        isinstance(op, (ast.In, ast.NotIn))
-        and isinstance(right, ast.Constant)
-        and isinstance(right.value, (str, bytes))
-    ):
-        raise _fail(statement, "`in` a string tests a substring; list the members as a tuple")
+    if isinstance(op, (ast.In, ast.NotIn)):
+        _listing(statement, right)
     if isinstance(op, (ast.Eq, ast.NotEq)) and not isinstance(right, ast.Constant):
         raise _fail(statement, "a value is compared for equality with a constant")
     if not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
         raise _fail(statement, "a test is a membership or an equality")
     values = _constants(right)
     return Branch(ref, "", "", then, otherwise, values, negated=negated, line=_line(statement))
+
+
+def _listing(statement: ast.If, right: ast.expr) -> None:
+    """Refuse ``in`` against anything but a tuple or a list display of constants.
+
+    Python tests ``in`` a tuple or a list by ``==`` on each item (The Python Language Reference,
+    3.15, §6.10.2), as a run reads an ``enum``. ``in`` a dict tests its keys, ``in`` a string a
+    substring, and ``in`` a number, ``None`` or a boolean raises; a set display hashes each item,
+    and raises on a list among them or on a value tested that is one.
+    """
+    if isinstance(right, ast.Constant) and isinstance(right.value, (str, bytes)):
+        raise _fail(statement, "`in` a string tests a substring; list the members as a tuple")
+    if not isinstance(right, (ast.Tuple, ast.List)):
+        raise _fail(statement, "`in` tests a value against listed constants: list them, `in (1,)`")
 
 
 def _falling(statement: ast.If, rest: Sequence[ast.stmt]) -> ast.If:
@@ -376,11 +388,86 @@ def _runs_out(statements: Sequence[ast.stmt]) -> bool:
 
 
 def _loop(statement: ast.For, rest: Block) -> For:
-    """Read ``for item in ref:`` as a loop whose body ends each iteration, then ``rest``."""
+    """Read ``for item in ref:`` as a loop whose body ends each iteration, then ``rest``.
+
+    Each run of a loop is one of the finite conditional plans it unrolls to (Bertoli et al.
+    2006, Def. 2.8), and the walk reads each copy of the body from the beliefs before the loop,
+    so it scopes what the loop binds to its iteration. Python scopes no name to one (The
+    Python Language Reference, 3.15, §8.3): where the body can run out, a name the loop binds
+    that the body reads before binding it, or ``rest`` reads, holds what an earlier iteration
+    left. Such a loop is refused at its line, naming the name and whether the item or the body
+    binds it. A body that cannot run out ends the program in its first iteration, and ``rest``
+    runs only over an empty array, which binds nothing.
+    """
     if not isinstance(statement.target, ast.Name) or statement.orelse:
         raise _fail(statement, "a loop names one item and has no `else`")
+    item = statement.target.id
     body = _block(statement.body, statement, looping=True)
-    return For(_ref(statement.iter), statement.target.id, body, rest, _line(statement))
+    memo = _SCOPES.get()
+    read, runs = _scope(body, memo)
+    if runs:
+        bound: set[str] = set()
+        _names(body, set(), (bound, set(), set()))
+        if stale := (bound | {item}) & ((read - {item}) | _scope(rest, memo)[0]):
+            name = min(stale)
+            what = (
+                f"the loop's body binds {name}, which is read past the iteration binding it, "
+                "where Python reads what the last iteration bound: give the body's binding a "
+                "name of its own"
+                if name in bound
+                else f"the loop's item {name} is read past the loop, where Python reads the "
+                "last item: give the item a name of its own"
+            )
+            raise _fail(statement, what)
+    return For(_ref(statement.iter), item, body, rest, _line(statement))
+
+
+#: Each block a reading has read, by its id, with what `_scope` found of it: one memo over the
+#: reading, so loops in a row are read in time linear in their count. `read_program` sets it,
+#: and a loop is read only there. The block is kept beside its answer, so no id is reused.
+_SCOPES: ContextVar[dict[int, tuple[Block, frozenset[str], bool]]] = ContextVar("_SCOPES")
+
+
+def _scope(
+    block: Block, memo: dict[int, tuple[Block, frozenset[str], bool]]
+) -> tuple[frozenset[str], bool]:
+    """Return the names ``block`` reads on some path before binding them, and whether it runs on.
+
+    A block runs on where some path of it reaches `Next`, the end of its loop's iteration: past
+    an error block, a side of a test, or a loop inside it, whose item and body bind before what
+    follows it reads.
+    """
+    if (known := memo.get(id(block))) is not None:
+        return known[1], known[2]
+    bound: set[str] = set()
+    read: set[str] = set()
+    runs = False
+    for call in block.calls:
+        read.update(
+            ref.variable
+            for _, ref in call.bindings
+            if isinstance(ref, Ref) and ref.variable not in bound
+        )
+        if call.on_error is not None:
+            handled, ran = _scope(call.on_error, memo)
+            read |= handled - bound
+            runs = runs or ran
+        bound.add(call.result)
+    end = block.end
+    if isinstance(end, Next):
+        runs = True
+    elif end.ref.variable not in bound:
+        read.add(end.ref.variable)
+    if isinstance(end, Branch):
+        (then, ran), (otherwise, other) = _scope(end.then, memo), _scope(end.otherwise, memo)
+        read |= (then | otherwise) - bound
+        runs = runs or ran or other
+    elif isinstance(end, For):
+        after, ran = _scope(end.after, memo)
+        read |= ((_scope(end.body, memo)[0] - {end.item}) | after) - bound
+        runs = runs or ran
+    memo[id(block)] = (block, frozenset(read), runs)
+    return memo[id(block)][1], runs
 
 
 def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
@@ -615,12 +702,13 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     # its first statement, as a block is by the statement holding it.
     first = function or (body[0] if body else None)
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-    reading, added = _MODULE.set(module), _ADDED.set(int(wrapped))
+    reading, added, scoped = _MODULE.set(module), _ADDED.set(int(wrapped)), _SCOPES.set({})
     try:
         program = _block(body, first)
     finally:
         _MODULE.reset(reading)
         _ADDED.reset(added)
+        _SCOPES.reset(scoped)
         if shared := _READ.get() is not None:
             _READ.set(None)
     # A program sharing nothing writes out the end of each path, so its text bounds them.
@@ -1126,6 +1214,23 @@ def _gap(ref: str) -> str:
     return f"uncovered: {ref}"
 
 
+def _compared_alike(checked: Verification) -> None:
+    """Refuse the first test Python's equality and a run's may part on, at its line.
+
+    The walk narrows a belief by the test a run makes (Bertoli et al. 2006, Def. 3.4), under
+    JSON's equality, and the text is Python, so a test is read only where the two answer alike
+    on every value the belief holds.
+    """
+    if checked.parted:
+        line, tested = checked.parted[0]
+        what = (
+            f"line {line}: Python holds True equal to 1 and False to 0, where a run holds a "
+            f"boolean apart from every number, and {tested} may hold one where the test lists "
+            "the other: list both, where both belong on one side"
+        )
+        raise ProgramError(what)
+
+
 def critique(
     source: str,
     contracts: Mapping[str, Contract],
@@ -1143,8 +1248,11 @@ def critique(
     ``errors``, ``policies``, ``flows`` and ``postconditions`` are held as
     `valgebra_planning.verify.verify` holds them. Mined ``types`` decide nothing: a binding
     crossing two types the observed calls show is a note, and the program is accepted or not on
-    its links alone. Raises `ProgramError` for a program the reader does not read. A tool
-    whose name Python does not spell is called by its alias (`valgebra_planning.program.alias`).
+    its links alone. Raises `ProgramError` for a program the reader does not read, and at the
+    line of a test against constants where Python's equality and a run's may part on the value
+    tested (`valgebra_planning.verify.Parted`): the text would run otherwise than it is read. A
+    tool whose name Python does not spell is called by its alias
+    (`valgebra_planning.program.alias`).
     """
     program = read_program(source, task.held)
     if any(alias(name) != name for name in contracts):
@@ -1159,6 +1267,7 @@ def critique(
         flows=flows,
         postconditions=postconditions,
     )
+    _compared_alike(checked)
     notes = []
     places: frozenset[str] = frozenset()
     lacking, apart = checked.lacking, checked.apart

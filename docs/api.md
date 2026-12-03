@@ -73,7 +73,7 @@ extra.
 | `valgebra_planning.program` | `Block`, `Branch`, `Call`, `Const`, `For`, `Next`, `Ref`, `Return`, `Stop`, `alias`, `member`, `place`, `render`, `steps` | |
 | `valgebra_planning.planner` | `DEPTH`, `Plan`, `Uncovered`, `plan`, `predicates` | |
 | `valgebra_planning.cells` | `Abstraction`, `Cell`, `Predicate`, `Status`, `abstract`, `gather` | |
-| `valgebra_planning.verify` | `Gap`, `Link`, `Tie`, `Unreached`, `Verdict`, `Verification`, `verify` | |
+| `valgebra_planning.verify` | `Gap`, `Link`, `Parted`, `Tie`, `Unreached`, `Verdict`, `Verification`, `verify` | |
 | `valgebra_planning.critic` | `Critique`, `ProgramError`, `critique`, `read_program` | |
 | `valgebra_planning.codemode` | `Repair`, `feedback`, `repair`, `stub`, `stubs` | |
 | `valgebra_planning.run` | `CanceledRunError`, `Outcome`, `Refusal`, `RefusedResultError`, `Run`, `RunRules`, `ToolError`, `UnansweredError`, `arun`, `blame`, `paced`, `run` | |

@@ -125,9 +125,9 @@ al. 2006, Thm. 3.5), proven by induction over finite conditional plans, which ho
 (Bertoli et al. 2006, Def. 2.8). A loop is this package's own step: an array holds finitely many
 items, so each run of a loop is one of the finite conditional plans it unrolls to, the body once
 per item; the loop's item enters as its array's item set, and the walk reads the body once for
-every item, no value crossing iterations and the policies' states at a fixpoint, a belief
-holding each unrolling's at every point. The empty array's unrolling and every other are two
-plans, as a test's sides are: what follows a loop is walked from the states before it where the
+every item, no value crossing iterations, since the reader refuses a text whose loop would
+carry one, and the policies' states at a fixpoint, a belief holding each unrolling's at every
+point. The empty array's unrolling and every other are two plans, as a test's sides are: what follows a loop is walked from the states before it where the
 array may be empty, and from those once its body ran where it may hold an item, a side valgebra
 proves the array never takes left unwalked. So a program whose every link is proven and on which no
 path stops is strong on each unrolling, and so strong. Each reference's set is read apart
@@ -628,6 +628,43 @@ exchanged. **[LOAD-BEARING: negated-tests]**
 IMPLEMENTED-BY: critic.py::_negated
 
 HELD-BY: test_a_test_negated_by_not_is_read_as_python_reads_it, test_a_negated_test_renders_as_written_and_reads_back
+
+**A test is read where Python's equality and JSON's agree.** A test narrows the belief of the
+value it reads to the values it holds of on each side (Bertoli et al. 2006, Def. 3.4), and a
+belief holds the real state only where the test the walk narrows by is the one the program
+makes. A run compares JSON values as JSON does, holding a boolean apart from every number (JSON
+Schema Core 2020-12, §4.2.2), and the program is Python, whose `==`, and `in` a tuple or a list,
+hold `True` equal to `1` and `False` to `0`, in a list or an object as at the top (The Python
+Language Reference, 3.15, §3.2.4.1, §6.10.1, §6.10.2). Each pair of JSON values JSON holds equal
+Python holds equal too, so the two part only where one value holds a boolean at a place where
+the other holds the number it behaves as. The walk narrows by JSON's equality and records each
+test whose belief valgebra does not prove apart from the values the two part on against the
+test's constants; the reader refuses the first at its line, naming the value, and the planner
+writes no such test. A test the reader reads answers alike under both equalities on every value
+the program may hold there. `in` reads a tuple or a list display alone, since Python tests `in`
+a dict by its keys and a set display hashes its items. **[LOAD-BEARING: one-equality]**
+
+IMPLEMENTED-BY: contracts.py::parting, verify.py::_Walk.branch, critic.py::_compared_alike, planner.py::_Search.parts
+
+HELD-BY: test_the_parting_set_holds_every_value_python_s_in_and_json_s_answer_apart, test_a_test_python_s_equality_and_a_run_s_part_on_is_refused_at_its_line, test_a_test_parts_only_where_the_walk_has_not_narrowed_the_other_kind_out, test_the_planner_writes_no_test_python_s_equality_and_a_run_s_part_on, test_the_planner_writes_no_guard_test_python_s_equality_and_a_run_s_part_on, test_in_is_read_against_a_tuple_or_a_list_display_alone
+
+**A name a loop binds is read in the iteration binding it.** Each run of a loop is one of the
+finite conditional plans it unrolls to, the body once per item (Bertoli et al. 2006, Def. 2.8),
+and the walk reads every copy of the body from the beliefs held before the loop: what the loop
+binds is scoped to its iteration. Python scopes no name to one: the item and each name the body
+binds stay bound into the next iteration and past the loop (The Python Language Reference,
+3.15, §8.3). The two readings agree where no such name is read past the iteration binding it,
+so the reader refuses, at the loop's line, a loop whose item or whose body's binding is read by
+the body on a path before the body binds it again, or by what follows the loop, naming the name
+and which of the two binds it. A body whose every path returns or stops ends the program in its
+first iteration, and what follows runs only over an empty array, which binds nothing, so such a
+loop is read. The limit: a program reading the last item, or the result the last iteration
+bound, past the loop is refused where Python runs it, since the walk holds no belief of which
+item came last. **[LOAD-BEARING: iteration-scope]**
+
+IMPLEMENTED-BY: critic.py::_loop
+
+HELD-BY: test_a_loop_binding_a_name_read_past_its_iteration_is_refused_naming_the_binder, test_the_item_a_task_input_names_read_past_the_loop_is_refused, test_what_the_body_calls_is_scoped_to_its_iteration, test_the_preamble_says_what_a_loop_binds_and_the_reader_refuses_the_rest
 
 **A weak program is accepted where its task tolerates each stop.** A weak solution reaches the
 goal on some execution (Cimatti et al. 2003, Def. 2.10). A task names, for a tool or an input,

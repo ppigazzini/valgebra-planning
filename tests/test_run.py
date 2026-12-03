@@ -885,17 +885,6 @@ _STALE_AND_ELSEWHERE = [
         {"found": False},
         "c1.distance_m from estimate_pose was returned for another object_id than grasp takes",
     ),
-    (
-        "a loop rebinds the reading the grasp after it reads",
-        (
-            "c2 = estimate_pose(object_id=p)\nc5 = scan(object_id=o)\nfor it in c5.items:\n"
-            "    c2 = estimate_pose(object_id=o)\n"
-            "c3 = grasp(object_id=o, distance_m=c2.distance_m)\n"
-            "return c3.grasp_id\n"
-        ),
-        {},
-        "c2.distance_m from estimate_pose was returned for another object_id than grasp takes",
-    ),
 ]
 
 

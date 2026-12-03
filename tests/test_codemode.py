@@ -363,6 +363,15 @@ def test_the_preamble_says_what_a_try_holds_and_the_reader_refuses_the_rest(writ
         read_program(written)
 
 
+def test_the_preamble_says_what_a_loop_binds_and_the_reader_refuses_the_rest() -> None:
+    # The preamble names the scope the reader holds a loop's names to, so a model is told before
+    # it reads the last item past the loop, which the reader refuses at the loop's line.
+    told = " ".join(PREAMBLE.split())
+    assert "each name the loop binds read in the iteration binding it" in told
+    with pytest.raises(ProgramError, match=r"^line 2: the loop's item it is read past the loop"):
+        read_program("c1 = f()\nfor it in c1.items:\n    c2 = g(s=it)\nreturn it\n")
+
+
 @pytest.mark.parametrize("test", ["c1.n not in (1,)", "c1.n != 1", "'n' not in c1"])
 def test_the_preamble_names_the_negated_tests_the_reader_reads(test: str) -> None:
     told = " ".join(PREAMBLE.split())

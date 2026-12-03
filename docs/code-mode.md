@@ -36,7 +36,11 @@ name twice. The stubs handed back as a program are answered with the line to lea
 is named as Python reads it: `1e400`, a finite number in JSON (JSON Schema 2020-12 Core, §4.2.1), is
 Python's `inf`, no JSON value, and is refused naming `inf`, and `...` is refused naming itself. A
 program, or a side of a test, holding `pass` alone is refused at the line of the statement holding
-it. Text Python cannot parse is refused the same way, by its own line and Python's message, `line 1:
+it. A loop whose item, or a name its body binds, is read past the iteration binding it is refused
+at the loop's line, naming the name, since Python reads what the last iteration bound and the
+verifier reads every iteration alike. A test `c1.ok == 1` is refused at its line where `ok` may
+be `true`, which Python holds equal to `1` and a run, reading JSON, does not; the answer asks
+for both to be listed where both belong on one side, as `c1.ok in (True, 1)` reads. Text Python cannot parse is refused the same way, by its own line and Python's message, `line 1:
 '(' was never closed`, so `repair` hands it back for a round and the command line exits 2.
 A test against a tool or an argument the library lacks, `if x in grasp_object.distance_m:`,
 reads no set: it is refuted as a call to that tool is, and neither side it guards is walked. A

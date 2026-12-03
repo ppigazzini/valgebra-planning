@@ -114,8 +114,9 @@ only where valgebra proves an item carrying it in an array of a value the progra
 proven on a value drawn or given for that value with such an array in place of its own, and
 where no test narrowed another item read from that value, which the item's belief does not
 hold.
-No value crosses iterations, since what the
-body calls is scoped to its iteration, so the one walk holds for every item. An effect does: a
+No value crosses iterations: Python scopes no name to an iteration, so the reader refuses a loop
+whose item, or a name its body binds, is read past the iteration binding it, by the body before
+it binds the name again or by what follows the loop, and the one walk holds for every item. An effect does: a
 call that answered with an error, its handler running out, may have acted before the next
 iteration's calls, as the errors rule below reads, and a body holding an error block is walked
 once more, silently, for the attempts an iteration leaves. A `return` in the
@@ -403,8 +404,13 @@ block a call needs. A language model proposes, a sound critic checks (Kambhampat
 The text reads as Python runs it: what follows an `if` runs after each side that runs out, an
 absent `else` among them, and what follows a `try` after a handler that runs out, in a loop's body
 as outside one, each side carrying the rest, which is read once and shared. A test of `in` against
-a string, a substring test in Python, is refused, naming the tuple to write, and so is what Python
-would run otherwise: a decorated function, which Python replaces by what the decorator returns; a
+a string, a substring test in Python, is refused, naming the tuple to write, and so is one against
+any value but a tuple or a list display of constants: Python tests `in` a dict by its keys, and a
+set display hashes. A test compares as a run does, by JSON's equality, under which a boolean is
+no number (JSON Schema Core 2020-12, §4.2.2), and Python holds `True` equal to `1` and `False` to
+`0` at any depth, so a test is refused at its line where the value may hold a boolean where the
+test lists the number it behaves as, or the number where it lists the boolean, and listing both
+reads. So is what Python would run otherwise: a decorated function, which Python replaces by what the decorator returns; a
 call to a name the program binds, as `f = h()` then `f(...)`, where Python calls the value, a test
 of `in` or `not in` against that name's field, `if v not in f.a:`, which Python reads off the
 value, and, in a program of no function, a call to a task input's name, which a tool's alias may

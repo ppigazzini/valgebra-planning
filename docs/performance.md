@@ -156,6 +156,12 @@ unasked, and is named with the code that owns it.
 - **The walk's records are named tuples.** A held value, a read and a path are made at every call
   and every branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass;
   a reference the walk looks up is made once (`_ref`).
+- **A test of text asks no set where the two equalities part.** Each test against constants asks
+  whether its value may hold one Python's equality and a run's part on (`parting` in
+  `valgebra_planning/contracts.py`). A test listing only text or null, a key test among them, is
+  answered before its values are written, and the set of any other is built once for its JSON
+  text, in which `1` and `true` are two
+  (`test_no_parting_set_is_built_where_no_listed_value_holds_a_boolean_0_or_1`).
 
 ### Planning
 
@@ -193,6 +199,11 @@ unasked, and is named with the code that owns it.
   each binding of a call from one state in turn, so the cells of the state's keys are read once
   for the run (`_Search.keyed`,
   `test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn`).
+- **Whether a test parts is asked once a search.** The search writes no test Python's equality
+  and a run's part on, and asks it of the same cells and values at each state it tries a test
+  in, so `_Search.parts` keeps each answer by the cells, the values and each value's type, since
+  Python holds `(True,) == (1,)`, and a list or an object among the values takes no key
+  (`test_the_search_tells_a_test_of_true_from_a_test_of_1`).
 - **A step kept is kept once.** Most steps a search keeps equal one kept before from another
   state, and each stays kept to the search's end, so the search holds one copy of each step, and
   of each call, binding and key cells one is kept under (`_Search.shared`,
@@ -251,6 +262,10 @@ unasked, and is named with the code that owns it.
   (`_block` and `_statements` in `valgebra_planning/critic.py`,
   `test_what_follows_each_side_that_runs_on_is_read_once`,
   `test_a_reading_leaves_nothing_shared_to_the_next`).
+- **A block's names are read once a reading.** Each loop asks what its body and the program past
+  it read before binding, and a block shared by two loops, or by a loop and the one inside it,
+  is read once, its answer kept by the block for the reading (`_scope` and `_SCOPES` in
+  `valgebra_planning/critic.py`, `test_loops_in_a_row_are_read_in_work_linear_in_their_count`).
 - **A name is read once.** Whether Python spells a name, and how a program writes it as a member,
   are kept by the name, and an ASCII name is in NFKC as it stands (`spelled`, `member` and
   `alias` in `valgebra_planning/program.py`).
