@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import random
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -13,11 +14,13 @@ import pytest
 from mcp import Client, StdioServerParameters, types
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
+from pydantic import ValidationError
 
 from valgebra_planning import servers
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
+from valgebra_planning.library import read_library
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block
@@ -628,3 +631,47 @@ def test_a_result_in_text_alone_for_an_output_schema_is_refused_by_its_caller() 
     result = asyncio.run(ran())
     assert result.refused == "confirm returned a value outside its contract, refused by its caller"
     assert result.why == Refusal("result", "confirm")
+
+
+_OPEN, _READ_ONLY = frozenset({"openWorldHint"}), frozenset({"readOnlyHint", "openWorldHint"})
+
+
+@pytest.mark.parametrize(
+    ("annotations", "refusal", "live"),
+    [
+        ({"destructiveHint": 0}, "the hint 'destructiveHint' is true or false, not int", _OPEN),
+        ({"readOnlyHint": "yes"}, "the hint 'readOnlyHint' is true or false, not str", _READ_ONLY),
+        (
+            {"readOnlyHint": None},
+            "the hint 'readOnlyHint' is true or false, not NoneType",
+            frozenset({"destructiveHint", "openWorldHint"}),
+        ),
+        ({"readOnlyHint": True, "auditedHint": True}, None, _READ_ONLY),
+        ({"readOnlyHint": True, "auditedHint": "x"}, None, _READ_ONLY),
+        (["readOnlyHint"], "at tools[0].annotations: expected dict", None),
+    ],
+    ids=["zero", "yes", "null", "undeclared", "undeclared-of-no-kind", "no-object"],
+)
+def test_a_tool_s_hints_read_alike_from_a_library_and_a_live_listing(
+    tmp_path: Path, annotations: object, refusal: str | None, live: frozenset[str] | None
+) -> None:
+    # A live listing is read as the mcp SDK validates it, which reads `0` as false and `"yes"` as
+    # true and drops a key MCP does not declare; a library refuses a hint that is no boolean,
+    # naming the tool and the hint, and reads an undeclared key as no hint, as the SDK does.
+    spec = {"name": "f", "inputSchema": {"type": "object"}, "annotations": annotations}
+    (tmp_path / "tools.json").write_text(json.dumps({"tools": [spec]}), encoding="utf-8")
+    if refusal is None:
+        assert read_library(tmp_path).tools["f"].hints == live
+    else:
+        with pytest.raises(TypeError, match=re.escape(refusal)):
+            read_library(tmp_path)
+    if live is None:
+        with pytest.raises(ValidationError):
+            types.Tool.model_validate(spec)
+        return
+
+    async def listed() -> dict[str, Any]:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            return await read_server(client, listing=[types.Tool.model_validate(spec)])
+
+    assert asyncio.run(listed())["f"].hints == live

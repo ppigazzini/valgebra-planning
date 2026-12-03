@@ -910,8 +910,10 @@ the set it lies in:
   rather than by the model.
 - **A hint policy, read with MCP's defaults.** A tool setting no annotation is read as MCP
   defaults it, destructive and open-world, so `grasp` falls under "a destructive call follows a
-  confirmation", as would a tool listed later setting none. The hints are the server's word: the
-  link lists them as assumed unless the library marks the server trusted, `"trusted": true`.
+  confirmation", as would a tool listed later setting none. A hint is one MCP declares, `true`
+  or `false`: `read_contract` refuses any other value, naming the tool and the hint, since the
+  mcp SDK reads a live server's `0` as false. The hints are the server's word: the link lists
+  them as assumed unless the library marks the server trusted, `"trusted": true`.
 
 ```python
 from valgebra_planning.contracts import read_contract, read_task

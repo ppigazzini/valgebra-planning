@@ -632,17 +632,40 @@ def field_slot(slot: Slot, key: str) -> Slot:
 MCP_HINTS = frozenset({"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"})
 
 
-def _hints(annotations: object) -> frozenset[str]:
+def _annotations(spec: Mapping[str, Any], tool: str) -> Mapping[str, Any]:
+    """Return the annotations ``tool``'s listing gives, none where it gives none.
+
+    MCP's annotations are an object whose hints are booleans (2026-07-28, ``ToolAnnotations``).
+    A listing given here is checked by no SDK, so annotations that are no object, or a hint of
+    MCP's that is no boolean, are a `TypeError` naming the tool and the hint: read as absent, the
+    hint would be MCP's default, where the `mcp` SDK reads a live server's ``0`` as false.
+    """
+    given = spec.get("annotations")
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping):
+        msg = f"tool {tool!r}: its annotations are an object, not {type(given).__name__}"
+        raise TypeError(msg)
+    for hint, value in given.items():
+        if hint in MCP_HINTS and not isinstance(value, bool):
+            msg = f"tool {tool!r}: the hint {hint!r} is true or false, not {type(value).__name__}"
+            raise TypeError(msg)
+    return given
+
+
+def _hints(given: Mapping[str, Any]) -> frozenset[str]:
     """Return the hints a tool's annotations give, MCP's defaults where it sets none.
 
     A tool is read-only only where it says so, and destructive and open-world unless it says
     otherwise; destructive is read where the tool is not read-only (MCP 2026-07-28,
     ``ToolAnnotations``). A policy keyed on ``destructiveHint`` reads a motion that sets no
-    annotation, and a value that is no boolean is read as absent. Any other hint a tool sets
-    true is given as it is.
+    annotation. A hint is one MCP declares, and the two paths read it alike where it is a
+    boolean. A listing given to `read_contract` holds no other (`_annotations`). `read_server`
+    reads a live server's listing as the `mcp` SDK validates it: the SDK reads ``0`` as false
+    and ``"yes"`` as true, and refuses the listing over a value it reads as neither. It drops a
+    key MCP does not declare, so no such key is a hint on either path.
     """
-    given: Mapping[str, Any] = annotations if isinstance(annotations, Mapping) else {}
-    hints = {name for name, value in given.items() if value is True and name not in MCP_HINTS}
+    hints: set[str] = set()
     read_only = given.get("readOnlyHint") is True
     if read_only:
         hints.add("readOnlyHint")
@@ -655,10 +678,9 @@ def _hints(annotations: object) -> frozenset[str]:
     return frozenset(hints)
 
 
-def _idempotent(annotations: object) -> bool:
-    if not isinstance(annotations, Mapping):
-        return False
-    return annotations.get("readOnlyHint") is True or annotations.get("idempotentHint") is True
+def _idempotent(given: Mapping[str, Any]) -> bool:
+    """Return whether a tool's annotations say two calls act as one: read-only or idempotent."""
+    return given.get("readOnlyHint") is True or given.get("idempotentHint") is True
 
 
 def read_contract(
@@ -683,9 +705,11 @@ def read_contract(
     record declares, which a closing at the root leaves as written. With ``refuses``, the
     contract's `Contract.refuses` is set: the tool refuses some arguments its schemas admit, an
     outcome no listing states. Raises `Unsupported` for what valgebra-jsonschema refuses to
-    read, a closed result among them, and for an input schema whose properties it cannot list.
+    read, a closed result among them, and for an input schema whose properties it cannot list,
+    and `TypeError` for annotations that are no object or a hint that is no boolean.
     """
     tool = read_tool(spec, assert_format=assert_format)
+    annotations = _annotations(spec, tool.name)
     root = _root(spec["inputSchema"])
     compiler = Compiler(root, assert_format=assert_format)
     node = _object_node(compiler, root)
@@ -734,14 +758,14 @@ def read_contract(
         accepts=tool.arguments,
         returns=returns,
         plain=_plain(node),
-        idempotent=_idempotent(spec.get("annotations")),
-        hints=_hints(spec.get("annotations")),
+        idempotent=_idempotent(annotations),
+        hints=_hints(annotations),
         declared=declared,
         schemas=(root, out_root),
         asserted=assert_format,
         refuses=refuses,
         description=_text(spec.get("description")),
-        title=_text(spec.get("title")) or _text((spec.get("annotations") or {}).get("title")),
+        title=_text(spec.get("title")) or _text(annotations.get("title")),
     )
 
 

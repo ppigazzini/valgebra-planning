@@ -5,6 +5,8 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.library import read_library
@@ -68,17 +70,32 @@ def test_a_tool_setting_no_annotation_is_destructive_and_open_world() -> None:
         "readOnlyHint",
         "openWorldHint",
     }
-    # A value that is no boolean is read as absent: the default holds.
-    assert _hinted({"readOnlyHint": "true", "destructiveHint": "false"}) == {
-        "destructiveHint",
-        "openWorldHint",
-    }
+    # A key MCP does not declare is no hint, as the mcp SDK drops it from a live listing.
     assert _hinted({"idempotentHint": True, "x-vendor": True}) == {
         "destructiveHint",
         "idempotentHint",
         "openWorldHint",
-        "x-vendor",
     }
+
+
+@pytest.mark.parametrize(
+    ("annotations", "refusal"),
+    [
+        ({"readOnlyHint": "true"}, "tool 't': the hint 'readOnlyHint' is true or false, not str"),
+        ({"openWorldHint": 0}, "tool 't': the hint 'openWorldHint' is true or false, not int"),
+        (["readOnlyHint"], "tool 't': its annotations are an object, not list"),
+        ("readOnly", "tool 't': its annotations are an object, not str"),
+    ],
+    ids=["a-text", "a-number", "a-list", "a-string"],
+)
+def test_a_hint_that_is_no_boolean_or_annotations_no_object_are_refused_naming_the_tool(
+    annotations: object, refusal: str
+) -> None:
+    # Read as absent, the hint would be MCP's default, where the mcp SDK reads a live server's
+    # `0` as false: one listing would read two ways.
+    with pytest.raises(TypeError) as raised:
+        _hinted(annotations)
+    assert str(raised.value) == refusal
 
 
 CONFIRMED = read_policy(

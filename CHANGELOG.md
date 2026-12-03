@@ -35,6 +35,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- `read_contract` refuses a hint of MCP's that is no boolean, and annotations that are no
+  object, a `TypeError` naming the tool and the hint, where it read the hint as absent, MCP's
+  default. A key MCP does not declare is no hint: `x-vendor: true` gave a hint `x-vendor`,
+  which the mcp SDK drops from a live listing.
 - A refusal writes a failure's path as a program writes it, each name that is no identifier
   quoted, as python-jsonschema's `json_path` writes one: `["a.b"]` where it wrote `a.b`, `[""]`
   where it wrote nothing, and `["*"]` for a name `*`. A key the contract withholds stays a bare
@@ -83,6 +87,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- One tool's hints read alike from a library and from a live server. The mcp SDK reads a live
+  listing's `{"destructiveHint": 0}` as not destructive and `{"readOnlyHint": "yes"}` as
+  read-only, and drops `auditedHint`, where a library read the first two as MCP's defaults and
+  kept the third. A library now refuses the first two, and both paths drop the third.
+  `read_contract` no longer raises `AttributeError` over annotations that are a list.
 - A refusal told a withheld key from a declared key `*` by nothing, both `*`, and wrote the paths
   `("a.b",)` and `("a", "b")` alike, and the empty name as no path at all; each is a place of
   its own. The string note likewise wrote a property named `*` as a key no property names,
