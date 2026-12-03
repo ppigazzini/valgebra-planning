@@ -32,6 +32,7 @@ __all__ = [
     "Return",
     "Stop",
     "alias",
+    "member",
     "place",
     "render",
     "steps",
@@ -70,15 +71,21 @@ def quoted(name: str) -> str:
 
 
 @lru_cache(maxsize=_NAMES)
-def _member(name: str) -> str:
-    """Return how a program writes the field or the argument ``name`` after what holds it."""
+def member(name: str) -> str:
+    """Return how a program writes the field or the argument ``name`` after what holds it.
+
+    A name Python spells follows a dot, ``.to``, and any other is subscripted by the literal a
+    program writes it as (`quoted`), ``["from"]``, ``["a.b"]`` or ``[""]``: a step written so
+    starts with ``.`` or ``[`` and ends where its name does, so a path written a step at a time
+    reads back as its steps.
+    """
     return f".{name}" if spelled(name) else f"[{quoted(name)}]"
 
 
 @lru_cache(maxsize=_NAMES)
 def _written(path: tuple[str, ...]) -> str:
     """Return how a program writes ``path`` after what holds it: each field or key in turn."""
-    return "".join(map(_member, path))
+    return "".join(map(member, path))
 
 
 class Ref(NamedTuple):

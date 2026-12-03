@@ -46,7 +46,7 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.contracts import Contract, Slot, meet
 from valgebra_planning.library import Library
-from valgebra_planning.program import place
+from valgebra_planning.program import member, place
 from valgebra_planning.vacuity import Certainty, Finding
 
 __all__ = ["findings"]
@@ -70,13 +70,22 @@ def _format_alone(slot: Slot) -> Certainty | None:
     return _certainty(_STRINGS.relation_to(slot.values))
 
 
-def _named(path: tuple[str, ...]) -> str:
-    """Return a place in a result as the note names it: ``[]`` an item, ``*`` a key unnamed."""
-    return ".".join(path)
+#: How a note writes a step to a key no property names, and to an item.
+_ANY_KEY, _ANY_ITEM = ".*", "[]"
+
+
+def _named(tool: str, path: tuple[str, ...]) -> str:
+    """Return a place in ``tool``'s result as a note names it: ``*`` a key unnamed, ``[]`` an item.
+
+    ``path`` holds each step written (`_own`), a property's name as a program writes it
+    (`valgebra_planning.program.member`), so a property named ``*`` is ``["*"]`` and apart from
+    a key no property names, and ``("a.b",)`` is ``["a.b"]`` and apart from ``a.b``.
+    """
+    return place(tool, ()) + "".join(path)
 
 
 def _open_strings(contract: Contract) -> dict[tuple[str, ...], Certainty]:
-    """Return each place in a contract's result that may hold any string, by its path.
+    """Return each place in a contract's result that may hold any string, by its written steps.
 
     The note's reason is what a checked result may carry to an agent, so every place its output
     schema puts a value is read, required or not, at any depth, in an item, or under a key no
@@ -99,6 +108,7 @@ def _open_strings(contract: Contract) -> dict[tuple[str, ...], Certainty]:
     return found
 
 
+#: The set of each place a value may sit, by its path, each step written as `_named` reads it.
 _Places = dict[tuple[str, ...], Validator[Any]]
 
 
@@ -166,11 +176,11 @@ def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
 def _own(read: _Read, schema: dict[str, Any], followed: frozenset[int]) -> _Places:
     """Return the places a schema's own keywords put a value, and the places below each."""
     subs: list[tuple[str, object]] = [
-        *((name, sub) for name, sub in (schema.get("properties") or {}).items()),
-        *(("*", sub) for sub in (schema.get("patternProperties") or {}).values()),
-        *(("[]", sub) for sub in schema.get("prefixItems") or []),
+        *((member(name), sub) for name, sub in (schema.get("properties") or {}).items()),
+        *((_ANY_KEY, sub) for sub in (schema.get("patternProperties") or {}).values()),
+        *((_ANY_ITEM, sub) for sub in schema.get("prefixItems") or []),
     ]
-    for step, key in (("*", "additionalProperties"), ("[]", "items")):
+    for step, key in ((_ANY_KEY, "additionalProperties"), (_ANY_ITEM, "items")):
         if isinstance(schema.get(key), dict):
             subs.append((step, schema[key]))
     places: list[_Places] = []
@@ -337,7 +347,7 @@ def findings(library: Library) -> list[Finding]:
         found += [
             Finding(
                 where,
-                f"{name}.{_named(path)} may return any string: an agent reads it unbounded",
+                f"{_named(name, path)} may return any string: an agent reads it unbounded",
                 c,
             )
             for path, c in sorted(_open_strings(contract).items())

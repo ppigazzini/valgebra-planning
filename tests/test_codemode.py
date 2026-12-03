@@ -798,8 +798,9 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         ('say """hi"""', 'say \\"\\"\\"hi\\"\\"\\"'),
         ("first\n  second", "first\n      second"),
         ("plain", "plain"),
+        ("naïve — plain", "naïve — plain"),
     ],
-    ids=["a-backslash", "three-quotes", "a-later-line", "plain"],
+    ids=["a-backslash", "three-quotes", "a-later-line", "plain", "plain-beyond-ascii"],
 )
 def test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring(
     text: str, written: str
@@ -807,3 +808,39 @@ def test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring(
     """A backslash and three quotes are escaped, so the stub parses, even on one line, and a
     later line keeps its own indent past the docstring's."""
     assert codemode._docstring(text) == written
+
+
+@pytest.mark.parametrize(
+    ("spec", "said"),
+    [
+        ({"name": "f", "description": "a\x00b"}, "a\x00b"),
+        ({"name": "f", "title": "a\x00"}, "a\x00"),
+        ({"name": "f", "description": "a\ud800b"}, "a\ud800b"),
+        ({"name": 'f"""g'}, 'The tool \'f"""g\', called by this name.'),
+        (
+            {"name": "f", "inputSchema": {"type": "object", "properties": {'a"""\U0001f600': {}}}},
+            'Passed by name in a dictionary, as **{\'a"""\U0001f600\': x}: \'a"""\U0001f600\'.',
+        ),
+    ],
+    ids=[
+        "nul-description",
+        "nul-title",
+        "lone-surrogate",
+        "quotes-in-a-name",
+        "quotes-past-the-plane",
+    ],
+)
+def test_a_stub_parses_whatever_its_listing_s_words_hold(spec: dict[str, Any], said: str) -> None:
+    # Python parses no source holding NUL or a lone surrogate, and three quotes end a docstring:
+    # each is written as its escape, and the docstring holds the words.
+    listed = {"inputSchema": {"type": "object"}} | spec
+    contract = read_contract(listed)
+    module = ast.parse(stubs({contract.name: contract}))
+    function = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == alias(contract.name)
+    )
+    doc = ast.get_docstring(function)
+    assert doc is not None
+    assert doc.startswith(said)

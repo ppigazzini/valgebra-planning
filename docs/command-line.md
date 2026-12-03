@@ -105,7 +105,8 @@ starting `note:` names a contract wider than its keywords suggest
 ([the method](method.md#specifications-that-hold-vacuously)), which the exit status does not
 read, among them each place in a result that may hold any string, read wherever the output
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
-and named by its path, `[]` for an item and `*` for an unnamed key, and each lapse that leaves a
+and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
+`[]` for an item and `*` for an unnamed key, and each lapse that leaves a
 pending state for one that is not, an obligation ended by the time; with `--json` each entry carries its `kind`, `vacuous` or `wide`.
 
 ## Compare two privilege policies
@@ -167,9 +168,12 @@ out of the proxy's listing and named in a warning with the reason, and a call to
 one to no tool the proxy holds. The error names the
 path of the value's first three failures, at most, each with the JSON Schema keyword that
 refuses the value there, as `run_id: pattern`, or valgebra's code where no keyword is found, each
-line once, and never the value: a key the tool's schemas do not declare is written `*`, so no part
-of a refused result reaches the agent through the error. `contracts.failed` gives each failure
-apart, its path, keyword, the keyword's location and valgebra's code, for a caller writing its own.
+line once, and never the value. A path writes each name as a program writes it, quoted where it
+is no identifier, as python-jsonschema writes one: `["a.b"]`, `[""]` and `["*"]` are three
+names, `a.b` two. A key the tool's schemas do not declare is a bare `*`, apart from every name,
+so no part of a refused result reaches the agent through the error. `contracts.failed` gives
+each failure apart, its path, a withheld key there None, its keyword, the keyword's location
+and valgebra's code, for a caller writing its own.
 A policy's lapses are read by the process's monotonic clock at each call, so a yes held for two
 minutes admits no call after them, and a proxy started again holds none of it.
 A policy's refusal names the calls that admit the refused one, a result by the test a program

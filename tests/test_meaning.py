@@ -208,7 +208,7 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
             _down(4, {"type": "object", "properties": {"a": _S}, "required": ["a"]}),
             ["read.w.x.y.z.a"],
         ),
-        ({"type": "object", "properties": {"a": {"type": "array", "items": _S}}}, ["read.a.[]"]),
+        ({"type": "object", "properties": {"a": {"type": "array", "items": _S}}}, ["read.a[]"]),
         (
             {
                 "type": "object",
@@ -219,7 +219,7 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
                     }
                 },
             },
-            ["read.actions.[]._id", "read.actions.[].action"],
+            ["read.actions[]._id", "read.actions[].action"],
         ),
         ({"type": "object", "additionalProperties": _S}, ["read.*"]),
         ({"type": "object", "patternProperties": {"^x": _S}}, ["read.*"]),
@@ -473,7 +473,7 @@ _R_STRING = {"type": "object", "properties": {"s": _S}}
                 "type": "object",
                 "properties": {"a": {"type": "array", "prefixItems": [_S, {"type": "integer"}]}},
             },
-            ["read.a.[]"],
+            ["read.a[]"],
         ),
         (
             {
@@ -550,7 +550,7 @@ def test_the_note_names_how_surely_a_place_holds_any_string() -> None:
             },
         }
     )
-    assert meaning._open_strings(contract) == {("a",): "proven"}
+    assert meaning._open_strings(contract) == {(".a",): "proven"}
 
 
 def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -> None:
@@ -869,3 +869,32 @@ def test_a_result_read_closed_keeps_its_formats_where_a_target_meets_it() -> Non
     assert [(f.where, f.finding, f.certainty) for f in findings(library)] == [
         ("tool u", undeclared, "proven")
     ]
+
+
+@pytest.mark.parametrize(
+    ("output", "noted"),
+    [
+        (
+            {"type": "object", "properties": {"*": _S}, "additionalProperties": _S},
+            ["read.*", 'read["*"]'],
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"a.b": _S, "a": {"type": "object", "properties": {"b": _S}}},
+            },
+            ["read.a.b", 'read["a.b"]'],
+        ),
+        (
+            {"type": ["object", "array"], "properties": {"[]": _S}, "items": _S},
+            ['read["[]"]', "read[]"],
+        ),
+    ],
+    ids=["a-name-star", "a-dotted-name", "a-name-of-brackets"],
+)
+def test_the_string_note_writes_a_place_apart_from_every_other(
+    output: dict[str, Any], noted: list[str]
+) -> None:
+    # A property's name is written as a program writes it: a name `*` is apart from a key no
+    # property names, and one holding a dot from two names.
+    assert sorted(_noted(output)) == sorted(noted)

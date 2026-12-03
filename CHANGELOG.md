@@ -8,6 +8,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `program.member(name)`, how a program writes a field or an argument after what holds it,
+  `.to` or `["from"]`, each step of a path written so reading back as its steps.
 - `program.place(tool, path)`, how a message names a place: the tool by its alias and each step
   as a reference writes a field, a step Python does not spell subscripted, `a_b.c` for the
   argument `c` of `a.b` and `a["b.c"]` for the argument `b.c` of `a`.
@@ -33,6 +35,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A refusal writes a failure's path as a program writes it, each name that is no identifier
+  quoted, as python-jsonschema's `json_path` writes one: `["a.b"]` where it wrote `a.b`, `[""]`
+  where it wrote nothing, and `["*"]` for a name `*`. A key the contract withholds stays a bare
+  `*`, and `Failure.path` holds it as None where it held `"*"`. The string note writes an item
+  `read.a[]` where it wrote `read.a.[]`, and a name as a program writes it.
 - A place is the pair of a tool and a path, and no text joined from the two names one: a task's
   `constants` map a tool to the value of each argument fixed, `{"confirm_with_user": {"action":
   "grasp"}}`, its `fresh` a tool to the arguments read fresh, `{"grasp": ["distance_m"]}`, and a
@@ -76,6 +83,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A refusal told a withheld key from a declared key `*` by nothing, both `*`, and wrote the paths
+  `("a.b",)` and `("a", "b")` alike, and the empty name as no path at all; each is a place of
+  its own. The string note likewise wrote a property named `*` as a key no property names,
+  reading the two as one place, and `("a.b",)` as `("a", "b")`.
+- The key test a critique asks for writes the key as a program does, `if '😀' in c1:`, which
+  reads back as the key; JSON's two escaped surrogates read as two characters, and the program
+  the hint asked for was refused. No key test is offered for the empty key, which the reader
+  refuses.
+- The stubs parse whatever a listing holds: NUL in a title or a description, a lone surrogate,
+  and three quotes in a tool's name or in an argument's name past the Basic Multilingual Plane
+  each made the stubs no Python.
 - Two places one dotted text spells, the argument `c` of a tool `a.b` and the argument `b.c` of
   `a`, both names MCP allows, are two predicates: they were one name, under which the second
   read the first's set, so a value of the first's set could fill the second's and a plan pass

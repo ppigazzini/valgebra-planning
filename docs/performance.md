@@ -252,7 +252,7 @@ unasked, and is named with the code that owns it.
   `test_what_follows_each_side_that_runs_on_is_read_once`,
   `test_a_reading_leaves_nothing_shared_to_the_next`).
 - **A name is read once.** Whether Python spells a name, and how a program writes it as a member,
-  are kept by the name, and an ASCII name is in NFKC as it stands (`spelled`, `_member` and
+  are kept by the name, and an ASCII name is in NFKC as it stands (`spelled`, `member` and
   `alias` in `valgebra_planning/program.py`).
 - **A program naming every tool as Python spells it is kept as it is**
   (`test_a_program_of_tools_each_called_by_its_name_is_kept_as_it_is`), and its stubs ask no
@@ -273,6 +273,12 @@ unasked, and is named with the code that owns it.
   sides through `sided`, which builds it from its fields in order, where `dataclasses.replace`
   reads each by name (`sided` in `valgebra_planning/program.py`,
   `test_a_negated_test_renders_as_written_and_reads_back`).
+- **A docstring's words are read by substring tests where they are ASCII.** What a stub's
+  docstring cannot hold as it stands is searched for by a pattern, and a text of ASCII alone,
+  which holds no lone surrogate, by four substring tests. Over 5 against 15 calls of
+  `stubs:parcels:0`, a search of each text took 1.063 of the instructions before it, and the
+  tests take 1.003 (`_docstring` in `valgebra_planning/codemode.py`,
+  `test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring`).
 
 ## Measured and not taken
 

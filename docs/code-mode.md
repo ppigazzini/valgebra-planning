@@ -15,7 +15,8 @@ The same steps have [a command line](command-line.md); what a link means is
 hold and one worked program for a task unlike any library's. A stub's docstring opens with the
 tool's title and description as its server lists them, its paging rules and refusals among
 them, and says the tool is read-only or idempotent where its annotations do, which the preamble's
-retry rule reads. An argument is typed by its kind,
+retry rule reads. Words Python parses in no source, NUL and a lone surrogate, are written as their
+escapes, and so are a backslash and three quotes, so every listing's stubs parse. An argument is typed by its kind,
 and one whose schema lists its values, an `enum` or a `const`, by the `Literal` of the values the
 schema admits: `view: Literal['brief', 'full']`, as the MCP SDK writes that `Literal` to the
 `enum` a server publishes. A fraction has no `Literal`, so a list holding one keeps the kind. A tool whose name Python does not

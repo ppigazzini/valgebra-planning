@@ -14,6 +14,7 @@ model is any callable from the last critique to a program, so no model is part o
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -128,27 +129,46 @@ def stub(contract: Contract) -> str:
         doc.insert(0, "\n\n    ".join(said))
     called = alias(contract.name)
     if called != contract.name:
-        doc.insert(0, f"The tool {contract.name!r}, called by this name.")
+        doc.insert(0, _unended(f"The tool {contract.name!r}, called by this name."))
     if unspelled:
         names = ", ".join(map(quoted, unspelled))
-        doc.insert(
-            0, f"Passed by name in a dictionary, as **{{{quoted(unspelled[0])}: x}}: {names}."
-        )
+        passed = f"Passed by name in a dictionary, as **{{{quoted(unspelled[0])}: x}}: {names}."
+        doc.insert(0, _unended(passed))
     body = "\n\n".join(f"    {line}" for line in doc)
     signature = f"def {called}({', '.join(parameters)})"
     return f'{signature} -> {_hint(returns)}:\n    """{body.strip()}\n    """\n    ...\n'
 
 
+#: What a docstring cannot hold as it stands: a backslash, three quotes, a line's end, NUL,
+#: which no Python source holds, and a lone surrogate, which no UTF-8 text encodes.
+_UNWRITTEN = re.compile('[\\\\\n\x00\ud800-\udfff]|"""')
+
+
 def _docstring(text: str) -> str:
-    """Return a listing's words as a docstring holds them: escaped, each later line indented.
+    r"""Return a listing's words as a docstring holds them: escaped, each later line indented.
 
     A backslash or three quotes in a server's description would end the docstring or escape a
-    character there, and the stub would not parse.
+    character there, and Python parses no source holding NUL or a lone surrogate: each is written
+    as its escape, ``\u0000`` or ``\ud800``, so the stub parses and its docstring holds the
+    words.
     """
-    if "\\" not in text and '"""' not in text and "\n" not in text:
+    if text.isascii():
+        # No ASCII text holds a lone surrogate, and substring tests cost less than a search.
+        if "\\" not in text and "\n" not in text and "\x00" not in text and '"""' not in text:
+            return text
+    elif not _UNWRITTEN.search(text):
         return text
-    escaped = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    escaped = _unended(text.replace("\\", "\\\\"))
+    escaped = re.sub("[\x00\ud800-\udfff]", lambda one: f"\\u{ord(one[0]):04x}", escaped)
     return "\n    ".join(line.rstrip() for line in escaped.splitlines())
+
+
+def _unended(line: str) -> str:
+    """Return ``line``, a literal's text in a docstring, its three quotes each escaped.
+
+    ``repr`` escapes NUL and a lone surrogate, and leaves three quotes, which end the docstring.
+    """
+    return line.replace('"""', '\\"\\"\\"')
 
 
 def _kinds(contract: Contract) -> list[str]:

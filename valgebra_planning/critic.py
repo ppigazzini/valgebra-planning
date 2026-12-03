@@ -24,7 +24,6 @@ are not the task's inputs.
 from __future__ import annotations
 
 import ast
-import json
 import math
 import re
 import sys
@@ -51,6 +50,7 @@ from valgebra_planning.program import (
     alias,
     aliases,
     named,
+    quoted,
     slot,
 )
 from valgebra_planning.verify import Link, Verification, verify
@@ -955,6 +955,11 @@ def _key_test(link: Link, lacking: tuple[str, ...] = ()) -> tuple[str, str] | No
 
     A record found lacking the key, or one whose key valgebra leaves undecided, holds the field
     under a test showing the key; an unbound variable or an absent record above it does not.
+    The key is written as a program writes it (`valgebra_planning.program.quoted`), so the test
+    reads back as that key: JSON's escape of a character past the Basic Multilingual Plane is
+    two characters to Python. The reader refuses a test of the empty key, the key a branch
+    without one holds (`valgebra_planning.program.Branch`), so none is offered for it: a test
+    the reader refuses names no program its author can write.
     """
     subject = link.claim.removesuffix(_HELD)
     if subject == link.claim or not (link.counterexample or link.verdict == "undecided"):
@@ -968,8 +973,10 @@ def _key_test(link: Link, lacking: tuple[str, ...] = ()) -> tuple[str, str] | No
         return None
     # The key the record may lack is the first the read could not show present, not the last.
     lacking = lacking or ref.path
+    if not lacking[-1]:
+        return None
     record = Ref(ref.variable, lacking[:-1])
-    return f"if {json.dumps(lacking[-1])} in {record}:", str(ref)
+    return f"if {quoted(lacking[-1])} in {record}:", str(ref)
 
 
 def _and(items: Sequence[str]) -> str:

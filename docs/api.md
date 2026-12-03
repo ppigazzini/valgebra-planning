@@ -70,7 +70,7 @@ extra.
 | module | names | needs |
 |---|---|---|
 | `valgebra_planning.contracts` | `Contract`, `Failure`, `Postcondition`, `Slot`, `Task`, `contract_names`, `failed`, `failures`, `read_contract`, `read_postcondition`, `read_task` | |
-| `valgebra_planning.program` | `Block`, `Branch`, `Call`, `Const`, `For`, `Next`, `Ref`, `Return`, `Stop`, `alias`, `place`, `render`, `steps` | |
+| `valgebra_planning.program` | `Block`, `Branch`, `Call`, `Const`, `For`, `Next`, `Ref`, `Return`, `Stop`, `alias`, `member`, `place`, `render`, `steps` | |
 | `valgebra_planning.planner` | `DEPTH`, `Plan`, `Uncovered`, `plan`, `predicates` | |
 | `valgebra_planning.cells` | `Abstraction`, `Cell`, `Predicate`, `Status`, `abstract`, `gather` | |
 | `valgebra_planning.verify` | `Gap`, `Link`, `Tie`, `Unreached`, `Verdict`, `Verification`, `verify` | |

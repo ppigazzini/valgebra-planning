@@ -2050,3 +2050,29 @@ def test_a_link_and_a_statement_carry_the_line_the_text_writes_them_on() -> None
     checked = critique(indented, _LIMITED, read_task("t", {}, _ONE)).verification
     [read] = [link for link in checked.links if link.verdict != "proven"]
     assert (read.line, read) == (3, Link(read.where, read.claim, read.verdict, read.counterexample))
+
+
+@pytest.mark.parametrize(
+    ("key", "test"),
+    [("a", '"a"'), ("\U0001f600", "'\U0001f600'"), ("a-\U0001f600", "'a-\U0001f600'")],
+    ids=["plain", "past-the-plane", "a-name-holding-one"],
+)
+def test_a_key_test_s_hint_reads_back_as_the_key_the_reader_tests(key: str, test: str) -> None:
+    # JSON escapes a character past the Basic Multilingual Plane as two surrogates, which a
+    # Python literal reads as two characters: the hint writes the key as a program does, and the
+    # program the hint asks for reads back with that key.
+    subject = str(Ref("c1", ("n", key)))
+    link = Link("", f"{subject} is a value the program holds", "refuted", ({},))
+    assert critic._keyed(link) == f"test `if {test} in c1.n:` and read `{subject}` in that branch"
+    end = read_program(f"c1 = f()\nif {test} in c1.n:\n    return {subject}\nstop(c1)\n").end
+    assert isinstance(end, Branch)
+    assert end.key == key
+
+
+def test_no_hint_names_a_test_of_the_empty_key_which_the_reader_refuses() -> None:
+    subject = str(Ref("c1", ("n", "")))
+    link = Link("", f"{subject} is a value the program holds", "refuted", ({},))
+    assert subject == 'c1.n[""]'
+    assert critic._keyed(link) is None
+    with pytest.raises(ProgramError, match="an empty one is none"):
+        read_program(f'c1 = f()\nif "" in c1.n:\n    return {subject}\nstop(c1)\n')

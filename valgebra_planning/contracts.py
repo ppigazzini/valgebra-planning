@@ -41,7 +41,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
-from valgebra_planning.program import place
+from valgebra_planning.program import member, place
 
 __all__ = [
     "Contract",
@@ -1269,8 +1269,9 @@ def contract_names(contract: Contract) -> frozenset[str]:
 class Failure(NamedTuple):
     """Where a value lies outside a set, as a refusal may name it to whoever made the call."""
 
-    #: The path to the value refused, each key ``names`` does not hold written ``*``.
-    path: tuple[str | int, ...]
+    #: The path to the value refused, each key ``names`` does not hold None: withheld, as no key
+    #: the contract declares is, ``*`` among them.
+    path: tuple[str | int | None, ...]
     #: The keyword of the schema that refuses the value there, where one is found.
     keyword: str | None
     #: The keyword's location in the schema, a JSON pointer, `/properties/run_id/type`, as
@@ -1299,9 +1300,9 @@ def failed(
     ``located`` finds it, ``asserted`` reading ``format`` as ``values`` does; and by valgebra's
     code, the only name where none is found or no ``schema`` is given. An integer's bound fails
     in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The
-    value is never given, nor a key ``names`` does not hold, which is written ``*``: a refusal
-    reaches whoever made the call, and a value outside its contract, or a key it chose, would
-    reach them through it.
+    value is never given, nor a key ``names`` does not hold, which the path holds as None: a
+    refusal reaches whoever made the call, and a value outside its contract, or a key it chose,
+    would reach them through it.
     """
     try:
         values.validate(value, limit=_FAILURES_SHOWN)
@@ -1328,29 +1329,32 @@ def failures(
 ) -> str:
     """Return where ``value`` lies outside ``values``, each of `failed`'s lines once.
 
-    A line is a failure's path, ``$or[0].*``, and its keyword, or valgebra's code where none is
-    found; two failures that read alike, as two keys the contract does not name, are one line.
+    A line is a failure's path and its keyword, or valgebra's code where none is found, as
+    ``items[0].*: type``. Each step is written as a program reads it
+    (`valgebra_planning.program.member`), an index as ``[0]``, and a withheld key as a bare
+    ``*``, as python-jsonschema writes a path, quoting each step that is no identifier
+    (`ValidationError.json_path`): ``a.b``, ``["a.b"]``, ``[""]`` and ``["*"]`` are four paths,
+    and a withheld key is none of them. Two failures that read alike, as two keys withheld, are
+    one line.
     """
     found = failed(values, value, names, schema, asserted=asserted)
     lines = (f"{_where(one.path)}{one.keyword or one.code}" for one in found)
     return "; ".join(dict.fromkeys(lines)) or "no failure valgebra names"
 
 
-def _named(path: object, names: frozenset[str]) -> tuple[str | int, ...]:
-    """Return a failure's ``path``, each key ``names`` does not hold written ``*``."""
+def _named(path: object, names: frozenset[str]) -> tuple[str | int | None, ...]:
+    """Return a failure's ``path``, each key ``names`` does not hold None."""
     steps = path if isinstance(path, tuple) else ()
     return tuple(
-        step if isinstance(step, int) or (isinstance(step, str) and step in names) else "*"
+        step if isinstance(step, int) or (isinstance(step, str) and step in names) else None
         for step in steps
     )
 
 
-def _where(path: tuple[str | int, ...]) -> str:
+def _where(path: tuple[str | int | None, ...]) -> str:
     """Return a failure's path written for a refusal, a colon after it where it is not empty."""
-    written = ""
-    for step in path:
-        if isinstance(step, int):
-            written += f"[{step}]"
-        else:
-            written = f"{written}.{step}" if written else step
-    return f"{written}: " if written else ""
+    written = "".join(
+        f"[{step}]" if isinstance(step, int) else ".*" if step is None else member(step)
+        for step in path
+    )
+    return f"{written.removeprefix('.')}: " if written else ""

@@ -1264,7 +1264,7 @@ def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() ->
     value = {"x": 1, "y": 2, "run_id": 3}
     named = frozenset({"run_id"})
     assert failures(values, value, named, schema) == "run_id: type; *: additionalProperties"
-    extra = Failure(("*",), "additionalProperties", "/additionalProperties", "extra_forbidden")
+    extra = Failure((None,), "additionalProperties", "/additionalProperties", "extra_forbidden")
     assert list(failed(values, value, named, schema)) == [
         Failure(("run_id",), "type", "/properties/run_id/type", "string_type"),
         extra,
@@ -2025,3 +2025,32 @@ def test_a_guaranteed_field_after_one_refused_apart_is_still_a_slot() -> None:
     }
     get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
     assert [slot.path for slot in get.results] == [(), ("a",), ("a", "m")]
+
+
+def test_a_refusal_writes_each_path_apart_and_a_withheld_key_apart_from_all() -> None:
+    # Each step is written as a program reads it, quoted where it is no identifier, so a dotted
+    # name, two names, the empty name, a name spelled as a subscript and a name `*` are five
+    # places; a key the contract withholds is a bare `*`, which no declared key is written as.
+    schema = {
+        "type": "object",
+        "properties": {
+            "": {"type": "integer"},
+            '[""]': {"type": "integer"},
+            "a.b": {"type": "integer"},
+            "a": {"type": "object", "properties": {"b": {"type": "integer"}}},
+            "*": {"type": "integer"},
+        },
+        "additionalProperties": False,
+    }
+    values = compile_schema(schema)
+    names = frozenset({"", '[""]', "a.b", "a", "b", "*"})
+    given = [{"": "x"}, {'[""]': "x"}, {"a.b": "x"}, {"a": {"b": "x"}}, {"*": "x"}, {"k": 1}]
+    written = [failures(values, value, names, schema) for value in given]
+    assert written == [
+        '[""]: type',
+        '["[\\"\\"]"]: type',
+        '["a.b"]: type',
+        "a.b: type",
+        '["*"]: type',
+        "*: additionalProperties",
+    ]
