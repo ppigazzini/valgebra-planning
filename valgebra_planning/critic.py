@@ -26,6 +26,7 @@ import ast
 import json
 import math
 import re
+import sys
 import unicodedata
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -357,8 +358,10 @@ def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
     array each iteration takes the next item, so the program's structure stays acyclic and its
     terminal states are its returns and stops, each return in the goal where its link is
     proven: a strong solution's structure (Cimatti et al. 2003, Def. 2.10), no fairness assumed.
+    A call returned or stopped on is a call left unbound, answered with the assignment to write.
     """
     if isinstance(last, ast.Return) and last.value is not None:
+        _unbound(last, last.value, "return {}")
         return Return(_ref(last.value))
     if isinstance(last, ast.If):
         return _branch(last, looping=looping)
@@ -368,8 +371,35 @@ def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
         and _tool(last.value.func) == "stop"
         and len(last.value.args) == 1
     ):
+        _unbound(last, last.value.args[0], "stop({})")
         return Stop(_ref(last.value.args[0]))
     raise _fail(last, _unread(last) or "a block ends in a return, a stop or a test")
+
+
+def _unbound(statement: ast.stmt, value: ast.expr, ending: str) -> None:
+    """Raise `ProgramError` where ``value``, which ``statement`` ends on, is a tool's call.
+
+    A call awaited or read a field of is one still: its result takes a name, and the name, with
+    the fields read, is what the statement ends on. The assignment names the call written
+    outermost, `retry` among them, so that the call it binds is the one written.
+    """
+    path: list[str] = []
+    while isinstance(value, ast.Attribute | ast.Subscript):
+        if isinstance(value, ast.Attribute):
+            path.append(value.attr)
+        elif isinstance(value.slice, ast.Constant) and isinstance(value.slice.value, str):
+            path.append(value.slice.value)
+        else:
+            return
+        value = value.value
+    if isinstance(value, ast.Await):
+        value = value.value
+    if not isinstance(value, ast.Call) or (tool := _called(value.func)) in {None, "stop"}:
+        return
+    name = _fresh()
+    ended = ending.format(Ref(name, tuple(reversed(path))))
+    what = f"a call's result is bound to a name: `{name} = {tool}(...)`, then `{ended}`"
+    raise _fail(statement, what)
 
 
 def _unread(statement: ast.stmt) -> str | None:
@@ -385,25 +415,75 @@ def _unread(statement: ast.stmt) -> str | None:
     return None
 
 
-def _misplaced(statement: ast.stmt, number: int) -> str:
+def _called(function: ast.expr) -> str | None:
+    """Return the name a call is made by, bare or off ``tools``, as `tools.notify`; else None."""
+    if isinstance(function, ast.Name):
+        return function.id
+    if (
+        isinstance(function, ast.Attribute)
+        and isinstance(function.value, ast.Name)
+        and function.value.id == "tools"
+    ):
+        return function.attr
+    return None
+
+
+def _misplaced(statement: ast.stmt) -> str:
     """Return what a statement standing before a block's last one should be written as."""
     unread = _unread(statement)
     if unread is not None:
         return unread
-    if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
-        called = statement.value.func
+    value = statement.value if isinstance(statement, ast.Expr) else None
+    if isinstance(value, ast.Await):
+        value = value.value
+    if isinstance(value, ast.Call):
+        called = value.func
         if isinstance(called, ast.Name) and called.id == "stop":
             return (
                 "a `stop` ends its path: nothing after it runs, so it is a block's last statement"
             )
-        tool = called.id if isinstance(called, ast.Name) else "tool"
-        return f"a call's result is bound to a name: `c{number} = {tool}(...)`"
+        return (
+            f"a call's result is bound to a name: `{_fresh()} = {_called(called) or 'tool'}(...)`"
+        )
     if isinstance(statement, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)):
         return "the tools are given: write the program alone, with no import, function or class"
     return (
         "before a block's last statement come calls, each bound to a name, a `try` around one, "
         "and loops"
     )
+
+
+#: The module a reading reads, where a hint names a call: None outside a reading.
+_MODULE: ContextVar[ast.Module | None] = ContextVar("_MODULE", default=None)
+#: A name of the form a call's result takes, `c` and a number.
+_NUMBERED = re.compile(r"c([0-9]+)")
+
+
+def _fresh() -> str:
+    """Return a name for a call's result past every `c<n>` the module being read writes.
+
+    A name the hint gives is then no name the program binds already, as `c1` inside a loop would
+    be where the loop runs over `c1`'s result. A number past the digits `int` reads, as Python
+    bounds them, is passed by one digit more.
+    """
+    module = _MODULE.get()
+    written = (
+        ()
+        if module is None
+        else (
+            node.id if isinstance(node, ast.Name) else node.arg
+            for node in ast.walk(module)
+            if isinstance(node, ast.Name | ast.arg)
+        )
+    )
+    numbers = [
+        found[1].lstrip("0") or "0" for name in written if (found := _NUMBERED.fullmatch(name))
+    ]
+    largest = max(numbers, key=lambda number: (len(number), number), default="0")
+    bound = sys.get_int_max_str_digits()
+    if bound and len(largest) > bound:
+        return f"c1{'0' * len(largest)}"
+    return f"c{int(largest) + 1}"
 
 
 #: Each run of statements a reading has read, by the statements and whether a loop holds them,
@@ -445,7 +525,7 @@ def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, loopi
         if isinstance(statement, ast.Try):
             calls.append(_guarded_call(statement, rest, looping=looping))
         elif rest:
-            raise _fail(statement, _misplaced(statement, len(calls) + 1))
+            raise _fail(statement, _misplaced(statement))
         else:
             return Block(tuple(calls), _ending(statement, looping=looping))
     if looping:
@@ -503,9 +583,11 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     # its first statement, as a block is by the statement holding it.
     first = function or (body[0] if body else None)
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    reading = _MODULE.set(module)
     try:
         program = _block(body, first)
     finally:
+        _MODULE.reset(reading)
         if shared := _READ.get() is not None:
             _READ.set(None)
     # A program sharing nothing writes out the end of each path, so its text bounds them.

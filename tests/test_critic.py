@@ -181,8 +181,9 @@ def _caught(handler: str) -> str:
             ),
         ),
         (
+            # `c1` is the program's already, so the hint names the next.
             f"tools.find_parcel(tracking=tracking)\n{_FOUND}return c1\n",
-            "line 1: a call's result is bound to a name: `c1 = tool(...)`",
+            "line 1: a call's result is bound to a name: `c2 = find_parcel(...)`",
         ),
     ],
     ids=[
@@ -211,6 +212,95 @@ def test_a_form_the_reader_does_not_read_is_refused_at_its_line(source: str, ref
     # Python returns None: no block of the program ends there.
     with pytest.raises(ProgramError, match=f"^{re.escape(refused)}$"):
         read_program(source)
+
+
+@pytest.mark.parametrize(
+    ("ending", "written"),
+    [
+        ("return one(id='x')", "`c2 = one(...)`, then `return c2`"),
+        ("return await tools.one(id='x')", "`c2 = one(...)`, then `return c2`"),
+        ("return retry(await one(id='x'))", "`c2 = retry(...)`, then `return c2`"),
+        ("return one(id='x').a.b", "`c2 = one(...)`, then `return c2.a.b`"),
+        ("return one(id='x')['a-b']", '`c2 = one(...)`, then `return c2["a-b"]`'),
+        ("stop(one(id='x'))", "`c2 = one(...)`, then `stop(c2)`"),
+    ],
+    ids=["a-call", "awaited-off-the-module", "retried", "fields", "a-key", "stopped-on"],
+)
+def test_a_call_returned_or_stopped_on_is_answered_with_the_assignment(
+    ending: str, written: str
+) -> None:
+    """A call in a `return` is left unbound, as a bare call is, and is answered alike."""
+    with pytest.raises(ProgramError) as refused:
+        read_program(f"c1 = rows()\n{ending}\n")
+    assert str(refused.value) == f"line 2: a call's result is bound to a name: {written}"
+
+
+@pytest.mark.parametrize(
+    ("source", "said"),
+    [
+        ("c1 = rows()\nreturn stop(c1)\n", "line 2: a value is a variable and the fields below it"),
+        (
+            "c1 = rows()\nreturn c1.f(x=1)\n",
+            "line 2: a value is a variable and the fields below it",
+        ),
+        (
+            "async def plan():\n    await tools.one(id='x')\n    return 1\n",
+            "line 2: a call's result is bound to a name: `c1 = one(...)`",
+        ),
+    ],
+    ids=["a-stop-returned", "a-method", "awaited-alone"],
+)
+def test_a_call_left_unbound_is_answered_only_with_an_assignment_the_reader_reads(
+    source: str, said: str
+) -> None:
+    """`stop` ends a path and binds no result, and a method is no tool, so neither is named in an
+    assignment; an awaited call is one still."""
+    with pytest.raises(ProgramError) as refused:
+        read_program(source)
+    assert str(refused.value) == said
+
+
+_BOUND = "a call's result is bound to a name"
+
+
+@pytest.mark.parametrize(
+    ("source", "said"),
+    [
+        (
+            "c1 = rows()\nfor r in c1.rows:\n    return one(id=r.id)\nstop(c1)\n",
+            f"line 3: {_BOUND}: `c2 = one(...)`, then `return c2`",
+        ),
+        (
+            (
+                "c1 = rows()\nfor r in c1.rows:\n    one(id=r.id)\n    c3 = one(id=r.id)\n"
+                "    return c3\nstop(c1)\n"
+            ),
+            f"line 3: {_BOUND}: `c4 = one(...)`",
+        ),
+        (
+            # `c12` is read nowhere, and `c10` is past `c9` as a number, not as text.
+            "def plan(c12, c9):\n    c10 = one(id=c9)\n    one(id='x')\n    return c10\n",
+            f"line 3: {_BOUND}: `c13 = one(...)`",
+        ),
+        (
+            "c01 = rows()\nc2 = one(id=c01.x)\nreturn one(id='x')\n",
+            f"line 3: {_BOUND}: `c3 = one(...)`, then `return c3`",
+        ),
+        (
+            f"c{'9' * 5000} = rows()\nreturn one(id='x')\n",
+            f"line 2: {_BOUND}: `c1{'0' * 5000} = one(...)`, then `return c1{'0' * 5000}`",
+        ),
+    ],
+    ids=["in-a-loop", "after-a-later-call", "parameters", "padded", "past-int-s-digits"],
+)
+def test_a_call_left_unbound_is_named_past_every_call_the_program_names(
+    source: str, said: str
+) -> None:
+    """The name a hint gives is no name the program writes, so following it binds nothing twice:
+    `c1` in the loop would rebind the result the loop runs over."""
+    with pytest.raises(ProgramError) as refused:
+        read_program(source)
+    assert str(refused.value) == said
 
 
 def test_a_retry_of_an_awaited_call_is_read_as_the_call_retried() -> None:

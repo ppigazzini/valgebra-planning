@@ -27,14 +27,16 @@ refused, as `g1.grasp(...)` would call a tool named `grasp`. An argument Python 
 its stub says, and tested as `send["from"]`. A `try` holds one call and one
 `except ToolError:`, as the preamble says: two calls in one, an `else` or a `finally` is refused at
 the `try`'s line, and two calls are written as two blocks, or with the `return` after the `try`
-where its handler ends the path. A program the reader does not read
-is refused naming the line and the form it reads there: a call left unbound is answered with the
-assignment to write, `c2 = notify(...)`, and the stubs handed back as a program with the line to
-leave out. A constant is named as Python reads it: `1e400`, a finite number in JSON (JSON Schema
-2020-12 Core, §4.2.1), is Python's `inf`, no JSON value, and is refused naming `inf`, and `...`
-is refused naming itself. A program, or a side of a test, holding `pass` alone is refused at the
-line of the statement holding it. Text Python cannot parse is refused the same way, by its own line and Python's message,
-`line 1: '(' was never closed`, so `repair` hands it back for a round and the command line exits 2.
+where its handler ends the path. A program the reader does not read is refused naming the line and
+the form it reads there. A call left unbound, awaited or not, is answered with the assignment to
+write, `c2 = notify(...)`, and a call returned or stopped on with the assignment and the `return c2`
+or `stop(c2)` after it; the name is numbered past every `c<n>` the program writes, so it binds no
+name twice. The stubs handed back as a program are answered with the line to leave out. A constant
+is named as Python reads it: `1e400`, a finite number in JSON (JSON Schema 2020-12 Core, §4.2.1), is
+Python's `inf`, no JSON value, and is refused naming `inf`, and `...` is refused naming itself. A
+program, or a side of a test, holding `pass` alone is refused at the line of the statement holding
+it. Text Python cannot parse is refused the same way, by its own line and Python's message, `line 1:
+'(' was never closed`, so `repair` hands it back for a round and the command line exits 2.
 A test against a tool or an argument the library lacks, `if x in grasp_object.distance_m:`,
 reads no set: it is refuted as a call to that tool is, and neither side it guards is walked.
 

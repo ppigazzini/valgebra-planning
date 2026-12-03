@@ -21,6 +21,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A call returned or stopped on, `return one(id=x)` or `stop(one(id=x))`, is answered with the
+  assignment to write and the `return c2` or `stop(c2)` after it, as a call left unbound is, where
+  it was told "a value is a variable and the fields below it"; an awaited call left unbound is
+  answered alike. The name the answer gives is numbered past every `c<n>` the program writes,
+  where it was numbered by the calls before it in its block, so `c1` inside a loop over `c1`'s
+  result named the name the loop runs over.
 - A constant Python reads as no JSON value is refused naming what Python read: `1e400` as `inf`,
   `-1e400` as `-inf` and `...` as itself, inside a list or an object too, where each was told
   "no tuple, set, bytes or complex number". A program, or a side of a test, holding `pass` alone
