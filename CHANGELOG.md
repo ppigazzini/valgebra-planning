@@ -21,6 +21,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A constant Python reads as no JSON value is refused naming what Python read: `1e400` as `inf`,
+  `-1e400` as `-inf` and `...` as itself, inside a list or an object too, where each was told
+  "no tuple, set, bytes or complex number". A program, or a side of a test, holding `pass` alone
+  is refused at the line of the statement holding it, where it was `line ?`.
 - A library file of another shape than its readers take is refused naming the place it first
   fails, as valgebra names it: a list where an object is read, a string where a list is, a state,
   rule or tool named by no string, or a key lacking that a tool, a policy, a transition, a flow

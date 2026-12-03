@@ -98,9 +98,29 @@ def _argument(node: ast.expr) -> Ref | Const:
     except ValueError:
         raise _fail(node, "an argument is a value the program holds or a JSON constant") from None
     if not _json(value):
-        raise _fail(node, "a constant is a JSON value: no tuple, set, bytes or complex number")
+        raise _fail(node, _unwritten(value))
     _deep(node, value)
     return Const.of(value)
+
+
+def _unwritten(value: Any) -> str:
+    """Return why a value Python reads off a literal is no JSON value, naming what it holds.
+
+    Python reads ``1e400`` as infinity and ``...`` as `Ellipsis`, neither of which JSON writes;
+    any other value no JSON value is is a container or a scalar of another type.
+    """
+    held = [value]
+    while held:
+        here = held.pop()
+        if isinstance(here, float) and not math.isfinite(here):
+            return f"a constant is a finite JSON number, and Python reads this one as {here!r}"
+        if here is Ellipsis:
+            return "a constant is a JSON value, and `...` is none"
+        if isinstance(here, list):
+            held += here
+        elif isinstance(here, dict):
+            held += here.values()
+    return "a constant is a JSON value: no tuple, set, bytes or complex number"
 
 
 def _json(value: Any) -> bool:
@@ -250,7 +270,7 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
     if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
         raise _fail(statement, "a test compares one value once")
     op, right = test.ops[0], test.comparators[0]
-    then = _block(statement.body, looping=looping)
+    then = _block(statement.body, statement, looping=looping)
     otherwise = _block(statement.orelse, statement, looping=looping)
     if isinstance(op, (ast.NotIn, ast.NotEq)):
         then, otherwise = otherwise, then
@@ -479,9 +499,12 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     if len(body) == 1 and isinstance(body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
         function = None if wrapped else body[0]
         body = body[0].body
+    # A program holding no statement but `pass` and a docstring is named by its function, or by
+    # its first statement, as a block is by the statement holding it.
+    first = function or (body[0] if body else None)
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
     try:
-        program = _block(body)
+        program = _block(body, first)
     finally:
         if shared := _READ.get() is not None:
             _READ.set(None)

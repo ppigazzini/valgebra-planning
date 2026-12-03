@@ -1451,6 +1451,57 @@ def test_a_link_s_remedy_reads_no_contracts_where_none_are_given() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("argument", "refused"),
+    [
+        ("1e400", "a constant is a finite JSON number, and Python reads this one as inf"),
+        ("-1e400", "a constant is a finite JSON number, and Python reads this one as -inf"),
+        (
+            "[1, {'a': 1e400}]",
+            "a constant is a finite JSON number, and Python reads this one as inf",
+        ),
+        ("...", "a constant is a JSON value, and `...` is none"),
+        ("[...]", "a constant is a JSON value, and `...` is none"),
+    ],
+    ids=["infinite", "infinite-below", "infinite-inside", "an-ellipsis", "an-ellipsis-inside"],
+)
+def test_a_constant_python_reads_as_no_json_value_is_refused_naming_it(
+    argument: str, refused: str
+) -> None:
+    with pytest.raises(ProgramError) as raised:
+        read_program(f"c1 = f(x={argument})\nreturn c1\n")
+    assert str(raised.value) == f"line 1: {refused}"
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("pass\n", 1),
+        ("\n\npass\npass\n", 3),
+        ("def f():\n    pass\n", 1),
+        ("def f():\n    'Nothing.'\n", 1),
+        ("'Nothing.'\n", 1),
+        ("c1 = f()\nif c1.n == 1:\n    pass\nelse:\n    return c1\n", 2),
+    ],
+    ids=[
+        "a-pass",
+        "after-blank-lines",
+        "a-function-passing",
+        "a-docstring",
+        "a-bare-docstring",
+        "a-side-passing",
+    ],
+)
+def test_a_block_of_pass_alone_is_refused_at_the_statement_holding_it(
+    source: str, line: int
+) -> None:
+    """A function's body is named by the function, a side by its test, and a program of no
+    function by its first statement."""
+    with pytest.raises(ProgramError) as refused:
+        read_program(source)
+    assert str(refused.value) == f"line {line}: a block ends in a return, a stop or a test"
+
+
 def test_a_text_python_cannot_parse_at_any_line_is_refused_as_at_none() -> None:
     with pytest.raises(ProgramError) as refused:
         read_program("c1 = f()\x00")
