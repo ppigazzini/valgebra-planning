@@ -105,6 +105,28 @@ def test_an_argument_listing_its_values_is_typed_as_their_literal(
     assert _signature(schema) == written
 
 
+@pytest.mark.parametrize(
+    ("declared", "narrowing"),
+    [({"type": "string"}, {"minLength": 1}), ({"minLength": 1}, {"type": "string"})],
+    ids=["kind first", "kind second"],
+)
+def test_an_argument_whose_declarations_meet_is_typed_by_the_kind_one_states(
+    declared: dict[str, Any], narrowing: dict[str, Any]
+) -> None:
+    # `s` is declared at the root and again by an `allOf` branch: its schema is the meet of the
+    # two, and the kind either states is every value's.
+    tool = {
+        "name": "u",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"s": declared},
+            "required": ["s"],
+            "allOf": [{"properties": {"s": narrowing}}],
+        },
+    }
+    assert stub(read_contract(tool)).splitlines()[0] == "def u(*, s: str) -> Any:"
+
+
 def test_annex_b_s_view_argument_is_typed_as_its_two_literals() -> None:
     # The report's tool: `view` was `str`, and a program passing "summary" was refuted only by
     # the critic, where the stub could say so.

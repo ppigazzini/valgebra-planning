@@ -864,9 +864,14 @@ def test_a_return_its_fields_show_asks_no_whole_belief(monkeypatch: pytest.Monke
     program = read_program('c1 = look()\nif c1.status in ("open",):\n    return c1\nreturn c1\n')
     assert verify(program, _looked(_LOOKED), task).returns == ("then", "else")
     assert asked == []
-    tied = {**_LOOKED, "allOf": [{"properties": {"status": {"const": "lost"}}}]}
+    # Tied through an `anyOf` of one branch, which the slot walk does not read, `status`'s own
+    # set leaves the side open and the belief is asked; tied through an `allOf`, its own set
+    # settles one side.
+    tied = {**_LOOKED, "anyOf": [{"properties": {"status": {"const": "lost"}}}]}
     assert verify(program, _looked(tied), task).returns == ("else",)
     assert asked == ["c1", "c1"]
+    assert verify(program, _looked(_all_of(tied)), task).returns == ("else",)
+    assert asked == ["c1", "c1", "c1"]
 
 
 def test_a_value_tested_whole_is_asked_whole() -> None:
@@ -1137,13 +1142,16 @@ def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
     assert again.hits - asked.hits == 3
 
 
-#: A record its `allOf` narrows `status` of, one holding `total` in `at` wherever `at` is, one
-#: whose `allOf` alone requires `at.total`, and one listing items its `allOf` narrows `k` of.
+#: A record its root narrows `status` of, one holding `total` in `at` wherever `at` is, one whose
+#: root alone requires `at.total`, and one listing items their root narrows `k` of. Each root
+#: narrows through an `anyOf` of one branch, which the slot walk does not read, so its own set
+#: settles what the field's leaves open; spelled with `allOf` (`_all_of`), the walk reads it in
+#: the field's own set.
 STATUS_NARROWED = {
     "type": "object",
     "properties": {"kind": {"enum": ["p", "q"]}, "status": {"type": "string"}},
     "required": ["kind", "status"],
-    "allOf": [{"properties": {"status": {"enum": ["open"]}}}],
+    "anyOf": [{"properties": {"status": {"enum": ["open"]}}}],
 }
 TOTAL_HELD = {
     "type": "object",
@@ -1159,7 +1167,7 @@ TOTAL_REQUIRED = {
     "type": "object",
     "properties": {"at": {"type": "object", "properties": {"total": {"type": "integer"}}}},
     "required": ["at"],
-    "allOf": [{"properties": {"at": {"required": ["total"]}}}],
+    "anyOf": [{"properties": {"at": {"required": ["total"]}}}],
 }
 K_NARROWED = {
     "type": "object",
@@ -1170,12 +1178,21 @@ K_NARROWED = {
                 "type": "object",
                 "properties": {"k": {"type": "string"}},
                 "required": ["k"],
-                "allOf": [{"properties": {"k": {"enum": ["a", "b"]}}}],
+                "anyOf": [{"properties": {"k": {"enum": ["a", "b"]}}}],
             },
         }
     },
     "required": ["rs"],
 }
+
+
+def _all_of(schema: Any) -> Any:
+    """Return ``schema`` with each `anyOf` spelled `allOf`: one branch, so the same set."""
+    if isinstance(schema, dict):
+        return {("allOf" if k == "anyOf" else k): _all_of(v) for k, v in schema.items()}
+    if isinstance(schema, list):
+        return [_all_of(v) for v in schema]
+    return schema
 
 
 @pytest.mark.parametrize(
@@ -1198,12 +1215,26 @@ K_NARROWED = {
         # The array, `x` holding `k`, then `k`'s set, then `x`'s, which settles it before the
         # array holding `x`.
         (K_NARROWED, "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 4),
+        # Spelled with `allOf`, `status`'s own set settles it; then `kind`'s.
+        (
+            _all_of(STATUS_NARROWED),
+            'r = g()\nif r.kind in ("p",):\n    return r.status\nreturn r.kind\n',
+            {"enum": ["open", "p", "q"]},
+            2,
+        ),
+        # `at`'s own set requires `total`, which settles it; nothing else is asked.
+        (_all_of(TOTAL_REQUIRED), "r = g()\nreturn r.at.total\n", {}, 1),
+        # The array, `x` holding `k`, then `k`'s set, which settles it.
+        (_all_of(K_NARROWED), "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 3),
     ],
     ids=[
         "a field its root narrows",
         "a key its record requires",
         "a key its root requires",
         "an item's field",
+        "a field an allOf narrows",
+        "a key an allOf requires",
+        "an item's field an allOf narrows",
     ],
 )
 def test_a_question_is_asked_of_each_set_in_turn_until_one_settles_it(
@@ -2162,7 +2193,8 @@ def test_a_record_lacking_a_field_is_an_object_its_own_set_holds_each_asked_once
     assert asked == [{"w": 3}, {"w": 7}]
 
 
-#: An array of items holding `z`, each lacking `k` only where `z` is 123456.
+#: An array of items holding `z`, each lacking `k` only where `z` is 123456: a tie the array
+#: states through an `anyOf` of one branch, which the slot walk does not read.
 LACKING_K = {
     "type": "object",
     "properties": {
@@ -2173,7 +2205,7 @@ LACKING_K = {
                 "properties": {"k": {"type": "string"}, "z": {"type": "integer"}},
                 "required": ["z"],
             },
-            "allOf": [
+            "anyOf": [
                 {
                     "items": {
                         "if": {"not": {"required": ["k"]}},

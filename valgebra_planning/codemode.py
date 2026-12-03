@@ -71,8 +71,19 @@ def stop(value: Any) -> None: ...
 
 
 def _hint(schema: object) -> str:
-    kind = schema.get("type") if isinstance(schema, dict) else None
-    return _HINTS.get(kind, "Any") if isinstance(kind, str) else "Any"
+    """Return the Python type a schema's `type` names, or that the first of its `allOf` does.
+
+    Each branch of an `allOf` holds of every value, so the kind one names is every value's.
+    """
+    while isinstance(schema, dict):
+        kind = schema.get("type")
+        if isinstance(kind, str):
+            return _HINTS.get(kind, "Any")
+        branches = schema.get("allOf")
+        if not isinstance(branches, list):
+            break
+        schema = next((one for one in branches if isinstance(one, dict) and "type" in one), None)
+    return "Any"
 
 
 def _literal(slot: Slot) -> str | None:

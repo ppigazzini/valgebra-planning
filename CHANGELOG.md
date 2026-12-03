@@ -141,6 +141,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `Slot.listed` holds only the listed values the slot's set holds: with formats asserted,
   `"soon"` listed beside a date is not listed, and a stub's `Literal` names no value its tool
   refuses.
+- A slot's fields and items are read from every object holding of its values: the schema and
+  what its `allOf` and its `$ref` apply in place, where they were read from the one object a
+  chain of bare references reached. A field one such object declares and another requires is a
+  slot, in the meet of its declarations, `{"allOf": [...]}` where there are several: a result's
+  `r` an `allOf` branch declares and requires, or a task input's `a.n` the `$ref`'s target
+  requires where an `allOf` branch narrows it to 0 and up, each of which no slot held before.
+  `Slot.below`, `Slot.declared` and `item_slots` read the same objects, so an item an `allOf`
+  branch declares is one. A stub types an argument by the kind any of its declarations states.
 - valgebra-jsonschema's floor is 0.0.13, whose `Compiler.properties` lists each key a branch of
   a root names with what a member holds at it, and whose `read_tool` reads an input schema only
   where its root states `type: "object"` itself.

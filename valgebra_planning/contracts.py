@@ -1,12 +1,14 @@
 """A tool's contract read as slots, and a task read as inputs and a goal.
 
-An agent fills each argument of a call from a value it holds, so a tool is read as its
-argument slots, one per property of its input schema, and its result slots, one per field its
-output schema guarantees. Each slot is a set valgebra decides over, compiled by
-valgebra-jsonschema against the tool's own schema as root. To list the slots, the walk here
-reads five keywords itself, ``properties``, ``required``, ``items``, ``prefixItems`` and a bare
-``$ref``, which it resolves from the document's root; what a keyword means is the companion's,
-so a slot a reading yields is kept only where valgebra proves the whole schema's set inside it.
+An agent fills each argument of a call from a value it holds, so a tool is read as its argument
+slots, one per name its input schema lists, and its result slots, one per field its output
+schema guarantees. Each slot is a set valgebra decides over, compiled by valgebra-jsonschema
+against the tool's own schema as root. To list the slots, the walk here reads six keywords
+itself: ``properties``, ``required``, ``items`` and ``prefixItems`` of every object holding of
+every value, which are the schema and what its ``allOf`` and its ``$ref`` apply in place, each
+reference resolved against the base URI of the object holding it. What a keyword means is the
+companion's, so a slot a reading yields is kept only where valgebra proves the whole schema's
+set inside it.
 """
 
 from __future__ import annotations
@@ -16,14 +18,13 @@ import json
 import keyword
 import random
 import unicodedata
+from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
-    REFUSED,
-    SUPPORTED,
     Compiler,
     Sampler,
     Unsupported,
@@ -195,8 +196,8 @@ class Slot:
     def declared(self) -> Sequence[str]:
         """Return the keys the slot's schema declares, as `below` reads them."""
         if not self._declared:
-            node = _object_node(Compiler(self.root, assert_format=self.asserted), self.schema)
-            found = tuple(sorted(_properties(node)[0])) if node is not None else ()
+            compiler = Compiler(self.root, assert_format=self.asserted)
+            found = tuple(sorted(_fields(_objects(compiler, self.schema))[0]))
             object.__setattr__(self, "_declared", (found,))
         return self._declared[0]
 
@@ -205,9 +206,8 @@ class Slot:
         if (kept := self._below.get(key)) is not None:
             return kept
         compiler = Compiler(self.root, assert_format=self.asserted)
-        node = _object_node(compiler, self.schema)
-        properties, _ = _properties(node) if node is not None else ({}, frozenset())
-        schema = properties.get(key, True)
+        declared, _ = _fields(_objects(compiler, self.schema))
+        schema = declared.get(key, True)
         slot = Slot(
             self.tool,
             (*self.path, key),
@@ -217,7 +217,7 @@ class Slot:
             root=self.root,
             asserted=self.asserted,
         )
-        if key in properties:
+        if key in declared:
             object.__setattr__(self, "_below", {**self._below, key: slot})
         return slot
 
@@ -504,28 +504,61 @@ def compiled(compiler: Compiler, schema: object) -> Validator[Any]:
         return values
 
 
-#: The keywords a schema asserts with or that refuse it, but those that only name a place or a
-#: resource: beside one of them a `$ref` is not bare, and the object holding both is the schema
-#: read. A keyword the compiler does not read is no assertion, nor is an annotation.
-_ASSERTING = (SUPPORTED | REFUSED) - {"$ref", "$id", "$anchor", "$dynamicAnchor"}
+def _objects(compiler: Compiler, schema: object) -> list[dict[str, Any]]:
+    """Return the object schemas holding of every value ``schema`` admits, each read once.
 
-
-def _object_node(compiler: Compiler, schema: object) -> dict[str, Any] | None:
-    """Return the object schema a schema names, following bare references, or None.
-
-    A schema is followed through any chain of bare references, each resolved against the base
-    URI of the schema object holding it, as the companion compiles it: under an embedded
-    resource, ``#/$defs/x`` names the resource's. A chain meeting a schema object twice names
-    none; the companion refuses such a cycle first.
+    They are ``schema`` and what its `allOf` branches and its `$ref` apply in place, and theirs
+    in turn (Core, sections 8.2.3.1 and 10.2.1.1), breadth first, each reference resolved
+    against the base URI of the object holding it, as the companion compiles it: under an
+    embedded resource, ``#/$defs/x`` names the resource's. A branch of an `anyOf`, a `oneOf` or
+    a condition holds of some values alone, and is not read. An older draft, in which a `$ref`
+    hides the keywords beside it, is upgraded first (`_root`), so every one read applies.
     """
-    here = schema
-    followed: set[int] = set()
-    while isinstance(here, dict) and "$ref" in here and not set(here) & _ASSERTING:
-        if id(here) in followed:
-            return None
-        followed.add(id(here))
-        here = compiler.resolve(here["$ref"], within=here)
-    return here if isinstance(here, dict) else None
+    if isinstance(schema, dict) and "allOf" not in schema and "$ref" not in schema:
+        return [schema]
+    found: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    pending = deque([schema])
+    while pending:
+        node = pending.popleft()
+        if not isinstance(node, dict) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        found.append(node)
+        if isinstance(branches := node.get("allOf"), list):
+            pending.extend(branches)
+        if isinstance(reference := node.get("$ref"), str):
+            pending.append(compiler.resolve(reference, within=node))
+    return found
+
+
+def _fields(nodes: Sequence[dict[str, Any]]) -> tuple[Mapping[str, Any], frozenset[str]]:
+    """Return a schema for each property ``nodes`` declare, and the names they require.
+
+    Each node holds of every value, so a field's value lies in each of its declarations, and
+    its schema is their meet (`_meet`); a name one node requires is required of every value.
+    """
+    if len(nodes) == 1:
+        return _properties(nodes[0])
+    declared: dict[str, list[Any]] = {}
+    required: set[str] = set()
+    for node in nodes:
+        properties, needed = _properties(node)
+        for name, schema in properties.items():
+            declared.setdefault(name, []).append(schema)
+        required |= needed
+    return {name: _meet(found) for name, found in declared.items()}, frozenset(required)
+
+
+def _meet(declarations: Sequence[object]) -> object:
+    """Return a schema of the values each of ``declarations``, one or more, admits.
+
+    It is the declaration where there is one, and their `allOf` where there are several. A
+    sampler starts from the first, and reads the `allOf` as one schema.
+    """
+    if len(declarations) == 1:
+        return declarations[0]
+    return {"allOf": list(declarations)}
 
 
 def _properties(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
@@ -556,35 +589,19 @@ def _plain(node: object) -> bool:
 def _applying(compiler: Compiler, root: object) -> tuple[dict[str, Any], frozenset[str]]:
     """Return a schema for each name the objects holding of every value of ``root`` name.
 
-    The names they require come second. The objects are the root and what its `allOf` branches
-    and its `$ref` apply in place, and theirs in turn, each holding of every value the root
-    admits (Core, sections 8.2.3.1 and 10.2.1.1), each reference resolved against the base URI
-    of the object holding it, and each object read once. A name one declares takes that
-    property's schema, the first in the order read, and a name one requires and none declares
-    the schema `_named_schemas` gives it: either holds every value a member carries at the name.
-    A branch of an `anyOf`, a `oneOf` or a condition holds of some values alone, and is not
-    read.
+    The names they require come second. The objects are those `_objects` reads, and a name
+    takes the meet of every property schema they declare for it (`_fields`), or, where none
+    declares it, of the schemas `_named_schemas` gives a name an object requires: each holds
+    every value a member carries at the name.
     """
-    declared: dict[str, Any] = {}
-    extra: dict[str, Any] = {}
-    required: set[str] = set()
-    pending: list[object] = [root]
-    seen: set[int] = set()
-    while pending:
-        node = pending.pop(0)
-        if not isinstance(node, dict) or id(node) in seen:
-            continue
-        seen.add(id(node))
-        named, needed = _named_schemas(node)
-        properties, _ = _properties(node)
-        for name, schema in named.items():
-            (declared if name in properties else extra).setdefault(name, schema)
-        required |= needed
-        if isinstance(branches := node.get("allOf"), list):
-            pending += branches
-        if isinstance(reference := node.get("$ref"), str):
-            pending.append(compiler.resolve(reference, within=node))
-    return {**extra, **declared}, frozenset(required)
+    nodes = _objects(compiler, root)
+    declared, required = _fields(nodes)
+    extra: dict[str, list[Any]] = {}
+    for node in nodes:
+        for name, schema in _named_schemas(node)[0].items():
+            if name not in declared:
+                extra.setdefault(name, []).append(schema)
+    return {**{name: _meet(found) for name, found in extra.items()}, **declared}, required
 
 
 def _names(
@@ -600,12 +617,12 @@ def _names(
     reads it, and none where valgebra proves the root admits no object. A name is required where
     an object every record lies in requires it (`_applying`), or where valgebra proves every
     record of ``whole`` holds it, as each branch of a `oneOf` may require a name the root leaves
-    optional. Its schema is the one `_applying` gives, ``True`` where none does: a sampler's
-    start, every draw kept by the set, and what the walk listing the fields below it reads, so a
-    field another object requires alone is not listed. A root past valgebra's limit, whose meet
-    the companion leaves unread, names what `_applying` finds, sorted as the companion lists
-    names, each read alone as `compiled` reads a slot past it, an upper bound the whole record's
-    link narrows.
+    optional. Its schema is the one `_applying` gives, the meet of every declaration of it,
+    ``True`` where none declares it: a sampler's start, every draw kept by the set, and what the
+    walk listing the fields below it reads. A root past valgebra's limit, whose meet the
+    companion leaves unread, names what `_applying` finds, sorted as the companion lists names,
+    each read alone as `compiled` reads a slot past it, an upper bound the whole record's link
+    narrows.
     """
     if isinstance(root, dict) and _plain(root):
         named, required = _named_schemas(root)
@@ -626,8 +643,11 @@ def _result_slots(
 ) -> list[Slot]:
     """Return the slot of ``schema`` at ``path`` and of every field it guarantees below.
 
-    A field an object declares and does not guarantee is no slot: the planner holds every slot
-    after a call, and the verifier reads such a field where valgebra proves it present.
+    A field is read from every object holding of the values (`_objects`): one an object declares
+    and some object requires is a slot of the meet of its declarations, so a field one `allOf`
+    branch declares and another requires is one. A field an object declares and no object
+    requires is no slot: the planner holds every slot after a call, and the verifier reads such
+    a field where valgebra proves it present.
     """
     slots = [
         Slot(
@@ -642,15 +662,12 @@ def _result_slots(
     ]
     if len(path) >= RESULT_DEPTH:
         return slots
-    node = _object_node(compiler, schema)
-    if node is None:
-        return slots
-    properties, required = _properties(node)
-    for name in sorted(properties):
+    declared, required = _fields(_objects(compiler, schema))
+    for name in sorted(declared):
         if name not in required:
             continue
         try:
-            slots.extend(_result_slots(tool, compiler, properties[name], (*path, name)))
+            slots.extend(_result_slots(tool, compiler, declared[name], (*path, name)))
         except Unsupported:
             # The walk compiles a field apart from the document, which the companion may
             # refuse though it reads the whole schema, as one object held under two bases:
@@ -683,24 +700,28 @@ def _guaranteed(
 def item_slots(slot: Slot) -> tuple[Slot, ...]:
     """Return the slots of an item of the array ``slot`` holds: the item and what it guarantees.
 
-    The item is read from ``items`` against the slot's own root, its path the array's and
-    ``[]``; an array naming no single ``items`` schema, or ``prefixItems``, has none.
+    The item is read from the ``items`` of every object holding of the slot's values
+    (`_objects`), the meet of them, against the slot's own root, its path the array's and
+    ``[]``; an array no such object gives an ``items`` schema, or one giving ``prefixItems``,
+    has none.
     """
     compiler = Compiler(slot.root, assert_format=slot.asserted)
-    node = _object_node(compiler, slot.schema)
-    if node is None or "prefixItems" in node or not isinstance(node.get("items"), (dict, bool)):
+    nodes = _objects(compiler, slot.schema)
+    items = [node["items"] for node in nodes if isinstance(node.get("items"), (dict, bool))]
+    if not items or any("prefixItems" in node for node in nodes):
         return ()
-    return tuple(_result_slots(slot.tool, compiler, node["items"], (*slot.path, "[]")))
+    return tuple(_result_slots(slot.tool, compiler, _meet(items), (*slot.path, "[]")))
 
 
 def field_slot(slot: Slot, key: str) -> Slot:
     """Return the slot of the field ``key`` of the object ``slot`` holds, present or not.
 
     A field selected lies in the projection of its record's type on the key (Castagna 2023,
-    §4.2), which valgebra does not compute: the field is read from the ``properties`` of the
-    record's schema against its root, a belief holding every value the field takes (Bertoli et
-    al. 2006, §3) that other keywords of the record may narrow further. A key no property
-    declares takes any JSON value. Whether the field is present is not the slot's to say.
+    §4.2), which valgebra does not compute: the field is read from the ``properties`` of every
+    object holding of the record's values (`_objects`), the meet of its declarations, against
+    the record's root, a belief holding every value the field takes (Bertoli et al. 2006, §3)
+    that other keywords of the record may narrow further. A key no property declares takes any
+    JSON value. Whether the field is present is not the slot's to say.
     """
     return slot.below(key)
 

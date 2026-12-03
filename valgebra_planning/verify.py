@@ -870,13 +870,14 @@ class _Walk:
     def element(self, held: _Held) -> Slot:
         """Return the slot of an element of the array ``held``, as far as valgebra proves it.
 
-        The walk reads ``items`` itself, so what it reads is kept only where valgebra proves every
-        array held there holds its elements inside it. An element it does not read, as under
-        ``prefixItems`` or an ``items`` an ``allOf`` or a ``$ref`` beside other keywords declares,
-        one the companion refuses compiled apart, held under two bases, and one valgebra does not
-        prove takes any value: every question that set leaves open is asked of the value holding the
-        array, `_Walk.asked`, so a link on the element is decided as exactly, and only the proof
-        from the element's own set and the witness drawn from its schema are lost.
+        The walk reads ``items`` itself, so what it reads is kept only where valgebra proves
+        every array held there holds its elements inside it. An element it does not read, as
+        under ``prefixItems`` or an ``items`` only a branch of an ``anyOf``, a ``oneOf`` or a
+        condition declares, one the companion refuses compiled apart, held under two bases, and
+        one valgebra does not prove takes any value: every question that set leaves open is
+        asked of the value holding the array, `_Walk.asked`, so a link on the element is decided
+        as exactly, and only the proof from the element's own set and the witness drawn from its
+        schema are lost.
         """
         try:
             items = item_slots(held.origin)

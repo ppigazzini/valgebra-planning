@@ -1610,6 +1610,110 @@ def test_each_root_form_is_read_alike_by_read_contract_read_task_and_read_tool(f
     assert task.optional == frozenset(arguments) - holding
 
 
+#: An object whose `r` one `allOf` branch declares, `r` required: through the branch, through a
+#: `$ref` beside `type: "object"`, and declared at the root and narrowed and required by branches.
+COMPOSED = {
+    "all-of": {
+        "type": "object",
+        "allOf": [{"properties": {"r": {"type": "integer"}}, "required": ["r"]}],
+    },
+    "reference": {
+        "type": "object",
+        "$ref": "#/$defs/out",
+        "$defs": {"out": {"properties": {"r": {"type": "integer"}}, "required": ["r"]}},
+    },
+    "narrowed": {
+        "type": "object",
+        "properties": {"r": {"type": "integer"}},
+        "allOf": [{"required": ["r"]}, {"properties": {"r": {"minimum": 0}}}],
+    },
+}
+
+
+@pytest.mark.parametrize("form", COMPOSED)
+def test_a_result_s_field_is_read_from_every_object_holding_of_the_result(form: str) -> None:
+    # Each object an `allOf` or a `$ref` applies holds of every result, so a field one declares
+    # and one requires is a slot, `below` reads it, and its set is the meet of its declarations:
+    # where a branch narrows `r` to at least 0, -1 is no member.
+    output = COMPOSED[form]
+    contract = read_contract(
+        {"name": "g", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    whole = contract.result()
+    assert [slot.path for slot in contract.results] == [(), ("r",)]
+    assert whole.declared() == ("r",)
+    for slot in (contract.result("r"), field_slot(whole, "r")):
+        assert slot.values.is_valid(2)
+        assert not slot.values.is_valid("2")
+        assert slot.values.is_valid(-1) is (form != "narrowed")
+
+
+def test_a_task_input_s_field_one_declaration_requires_is_a_slot_of_every_declaration() -> None:
+    # `a` is declared by a branch narrowing `n` and by the `$ref`'s target, which requires `n`:
+    # `a.n` is a slot, holding the integers the target gives and the branch narrows to 0 and up.
+    row = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    narrowing = {"properties": {"a": {"properties": {"n": {"minimum": 0}}}}}
+    root = {
+        "type": "object",
+        "$ref": "#/$defs/args",
+        "allOf": [narrowing],
+        "$defs": {"args": {"properties": {"a": row}, "required": ["a"]}},
+    }
+    held = read_task("t", root, True).held["a"]
+    assert [slot.path for slot in held] == [(), ("n",)]
+    assert held[1].values.is_valid(3)
+    assert not held[1].values.is_valid(-1)
+
+
+def test_an_item_an_all_of_branch_declares_is_a_slot_with_its_fields() -> None:
+    # The array's `items` sits in a branch: the item, and the field it requires, are slots.
+    item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
+    output = {
+        "type": "object",
+        "properties": {"xs": {"type": "array"}},
+        "required": ["xs"],
+        "allOf": [{"properties": {"xs": {"items": item}}}],
+    }
+    contract = read_contract(
+        {"name": "g", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    items = item_slots(contract.result("xs"))
+    assert [slot.path for slot in items] == [("xs", "[]"), ("xs", "[]", "k")]
+    assert items[0].values.is_valid({"k": "a"})
+    assert not items[0].values.is_valid({"k": 1})
+
+
+def test_an_item_two_objects_declare_is_a_slot_of_their_meet_and_none_beside_a_prefix() -> None:
+    # The array's own `items` requires `k`, and a branch narrows `k`: the item's `k` holds the
+    # meet. A branch giving `prefixItems` reads the first items apart, so no item is a slot.
+    item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
+    narrowing = {"items": {"properties": {"k": {"enum": ["a", "b"]}}}}
+    array = {"type": "array", "items": item, "allOf": [narrowing]}
+    output = {"type": "object", "properties": {"xs": array}, "required": ["xs"]}
+    contract = read_contract(
+        {"name": "g", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    items = item_slots(contract.result("xs"))
+    assert [slot.path for slot in items] == [("xs", "[]"), ("xs", "[]", "k")]
+    assert items[1].values.is_valid("a")
+    assert not items[1].values.is_valid("c")
+    prefixed = {**array, "allOf": [narrowing, {"prefixItems": [{"type": "object"}]}]}
+    output = {"type": "object", "properties": {"xs": prefixed}, "required": ["xs"]}
+    contract = read_contract(
+        {"name": "g", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    assert item_slots(contract.result("xs")) == ()
+
+
+def test_a_name_two_objects_require_and_none_declares_takes_both_additional_schemas() -> None:
+    # Each object's `additionalProperties` holds of every key it does not name, `z` among them.
+    integers = {"required": ["z"], "additionalProperties": {"type": "integer"}}
+    nonnegative = {"required": ["z"], "additionalProperties": {"minimum": 0}}
+    root = {"type": "object", "allOf": [integers, nonnegative]}
+    contract = read_contract({"name": "t", "inputSchema": root})
+    assert contract.argument("z").schema == {"allOf": [{"type": "integer"}, {"minimum": 0}]}
+
+
 def test_a_task_input_a_reference_lists_holds_the_fields_its_schema_guarantees() -> None:
     # An input the companion lists through a `$ref` holds the set it reads at the name, and the
     # slot of each field the declaring schema requires below, as a mapping's input does.
@@ -1631,10 +1735,10 @@ def test_a_name_an_all_of_narrows_lists_the_values_its_set_holds() -> None:
 
 
 def test_an_argument_draws_from_a_schema_an_object_holding_of_every_record_gives() -> None:
-    # The set is the companion's, and a sampler starts from the property an object holding of
-    # every record declares, the first read; else from what such an object's
-    # `additionalProperties` gives a name it requires; else from `true`, as for a name only a
-    # branch of a `oneOf` declares.
+    # The set is the companion's, and a sampler starts from the meet of every property the
+    # objects holding of every record declare, one declaration itself; else from what such an
+    # object's `additionalProperties` gives a name it requires; else from `true`, as for a name
+    # only a branch of a `oneOf` declares.
     root = {
         "type": "object",
         "required": ["a", "d"],
@@ -1649,7 +1753,7 @@ def test_an_argument_draws_from_a_schema_an_object_holding_of_every_record_gives
     }
     contract = read_contract({"name": "t", "inputSchema": root})
     assert [(s.path[0], s.schema, s.required) for s in contract.arguments] == [
-        ("a", {"type": "string"}, True),
+        ("a", {"allOf": [{"type": "string"}, {}]}, True),
         ("c", {"type": "integer"}, True),
         ("d", True, True),
     ]
@@ -1829,11 +1933,13 @@ def test_the_members_of_a_field_the_companion_refuses_apart_are_none() -> None:
     assert contracts_module._members_of(get.result("a"), "k") == ()
 
 
-def test_a_chain_of_bare_references_meeting_one_twice_names_no_object() -> None:
+def test_a_chain_of_references_meeting_one_twice_reads_each_once_and_names_no_field() -> None:
     # `read_contract` compiles first, and the companion refuses such a cycle as not contractive,
     # so no listing reaches the walk with one: the call hands it one, and the walk ends on it.
     cycle = {"$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"$ref": "#/$defs/a"}}, "$ref": "#/$defs/a"}
-    assert contracts_module._object_node(Compiler(cycle), cycle) is None
+    nodes = contracts_module._objects(Compiler(cycle), cycle)
+    assert nodes == [cycle, cycle["$defs"]["a"], cycle["$defs"]["b"]]
+    assert contracts_module._fields(nodes) == ({}, frozenset())
 
 
 def test_the_slot_below_one_the_companion_refuses_takes_any_value_and_is_present() -> None:

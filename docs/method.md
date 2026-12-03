@@ -32,10 +32,13 @@ predicate, so a link into it reads refuted where the value is of another kind an
 otherwise. A call names a tool by its name alone, so a library listing two tools of one name is
 refused naming it, and a server's listing that does is read without the name, with a warning.
 The walk listing the slots reads
-`properties`, `required`, `items` and a bare `$ref` itself, resolving a reference from the
-document's root, so a slot it yields is kept only where valgebra proves the whole schema's set
-inside it; a field it reads otherwise takes any value, and so does an item of an array it
-reads otherwise or not at all, a question on the item then asked of the array. The verifier reads any field below a value the program holds, at any depth, where
+`properties`, `required` and `items` itself, of every object holding of every value: the schema
+and what its `allOf` and its `$ref` apply in place, each reference resolved against the base of
+the object holding it. A field one of them declares and one requires is a slot, in the meet of
+every declaration of it, and so is an item, so a slot it yields is kept only where valgebra
+proves the whole schema's set inside it; a field it reads otherwise takes any value, and so does
+an item of an array it reads otherwise or not at all, a question on the item then asked of the
+array. The verifier reads any field below a value the program holds, at any depth, where
 valgebra proves every value held there an object holding its key (Castagna 2023): the record's
 schema requires it, or a test showing the key, `if "note" in c1.parcel:`, narrows the record to
 the values holding it, or the schema of the record's root requires it, as an `allOf` may of a
