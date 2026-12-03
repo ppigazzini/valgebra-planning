@@ -57,12 +57,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 - `Verification.weak` and `Critique.weak` count a return only where valgebra proves some
   execution reaches it: each value a test on the way narrowed proven to hold one meeting its
-  tests, a value found or a belief proven not empty, and a loop's item read with its holder.
+  tests, a value shown or a belief proven not empty, and a loop's item read with its holder.
   That some execution returns is existential, and a belief holding more values than any run
   establishes no such claim (Godefroid 2014, §7). A program whose only return stands under a test
   on an item "a" and one on a holder no result with an item "a" holds was weak, where every run
-  stops; it is not, and its return is noted unreached. Under an exclusive union valgebra leaves
-  open, a return a value found does not show is unproven, which costs a return `weak` counted.
+  stops; it is not, and its return is noted unreached. Where valgebra leaves a belief open, a
+  value drawn from the schema, met with the tests and checked by membership, proves it holds one:
+  under an exclusive union requiring `more` of a record whose `status` a test narrows, no value
+  shown carries `more` and a value drawn does.
 - `verify` asks a call's argument record, where each argument is a constant or its schema lists
   its values, record by record: one the input set refuses is a witness where valgebra proves a
   value the program holds carries it, and no call's where it proves none does, so the link is

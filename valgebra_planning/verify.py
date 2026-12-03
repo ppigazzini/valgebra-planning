@@ -1073,7 +1073,10 @@ class _Walk:
         a value found (`_Walk.holds`), or valgebra proving the belief not empty, and for a loop's
         item a value of its holder's belief, the holder's own tests read with it, holding an array
         of such items (`_Walk.member`). The holder is proven with its item, and its belief holds,
-        at some position of each array a loop reads, a value of the item's (`_Walk.belief`).
+        at some position of each array a loop reads, a value of the item's (`_Walk.belief`). Where
+        valgebra leaves the belief open, a value drawn from the slot's schema and met with the
+        tests is tried, as a value shown is, checked by membership: a schema may require a key
+        only one side of an exclusive union names, which no value shown carries.
         """
         narrowed = {
             ref.variable for ref, held in env.items() if held.values is not held.origin.values
@@ -1088,6 +1091,8 @@ class _Walk:
             answer = self.belief(env, variable).relation_to(nothing)
             if answer == "subset":
                 return variable, None
+            if answer == "undecided" and self.holds(env, variable, drawn=True):
+                continue
             if unproven is None:
                 if holders is None:
                     # Read only where some value is left unproven, which most ends leave none.
@@ -1104,17 +1109,20 @@ class _Walk:
         env: Mapping[Ref, _Held],
         variable: str,
         given: Sequence[tuple[tuple[str, ...], Any]] = (),
+        *,
+        drawn: bool = False,
     ) -> bool:
         """Return whether a value found lies in ``variable``'s belief, each one given at its path.
 
-        Each value the contract shows (`Contract.shown`) is tried with those given, and with a
-        known member at each field a test narrowed, and lies in the belief where valgebra holds it
-        in the value's own set and each such field in the set the tests left it (Bertoli et al.
-        2006, Def. 3.4). A field is met with a member carrying each field a test narrowed below it
-        inside its narrowed set, as every value of the belief does (`selecting`), so a field met
-        after one above it keeps what that one carries, and one met before is met again with it.
-        Where the program holds an item of one of its arrays, the value found is asked of the
-        whole belief, which holds an item of the item's belief there.
+        Each value the contract shows (`Contract.shown`), or with ``drawn`` each value the walk
+        draws for its slot (`_Walk.draws`), is tried with those given, and with a known member at
+        each field a test narrowed, and lies in the belief where valgebra holds it in the value's
+        own set and each such field in the set the tests left it (Bertoli et al. 2006, Def. 3.4). A
+        field is met with a member carrying each field a test narrowed below it inside its narrowed
+        set, as every value of the belief does (`selecting`), so a field met after one above it
+        keeps what that one carries, and one met before is met again with it. Where the program
+        holds an item of one of its arrays, the value found is asked of the whole belief, which
+        holds an item of the item's belief there.
         """
         root = env[_ref(variable)]
         contract = self.contracts.get(root.origin.tool)
@@ -1126,7 +1134,7 @@ class _Walk:
             for ref, held in env.items()
             if ref.variable == variable and ref.path and held.values is not held.origin.values
         ]
-        for value in contract.shown():
+        for value in self.draws(variable, root) if drawn else contract.shown():
             found = value
             for path, one in given:
                 found = placed(found, path, one)

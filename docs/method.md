@@ -486,9 +486,12 @@ verdict, which it leaves as it is (`Verification.unreached`). Whether a return i
 asked the other way too: that some execution returns is existential, which a belief holding
 more values than any run establishes nowhere (Godefroid 2014, §7), so a return counts toward a
 weak program only where each value a test on the way narrowed is proven to hold one meeting
-its tests, a loop's item with its holder, whose own tests are read with it. A return under
-tests on an item "a" and on a holder no result with an item "a" holds is reached on no
-execution, read as one value. A return proven neither way is noted unproven, counts toward no
+its tests, a loop's item with its holder, whose own tests are read with it. A value the contract
+shows proves one, and so does valgebra proving the belief not empty; where it leaves the belief
+open, a value drawn from the value's schema, met with the tests and checked by membership,
+proves one too, as a key only one side of an exclusive union requires is one no value shown
+carries. A return under tests on an item "a" and on a holder no result with an item "a" holds
+is reached on no execution, read as one value. A return proven neither way is noted unproven, counts toward no
 weak program, and leaves every link's verdict as it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported
 as undecided.

@@ -704,8 +704,8 @@ _TESTED = (
         ({"dependentRequired": {"status": ["more"]}}, (), ()),
         (
             {"oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]},
-            ("then.then", "then.else"),
-            ("else.else.else",),
+            (),
+            ("then.then", "then.else", "else.else.else"),
         ),
         ({"minProperties": 9, "additionalProperties": False}, (), ()),
     ],
@@ -718,19 +718,38 @@ def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A return shown field by field is one the belief asked whole reaches, and no other is,
-    where valgebra decides the belief whole. Of the exclusive union it decides no side a status
-    other than `lost` reaches, which needs `more`: no value found carries it, so those returns
-    are unproven either way. The last side's value found, `lost` with no `more`, shows its
-    return reached, which asked whole is unproven."""
+    where valgebra decides the belief whole. Of the exclusive union it decides no side: a status
+    other than `lost` needs `more`, which no value shown carries and a value drawn does, and
+    `lost` with no `more` is shown, so each return is reached, and asked whole none is."""
     tools, task = _looked({**_LOOKED, **more}), read_task("look", {}, True)
     program = read_program(_TESTED)
     shown = verify(program, tools, task)
-    monkeypatch.setattr(verifier._Walk, "holds", lambda *_: False)
+    monkeypatch.setattr(verifier._Walk, "holds", lambda *_, **__: False)
     asked = verify(program, tools, task)
     assert tuple(left.where for left in shown.unproven) == open_shown
     assert tuple(left.where for left in asked.unproven) == open_shown + open_asked
     kept = tuple(where for where in shown.returns if where not in open_asked)
     assert replace(asked, unproven=()) == replace(shown, returns=kept, unproven=())
+
+
+def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under `dependentRequired` no value shown carries `more`, and valgebra proves each belief
+    holds a value, so none is drawn; under the exclusive union it proves neither, and a value
+    drawn, carrying `more`, shows each return reached."""
+    drawn: list[str] = []
+    draws = verifier._Walk.draws
+    monkeypatch.setattr(
+        verifier._Walk, "draws", lambda self, *a: drawn.append(a[0]) or draws(self, *a)
+    )
+    program, task = read_program(_TESTED), read_task("look", {}, True)
+    dependent = {**_LOOKED, "dependentRequired": {"status": ["more"]}}
+    assert verify(program, _looked(dependent), task).unproven == ()
+    assert drawn == []
+    one_of = [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]
+    assert verify(program, _looked({**_LOOKED, "oneOf": one_of}), task).unproven == ()
+    assert set(drawn) == {"c1"}
 
 
 #: `_LOOKED`'s statuses over an array of items, where each status but `lost` needs `more`.
@@ -754,8 +773,8 @@ _OPENED = {
                 "    stop(c1)\nstop(c1)\n"
             ),
             {"q": {"type": "string"}},
+            ("then.then",),
             (),
-            (("then.then", ("c1.status",)),),
         ),
         (
             (
@@ -768,7 +787,7 @@ _OPENED = {
             (),
         ),
     ],
-    ids=["left-open-before-a-value-proven", "a-holder-proven-through-its-item"],
+    ids=["a-value-drawn-before-a-value-proven", "a-holder-proven-through-its-item"],
 )
 def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet_it(
     source: str,
@@ -776,10 +795,11 @@ def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet
     returns: tuple[str, ...],
     unproven: tuple[tuple[str, tuple[str, ...]], ...],
 ) -> None:
-    """A status but `lost` needs `more`, of an exclusive union valgebra leaves open, and no value
-    found carries it: a return under that test is unproven though a later test is proven, and
-    a run on a value with `more` returns there. Under a test on the result's item as well, a
-    value built holding the item, its holder's test read with it, proves the return."""
+    """A status but `lost` needs `more`, of an exclusive union valgebra leaves open, which no
+    value shown carries and a value drawn does: a return under that test and one on an input
+    is reached, as a run on a value with `more` returns there. Under a test on the result's
+    item as well, a value built holding the item, its holder's test read with it, proves the
+    return."""
     program = read_program(source)
     task = read_task("t", inputs, True)
     checked = verify(program, _looked(_OPENED), task)
