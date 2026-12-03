@@ -24,6 +24,7 @@ the rules a task names, as `valgebra_planning.policy.read_policy` and
 
 from __future__ import annotations
 
+import functools
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -31,6 +32,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
+from valgebra_planning._valgebra import ValidationError, Validator, compile_schema
 from valgebra_planning.contracts import (
     Contract,
     Postcondition,
@@ -119,17 +121,126 @@ _TASK_KEYS = frozenset(
 )
 
 
-def _document(path: Path, keys: frozenset[str]) -> dict[str, Any]:
-    """Return the JSON object a library file holds, its keys held to ``keys``; empty if absent."""
+_TEXT = {"type": "string"}
+_TEXTS = {"type": "array", "items": _TEXT}
+_OBJECT = {"type": "object"}
+
+
+def _file(key: str, item: dict[str, Any], **beside: Any) -> dict[str, Any]:
+    """Return the shape of a file: an object whose list at ``key`` holds ``item``s."""
+    return {"type": "object", "properties": {key: {"type": "array", "items": item}, **beside}}
+
+
+#: The shape of each library file, by the key it lists under, as JSON Schema: each container a
+#: reader reads into and each key a reader takes without checking that it is there. A reader
+#: checks the rest with its own words: the keys it reads, a task's name and inputs, its goals,
+#: its depth and its flags, and a listing's flags and lists of tools.
+_SHAPES: dict[str, dict[str, Any]] = {
+    "tools": _file(
+        "tools",
+        {
+            "type": "object",
+            "required": ["name", "inputSchema"],
+            "properties": {
+                "name": _TEXT,
+                "inputSchema": _OBJECT,
+                "outputSchema": _OBJECT,
+                "annotations": _OBJECT,
+            },
+        },
+        postconditions={"items": _OBJECT},
+    ),
+    "tasks": _file(
+        "tasks",
+        {
+            "type": "object",
+            "properties": {
+                "name": _TEXT,
+                "inputs": _OBJECT,
+                "stops": _OBJECT,
+                "constants": _OBJECT,
+                "fresh": _TEXTS,
+                "reads": _TEXTS,
+                "policies": _TEXTS,
+                "flows": _TEXTS,
+                "types": _TEXT,
+            },
+        },
+    ),
+    "policies": _file(
+        "policies",
+        {
+            "type": "object",
+            "required": ["name", "initial", "bad", "transitions"],
+            "properties": {
+                "name": _TEXT,
+                "initial": _TEXT,
+                "bad": _TEXTS,
+                "pending": _TEXTS,
+                "transitions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["from", "to"],
+                        "properties": {"from": _TEXT, "to": _TEXT, "tool": _TEXT, "hint": _TEXT},
+                    },
+                },
+            },
+        },
+    ),
+    "flows": _file(
+        "flows",
+        {
+            "type": "object",
+            "required": ["name", "sources", "sink"],
+            "properties": {"name": _TEXT, "sources": _TEXTS, "sink": _TEXT},
+        },
+    ),
+    # An observation holds the inputs a run started with or names the tool it called; each is
+    # typed apart from the choice, so a failure is named where it lies.
+    "calls": _file(
+        "calls",
+        {
+            "type": "object",
+            "properties": {"inputs": _OBJECT, "tool": _TEXT},
+            "anyOf": [{"required": ["inputs"]}, {"required": ["tool"]}],
+        },
+    ),
+}
+
+
+@functools.cache
+def _shape(key: str) -> Validator[Any]:
+    """Return the set of documents a library file listing under ``key`` may hold."""
+    return compile_schema(_SHAPES[key])
+
+
+def _document(path: Path, keys: frozenset[str], shape: str) -> dict[str, Any]:
+    """Return the JSON object a library file holds, its keys held to ``keys``; empty if absent.
+
+    A file that is no JSON text, or that nests deeper than Python reads, is a `ValueError`
+    naming it. One of another shape than the file listing under ``shape`` holds is refused
+    naming the place it first fails, as valgebra names it: a `ValueError` where a key a reader
+    takes is missing and a `TypeError` otherwise, as the readers refuse their own.
+    """
     if not path.exists():
         return {}
-    document = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError) as unread:
+        message = f"{path.name}: {unread}"
+        raise ValueError(message) from unread
+    try:
+        _shape(shape).validate(document, fail_fast=True)
+    except ValidationError as failed:
+        message = f"{path.name}: {failed.message}"
+        raise (ValueError if failed.code == "missing_key" else TypeError)(message) from None
     keys_read(document, keys, path.name)
     return document
 
 
 def _listed(path: Path, key: str) -> list[Any]:
-    return _document(path, frozenset({key})).get(key, [])
+    return _document(path, frozenset({key}), key).get(key, [])
 
 
 #: The keys of ``tools.json``: the listing, and how the library reads its server's tools.
@@ -158,7 +269,9 @@ def asserts_format(directory: Path) -> bool:
     `valgebra_planning.servers.read_server` takes it, so every set the library holds is read
     alike.
     """
-    return flag(_document(directory / "tools.json", _TOOLS_KEYS), "assertFormat", "tools.json")
+    return flag(
+        _document(directory / "tools.json", _TOOLS_KEYS, "tools"), "assertFormat", "tools.json"
+    )
 
 
 def reads_closed(directory: Path) -> bool:
@@ -167,12 +280,14 @@ def reads_closed(directory: Path) -> bool:
     A caller reading a live server's tools for the library reads them with it, as
     `valgebra_planning.servers.read_server` takes it.
     """
-    return flag(_document(directory / "tools.json", _TOOLS_KEYS), "closedResults", "tools.json")
+    return flag(
+        _document(directory / "tools.json", _TOOLS_KEYS, "tools"), "closedResults", "tools.json"
+    )
 
 
 def _named(directory: Path, key: str) -> frozenset[str]:
     """Return the tool names ``tools.json`` lists at ``key``; refuse anything but such a list."""
-    named = _document(directory / "tools.json", _TOOLS_KEYS).get(key, [])
+    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get(key, [])
     if not isinstance(named, list) or not all(isinstance(tool, str) for tool in named):
         message = f"tools.json: {key!r} is a list of tool names, not {named!r}"
         raise TypeError(message)
@@ -215,7 +330,7 @@ def non_text_blocks(directory: Path) -> dict[str, frozenset[str]]:
     block types it passes, an embedded resource or a resource link only where named, since
     either holds text no check reads. A type MCP names no such block is a `ValueError`.
     """
-    named = _document(directory / "tools.json", _TOOLS_KEYS).get("nonTextBlocks", [])
+    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("nonTextBlocks", [])
     if isinstance(named, list) and all(isinstance(tool, str) for tool in named):
         return dict.fromkeys(named, MEDIA_BLOCKS)
     if not isinstance(named, dict) or not all(
@@ -250,7 +365,7 @@ def error_texts(directory: Path) -> dict[str, Any]:
     A proxy passes on an error a tool answers where its text lies in the JSON Schema named for
     the tool, as an enum of the failures it reports, and answers any other with a fixed text.
     """
-    named = _document(directory / "tools.json", _TOOLS_KEYS).get("errorTexts", {})
+    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("errorTexts", {})
     if not isinstance(named, dict) or not all(
         isinstance(schema, (dict, bool)) for schema in named.values()
     ):
@@ -267,7 +382,7 @@ def refusal_texts(directory: Path) -> dict[str, Any]:
     `valgebra_planning.run.run` takes a refusal text for no other; a name there is otherwise a
     `ValueError`.
     """
-    document = _document(directory / "tools.json", _TOOLS_KEYS)
+    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     named = document.get("refusalTexts", {})
     if not isinstance(named, dict) or not all(
         isinstance(schema, (dict, bool)) for schema in named.values()
@@ -315,6 +430,18 @@ def _by_name(kinds: str, rules: Iterable[_Rule]) -> dict[str, _Rule]:
     return named
 
 
+def _named_by(
+    task: Task, kinds: str, rules: Mapping[str, _Rule], names: list[str]
+) -> tuple[_Rule, ...]:
+    """Return the rules ``task`` names, in its order; one the library lacks is a `ValueError`."""
+    if missing := [name for name in names if name not in rules]:
+        message = (
+            f"task {task.name!r} names {', '.join(map(repr, missing))}, which {kinds}.json lacks"
+        )
+        raise ValueError(message)
+    return tuple(rules[name] for name in names)
+
+
 def _held_tasks(specs: list[Any]) -> list[Any]:
     """Return the tasks ``tasks.json`` lists, each held to the keys a task is read by.
 
@@ -335,7 +462,7 @@ def _held_tasks(specs: list[Any]) -> list[Any]:
 
 
 def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -> Library:
-    """Read a library directory; a rule a task names and the directory lacks is a `KeyError`.
+    """Read a library directory; a rule a task names and the directory lacks is a `ValueError`.
 
     ``tools``, read from a live server, replaces the listing of the directory's ``tools.json``,
     whose ``trusted`` still marks them trusted; read them with `asserts_format` and
@@ -345,7 +472,11 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     policy guard and endorsed set the library reads. A task naming
     an input as a tool is a `ValueError`, and so is a name ``tools.json`` gives two tools, and a
     key a reader does not read, in a file, a task, a policy, a transition or a flow rule; a flag
-    that is no boolean is a `TypeError`. A flow rule's source may be an input a task holds, as
+    that is no boolean is a `TypeError`. A file that is no JSON text is a `ValueError` naming it,
+    and one of another shape than its readers take, a list where they read an object or a
+    policy lacking its ``transitions``, is refused naming the place it first fails, a
+    `ValueError` where a key is missing and a `TypeError` otherwise. A flow rule's source may be
+    an input a task holds, as
     `valgebra_planning.contracts.read_task` reads the task's inputs, in either form.
     ``tools.json``'s ``postconditions`` are read by
     `valgebra_planning.contracts.read_postcondition` over the tools read; a tool its
@@ -355,7 +486,7 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     specs = _held_tasks(_listed(directory / "tasks.json", "tasks"))
     logs = sorted({spec["types"] for spec in specs if "types" in spec})
     observed = [call for log in logs for call in _listed(directory / log, "calls")]
-    document = _document(directory / "tools.json", _TOOLS_KEYS)
+    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     trusted = flag(document, "trusted", "tools.json")
     asserted = flag(document, "assertFormat", "tools.json")
     closing = flag(document, "closedResults", "tools.json")
@@ -453,8 +584,8 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
             Problem(
                 task=task,
                 errors=flag(spec, "errors", f"task {spec['name']!r}"),
-                policies=tuple(policies[name] for name in spec.get("policies", [])),
-                flows=tuple(flows[name] for name in spec.get("flows", [])),
+                policies=_named_by(task, "policies", policies, spec.get("policies", [])),
+                flows=_named_by(task, "flows", flows, spec.get("flows", [])),
                 types=None if log is None else mine(_listed(directory / log, "calls"), tools),
                 depth=spec.get("depth"),
                 postconditions=postconditions,

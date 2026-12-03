@@ -62,6 +62,39 @@ def test_an_unknown_task_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     assert "no task named 'no such task'" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("name", "document", "said"),
+    [
+        ("tools", {"tools": {}}, "tools.json: at tools: expected list, got {} [list_type]"),
+        (
+            "tasks",
+            {"tasks": [{"name": "t", "inputs": {}}]},
+            "task 't' names a `goal` or its `goals` in order, one of the two",
+        ),
+        (
+            "tasks",
+            {"tasks": [{"name": "t", "inputs": {}, "goal": {}, "flows": ["nowhere"]}]},
+            "task 't' names 'nowhere', which flows.json lacks",
+        ),
+        ("flows", {"flows": ["x"]}, "flows.json: at flows[0]: expected dict, got 'x' [dict_type]"),
+    ],
+    ids=["tools-an-object", "a-task-with-no-goal", "a-flow-it-lacks", "a-flow-a-text"],
+)
+@pytest.mark.parametrize("command", ["plan", "check", "stubs"])
+def test_a_library_of_another_shape_exits_2_naming_where_it_fails(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    name: str,
+    document: Any,
+    said: str,
+) -> None:
+    library = Path(_library(tmp_path))
+    (library / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+    assert main([command, str(library)]) == 2
+    assert capsys.readouterr().err == f"{library}: {said}\n"
+
+
 def test_a_library_holding_a_key_no_reader_reads_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -21,6 +21,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A library file of another shape than its readers take is refused naming the place it first
+  fails, as valgebra names it: a list where an object is read, a string where a list is, a state,
+  rule or tool named by no string, or a key lacking that a tool, a policy, a transition, a flow
+  rule or an observed call is read by. Over 1,500 drawn libraries, 211 ended in an
+  `AttributeError` out of the command line and 89 more were told `no task named` a key a policy
+  or a flow rule lacked; each now exits 2 naming the place. 87 others were read in silence, a
+  string `bad` as the set of its letters and `"flows": {}` as no flow rules, and are refused.
+- A task naming a rule the library lacks is a `ValueError` naming the rule, where it was a
+  `KeyError` the command line told as `no task named` the rule.
+- A library file that is no JSON text, or nests deeper than Python reads, is refused naming the
+  file.
 - `Plan.ties` reads the tool a strong program calls first on the program the search found,
   below the tests it opens with, on the side each holds, where a guarded call makes it. A
   program opening with a test named no tie: `if x in f.v: f(...) else: h(...)` left out `h`,

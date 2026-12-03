@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.library import (
@@ -20,6 +26,10 @@ from valgebra_planning.library import (
 PARCELS = Path(__file__).parent.parent / "examples" / "parcels"
 TRACKING = {"tracking": {"type": "string", "pattern": "^[A-Z]{2}[0-9]{9}[A-Z]{2}$"}}
 LABEL = {"type": "string", "pattern": "^lbl_[0-9]+$"}
+#: The stack a library is read on where how deep a text Python reads is asked: from 3.14 the
+#: JSON scanner's recursion is bounded by the reading thread's stack, so a runner whose main
+#: thread has more reads deeper. 8 MiB, Linux's default, stops it between 50,000 and 100,000.
+_STACK = 8 * 1024 * 1024
 
 
 def _library(tmp_path: Path, **files: Any) -> Path:
@@ -84,6 +94,230 @@ def test_a_flow_s_source_is_an_input_a_task_written_as_one_object_holds(
         return
     with pytest.raises(ValueError, match=f"the source '{source}' names no tool listed and no task"):
         read_library(library)
+
+
+@pytest.mark.parametrize(
+    ("name", "document", "said"),
+    [
+        ("tools", [], "tools.json: expected dict, got [] [dict_type]"),
+        ("tools", {"tools": {}}, "tools.json: at tools: expected list, got {} [list_type]"),
+        ("flows", {"flows": ["x"]}, "flows.json: at flows[0]: expected dict, got 'x' [dict_type]"),
+    ],
+    ids=["a-list", "tools-an-object", "a-flow-a-text"],
+)
+def test_a_library_file_of_another_shape_is_refused_naming_where_it_first_fails(
+    tmp_path: Path, name: str, document: Any, said: str
+) -> None:
+    with pytest.raises(TypeError) as raised:
+        read_library(_library(tmp_path, **{name: lambda _: document}))
+    assert str(raised.value) == said
+
+
+#: A key a case drops rather than sets.
+DROP = object()
+#: The code valgebra names a value of another type by, for each type it expects.
+CODES = {"str": "string_type", "dict": "dict_type", "list": "list_type"}
+
+#: Each place a library file's shape holds: the file, the path set or dropped, the value set
+#: there, and the place valgebra names, what it expects and what it got.
+SHAPED = [
+    ("tools", ("tools", 0, "name"), 1, "tools[0].name", "str", "1"),
+    ("tools", ("tools", 0, "name"), DROP, "tools[0].name", "required key 'name'", "missing"),
+    ("tools", ("tools", 0, "inputSchema"), [], "tools[0].inputSchema", "dict", "[]"),
+    (
+        "tools",
+        ("tools", 0, "inputSchema"),
+        DROP,
+        "tools[0].inputSchema",
+        "required key 'inputSchema'",
+        "missing",
+    ),
+    ("tools", ("tools", 0, "outputSchema"), True, "tools[0].outputSchema", "dict", "True"),
+    ("tools", ("tools", 0, "annotations"), [], "tools[0].annotations", "dict", "[]"),
+    ("tools", ("postconditions",), ["x"], "postconditions[0]", "dict", "'x'"),
+    ("tasks", ("tasks", 0, "name"), 1, "tasks[0].name", "str", "1"),
+    ("tasks", ("tasks", 0, "inputs"), "x", "tasks[0].inputs", "dict", "'x'"),
+    ("tasks", ("tasks", 0, "stops"), "x", "tasks[0].stops", "dict", "'x'"),
+    ("tasks", ("tasks", 0, "constants"), "x", "tasks[0].constants", "dict", "'x'"),
+    ("tasks", ("tasks", 0, "fresh"), "x", "tasks[0].fresh", "list", "'x'"),
+    ("tasks", ("tasks", 0, "fresh"), [1], "tasks[0].fresh[0]", "str", "1"),
+    ("tasks", ("tasks", 0, "reads"), "x", "tasks[0].reads", "list", "'x'"),
+    ("tasks", ("tasks", 0, "policies"), "p", "tasks[0].policies", "list", "'p'"),
+    ("tasks", ("tasks", 0, "flows"), "f", "tasks[0].flows", "list", "'f'"),
+    ("tasks", ("tasks", 0, "types"), 1, "tasks[0].types", "str", "1"),
+    ("policies", ("policies", 0, "name"), 1, "policies[0].name", "str", "1"),
+    ("policies", ("policies", 0, "initial"), 1, "policies[0].initial", "str", "1"),
+    ("policies", ("policies", 0, "bad"), "x", "policies[0].bad", "list", "'x'"),
+    ("policies", ("policies", 0, "bad"), [1], "policies[0].bad[0]", "str", "1"),
+    ("policies", ("policies", 0, "pending"), "x", "policies[0].pending", "list", "'x'"),
+    ("policies", ("policies", 0, "transitions"), {}, "policies[0].transitions", "list", "{}"),
+    (
+        "policies",
+        ("policies", 0, "transitions", 0),
+        "x",
+        "policies[0].transitions[0]",
+        "dict",
+        "'x'",
+    ),
+    *(
+        (
+            "policies",
+            ("policies", 0, key),
+            DROP,
+            f"policies[0].{key}",
+            f"required key '{key}'",
+            "missing",
+        )
+        for key in ("name", "initial", "bad", "transitions")
+    ),
+    *(
+        (
+            "policies",
+            ("policies", 0, "transitions", 0, key),
+            1,
+            f"policies[0].transitions[0].{key}",
+            "str",
+            "1",
+        )
+        for key in ("from", "to", "tool", "hint")
+    ),
+    *(
+        (
+            "policies",
+            ("policies", 0, "transitions", 0, key),
+            DROP,
+            f"policies[0].transitions[0].{key}",
+            f"required key '{key}'",
+            "missing",
+        )
+        for key in ("from", "to")
+    ),
+    ("flows", ("flows", 0, "name"), 1, "flows[0].name", "str", "1"),
+    ("flows", ("flows", 0, "sources"), "x", "flows[0].sources", "list", "'x'"),
+    ("flows", ("flows", 0, "sources"), [1], "flows[0].sources[0]", "str", "1"),
+    ("flows", ("flows", 0, "sink"), 1, "flows[0].sink", "str", "1"),
+    *(
+        ("flows", ("flows", 0, key), DROP, f"flows[0].{key}", f"required key '{key}'", "missing")
+        for key in ("name", "sources", "sink")
+    ),
+    ("observed", ("calls", 0, "tool"), 1, "calls[0].tool", "str", "1"),
+    ("observed", ("calls", 0, "inputs"), "x", "calls[0].inputs", "dict", "'x'"),
+    ("observed", ("calls", 0, "tool"), DROP, "calls[0].inputs", "required key 'inputs'", "missing"),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "value", "where", "expected", "got"),
+    SHAPED,
+    ids=[f"{row[3]}-{'dropped' if row[2] is DROP else 'set'}" for row in SHAPED],
+)
+def test_each_place_a_library_file_s_shape_holds_is_refused_naming_it(
+    tmp_path: Path,
+    name: str,
+    path: tuple[Any, ...],
+    value: Any,
+    where: str,
+    expected: str,
+    got: str,
+) -> None:
+    # Each is a place a reader reads into or a key it takes without checking: unchecked, a text
+    # where a list is read as its letters, or a reader fails on what it reads into.
+    def edited(document: Any) -> Any:
+        holder = document
+        for step in path[:-1]:
+            holder = holder[step]
+        if value is DROP:
+            del holder[path[-1]]
+        else:
+            holder[path[-1]] = value
+        return document
+
+    refused = ValueError if value is DROP else TypeError
+    code = "missing_key" if value is DROP else CODES[expected]
+    with pytest.raises(refused) as raised:
+        read_library(_library(tmp_path, **{name: edited}))
+    assert str(raised.value) == f"{name}.json: at {where}: expected {expected}, got {got} [{code}]"
+
+
+@pytest.mark.parametrize("text", ["{", "[" * 1_000_000 + "]" * 1_000_000], ids=["cut", "too-deep"])
+def test_a_library_file_python_reads_no_json_from_is_refused_naming_it(
+    tmp_path: Path, text: str
+) -> None:
+    library = _library(tmp_path)
+    (library / "flows.json").write_text(text, encoding="utf-8")
+    previous = threading.stack_size(_STACK)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            read = pool.submit(read_library, library)
+    finally:
+        threading.stack_size(previous)
+    with pytest.raises(ValueError, match=r"^flows\.json: "):
+        read.result()
+
+
+def test_a_task_naming_a_rule_the_library_lacks_is_refused_naming_the_rule(
+    tmp_path: Path,
+) -> None:
+    task = {"name": "t", "inputs": TRACKING, "goal": LABEL, "policies": ["nowhere", "elsewhere"]}
+    with pytest.raises(ValueError, match=r"^task 't' names ") as raised:
+        read_library(_library(tmp_path, tasks=_tasks(task)))
+    assert str(raised.value) == "task 't' names 'nowhere', 'elsewhere', which policies.json lacks"
+
+
+#: The parcels' files, each read once, which a drawn edit changes one place of.
+_FILES = {
+    path.stem: json.loads(path.read_text(encoding="utf-8")) for path in PARCELS.glob("*.json")
+}
+_JSON = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(max_size=4),
+    lambda inner: (
+        st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=4), inner, max_size=3)
+    ),
+    max_leaves=6,
+)
+
+
+def _places(value: Any, here: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+    """Return the path of ``value`` and of each value inside it, five steps deep at most."""
+    found = [here]
+    if len(here) < 5 and isinstance(value, dict):
+        found += [p for key, inner in value.items() for p in _places(inner, (*here, key))]
+    elif len(here) < 5 and isinstance(value, list):
+        found += [p for i, inner in enumerate(value) for p in _places(inner, (*here, i))]
+    return found
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    name=st.sampled_from(sorted(_FILES)),
+    place=st.integers(min_value=0),
+    put=_JSON,
+    edit=st.sampled_from(["put", "drop"]),
+)
+def test_a_library_file_edited_anywhere_is_read_or_refused_as_a_reader_refuses(
+    name: str, place: int, put: Any, edit: str
+) -> None:
+    # Whatever one edit leaves, a list where an object was or a key gone, the library reads or
+    # refuses it with the `TypeError` or `ValueError` the command line names, and nothing else.
+    document = json.loads(json.dumps(_FILES[name]))
+    paths = _places(document)
+    path = paths[place % len(paths)]
+    if not path:
+        document = put
+    else:
+        holder = document
+        for step in path[:-1]:
+            holder = holder[step]
+        if edit == "drop" and isinstance(holder, dict):
+            del holder[path[-1]]
+        else:
+            holder[path[-1]] = put
+    with tempfile.TemporaryDirectory() as directory:
+        library = Path(directory) / "library"
+        shutil.copytree(PARCELS, library)
+        (library / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+        with contextlib.suppress(TypeError, ValueError):
+            read_library(library)
 
 
 def test_a_library_with_no_files_holds_no_tool_and_no_task(tmp_path: Path) -> None:

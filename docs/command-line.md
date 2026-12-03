@@ -37,8 +37,13 @@ and no task's input, each of which reads no call, as a proxy refuses one naming 
 lists, and two policies or two flow rules of one name, since a task and a proxy know a rule by its
 name; `errors`, `trusted`, `assertFormat`, `closedResults`, `only` and
 `implicit` are `true` or `false`, a `depth`
-is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it at run time, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A command reading such a library exits 2
-naming the key.
+is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it at run time, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
+each task, state, rule, tool, source and sink named by a string: a list where an object is read, a
+string where a list is, which would read as its letters, or a key lacking that a tool, a policy, a
+transition, a flow rule or an observed call is read by, is refused naming the place it first
+fails, as valgebra names it, `flows.json: at flows[0]: expected dict, got 'x' [dict_type]`. A file
+that is no JSON text is refused naming it, and a task naming a rule the library lacks naming the
+rule. A command reading such a library exits 2 naming the key or the place.
 
 ## Plan
 
