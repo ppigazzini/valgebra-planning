@@ -50,6 +50,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- `read_task` raises `ValueError` on an input it holds whose name no program spells, naming
+  what Python reads it as: `class` a keyword, `a-b` no identifier, `__debug__` its constant,
+  and `𝔘` and `ﬁx` the names `U` and `fix`, which the task may hold as well. A task holding one
+  was read, and the planner wrote it bare, `f(x=class)`, a program the reader refuses, or a
+  program reading another name. An input the task does not require is read whatever its name.
 - The planner's reason names each tool the goal may be reached through that may refuse and is
   given no value to stop on, only constants or no argument: `count may refuse, and the task
   holds no value to stop on`, or, where the task holds a value, that a program stops on it
@@ -106,6 +111,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `__debug__` is no name a program spells (`program.spelled`): Python refuses it as a keyword
+  argument or a parameter, and reads its constant where a program calls it. An argument so
+  named was passed as `f(__debug__=x)`, which the reader now refuses, and stubbed as a
+  parameter; a tool so named was called as `__debug__(...)`. The argument is passed in the
+  dictionary of names Python does not spell, the tool is called `__debug___`, and a field so
+  named is written `c1["__debug__"]`.
 - The reader refuses at a line, or naming none where Python names none, and raises no other
   class. A literal Python does not evaluate, `{[]: 0}` or `{[1]}`, raised `TypeError`; a lone
   surrogate in the text raised `UnicodeEncodeError`; an integer constant past the digits Python

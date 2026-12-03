@@ -39,6 +39,11 @@ input carrying it inside its slot, and the set its goal is; inputs written as on
 are read as a tool's arguments are, a required name no property declares included. A value's
 source is read by its name, as a flow rule names its sources by input or by tool alike, an
 input in either form, so a task names no input as a tool: `verify`, `critique`, `plan`, `run` and `read_library` raise `ValueError` on one.
+A program holds an input by its name, so `read_task` raises `ValueError` on an input it holds
+whose name no program spells: a keyword, as `class`; no identifier, as `a-b`; `__debug__`,
+which Python reads as its constant; or a name Python reads in another NFKC form, as `ﬁx`,
+which it reads as `fix` (The Python Language Reference, 3.15, §2.3.4). An input the task does
+not require is held by no program, and is read whatever its name.
 
 A library with `"closedResults": true` in its `tools.json` reads each whole result closed at its
 root, through the companion's `closed`: an output schema writing no `additionalProperties` is

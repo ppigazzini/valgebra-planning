@@ -1299,25 +1299,18 @@ FRAKTUR_U = "\N{MATHEMATICAL FRAKTUR CAPITAL U}"
     ],
     ids=["called-plain", "called-as-the-input-spells-it", "another-tool", "the-same-letters"],
 )
-def test_a_task_input_is_held_by_the_name_python_reads_it_by(
+def test_an_input_is_held_by_the_name_python_reads_it_by(
     name: str, called: str, refused: str | None
 ) -> None:
     """Python reads a name in its NFKC form, so an input in Fraktur holds the name `U` a tool's
-    alias is."""
-    text = {"type": "string"}
-    out = {"type": "object", "properties": {"o": text}, "required": ["o"]}
-    tools = {
-        tool: read_contract({"name": tool, "inputSchema": {"type": "object"}, "outputSchema": out})
-        for tool in ("U", "V")
-    }
-    task = read_task("t", {name: text}, text)
+    alias is: `read_task` refuses such an input, and the reader, handed one, folds it."""
     source = f"c1 = {called}()\nreturn c1.o\n"
     if refused is None:
-        assert critique(source, tools, task).accepted
+        assert read_program(source, [name]) == read_program(source)
         return
     said = f"line 1: {refused} is a task input, so Python calls the value it holds"
     with pytest.raises(ProgramError, match=f"^{re.escape(said)}$"):
-        critique(source, tools, task)
+        read_program(source, [name])
 
 
 @pytest.mark.parametrize(

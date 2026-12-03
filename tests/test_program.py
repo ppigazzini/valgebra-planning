@@ -232,4 +232,5 @@ def test_a_reference_is_hashed_and_compared_as_a_tuple() -> None:
     assert str(Ref("c1", ("order", "status"))) == "c1.order.status"
     assert str(Ref("c2", ("order", "status"))) == "c2.order.status"
     assert str(Ref("c1", ("reply-to", "class"))) == 'c1["reply-to"]["class"]'
+    assert str(Ref("c1", ("__debug__", "debug"))) == 'c1["__debug__"].debug'
     assert str(Ref("x")) == "x"

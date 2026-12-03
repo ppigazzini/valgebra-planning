@@ -153,12 +153,14 @@ directions.
   a tool's `inputSchema`, `outputSchema` and annotations, and a result's `isError`.
 - [The Python Language Reference, 3.15](https://docs.python.org/3.15/reference/lexical_analysis.html):
   §2.3.4, a name is read in its NFKC form, so two spellings may name one value, the reader's
-  comparison of a task's inputs with the names a program calls; §3.2.4.1, §6.10.1 and §6.10.2,
+  comparison of a task's inputs with the names a program calls, and `read_task`'s refusal of an
+  input Python reads as another name; §3.2.4.1, §6.10.1 and §6.10.2,
   `True` equal to `1` and `False` to `0`, which the reader refuses a test on where JSON's
   equality parts from it; §8.3, a loop's names stay bound past their iteration, which the reader
   refuses a loop reading.
 - [The Python Standard Library, 3.15](https://docs.python.org/3.15/library/functions.html#compile):
   Built-in Functions, the five classes `compile` raises on a text, each of which the reader
-  refuses as a `ProgramError`.
+  refuses as a `ProgramError`; Built-in Constants, `__debug__` a constant no assignment names,
+  which no program spells as a name.
 - [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12), read by
   [valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema).

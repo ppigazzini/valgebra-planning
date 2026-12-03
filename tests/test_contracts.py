@@ -555,6 +555,57 @@ def test_a_library_whose_task_names_an_input_as_a_tool_is_refused(tmp_path: Path
         read_library(tmp_path)
 
 
+#: Input names no program spells, and what Python reads each as.
+UNSPELLED = [
+    ("class", "which Python reads as a keyword"),
+    ("a-b", "which is no Python identifier"),
+    ("", "which is no Python identifier"),
+    ("\N{MATHEMATICAL FRAKTUR CAPITAL U}", "which Python reads as 'U'"),
+    ("\ufb01x", "which Python reads as 'fix'"),
+    ("__debug__", "which Python reads as its constant"),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "why"), UNSPELLED, ids=["keyword", "hyphen", "empty", "fraktur", "ligature", "debug"]
+)
+def test_a_task_input_no_program_spells_is_refused_naming_what_python_reads(
+    name: str, why: str
+) -> None:
+    # A program holds an input by its name, and Python reads none of these as that name.
+    said = f"task 't': no program spells its input {name!r}, {why}"
+    whole = {"type": "object", "properties": {name: {"type": "string"}}, "required": [name]}
+    for inputs in ({name: {"type": "string"}}, whole):
+        with pytest.raises(ValueError, match=f"^{re.escape(said)}$"):
+            read_task("t", inputs, {"type": "string"})
+
+
+def test_a_task_input_named_by_no_text_is_refused() -> None:
+    inputs: Any = {1: {"type": "string"}}
+    with pytest.raises(ValueError, match=r"^task 't': no program spells its input 1, which is no"):
+        read_task("t", inputs, {"type": "string"})
+
+
+def test_a_task_holds_each_input_python_spells_and_names_one_it_does_not_require() -> None:
+    # A soft keyword is a name, and an input not required is held by no program.
+    for name in ("match", "_", "é", "U", "fix", "__debug", "debug__"):
+        assert list(read_task("t", {name: {"type": "string"}}, {"type": "string"}).held) == [name]
+    names = [name for name, _ in UNSPELLED]
+    properties = {name: {} for name in [*names, "ok"]}
+    whole = {"type": "object", "properties": properties, "required": ["ok"]}
+    task = read_task("t", whole, {"type": "string"})
+    assert list(task.held) == ["ok"]
+    assert task.optional == frozenset(names)
+
+
+def test_a_library_whose_task_holds_an_input_no_program_spells_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "tools.json").write_text(json.dumps({"tools": [LOOKUP]}), encoding="utf-8")
+    task = {"name": "posing", "inputs": {"order-id": {"type": "string"}}, "goal": {}}
+    (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="no program spells its input 'order-id'"):
+        read_library(tmp_path)
+
+
 #: Key names a record may hold, a trailing `?` among them, as a JSON key may carry one.
 KEYS = st.text(alphabet="ab?", min_size=1, max_size=3)
 INTEGER = compile_schema({"type": "integer"})

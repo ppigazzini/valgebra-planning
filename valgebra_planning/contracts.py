@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import functools
 import json
+import keyword
 import random
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
@@ -41,7 +43,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
-from valgebra_planning.program import member, place
+from valgebra_planning.program import member, place, spelled
 
 __all__ = [
     "Contract",
@@ -889,6 +891,12 @@ def read_task(
     ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it. Raises
     `Unsupported` for a schema valgebra-jsonschema refuses to read, the inputs' object among
     them.
+
+    A program holds an input by its name, so an input it holds whose name no program spells
+    (`program.spelled`) is a `ValueError`: ``class`` is a keyword, ``a-b`` no identifier,
+    ``__debug__`` Python's constant, and Python reads a name in its NFKC form, so a capital in
+    Fraktur as the plain capital and a name holding the ligature U+FB01 as one spelling ``fi``,
+    names a task may hold as well (The Python Language Reference, 3.15, §2.3.4).
     """
     held = {}
     optional: frozenset[str] = frozenset()
@@ -901,10 +909,12 @@ def read_task(
         node = _object_node(compiler, root)
         named, required = _named_schemas(node) if node is not None else ({}, frozenset())
         for var in sorted(required):
+            _spelled(name, var)
             held[var] = _guaranteed(var, compiler, named[var])
         optional = frozenset(named) - frozenset(held)
     else:
         for var, schema in inputs.items():
+            _spelled(name, var)
             root = _root(schema)
             compiler = Compiler(root, assert_format=assert_format)
             held[var] = _guaranteed(var, compiler, root)
@@ -953,6 +963,22 @@ def read_task(
         asserted=assert_format,
         optional=optional,
     )
+
+
+def _spelled(task: str, var: object) -> None:
+    """Raise a `ValueError` naming ``task``'s input ``var`` where no program spells its name."""
+    if isinstance(var, str) and spelled(var):
+        return
+    if not isinstance(var, str) or not var.isidentifier():
+        why = "which is no Python identifier"
+    elif keyword.iskeyword(var):
+        why = "which Python reads as a keyword"
+    elif var == "__debug__":
+        why = "which Python reads as its constant"
+    else:
+        why = f"which Python reads as {unicodedata.normalize('NFKC', var)!r}"
+    message = f"task {task!r}: no program spells its input {var!r}, {why}"
+    raise ValueError(message)
 
 
 def _by_tool(task: str, given: object, key: str, kind: type) -> Mapping[str, Any]:

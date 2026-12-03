@@ -48,11 +48,15 @@ def spelled(name: str) -> bool:
     """Return whether Python spells ``name``: an identifier, no keyword, that it reads unchanged.
 
     Python reads an identifier in its NFKC form, so a name in another form, as one holding the
-    ligature U+FB01, would be read as another name. An ASCII name is in that form.
+    ligature U+FB01, would be read as another name. An ASCII name is in that form. ``__debug__``
+    is a constant no assignment may name (The Python Standard Library, 3.15, Built-in
+    Constants), so Python refuses it as a keyword argument or a parameter, and reads its constant
+    where a program writes it as a value or a call.
     """
     return (
         name.isidentifier()
         and not keyword.iskeyword(name)
+        and name != "__debug__"
         and (name.isascii() or unicodedata.normalize("NFKC", name) == name)
     )
 
@@ -280,17 +284,19 @@ def alias(name: str) -> str:
     MCP allows a tool's name dots and hyphens, and a proxy may prefix one with its server's
     (MCP 2026-07-28, server/tools), so ``g1.grasp`` and ``get-run`` name tools no Python call
     spells. Such a name is called by an alias: each character outside ``[A-Za-z0-9_]`` written
-    ``_``, a leading digit taking a leading ``_`` and a keyword a trailing ``_``, as
-    ``g1_grasp``, ``get_run`` and ``class_``. A name the program or its stubs bind beside the
-    tools (`BOUND`) takes a trailing ``_`` too: a tool named ``stop`` would read as the
-    language's stop, and one named ``Literal`` would shadow the stubs' own.
+    ``_``, a leading digit taking a leading ``_``, and a keyword or ``__debug__`` a trailing
+    ``_``, as ``g1_grasp``, ``get_run``, ``class_`` and ``__debug___``. A name the program or
+    its stubs bind beside the tools (`BOUND`) takes a trailing ``_`` too: a tool named ``stop``
+    would read as the language's stop, and one named ``Literal`` would shadow the stubs' own.
     """
     if spelled(name) and name not in BOUND:
         return name
     written = re.sub(r"[^A-Za-z0-9_]", "_", name)
     if not written or written[0].isdigit():
         written = "_" + written
-    return written + "_" if keyword.iskeyword(written) or written in BOUND else written
+    # What is left is an identifier of ASCII alone, so Python spells it but for a keyword or
+    # `__debug__`.
+    return written + "_" if not spelled(written) or written in BOUND else written
 
 
 def aliases(names: Iterable[str]) -> dict[str, str]:

@@ -443,6 +443,8 @@ def test_a_program_error_names_the_form_the_reader_reads(source: str, says: str)
         ("g1.grasp", "g1_grasp"),
         ("get-run", "get_run"),
         ("class", "class_"),
+        ("__debug__", "__debug___"),
+        ("debug", "debug"),
         ("3d.scan", "_3d_scan"),
         ("stop", "stop_"),
         ("Literal", "Literal_"),
@@ -487,6 +489,7 @@ NAMES = [
     "\u2028",
     "\U0001f600",
     "\ufb01",
+    "__debug__",
     "to",
     "é",
 ]
@@ -523,6 +526,7 @@ def test_an_argument_python_does_not_spell_is_planned_written_and_read_back() ->
     assert critique(text, tools, task).accepted
     written = stubs(tools)
     ast.parse(written)
+    # `__debug__` is passed by name too: Python's compiler refuses it as a parameter.
     assert "def post_send(*, to: str, é: str, **named: Any)" in written
     assert 'Passed by name in a dictionary, as **{"": x}: ' in written
 
