@@ -372,8 +372,8 @@ and stays out.
   2ⁿ cells (D'Antoni and Veanes 2017, Thm. 4), and that many where each way of lying inside
   some and outside the rest holds a value. The patterns `^.{k}a`, for k from 0, are such: tools
   each taking a string of one and returning a string of the goal's `^g` cut 1,542 cells at ten,
-  which `abstract` reads in 1.5 s, 6,150 at twelve in 9.1 s, and 24,582 at fourteen in 51 s, the
-  median of five runs for ten and twelve and one run for fourteen, with valgebra 0.0.38 on
+  which `abstract` reads in 1.5 s, 6,150 at twelve in 8.8 s, and 24,582 at fourteen in 50 s, the
+  median of five runs for ten and twelve and one run for fourteen, with valgebra 0.0.39 on
   CPython 3.15 on a quiet machine. Each two more take about six times as long, so a library
   holding more than a dozen such predicates of one kind is past what `abstract` is for. The
   examples' tasks cut at most 22 cells, from 18 predicates, each in milliseconds.
