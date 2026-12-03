@@ -40,6 +40,11 @@ directions.
   what holds on every path and refutes nothing (§7), nor establishes an existential property,
   as that a weak program's return is reached; one with must-transitions refutes too, its
   definite answers the system's (Def. 15, Thm. 4).
+- **Clarke et al. 2000.** E. Clarke, O. Grumberg, S. Jha, Y. Lu, H. Veith.
+  Counterexample-guided abstraction refinement. CAV 2000, LNCS 1855, 154-169. A counterexample
+  found on an abstraction is reported only once it is shown to correspond to a path of the
+  concrete system (§4.2), as a witness of a belief holding more values than any run is reported
+  only on a value of the belief made and checked by membership, or one valgebra proves it holds.
 
 - **Kupferman and Vardi 1999.** O. Kupferman, M. Y. Vardi. Vacuity detection in temporal model
   checking. CHARME 1999, LNCS 1703, 82-98.

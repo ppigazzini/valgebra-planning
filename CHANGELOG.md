@@ -61,8 +61,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   That some execution returns is existential, and a belief holding more values than any run
   establishes no such claim (Godefroid 2014, §7). A program whose only return stands under a test
   on an item "a" and one on a holder no result with an item "a" holds was weak, where every run
-  stops; it is not, and its return is noted unproven. Under an exclusive union valgebra leaves
+  stops; it is not, and its return is noted unreached. Under an exclusive union valgebra leaves
   open, a return a value found does not show is unproven, which costs a return `weak` counted.
+- `verify` asks a call's argument record, where each argument is a constant or its schema lists
+  its values, record by record: one the input set refuses is a witness where valgebra proves a
+  value the program holds carries it, and no call's where it proves none does, so the link is
+  proven where every one refused is no call's. `f(a=c1.x, b=it)`, in a loop over `c1.items`
+  whose `x` decides its items, read undecided, and is proven.
 - `read_task` raises `ValueError` on an input it holds whose name no program spells, naming
   what Python reads it as: `class` a keyword, `a-b` no identifier, `__debug__` its constant,
   and `𝔘` and `ﬁx` the names `U` and `fix`, which the task may hold as well. A task holding one
@@ -306,13 +311,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
   reads them, where it read the keys of each task's `inputs`: a source naming an input of a task
   written as one object schema was refused as naming no input, and one naming `properties` was
   read.
-- `verify` reads a loop's item and the value its array is read from as one value held in two
-  beliefs, so a test on the item narrows nothing of the value: a link on the value, or a record
-  reading both, where a test narrowed an item read from it at any depth, is proven as before
-  and is otherwise undecided. Under `for it in c1.items: if it in ("a",):`, on a result whose
-  items are all "a" where its `x` is 1 and all "b" where it is 2, `fx(x=c1.x)` with `fx` taking
-  `x` 1 was refuted by `x` 2, which no run calls it with, and `f(a=c1.x, b=it)` was refuted by
-  a record no result carries. A test on the value still refutes its item exactly.
+- `verify` reads a loop's item and the value its array is read from as one value: the value
+  holds, at some position of the array, an item of the item's belief, read whole at each
+  question, so a test on either narrows both. Under `for it in c1.items: if it in ("a",):`, on
+  a result whose items are all "a" where its `x` is 1 and all "b" where it is 2, `fx(x=c1.x)`
+  with `fx` taking `x` 1 was refuted by `x` 2, which no run calls it with, and `f(a=c1.x,
+  b=it)` by a record no result carries; both are proven. On a result whose `x` is 2 only where
+  it holds no item, `fx(x=c1.x)` in the loop's body was refuted by 2, though no run reaches the
+  body with it, and is proven. Two tests on one item, `in (1, 2)` then `in (2, 3)`, leave a
+  holder of a 2, which `[1, 3]` is not. A witness reading an item is a value made from the
+  innermost item out, each level's array holding one made below beside its own items, and
+  checked by membership, or one valgebra proves the belief holds; where valgebra decides
+  neither the link is undecided, as `c1.count <= alert.message` in a loop over entities a
+  `pattern` names now is.
 - A value found in a belief carries each field tested below another tested field inside the
   set its test left it: under `c1.a in chk.x`, which keeps the `a` whose `b` is 2, and then
   `c1.a.b in (1,)`, a member of `chk.x` was placed at `a` and its `b` overwritten with 1, a

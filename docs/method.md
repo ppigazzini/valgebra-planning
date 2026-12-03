@@ -127,11 +127,13 @@ may narrow, so a question it leaves open is asked of the value holding the array
 item the body's tests admit carries the field, or lies inside. Where the walk reads no single
 `items`, as under `prefixItems`, an `allOf` or a `$ref` beside another keyword, the item set is
 every value, and each question is asked of the array so; the loop's body and every step after it
-are walked either way. A value refutes a link on an item
-only where valgebra proves an item carrying it in an array of a value the program may hold,
-proven on a value drawn or given for that value with such an array in place of its own, and
-where no test narrowed another item read from that value, which the item's belief does not
-hold.
+are walked either way. An item and the value holding its array are one value: a test on
+either narrows both, the holder holding at some position of the array an item of the item's
+belief, read whole, so two tests on one item, `in (1, 2)` then `in (2, 3)`, leave a holder of a
+2, which `[1, 3]` is not. A value refutes a link on an item, or on its holder, only where it is
+shown a value the program may hold: a value made from the innermost item out, each level's
+array holding one made below beside its own items, and checked by membership, or one valgebra
+proves the belief holds.
 No value crosses iterations: Python scopes no name to an iteration, so the reader refuses a loop
 whose item, or a name its body binds, is read past the iteration binding it, by the body before
 it binds the name again or by what follows the loop, and the one walk holds for every item. An effect does: a
@@ -480,10 +482,10 @@ verdict, which it leaves as it is (`Verification.unreached`). Whether a return i
 asked the other way too: that some execution returns is existential, which a belief holding
 more values than any run establishes nowhere (Godefroid 2014, §7), so a return counts toward a
 weak program only where each value a test on the way narrowed is proven to hold one meeting
-its tests, a loop's item with its holder, whose own tests are read with it. A return proven
-neither way, as one under tests on an item "a" and on a holder no result with an item "a"
-holds, is noted unproven, counts toward no weak program, and leaves every link's verdict as
-it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
+its tests, a loop's item with its holder, whose own tests are read with it. A return under
+tests on an item "a" and on a holder no result with an item "a" holds is reached on no
+execution, read as one value. A return proven neither way is noted unproven, counts toward no
+weak program, and leaves every link's verdict as it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported
 as undecided.
 

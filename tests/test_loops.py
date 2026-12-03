@@ -8,14 +8,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from valgebra_planning._valgebra import Sampler
-from valgebra_planning.contracts import Contract, item_slots, read_contract, read_task
+import valgebra_planning.verify as verifier
+from valgebra_planning._valgebra import Sampler, complement, intersection
+from valgebra_planning.contracts import Contract, item_slots, listed, read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
 from valgebra_planning.run import ToolError, run
-from valgebra_planning.verify import Link, Unproven, verify
+from valgebra_planning.verify import Link, Unreached, verify
 
 NAME = {"type": "string", "pattern": "^[a-z]+$"}
 TOOLS = {
@@ -649,7 +650,8 @@ def test_the_values_an_item_s_holder_is_templated_on_are_drawn_once_a_verificati
     body = "".join(f"    u{at} = use(tag=x.k)\n" for at in range(uses))
     source = f"r = get()\nfor x in r.rs:\n{body}stop(r)"
     links = verify(read_program(source), tools, LISTED_ANY).links
-    assert [link.verdict for link in links if link.verdict != "proven"] == ["undecided"] * uses
+    # An item "zz" is made and placed in the holder, which valgebra proves a result holds.
+    assert [link.verdict for link in links if link.verdict != "proven"] == ["refuted"] * uses
     holders = [schema for schema in drawn if "rs" in schema.get("properties", {})]
     assert len(holders) == 1
 
@@ -802,6 +804,10 @@ INSIDE = {"type": "array", "prefixItems": [TAG, TAG], "items": False}
 PAST = {"type": "array", "prefixItems": [{"enum": ["a", "b", "zz"]}] * 2, "items": False}
 
 
+#: An array whose items the walk reads, some lying past `use.tag`.
+ITEMS_DRAWN = {"type": "array", "items": {"enum": ["a", "b", "zz"]}}
+
+
 @pytest.mark.parametrize(
     ("rs", "body", "verdict"),
     [
@@ -809,8 +815,17 @@ PAST = {"type": "array", "prefixItems": [{"enum": ["a", "b", "zz"]}] * 2, "items
         (INSIDE, "    r = get()\n", "proven"),
         (PAST, "", "refuted"),
         (PAST, "    r = get()\n", "undecided"),
+        (ITEMS_DRAWN, "", "refuted"),
+        (ITEMS_DRAWN, "    r = get()\n", "undecided"),
     ],
-    ids=["inside", "inside, the array rebound", "past", "past, the array rebound"],
+    ids=[
+        "inside",
+        "inside, the array rebound",
+        "past",
+        "past, the array rebound",
+        "drawn",
+        "drawn, the array rebound",
+    ],
 )
 def test_an_item_is_refuted_off_its_array_only_as_the_program_holds_the_array_now(
     rs: dict[str, Any], body: str, verdict: str
@@ -818,7 +833,8 @@ def test_an_item_is_refuted_off_its_array_only_as_the_program_holds_the_array_no
     # The item's own set takes any value, so its array decides the link. A body rebinding `r`
     # leaves the item read off `r` as the loop began, which holds every array the item came
     # from: it proves the link, and a value it holds outside refutes nothing.
-    # The program stops on `s`: one reading `r` past a body rebinding it is refused.
+    # The program stops on `s`: one reading `r` past a body rebinding it is refused. An item
+    # drawn, "zz", is a witness only where the program holds the array it came from.
     source = f"r = get()\ns = get()\nfor x in r.rs:\n{body}    u = use(tag=x)\nstop(s)"
     [link] = [
         link
@@ -1672,7 +1688,9 @@ stop(query)"""
 def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> None:
     """Each rule on a call's sink reads it, past a rule on another sink: a literal by the
     endorsed set, a value from a source by it or refuted where none is endorsed, a test by
-    the sources the rule names, and a value a call that may act came after by its set."""
+    the sources the rule names, and a value a call that may act came after by its set. In the
+    loop's body `c1` holds an entity, and valgebra 0.0.39 leaves open whether a result with
+    `count` 0 holds one whose `name` NAME patterns, so `c1.count`'s own link is undecided."""
     checked = verify(read_program(ALERTED), TOOLS, TASK, flows=[*map(read_flow, RULES)])
     tested = "flow tested: alert runs under a test on query, search"
     searched = "flow searched: alert runs under a test on search"
@@ -1696,7 +1714,7 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
         (searched, "refuted", ()),
         ("flow searched: c1.count from search reaches alert.message", "refuted", ()),
         ("flow raw: c1.count from search reaches alert.message", "refuted", ()),
-        ("c1.count <= alert.message", "refuted", ()),
+        ("c1.count <= alert.message", "undecided", ()),
         ("flow notices: entity.name from search reaches notify.name", "undecided", ()),
         ("entity.name <= notify.name", "proven", ()),
     ]
@@ -1970,7 +1988,7 @@ def _paired() -> dict[str, Contract]:
 
 
 #: Each `PAIRED` result with at most one item in each of its arrays but `others`.
-PAIRED_MEMBERS = [
+PAIRED_MEMBERS: list[dict[str, Any]] = [
     {"x": x, "items": items, "others": others, "rows": rows}
     for x, item in ((1, "a"), (2, "b"))
     for items in ([], [item])
@@ -1984,8 +2002,8 @@ G_RECORD = "the arguments of g <= its input schema"
 @pytest.mark.parametrize(
     ("program", "claim", "verdict", "found"),
     [
-        # A test on the item narrows no belief of its holder, `c1`, which `x` 2 lies in.
-        ('if it in ("a",):\n        u = fx(x=c1.x)', "c1.x <= fx.x", "undecided", ()),
+        # A test on the item narrows its holder, `c1`, to a result holding an item "a": `x` 1.
+        ('if it in ("a",):\n        u = fx(x=c1.x)', "c1.x <= fx.x", "proven", ()),
         ("u = fx(x=c1.x)", "c1.x <= fx.x", "refuted", (2,)),
         # So does one on an item of an item of the holder.
         (
@@ -1994,14 +2012,15 @@ G_RECORD = "the arguments of g <= its input schema"
                 '            if y in ("a",):\n                u = fx(x=c1.x)'
             ),
             "c1.x <= fx.x",
-            "undecided",
+            "proven",
             (),
         ),
         # A test on the holder narrows what the item is read in, so its refutation stands.
         ("if c1.x in (2,):\n        u = fa(b=it)", "it <= fa.b", "refuted", ("b",)),
-        # A record reading the item and its holder is one value's, and no value drawn apart
-        # carries it; one reading another result's field is two values'.
-        ("u = f(a=c1.x, b=it)", F_RECORD, "undecided", ()),
+        # A record reading the item and its holder is one value's: no result holds `x` 1 with
+        # an item "b", nor 2 with "a", and the schemas list every record, so it is proven. One
+        # reading another result's field is two values'.
+        ("u = f(a=c1.x, b=it)", F_RECORD, "proven", ()),
         ("u = f(a=c0.x, b=it)", F_RECORD, "refuted", ({"a": 2, "b": "a"},)),
         # A proof read off the holder stands beside a test on an item of another array.
         (
@@ -2024,11 +2043,14 @@ G_RECORD = "the arguments of g <= its input schema"
         "a-proof-beside-another-array-s-test",
     ],
 )
-def test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the_other(
+def test_a_link_on_an_item_or_its_holder_reads_the_tests_on_both(
     program: str, claim: str, verdict: str, found: tuple[Any, ...]
 ) -> None:
-    """An item and its holder are one value held in two beliefs: a test narrowing one leaves
-    the other as it was, so a value drawn for it refutes nothing (Godefroid 2014, Thm. 4)."""
+    """An item and its holder are one value: the holder holds, in the array the loop reads, an
+    item of the item's belief (Bertoli et al. 2006, Def. 3.4), so a test on either narrows
+    both. A link is proven where every such value meets it, and a witness is one a run meets:
+    the runs over every pair of small results break exactly where a link is refuted, and one
+    breaking run holds each witness (Clarke et al. 2000, §4.2)."""
     source = f"c0 = get()\nc1 = get()\nfor it in c1.items:\n    {program}\nstop(c1)"
     tools = _paired()
     task = read_task("t", {}, True)
@@ -2036,13 +2058,395 @@ def test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the
     assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
         (verdict, found)
     ]
-    broken = False
+    held = []
     for first, second in itertools.product(PAIRED_MEMBERS, repeat=2):
         calls = {"get": iter((first, second)).__next__} | dict.fromkeys(
             ["fx", "fa", "f", "g"], dict
         )
-        broken |= run(read_program(source), tools, task, {}, calls).why is not None
-    assert broken == (verdict == "refuted")
+        if run(read_program(source), tools, task, {}, calls).why is not None:
+            # What the program holds where it breaks: `c1.x`, each item, and each record.
+            held += [second["x"], *second["items"]]
+            held += [{"a": one["x"], "b": it} for one in (first, second) for it in second["items"]]
+    assert bool(held) == (verdict == "refuted")
+    assert all(witness in held for witness in found)
+
+
+#: A result whose `k` is "p" only where no item of `xs` is 2.
+TWOS = {
+    "type": "object",
+    "properties": {
+        "k": {"enum": ["p", "q"]},
+        "xs": {"type": "array", "items": {"enum": [1, 2, 3]}},
+    },
+    "required": ["k", "xs"],
+    "oneOf": [
+        {"properties": {"k": {"const": "p"}, "xs": {"items": {"enum": [1, 3]}}}},
+        {"properties": {"k": {"const": "q"}}},
+    ],
+}
+
+
+def test_two_tests_on_one_item_narrow_its_holder_by_the_item_they_leave_together() -> None:
+    """`in (1, 2)` then `in (2, 3)` leave the item 2, so its holder holds a 2 and its `k` is
+    "q": the holder is met with the item's belief whole (Bertoli et al. 2006, Def. 3.4). Met
+    test by test, it would hold an item in (1, 2) and one in (2, 3), as `[1, 3]` does with `k`
+    "p", on which no run reaches the call."""
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": TWOS})
+    use = read_contract(
+        {
+            "name": "use",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"const": "q"}},
+                "required": ["k"],
+            },
+        }
+    )
+    tools = {"get": get, "use": use}
+    source = (
+        "c1 = get()\nfor it in c1.xs:\n    if it in (1, 2):\n        if it in (2, 3):\n"
+        "            u = use(k=c1.k)\nstop(c1)"
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [
+        (link.verdict, link.counterexample) for link in links if link.claim == "c1.k <= use.k"
+    ] == [("proven", ())]
+    assert get.returns is not None
+    outside = {"k": "p", "xs": [1, 3]}
+    by_test = [complement(verifier._lacking(("xs",), listed(kept))) for kept in ([1, 2], [2, 3])]
+    assert intersection(get.returns, *by_test).is_valid(outside)
+    whole = complement(verifier._lacking(("xs",), listed([2])))
+    assert not intersection(get.returns, whole).is_valid(outside)
+    for k, xs in itertools.product(("p", "q"), ([1, 3], [3, 1], [2], [1, 2, 3])):
+        value = {"k": k, "xs": xs}
+        if get.returns.is_valid(value):
+            calls = {"get": lambda value=value: value, "use": dict}
+            assert run(read_program(source), tools, task, {}, calls).why is None
+
+
+#: `TWOS`'s tie spelled as "if `k` is "p", `xs` holds no 2", which valgebra 0.0.39 leaves open.
+TWOS_IF = {key: value for key, value in TWOS.items() if key != "oneOf"} | {
+    "if": {"properties": {"k": {"const": "p"}}},
+    "then": {"properties": {"xs": {"not": {"contains": {"const": 2}}}}},
+}
+
+
+def _refusing(name: str, a: str, b: int) -> Contract:
+    """Return a tool taking a `k` as `a` and an item as `b`, refusing `a` with `b`."""
+    schema = {
+        "type": "object",
+        "properties": {"a": {"enum": ["p", "q"]}, "b": {"enum": [1, 2, 3]}},
+        "required": ["a", "b"],
+        "not": {"properties": {"a": {"const": a}, "b": {"const": b}}},
+    }
+    return read_contract({"name": name, "inputSchema": schema})
+
+
+@pytest.mark.parametrize(
+    ("schema", "refused", "examples", "verdict", "found"),
+    [
+        (TWOS, ("p", 2), None, "proven", ()),
+        (TWOS_IF, ("p", 2), None, "undecided", ()),
+        (TWOS, ("q", 3), {"it": [1, 1, 2]}, "refuted", ({"a": "q", "b": 3},)),
+    ],
+    ids=["no-result-carries-it", "left-open", "past-the-examples"],
+)
+def test_a_record_of_listed_arguments_is_asked_record_by_record(
+    schema: dict[str, Any],
+    refused: tuple[str, int],
+    examples: dict[str, list[Any]] | None,
+    verdict: str,
+    found: tuple[Any, ...],
+) -> None:
+    """Each argument of `pick(a=c1.k, b=it)` lists its values, so the call makes one of six
+    records. The one `pick` refuses is no call's where valgebra proves no result holds that `k`
+    and that item, so the link is proven; a witness where it proves one does, though the three
+    candidates tried first miss it; and open where valgebra decides neither (Clarke et al.
+    2000, §4.2). A run breaks exactly where the link is refuted, on the witness."""
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": schema})
+    tools = {"get": get, "pick": _refusing("pick", *refused)}
+    source = "c1 = get()\nfor it in c1.xs:\n    u = pick(a=c1.k, b=it)\nstop(c1)"
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task, examples=examples).links
+    claim = "the arguments of pick <= its input schema"
+    assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
+        (verdict, found)
+    ]
+    assert get.returns is not None
+    witnesses = []
+    for k, xs in itertools.product(("p", "q"), ([1], [2], [3], [1, 2, 3])):
+        value = {"k": k, "xs": xs}
+        if get.returns.is_valid(value):
+            calls = {"get": lambda value=value: value, "pick": dict}
+            if run(read_program(source), tools, task, {}, calls).why is not None:
+                witnesses.append({"a": k, "b": refused[1]} if refused[1] in xs else None)
+    assert bool(witnesses) == (verdict == "refuted")
+    assert all(witness in found for witness in witnesses)
+
+
+def test_a_holder_s_field_under_a_test_on_its_item_is_refuted_by_a_value_made() -> None:
+    """Under `it in (2,)`, `c1` holds a 2, so its `k` is "q": `usep`, taking "p", is refuted by
+    "q", which a result `{"k": "q", "xs": [2]}` made and checked by membership holds."""
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": TWOS})
+    usep = read_contract(
+        {
+            "name": "usep",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"const": "p"}},
+                "required": ["k"],
+            },
+        }
+    )
+    tools = {"get": get, "usep": usep}
+    source = "c1 = get()\nfor it in c1.xs:\n    if it in (2,):\n        u = usep(k=c1.k)\nstop(c1)"
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [
+        (link.verdict, link.counterexample) for link in links if link.claim == "c1.k <= usep.k"
+    ] == [("refuted", ("q",))]
+    calls = {"get": lambda: {"k": "q", "xs": [2]}, "usep": dict}
+    assert run(read_program(source), tools, task, {}, calls).why is not None
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "holding"),
+    [
+        ((), [1, 2], True),
+        ((), [1, 3], False),
+        ((), [], False),
+        ((), "2", False),
+        (("xs",), {"xs": [2]}, True),
+        (("xs",), {"xs": [3]}, False),
+        (("xs",), {"ys": [2]}, False),
+        (("xs",), {"xs": 2}, False),
+        (("xs",), [2], False),
+        (("xs",), None, False),
+        (("rows", "xs"), {"rows": {"xs": [3, 2]}}, True),
+        (("rows", "xs"), {"rows": [{"xs": [2]}]}, False),
+        (("rows", "xs"), {"rows": "xs"}, False),
+    ],
+)
+def test_a_value_lacks_an_item_where_no_array_at_its_path_holds_one(
+    path: tuple[str, ...], value: Any, *, holding: bool
+) -> None:
+    """`_lacking` denotes the values holding at ``path`` no array with an item of the set, a
+    value that is no object on the way among them: its complement holds only the objects
+    whose path leads to such an array."""
+    lacking = verifier._lacking(path, listed([2]))
+    assert lacking.is_valid(value) == (not holding)
+    assert complement(lacking).is_valid(value) == holding
+
+
+def _nested(xs: dict[str, Any], item: Any = 2) -> dict[str, Any]:
+    """Return results whose rows hold `xs`, and none holding ``item`` where `k` is "p",
+    spelled as an `if`, which valgebra 0.0.39 leaves open."""
+    rows = {
+        "type": "array",
+        "items": {"type": "object", "properties": {"xs": xs}, "required": ["xs"]},
+    }
+    return {
+        "type": "object",
+        "properties": {"k": {"enum": ["p", "q"]}, "rows": rows},
+        "required": ["k", "rows"],
+        "if": {"properties": {"k": {"const": "p"}}},
+        "then": {
+            "properties": {
+                "rows": {"items": {"properties": {"xs": {"not": {"contains": {"const": item}}}}}}
+            }
+        },
+    }
+
+
+ONES = {"type": "array", "items": {"enum": [1, 2, 3]}}
+
+
+@pytest.mark.parametrize(
+    ("xs", "item", "value"),
+    [
+        (ONES, 2, {"k": "q", "rows": [{"xs": [2]}]}),
+        (ONES | {"contains": {"const": 3}}, 2, {"k": "q", "rows": [{"xs": [2, 3]}]}),
+        (
+            {"type": "array", "items": {"type": "string"}},
+            "zz",
+            {"k": "q", "rows": [{"xs": ["zz"]}]},
+        ),
+    ],
+    ids=["any-row", "row-holding-a-3", "an-item-no-draw-holds"],
+)
+def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the_item_out(
+    xs: dict[str, Any], item: Any, value: dict[str, Any]
+) -> None:
+    """Under `it in (item,)`, `c1` holds a row holding the item, so its `k` is "q". valgebra
+    leaves that open as `_nested` spells it, so the witness "q" stands on a result made from
+    the item out, each level placed in its holder's array beside the items it had, and checked
+    by membership (Clarke et al. 2000, §4.2): a row of `[2]` alone does not hold a 3, and no
+    row drawn holds "zz", which the item is given as an example, so the row is made of it.
+    `row`'s own link is left open, as valgebra leaves it, and no row it is read with lacks the
+    item."""
+    get = read_contract(
+        {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": _nested(xs, item)}
+    )
+    taking = {
+        "type": "object",
+        "properties": {"xs": {"type": "array", "contains": {"const": item}}},
+    }
+    tools = {
+        "get": get,
+        "usep": read_contract(
+            {
+                "name": "usep",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"k": {"const": "p"}},
+                    "required": ["k"],
+                },
+            }
+        ),
+        "two": read_contract(
+            {
+                "name": "two",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"r": taking},
+                    "required": ["r"],
+                },
+            }
+        ),
+    }
+    source = (
+        "c1 = get()\nfor row in c1.rows:\n    for it in row.xs:\n"
+        f"        if it in ({item!r},):\n"
+        "            u = usep(k=c1.k)\n            v = two(r=row)\nstop(c1)"
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task, examples={"it": [item]}).links
+    claims = ("c1.k <= usep.k", "row <= two.r")
+    assert [(link.verdict, link.counterexample) for link in links if link.claim in claims] == [
+        ("refuted", ("q",)),
+        ("undecided", ()),
+    ]
+    assert get.returns is not None
+    assert get.returns.is_valid(value)
+    calls = {"get": lambda: value, "usep": dict, "two": dict}
+    assert run(read_program(source), tools, task, {}, calls).why is not None
+
+
+def test_an_item_a_test_on_its_field_narrowed_is_built_into_its_holder() -> None:
+    """Under `it.n in (2,)`, `c1` holds an item whose `n` is 2, so its `k` is "q", which
+    valgebra leaves open as an `if` spells it: the witness "q" stands on a result built from
+    the item, as every item read from the holder is (`_inner`)."""
+    item = {"type": "object", "properties": {"n": {"enum": [1, 2, 3]}}, "required": ["n"]}
+    schema = {
+        "type": "object",
+        "properties": {"k": {"enum": ["p", "q"]}, "xs": {"type": "array", "items": item}},
+        "required": ["k", "xs"],
+        "if": {"properties": {"k": {"const": "p"}}},
+        "then": {"properties": {"xs": {"not": {"contains": {"properties": {"n": {"const": 2}}}}}}},
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": schema})
+    usep = read_contract(
+        {
+            "name": "usep",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"const": "p"}},
+                "required": ["k"],
+            },
+        }
+    )
+    tools = {"get": get, "usep": usep}
+    source = (
+        "c1 = get()\nfor it in c1.xs:\n    if it.n in (2,):\n        u = usep(k=c1.k)\nstop(c1)"
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [(link.verdict, link.counterexample) for link in links if "usep" in link.claim] == [
+        ("refuted", ("q",))
+    ]
+    calls = {"get": lambda: {"k": "q", "xs": [{"n": 2}]}, "usep": dict}
+    assert run(read_program(source), tools, task, {}, calls).why is not None
+
+
+#: Results whose `x` is 2 only where they hold no item.
+EMPTIED = {
+    "type": "object",
+    "properties": {"x": {"enum": [1, 2]}, "items": {"type": "array", "items": {"enum": ["a"]}}},
+    "required": ["x", "items"],
+    "oneOf": [
+        {"properties": {"x": {"const": 1}, "items": {"minItems": 1}}},
+        {"properties": {"x": {"const": 2}, "items": {"maxItems": 0}}},
+    ],
+}
+
+
+def test_a_holder_in_its_loop_s_body_holds_an_item_though_no_test_narrowed_it() -> None:
+    """A loop's body runs on an item, so `c1` holds one there, and its `x` is 1: `fx`, taking
+    `x` 1, is proven of `c1.x`, which a result with no item, `x` 2, never reaches (Bertoli et
+    al. 2006, Def. 3.4)."""
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": EMPTIED})
+    tools = {"get": get, "fx": _paired()["fx"]}
+    source = "c1 = get()\nfor it in c1.items:\n    u = fx(x=c1.x)\nstop(c1)"
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [(link.verdict, link.counterexample) for link in links if "fx" in link.claim] == [
+        ("proven", ())
+    ]
+    for value in ({"x": 1, "items": ["a"]}, {"x": 2, "items": []}):
+        calls = {"get": lambda value=value: value, "fx": dict}
+        assert run(read_program(source), tools, task, {}, calls).why is None
+
+
+#: Rows whose `xs` holds no 2 where their `k` is "p", spelled as an `if`.
+TIED_ROW = {
+    "type": "object",
+    "properties": {"k": {"enum": ["p", "q"]}, "xs": ONES},
+    "required": ["k", "xs"],
+    "if": {"properties": {"k": {"const": "p"}}},
+    "then": {"properties": {"xs": {"not": {"contains": {"const": 2}}}}},
+}
+
+
+def test_a_value_is_templated_on_an_item_only_where_the_item_holds_a_value() -> None:
+    """Under `it in (2,)`, `row` holds a 2, so its `k` is "q": no row is made with `k` "p",
+    and valgebra 0.0.39 leaves the empty set of them open. A result templated on rows of that
+    set is empty too, inside every belief, so it shows nothing: the link is left open, and
+    no run breaks it (Godefroid 2014, §7)."""
+    rows = {"type": "array", "items": TIED_ROW}
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"rows": rows}, "required": ["rows"]},
+        }
+    )
+    useq = read_contract(
+        {
+            "name": "useq",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"const": "q"}},
+                "required": ["k"],
+            },
+        }
+    )
+    tools = {"get": get, "useq": useq}
+    source = (
+        "c1 = get()\nfor row in c1.rows:\n    for it in row.xs:\n        if it in (2,):\n"
+        "            u = useq(k=row.k)\nstop(c1)"
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    assert [(link.verdict, link.counterexample) for link in links if "useq" in link.claim] == [
+        ("undecided", ())
+    ]
+    assert get.returns is not None
+    for k, xs in itertools.product(("p", "q"), ([1], [2], [1, 2, 3])):
+        value = {"rows": [{"k": k, "xs": xs}]}
+        if get.returns.is_valid(value):
+            calls = {"get": lambda value=value: value, "useq": dict}
+            assert run(read_program(source), tools, task, {}, calls).why is None
 
 
 #: Where a return stands under tests on a `PAIRED` result's item and on its holder.
@@ -2050,37 +2454,29 @@ UNDER = "for:it.then.then"
 
 
 @pytest.mark.parametrize(
-    ("body", "where", "tested", "proven", "returned"),
+    ("body", "where", "tested"),
     [
         (
             'if it in ("a",):\n        if c1.x in (2,):\n            return c1\n        stop(c1)',
             UNDER,
             ("c1.x", "it"),
-            False,
-            False,
         ),
         (
             'if it in ("a",):\n        if c1.x in (1,):\n            return c1\n        stop(c1)',
             UNDER,
             (),
-            True,
-            True,
         ),
         (
             'if c1.x in (2,):\n        if it in ("a",):\n            return c1\n        stop(c1)',
             UNDER,
             ("c1.x", "it"),
-            False,
-            False,
         ),
         (
             'if c1.x in (1,):\n        if it in ("a",):\n            return c1\n        stop(c1)',
             UNDER,
             (),
-            True,
-            True,
         ),
-        ('if it in ("a",):\n        return c1', "for:it.then", (), True, True),
+        ('if it in ("a",):\n        return c1', "for:it.then", ()),
         (
             (
                 "for row in c1.rows:\n        for y in row.items:\n"
@@ -2090,8 +2486,6 @@ UNDER = "for:it.then.then"
             ),
             "for:it.for:row.for:y.then.then",
             ("c1.x", "y"),
-            False,
-            False,
         ),
         (
             (
@@ -2102,8 +2496,6 @@ UNDER = "for:it.then.then"
             ),
             "for:it.for:row.for:y.then.then",
             (),
-            True,
-            True,
         ),
         (
             (
@@ -2111,9 +2503,7 @@ UNDER = "for:it.then.then"
                 "                return c1\n            stop(c1)\n        stop(c1)"
             ),
             "for:it.then.for:o.then",
-            ("it", "o"),
-            False,
-            True,
+            (),
         ),
     ],
     ids=[
@@ -2127,39 +2517,42 @@ UNDER = "for:it.then.then"
         "two-items-of-one-holder",
     ],
 )
-def test_a_return_counts_only_where_valgebra_proves_a_value_meets_every_test_on_the_way(
-    body: str, where: str, tested: tuple[str, ...], *, proven: bool, returned: bool
+def test_a_return_counts_where_valgebra_proves_a_value_meets_every_test_on_the_way(
+    body: str, where: str, tested: tuple[str, ...]
 ) -> None:
-    """That some run returns is an existential claim, which two beliefs of one value establish
-    nowhere (Godefroid 2014, §7). A return under a test on an item and one on its holder counts
-    where valgebra proves the holder, its own test read with it, holds an array of such items,
-    and two items of one holder are read apart, so a run may return where nothing is proven.
-    A return counted is one some run reaches, and where every run stops the program is not
-    weak (Cimatti et al. 2003, Def. 2.10)."""
+    """That some run returns is an existential claim, which a belief holding more values than
+    any run establishes nowhere (Godefroid 2014, §7). An item and its holder are read as one
+    value, so a return under tests on both counts where valgebra proves a value of the
+    holder's belief holds an item meeting the item's, two items of one holder among them, and
+    is reached on no execution where it proves none does: the note names every test on the
+    way. A return counted is one some run reaches, and where every run stops the program is
+    not weak (Cimatti et al. 2003, Def. 2.10)."""
     source = f"c1 = get()\nfor it in c1.items:\n    {body}\n    stop(c1)\nstop(c1)\n"
     program = read_program(source)
     tools = _paired()
     task = read_task("t", {}, True, stops={"get": PAIRED})
     checked = verify(program, tools, task)
-    assert checked.weak == proven
-    assert checked.returns == ((where,) if proven else ())
-    assert checked.unproven == (() if proven else (Unproven(where, "c1", tested),))
-    noted = [note for note in critique(source, tools, task).notes if note.startswith("unproven")]
+    reached = not tested
+    assert checked.weak == reached
+    assert checked.returns == ((where,) if reached else ())
+    assert checked.unproven == ()
+    assert checked.unreached == (() if reached else (Unreached(where, "c1", tested),))
+    noted = [note for note in critique(source, tools, task).notes if note.startswith("unreached")]
     said = (
-        f"unproven: return c1 (at {where}); valgebra does not prove a value meets the tests of "
-        f"{', '.join(tested)} on the way, so no execution is proven to return there"
+        f"unreached: return c1 (at {where}); valgebra proves no value meets the tests of "
+        f"{', '.join(tested)} on the way, so no execution returns there"
     )
-    assert noted == [said] * (not proven)
+    assert noted == [said] * (not reached)
     outcomes = {
         run(program, tools, task, {}, {"get": lambda value=value: value}).outcome
         for value in PAIRED_MEMBERS
     }
-    assert ("returned" in outcomes) == returned
+    assert ("returned" in outcomes) == reached
 
 
-def test_a_return_a_policy_s_silent_walk_reads_is_left_unproven_as_the_walk_leaves_it() -> None:
+def test_a_return_a_policy_s_silent_walk_reads_is_left_as_the_walk_leaves_it() -> None:
     """A policy walks a loop's body silently to a fixpoint before it is read aloud, under the
-    beliefs the walk reads it under: the return is unproven there as the walk leaves it."""
+    beliefs the walk reads it under: the return is unreached there as the walk leaves it."""
     source = (
         'c1 = get()\nfor it in c1.items:\n    if it in ("a",):\n        if c1.x in (2,):\n'
         "            return c1\n        stop(c1)\n    stop(c1)\nstop(c1)\n"
@@ -2174,8 +2567,27 @@ def test_a_return_a_policy_s_silent_walk_reads_is_left_unproven_as_the_walk_leav
     )
     task = read_task("t", {}, True, stops={"get": PAIRED})
     checked = verify(read_program(source), _paired(), task, policies=[anywhere])
-    assert (checked.weak, checked.returns) == (False, ())
-    assert checked.unproven == (Unproven(UNDER, "c1", ("c1.x", "it")),)
+    assert (checked.weak, checked.returns, checked.unproven) == (False, (), ())
+    assert checked.unreached == (Unreached(UNDER, "c1", ("c1.x", "it")),)
+
+
+def test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`f(a=c1.x, b=it)` lists eight records, four of which `f` refuses: valgebra is asked of
+    each once, those the candidates tried first among them (`_Walk.once`)."""
+    asked = []
+    built = verifier._Walk.built
+
+    def counted(self: Any, placed: Any, env: Any, now: Any) -> str:
+        asked.append(repr(sorted(placed.items())))
+        return built(self, placed, env, now)
+
+    monkeypatch.setattr(verifier._Walk, "built", counted)
+    source = "c1 = get()\nfor it in c1.items:\n    u = f(a=c1.x, b=it)\nstop(c1)"
+    links = verify(read_program(source), _paired(), read_task("t", {}, True)).links
+    assert [link.verdict for link in links if link.claim == F_RECORD] == ["proven"]
+    assert len(asked) == len(set(asked)) == 4
 
 
 #: Two results whose `x` decides their items, as `PAIRED`'s does, listed whole.
@@ -2186,8 +2598,10 @@ PAIRED_LISTED = [{"x": 1, "items": ["a"]}, {"x": 2, "items": ["b"]}]
 def test_a_record_holding_a_tested_item_s_holder_is_refuted_off_the_product_by_no_value(
     *, tested: bool
 ) -> None:
-    """valgebra refutes the product of `c1`'s set and "k" for `g`, by the result with `x` 2, which
-    the test on the item excludes: the product holds no value the item was read apart from."""
+    """Untested, valgebra refutes the record of `c1`'s set and "k" for `g`, by the result with `x`
+    2. Under the test on the item, `c1`'s belief holds the result with `x` 1 alone, so the
+    record is no witness; valgebra 0.0.39 decides that belief inside `x` 1, but leaves a record
+    holding it at a field undecided, so the link reads undecided, and no run breaks it."""
     listed = {
         "type": "object",
         "properties": {

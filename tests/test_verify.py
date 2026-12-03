@@ -1309,7 +1309,9 @@ def test_a_member_is_shown_by_a_value_found_and_refused_by_its_field(
 
 
 def test_a_value_found_keeps_each_field_the_program_is_shown_with() -> None:
-    """Two fields a schema ties hold their values together or not at all."""
+    """Two fields a schema ties hold their values together or not at all: no value found
+    carries the record `pay` refuses, 1 and 2, and the schemas list every record the call can
+    make, of which valgebra proves no result carries that one, so the link is proven."""
     tied = {
         "type": "object",
         "properties": {"a": {"enum": [1, 2]}, "b": {"enum": [1, 2]}},
@@ -1334,7 +1336,7 @@ def test_a_value_found_keeps_each_field_the_program_is_shown_with() -> None:
         if link.claim.startswith("the arguments")
     ]
     assert record.counterexample == ()
-    assert record.verdict == "undecided"
+    assert record.verdict == "proven"
 
 
 def test_a_slot_keeps_the_values_a_seed_draws_first(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2178,10 +2180,10 @@ def test_a_record_lacking_a_field_is_an_object_its_own_set_holds_each_asked_once
     asked: list[Any] = []
     member = verifier._Walk.member
 
-    def counted(self: Any, env: Any, variable: str, given: Any, now: Any = None) -> bool:
+    def counted(self: Any, env: Any, variable: str, given: Any) -> bool:
         if variable == "c1":
             asked.append(given[0][1])
-        return member(self, env, variable, given, now)
+        return member(self, env, variable, given)
 
     monkeypatch.setattr(verifier._Walk, "member", counted)
     monkeypatch.setattr(verifier._Walk, "lacking_shrunk", lambda *a: a[-1])
@@ -2226,10 +2228,10 @@ def test_an_item_lacking_a_field_is_tried_on_a_bounded_number_of_records(
     asked: list[Any] = []
     member = verifier._Walk.member
 
-    def counted(self: Any, env: Any, variable: str, given: Any, now: Any = None) -> bool:
+    def counted(self: Any, env: Any, variable: str, given: Any) -> bool:
         if variable == "x":
             asked.append(given)
-        return member(self, env, variable, given, now)
+        return member(self, env, variable, given)
 
     monkeypatch.setattr(verifier._Walk, "member", counted)
     program = read_program("r = g()\nfor x in r.rs:\n    u = take(v=x.k)\nstop(r)")
@@ -2923,8 +2925,9 @@ def test_a_value_found_is_shaped_by_the_tests_on_its_own_variable_alone(
 def test_a_record_a_field_fills_beside_a_constant_is_refuted_only_with_a_witness() -> None:
     """`take` refuses `k` = `x` with `a` = `q`, and `c1.f`, whose own set holds `q`, is never
     `q` in a record `look` returns: the product of the arguments' sets holds the refused
-    record, which no call makes, so the record link is left undecided, the constant read
-    first or last."""
+    record, which no call makes, so it is no witness. The schemas list both records the call
+    can make, and valgebra proves no result carries the refused one, so the link is proven,
+    the constant read first or last (`_Walk.listing`)."""
     looked = {
         "type": "object",
         "properties": {"f": {"enum": ["p", "q"]}},
@@ -2943,7 +2946,7 @@ def test_a_record_a_field_fills_beside_a_constant_is_refuted_only_with_a_witness
         source = f"c1 = look()\nc2 = take({bound})\nstop(c1)\n"
         links = verify(read_program(source), tools, read_task("t", {}, True)).links
         record = [link for link in links if link.claim.startswith("the arguments of take")]
-        assert [(link.verdict, link.counterexample) for link in record] == [("undecided", ())]
+        assert [(link.verdict, link.counterexample) for link in record] == [("proven", ())]
 
 
 @pytest.mark.parametrize(

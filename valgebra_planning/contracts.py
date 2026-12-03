@@ -134,6 +134,11 @@ class Slot:
     #: The slot of each declared field read below this one, kept from its first reading, as a
     #: slot never changes: the schema's properties bound how many (`Slot.below`).
     _below: Mapping[str, Slot] = field(default_factory=dict, init=False, repr=False, compare=False)
+    #: The slots of an item of the array the slot holds, kept from their first reading in a
+    #: tuple of one (`Slot.elements`).
+    _elements: tuple[tuple[Slot, ...], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
     #: What `listed`, `members` and `declared` found, each in a tuple of one, kept from its
     #: first call.
     _listed: tuple[Sequence[Any] | None, ...] = field(
@@ -220,6 +225,22 @@ class Slot:
         if key in declared:
             object.__setattr__(self, "_below", {**self._below, key: slot})
         return slot
+
+    def elements(self) -> tuple[Slot, ...]:
+        """Return the slots of an item of the array the slot holds, as `item_slots` reads them.
+
+        They are kept from their first reading, as a slot never changes, so a schema met from
+        several declarations is one object on every reading, as a draw kept by it needs.
+        """
+        if not self._elements:
+            compiler = Compiler(self.root, assert_format=self.asserted)
+            nodes = _objects(compiler, self.schema)
+            items = [node["items"] for node in nodes if isinstance(node.get("items"), (dict, bool))]
+            found: tuple[Slot, ...] = ()
+            if items and not any("prefixItems" in node for node in nodes):
+                found = tuple(_result_slots(self.tool, compiler, _meet(items), (*self.path, "[]")))
+            object.__setattr__(self, "_elements", (found,))
+        return self._elements[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -705,12 +726,7 @@ def item_slots(slot: Slot) -> tuple[Slot, ...]:
     ``[]``; an array no such object gives an ``items`` schema, or one giving ``prefixItems``,
     has none.
     """
-    compiler = Compiler(slot.root, assert_format=slot.asserted)
-    nodes = _objects(compiler, slot.schema)
-    items = [node["items"] for node in nodes if isinstance(node.get("items"), (dict, bool))]
-    if not items or any("prefixItems" in node for node in nodes):
-        return ()
-    return tuple(_result_slots(slot.tool, compiler, _meet(items), (*slot.path, "[]")))
+    return slot.elements()
 
 
 def field_slot(slot: Slot, key: str) -> Slot:
