@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import importlib.util
 import inspect
 import json
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Literal
 
 import pytest
@@ -547,7 +549,9 @@ def test_an_argument_python_does_not_spell_is_planned_written_and_read_back() ->
     assert named(read_program(text), aliases(tools)) == planned
     assert critique(text, tools, task).accepted
     written = stubs(tools)
-    ast.parse(written)
+    # From 3.13 the compiler cleans a docstring, which no lone surrogate survives: one JSON escape
+    # of a name past the Basic Multilingual Plane, read as Python's, is two.
+    compile(written, "<stubs>", "exec", dont_inherit=True)
     # `__debug__` is passed by name too: Python's compiler refuses it as a parameter.
     assert "def post_send(*, to: str, é: str, **named: Any)" in written
     assert 'Passed by name in a dictionary, as **{"": x}: ' in written
@@ -697,9 +701,10 @@ def test_a_program_of_tools_each_called_by_its_name_is_kept_as_it_is() -> None:
 
 def test_a_stub_says_what_its_tool_does_and_whether_a_retry_may_call_it() -> None:
     # A stub opens with the tool's title and description, as its server lists them, and says it
-    # is read-only, which the preamble's retry reads; a backslash and three quotes stay as they
-    # are, and the stub still parses.
+    # is read-only, which the preamble's retry reads; a backslash stays as it is, three quotes
+    # are written as their escape, which the raw docstring holds, and the stub still compiles.
     words = 'Return a run\'s Elo.\nA path like C:\\x and """quotes""" stay.'
+    shown = words.replace('"""', '\\"\\"\\"')
     spec = {
         "name": "get_elo",
         "title": "Elo of a run",
@@ -718,13 +723,13 @@ def test_a_stub_says_what_its_tool_does_and_whether_a_retry_may_call_it() -> Non
     # From 3.13 the compiler strips a docstring's indentation, and below it `__doc__` keeps it:
     # `cleandoc` reads the two alike.
     doc = inspect.cleandoc(namespace["get_elo"].__doc__)
-    assert doc.startswith(f"Elo of a run\n\n{words}\n\nRead-only.\n\n")
+    assert doc.startswith(f"Elo of a run\n\n{shown}\n\nRead-only.\n\n")
     # An idempotent tool says so, and one neither read-only nor idempotent says neither.
     for hinted, kind in (({"idempotentHint": True}, "Idempotent.\n\n"), ({}, "")):
         written = stub(read_contract({**spec, "annotations": hinted}))
         namespace = {}
         exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
-        said = f"Elo of a run\n\n{words}\n\n{kind}Arguments, as JSON Schema:"
+        said = f"Elo of a run\n\n{shown}\n\n{kind}Arguments, as JSON Schema:"
         assert inspect.cleandoc(namespace["get_elo"].__doc__).startswith(said)
 
 
@@ -758,12 +763,12 @@ _UNSPELLED_IN = {
             },
             "def find_it(*, q: str, limit: int = ..., x: Any = ..., **named: Any)"
             " -> dict[str, Any]:\n"
-            '    """Passed by name in a dictionary, as **{"from": x}: "from".\n'
+            '    r"""Passed by name in a dictionary, as **{"from": x}: "from".\n'
             "\n"
             "    The tool 'find-it', called by this name.\n"
             "\n"
             "    Find a thing.\n"
-            "    It is \\\\ found.\n"
+            "    It is \\ found.\n"
             "\n"
             + _schema_line("Arguments", _FOUND_IN)
             + "\n"
@@ -775,7 +780,7 @@ _UNSPELLED_IN = {
             {"name": "ping", "inputSchema": {"type": "object"}},
             (
                 "def ping() -> Any:\n"
-                '    """Arguments, as JSON Schema: {"type": "object"}\n'
+                '    r"""Arguments, as JSON Schema: {"type": "object"}\n'
                 "\n"
                 "    Returns no value a program can read.\n"
                 '    """\n'
@@ -785,7 +790,7 @@ _UNSPELLED_IN = {
         (
             {"name": "look", "description": "Look at   it.  ", "inputSchema": _UNSPELLED_IN},
             "def look(**named: Any) -> Any:\n"
-            '    """Passed by name in a dictionary, as **{"class": x}: "class", "to-do".\n'
+            '    r"""Passed by name in a dictionary, as **{"class": x}: "class", "to-do".\n'
             "\n"
             "    Look at   it.\n"
             "\n" + _schema_line("Arguments", _UNSPELLED_IN) + "\n"
@@ -829,53 +834,111 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
 @pytest.mark.parametrize(
     ("text", "written"),
     [
-        ("a \\ b", "a \\\\ b"),
+        ("a \\ b", "a \\ b"),
         ('say """hi"""', 'say \\"\\"\\"hi\\"\\"\\"'),
         ("first\n  second", "first\n      second"),
+        ("first\r  second\r\nthird", "first\n      second\n    third"),
+        ("a\x0cb\u2028c\nd", "a\x0cb\u2028c\n    d"),
+        ("first\n", "first"),
         ("plain", "plain"),
         ("naïve — plain", "naïve — plain"),
     ],
-    ids=["a-backslash", "three-quotes", "a-later-line", "plain", "plain-beyond-ascii"],
+    ids=[
+        "a-backslash",
+        "three-quotes",
+        "a-later-line",
+        "each-python-line-end",
+        "no-other-line-end",
+        "a-last-line-s-end",
+        "plain",
+        "plain-beyond-ascii",
+    ],
 )
 def test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring(
     text: str, written: str
 ) -> None:
-    """A backslash and three quotes are escaped, so the stub parses, even on one line, and a
-    later line keeps its own indent past the docstring's."""
+    """Three quotes are escaped, so the stub parses, even on one line, and a backslash stands as
+    written, the docstring being raw. A line ends where Python's source ends one, at LF, CR LF or
+    CR, never at a form feed or a line separator `str.splitlines` splits on, and a later line
+    keeps its own indent past the docstring's."""
     assert codemode._docstring(text) == written
+
+
+def _loaded(text: str, folder: Path) -> ModuleType:
+    """Return stubs ``text`` imported as a model's file is, written to ``folder``."""
+    path = folder / "stubs.py"
+    path.write_text(text, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("stubs", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+#: A name past the Basic Multilingual Plane, three quotes and a backslash, as a raw docstring
+#: holds them: the name as it is, each quote and backslash escaped as ``repr`` writes it.
+_PAST = 'a\\"\\"\\"\U0001f600'
 
 
 @pytest.mark.parametrize(
     ("spec", "said"),
     [
-        ({"name": "f", "description": "a\x00b"}, "a\x00b"),
-        ({"name": "f", "title": "a\x00"}, "a\x00"),
-        ({"name": "f", "description": "a\ud800b"}, "a\ud800b"),
-        ({"name": 'f"""g'}, 'The tool \'f"""g\', called by this name.'),
+        ({"name": "f", "description": "a\x00b"}, "a\\u0000b"),
+        ({"name": "f", "title": "a\x00"}, "a\\u0000"),
+        ({"name": "f", "description": "a\ud800b"}, "a\\ud800b"),
+        ({"name": "f", "description": "a\rb"}, "a\nb\n\nArguments, as JSON Schema: "),
+        ({"name": 'f"""g'}, 'The tool \'f\\"\\"\\"g\', called by this name.'),
         (
             {"name": "f", "inputSchema": {"type": "object", "properties": {'a"""\U0001f600': {}}}},
-            'Passed by name in a dictionary, as **{\'a"""\U0001f600\': x}: \'a"""\U0001f600\'.',
+            f"Passed by name in a dictionary, as **{{'{_PAST}': x}}: '{_PAST}'.",
         ),
     ],
     ids=[
         "nul-description",
         "nul-title",
         "lone-surrogate",
+        "a-carriage-return",
         "quotes-in-a-name",
         "quotes-past-the-plane",
     ],
 )
-def test_a_stub_parses_whatever_its_listing_s_words_hold(spec: dict[str, Any], said: str) -> None:
-    # Python parses no source holding NUL or a lone surrogate, and three quotes end a docstring:
-    # each is written as its escape, and the docstring holds the words.
+def test_a_stub_compiles_whatever_its_listing_s_words_hold(
+    spec: dict[str, Any], said: str, tmp_path: Path
+) -> None:
+    """Python compiles no source holding NUL or a lone surrogate, and three quotes end a
+    docstring: each is written as its escape, which the raw docstring holds as written. A
+    carriage return ends a line in Python's source, so the line after it is indented as the
+    docstring's own are."""
     listed = {"inputSchema": {"type": "object"}} | spec
     contract = read_contract(listed)
-    module = ast.parse(stubs({contract.name: contract}))
-    function = next(
-        node
-        for node in module.body
-        if isinstance(node, ast.FunctionDef) and node.name == alias(contract.name)
-    )
-    doc = ast.get_docstring(function)
+    stubbed = _loaded(stubs({contract.name: contract}), tmp_path)
+    doc = getattr(stubbed, alias(contract.name)).__doc__
     assert doc is not None
-    assert doc.startswith(said)
+    assert inspect.cleandoc(doc).startswith(said)
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object", "properties": {"\U0001f600": {"type": "string"}}},
+        {"type": "object", "properties": {"n": {"const": "\U0001f600"}}},
+        {"type": "object", "properties": {"n": {"type": "string", "pattern": "^\\d+$"}}},
+        {"type": "object", "properties": {"n": {"const": 'a"b'}}},
+        {"type": "object", "properties": {"n": {"enum": ["a\nb", "c"]}}},
+    ],
+    ids=["a-name-past-the-plane", "a-constant-past-it", "a-backslash", "a-quote", "a-line-s-end"],
+)
+def test_a_stub_s_docstring_holds_each_schema_as_json_reads_it_back(
+    schema: dict[str, Any], tmp_path: Path
+) -> None:
+    """The docstring is raw, so the one Python builds is the text a model reads: each schema's JSON
+    as `json.dumps` writes it, escapes included. Read as Python's escapes, `\\ud83d\\ude00` is
+    two lone surrogates, which no docstring compiles with from 3.13, and `"a\\"b"` no JSON."""
+    contract = read_contract({"name": "f", "inputSchema": schema, "outputSchema": schema})
+    text = stubs({"f": contract})
+    doc = inspect.cleandoc(_loaded(text, tmp_path).f.__doc__ or "")
+    for said in ("Arguments", "Returns"):
+        written = doc.split(f"{said}, as JSON Schema: ", 1)[1].split("\n", 1)[0]
+        assert written in text
+        assert json.loads(written) == schema

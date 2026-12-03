@@ -118,7 +118,12 @@ def _literal(slot: Slot) -> str | None:
 
 
 def stub(contract: Contract) -> str:
-    """Return a tool's stub: its signature, and its input and output schemas as its docstring."""
+    """Return a tool's stub: its signature, and its input and output schemas as its docstring.
+
+    The docstring is raw, as PEP 257 asks of one holding a backslash, so the docstring Python
+    builds is the text written (The Python Language Reference, 3.15, §2.5.6): each schema's JSON,
+    as ``json.dumps`` writes it, escapes included, which ``json.loads`` reads back.
+    """
     arguments = [
         f"{slot.path[0]}: {_literal(slot) or _hint(slot.schema)}"
         + ("" if slot.required else " = ...")
@@ -148,31 +153,36 @@ def stub(contract: Contract) -> str:
         doc.insert(0, _unended(passed))
     body = "\n\n".join(f"    {line}" for line in doc)
     signature = f"def {called}({', '.join(parameters)})"
-    return f'{signature} -> {_hint(returns)}:\n    """{body.strip()}\n    """\n    ...\n'
+    return f'{signature} -> {_hint(returns)}:\n    r"""{body.strip()}\n    """\n    ...\n'
 
 
-#: What a docstring cannot hold as it stands: a backslash, three quotes, a line's end, NUL,
-#: which no Python source holds, and a lone surrogate, which no UTF-8 text encodes.
-_UNWRITTEN = re.compile('[\\\\\n\x00\ud800-\udfff]|"""')
+#: What a raw docstring cannot hold as it stands: three quotes, which end it, a line's end, after
+#: which its indent is written, NUL, which no Python source holds, and a lone surrogate, which no
+#: UTF-8 text encodes.
+_UNWRITTEN = re.compile('[\r\n\x00\ud800-\udfff]|"""')
+
+#: A line's end in Python source, LF, CR LF or CR, each read as LF even inside a string literal
+#: (The Python Language Reference, 3.15, §2.1.2): `str.splitlines` splits on eight more.
+_LINE_END = re.compile("\r\n|\r|\n")
 
 
 def _docstring(text: str) -> str:
-    r"""Return a listing's words as a docstring holds them: escaped, each later line indented.
+    r"""Return a listing's words as a stub's raw docstring holds them, each later line indented.
 
-    A backslash or three quotes in a server's description would end the docstring or escape a
-    character there, and Python parses no source holding NUL or a lone surrogate: each is written
-    as its escape, ``\u0000`` or ``\ud800``, so the stub parses and its docstring holds the
-    words.
+    A backslash stands as written. Three quotes would end the docstring, and Python compiles no
+    source holding NUL or a lone surrogate: each is written as its escape, ``\"\"\"``,
+    ``\u0000`` or ``\ud800``, which the docstring holds as written. A line ends where Python's
+    source ends one, and a last line's end opens no line.
     """
     if text.isascii():
         # No ASCII text holds a lone surrogate, and substring tests cost less than a search.
-        if "\\" not in text and "\n" not in text and "\x00" not in text and '"""' not in text:
+        if "\r" not in text and "\n" not in text and "\x00" not in text and '"""' not in text:
             return text
     elif not _UNWRITTEN.search(text):
         return text
-    escaped = _unended(text.replace("\\", "\\\\"))
-    escaped = re.sub("[\x00\ud800-\udfff]", lambda one: f"\\u{ord(one[0]):04x}", escaped)
-    return "\n    ".join(line.rstrip() for line in escaped.splitlines())
+    escaped = re.sub("[\x00\ud800-\udfff]", lambda one: f"\\u{ord(one[0]):04x}", _unended(text))
+    lines = _LINE_END.split(escaped)
+    return "\n    ".join(line.rstrip() for line in lines[: -1 if lines[-1] == "" else None])
 
 
 def _unended(line: str) -> str:

@@ -232,6 +232,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - The stubs parse whatever a listing holds: NUL in a title or a description, a lone surrogate,
   and three quotes in a tool's name or in an argument's name past the Basic Multilingual Plane
   each made the stubs no Python.
+- A stub's docstring is raw, as PEP 257 asks of one holding a backslash, so the docstring Python
+  builds is the text a model reads. From 3.13, where the compiler cleans a docstring, a schema
+  holding a character past the Basic Multilingual Plane made the stubs no Python: its JSON
+  escape, read as Python's, is two lone surrogates. On every interpreter a quote, a backslash or
+  a line's end in a schema's string was read as Python's escape, so the docstring held no JSON.
+  A description's backslash is written as it stands, where it was doubled, and its lines end
+  where Python's source ends one: a carriage return lost the docstring's indent, and a form feed
+  beside a line's end became one.
 - Two places one dotted text spells, the argument `c` of a tool `a.b` and the argument `b.c` of
   `a`, both names MCP allows, are two predicates: they were one name, under which the second
   read the first's set, so a value of the first's set could fill the second's and a plan pass
