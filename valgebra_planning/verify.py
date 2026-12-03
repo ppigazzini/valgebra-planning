@@ -83,7 +83,17 @@ from valgebra_planning.program import (
     place,
 )
 
-__all__ = ["Gap", "Link", "Parted", "Tie", "Unreached", "Verdict", "Verification", "verify"]
+__all__ = [
+    "Gap",
+    "Link",
+    "Parted",
+    "Tie",
+    "Unproven",
+    "Unreached",
+    "Verdict",
+    "Verification",
+    "verify",
+]
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
@@ -174,6 +184,26 @@ class Unreached(NamedTuple):
     tested: tuple[str, ...]
 
 
+class Unproven(NamedTuple):
+    """A return valgebra proves neither some execution reaches nor none does: it counts for none.
+
+    That some execution returns is an existential claim, and a belief holding more values than
+    any run establishes none (Godefroid 2014, §7), as a graph of abstract states verifies only
+    what holds on every path (Graf and Saidi 1997, §1): a return counts only where valgebra
+    proves a value meets every test on the way (`Verification.weak`). Where it proves that of
+    no value the return is `Unreached`; here it proves neither, and the return is noted beside
+    the verdict, which it changes only by not counting.
+    """
+
+    #: Where the return stands, as a link names it: the first place a walk left it unproven.
+    where: str
+    #: The value returned, as the program writes it.
+    returned: str
+    #: Each reference a test on the way narrowed, of the values valgebra does not prove some
+    #: value meets together: a loop's item with its holders and the other items of them.
+    tested: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Verification:
     """The links of a program and the gaps it leaves."""
@@ -199,6 +229,9 @@ class Verification:
     #: Each test against constants where the value tested may hold a boolean where a constant
     #: holds the number it behaves as, or that number where it holds the boolean, by its line.
     parted: tuple[Parted, ...] = ()
+    #: Each return valgebra proves no execution reaches, nor any, on every path the walk takes to
+    #: it: the return is left out of ``returns`` and out of ``unreached``.
+    unproven: tuple[Unproven, ...] = ()
 
     @property
     def proven(self) -> bool:
@@ -214,10 +247,13 @@ class Verification:
     def weak(self) -> bool:
         """Return whether the program reaches the goal on some path and stops only as tolerated.
 
-        Every link is proven, some execution returns, and each stop is on a value the task
-        tolerates there: a weak solution, one reaching the goal on some execution (Cimatti et al.
-        2003, Def. 2.10), whose every other end the task accepts. A return no execution reaches
-        is proven of no value and counts for nothing (`returns`).
+        Every link is proven, valgebra proves some execution returns, and each stop is on a value
+        the task tolerates there: a weak solution, one reaching the goal on some execution
+        (Cimatti et al. 2003, Def. 2.10), whose every other end the task accepts. A return counts
+        only where valgebra proves a value meets every test on the way (`returns`): one no
+        execution reaches is proven of no value (`unreached`), and one valgebra proves neither of
+        counts for nothing either (`unproven`), since a belief holding more values than any run
+        establishes no execution (Godefroid 2014, §7).
         """
         return self.verified and bool(self.returns) and all(gap.tolerated for gap in self.gaps)
 
@@ -339,10 +375,12 @@ class _Walk:
     returns: list[str] = field(default_factory=list)
     #: The line of the statement being read, which each link added carries (`Link.line`).
     line: int = 0
-    #: Each return some execution reaches, by its node's id, and each a walk left unreached, at
-    #: the first place it was: those no walk reaches are `Verification.unreached`.
+    #: Each return some execution reaches, by its node's id, and each a walk left unreached or
+    #: unproven, at the first place it was: those no walk reaches are `Verification.unreached`,
+    #: or `Verification.unproven` where a walk left them unproven.
     reaching: set[int] = field(default_factory=set)
     left: dict[int, Unreached] = field(default_factory=dict)
+    unproven: dict[int, Unproven] = field(default_factory=dict)
     #: Each test against constants Python's equality and a run's may part on (`Parted`).
     parted: dict[Parted, None] = field(default_factory=dict)
     #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
@@ -634,17 +672,17 @@ class _Walk:
         if held is not None:
             claim = f"return {end.ref} <= goal"
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
-            unmet = self.unmet(env)
-            if unmet is None:
+            unmet, unproven = self.reach(env)
+            if unmet is not None:
+                tested = _narrowed(env, lambda variable: variable == unmet)
+                self.left.setdefault(id(end), Unreached(where, str(end.ref), tested))
+            elif unproven is not None:
+                one = set(_chain(env, unproven))
+                tested = _narrowed(env, lambda variable: not one.isdisjoint(_chain(env, variable)))
+                self.unproven.setdefault(id(end), Unproven(where, str(end.ref), tested))
+            else:
                 self.returns.append(where)
                 self.reaching.add(id(end))
-            else:
-                tested = sorted(
-                    str(ref)
-                    for ref, one in env.items()
-                    if ref.variable == unmet and one.values is not one.origin.values
-                )
-                self.left.setdefault(id(end), Unreached(where, str(end.ref), tuple(tested)))
             if self.ties is not None and (others := self.tied(end, env)):
                 self.ties.append(Tie(where, str(end.ref), others))
         if self.task.reads:
@@ -861,7 +899,7 @@ class _Walk:
         recorded, a subset of what the walk read aloud records for the loop in the same case.
         """
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
-        reached = self.reaching, self.left
+        reached = self.reaching, self.left, self.unproven
         ends, exits = self.ends, self.exits
         self.ends, self.exits = [], []
         if silent:
@@ -869,13 +907,13 @@ class _Walk:
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
             self.returns, self.ties = [], None if self.ties is None else []
-            self.reaching, self.left = set(), {}
+            self.reaching, self.left, self.unproven = set(), {}, {}
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
         self.ends, self.exits = ends, exits
         if silent:
             self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
-            self.reaching, self.left = reached
+            self.reaching, self.left, self.unproven = reached
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)
@@ -1009,24 +1047,43 @@ class _Walk:
             held.values is not held.origin.values and _proven_empty(held) for held in env.values()
         )
 
-    def unmet(self, env: dict[Ref, _Held]) -> str | None:
-        """Return a value a test narrowed that valgebra proves no value meets; None on an execution.
+    def reach(self, env: dict[Ref, _Held]) -> tuple[str | None, str | None]:
+        """Return a value a test narrowed valgebra proves none meets, else one it proves nothing of.
 
-        A test narrows the value it reads (Bertoli et al. 2006, Def. 3.4), and a side valgebra
-        proves no value of that belief meets is reached on no execution, so an end there is no
-        terminal state a weak solution counts (Cimatti et al. 2003, Def. 2.10).
+        None stands for each there is not. A test narrows the value it reads (Bertoli et al. 2006,
+        Def. 3.4), and a side valgebra proves no value of that belief meets is reached on no
+        execution, so an end there is no terminal state a weak solution counts (Cimatti et al. 2003,
+        Def. 2.10). That some execution reaches it is an existential claim, which a belief holding
+        more values than any run establishes nowhere (Godefroid 2014, §7; Graf and Saidi 1997, §1).
+        So an end is reached only where each value narrowed is proven to hold one meeting its tests:
+        a value found (`_Walk.holds`), or valgebra proving the belief not empty, and for a loop's
+        item a value of its holder's belief, the holder's own tests read with it, holding an array
+        of such items (`_Walk.member`). The holder is proven with its item, and an item read apart
+        from another reference to its value (`_read_apart`) is proven nowhere.
         """
         narrowed = {
             ref.variable for ref, held in env.items() if held.values is not held.origin.values
         }
+        holders: set[str] | None = None
+        unproven = None
         # Sorted, so the value named is the same whatever the hash seed.
         for variable in sorted(narrowed):
             root = env.get(_ref(variable))
             if root is None or self.holds(env, variable):
                 continue
-            if self.belief(env, variable).relation_to(nothing) == "subset":
-                return variable
-        return None
+            answer = self.belief(env, variable).relation_to(nothing)
+            if answer == "subset":
+                return variable, None
+            if unproven is None:
+                if holders is None:
+                    # Read only where some value is left unproven, which most ends leave none.
+                    holders = {held for one in narrowed for held in _chain(env, one)[1:]}
+                if variable not in holders:
+                    inhabited = answer == "not_subset" and (
+                        root.loop is None or self.member(env, variable, ())
+                    )
+                    unproven = None if inhabited else variable
+        return None, unproven
 
     def holds(
         self,
@@ -2250,6 +2307,17 @@ def _apart(env: dict[Ref, _Held], refs: Iterable[Ref | Const]) -> bool:
     return not any(_read_apart(env, variable) for variable in variables)
 
 
+def _narrowed(env: Mapping[Ref, _Held], kept: Callable[[str], bool]) -> tuple[str, ...]:
+    """Return each reference a test narrowed whose value ``kept`` keeps, as a program writes it."""
+    return tuple(
+        sorted(
+            str(ref)
+            for ref, held in env.items()
+            if held.values is not held.origin.values and kept(ref.variable)
+        )
+    )
+
+
 def _chain(env: Mapping[Ref, _Held], variable: str) -> list[str]:
     """Return ``variable`` and each value it is read from as a loop's item, innermost first."""
     chain = [variable]
@@ -2856,8 +2924,13 @@ def verify(
         walk.missing or {},
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
-        tuple(left for end, left in walk.left.items() if end not in walk.reaching),
+        tuple(
+            left
+            for end, left in walk.left.items()
+            if end not in walk.reaching and end not in walk.unproven
+        ),
         tuple(sorted(walk.parted)),
+        tuple(left for end, left in walk.unproven.items() if end not in walk.reaching),
     )
 
 

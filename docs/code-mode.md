@@ -131,8 +131,12 @@ A task no program covers on every path, as an object a detector may not find, ne
 program accepted: every program stops somewhere. Such a task names the stops it accepts as ends,
 `stops` in `tasks.json` or `read_task(stops=...)`, a JSON Schema for the whole value of a tool or
 an input a path stops on, and `repair(..., accept="weak")` ends on a program every link of which
-is proven, some path of which returns, and every stop of which lies in the set its task names
-there; `Critique.weak` reads that, and each such stop's note says the task tolerates it.
+is proven, some path of which valgebra proves returns, and every stop of which lies in the set
+its task names there; `Critique.weak` reads that, and each such stop's note says the task
+tolerates it. A return under tests valgebra does not prove a value meets together, as an item
+and its holder no result holds together, counts toward no weak program, and its note says so:
+`unproven: return c1 (at for:it.then.then); valgebra does not prove a value meets the tests of
+c1.x, it on the way, so no execution is proven to return there`.
 `Repair.met` reads whether the last program met the mode the rounds ran in, where
 `Repair.accepted` reads strict acceptance. A
 program stopping on every path returns on none and is never accepted so. A return under a test

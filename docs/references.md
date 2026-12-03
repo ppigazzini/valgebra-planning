@@ -25,7 +25,9 @@ directions.
 ## Abstraction over Boolean algebras
 
 - **Graf and Saidi 1997.** S. Graf, H. Saidi. Construction of abstract state graphs with
-  PVS. CAV 1997.
+  PVS. CAV 1997. An abstract state graph verifies a property "without existential
+  quantification over paths" (§1), so a return counts toward a weak program only where a value
+  is proven to reach it.
 - **D'Antoni and Veanes 2017.** L. D'Antoni, M. Veanes. The power of symbolic automata and
   transducers. CAV 2017.
 - **Ball et al. 2001.** T. Ball, R. Majumdar, T. Millstein, S. K. Rajamani. Automatic predicate
@@ -35,7 +37,8 @@ directions.
   Security Series D 36, IOS Press, 2014, 1-16.
   [doi:10.3233/978-1-61499-385-8-1](https://doi.org/10.3233/978-1-61499-385-8-1), read in the
   copy Microsoft Research publishes. An abstraction holding more states than the system proves
-  what holds on every path and refutes nothing (§7); one with must-transitions refutes too, its
+  what holds on every path and refutes nothing (§7), nor establishes an existential property,
+  as that a weak program's return is reached; one with must-transitions refutes too, its
   definite answers the system's (Def. 15, Thm. 4).
 
 - **Kupferman and Vardi 1999.** O. Kupferman, M. Y. Vardi. Vacuity detection in temporal model

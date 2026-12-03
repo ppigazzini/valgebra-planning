@@ -463,7 +463,14 @@ whose `when` meets no result of its call, or whose `shows` meets no result of it
 every one; a policy or rule no task is held to. A program's own test is one more: a return under
 tests valgebra proves no value meets holds its link of no value, as a property of every request
 holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
-verdict, which it leaves as it is (`Verification.unreached`). Values drawn from a schema are tried first, a member found proving a set
+verdict, which it leaves as it is (`Verification.unreached`). Whether a return is reached is
+asked the other way too: that some execution returns is existential, which a belief holding
+more values than any run establishes nowhere (Godefroid 2014, §7), so a return counts toward a
+weak program only where each value a test on the way narrowed is proven to hold one meeting
+its tests, a loop's item with its holder, whose own tests are read with it. A return proven
+neither way, as one under tests on an item "a" and on a holder no result with an item "a"
+holds, is noted unproven, counts toward no weak program, and leaves every link's verdict as
+it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported
 as undecided.
 

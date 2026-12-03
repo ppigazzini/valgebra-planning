@@ -153,6 +153,12 @@ unasked, and is named with the code that owns it.
   again. Over 5 against 15 calls of `verify:parcels:0`, the copy took 1.38 of the instructions
   before it, and the link built once takes 1.03
   (`test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key_shown`).
+- **Which values hold an item is read where a return is left unproven.** A return counts
+  toward weak where each value a test narrowed is proven to meet it, and a value holding a
+  narrowed item is proven with the item; which values hold one is read only where some value is
+  left unproven, which most ends leave none. Read at every end, it cost 1% more of a
+  verification of the parcels' first program (`_Walk.reach` in `valgebra_planning/verify.py`,
+  `test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet_it`).
 - **The walk's records are named tuples.** A held value, a read and a path are made at every call
   and every branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass;
   a reference the walk looks up is made once (`_ref`).

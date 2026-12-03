@@ -243,9 +243,10 @@ def repair(
 
     ``propose`` takes the last critique as text, None the first time, and returns a program's
     source. The ``rules`` are those `valgebra_planning.critic.critique` holds a program to.
-    With ``accept="weak"``, a program some path of which returns and whose every stop the
-    task tolerates ends the rounds too: a task no program covers on every path, as an object
-    a detector may not find, is met by one stopping only where the task says it may.
+    With ``accept="weak"``, a program valgebra proves some path of which returns, and whose
+    every stop the task tolerates, ends the rounds too: a task no program covers on every path,
+    as an object a detector may not find, is met by one stopping only where the task says it
+    may.
     """
     done: list[tuple[str, Critique | str]] = []
     told: str | None = None

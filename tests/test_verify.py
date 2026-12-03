@@ -46,7 +46,7 @@ from valgebra_planning.program import (
     steps,
 )
 from valgebra_planning.run import run
-from valgebra_planning.verify import Link, Tie, _smaller, verify
+from valgebra_planning.verify import Link, Tie, Unproven, Unreached, _smaller, verify
 
 ORDER_ID = {"type": "string", "pattern": "^ord_[0-9]+$"}
 SPECS: list[dict[str, object]] = [
@@ -695,27 +695,162 @@ _TESTED = (
 
 
 @pytest.mark.parametrize(
-    "more",
+    ("more", "open_shown", "open_asked"),
     [
-        {},
-        {"allOf": [{"properties": {"status": {"const": "lost"}}}]},
-        {"not": {"properties": {"status": {"const": "lost"}}}},
-        {"additionalProperties": False},
-        {"dependentRequired": {"status": ["more"]}},
-        {"oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]},
-        {"minProperties": 9, "additionalProperties": False},
+        ({}, (), ()),
+        ({"allOf": [{"properties": {"status": {"const": "lost"}}}]}, (), ()),
+        ({"not": {"properties": {"status": {"const": "lost"}}}}, (), ()),
+        ({"additionalProperties": False}, (), ()),
+        ({"dependentRequired": {"status": ["more"]}}, (), ()),
+        (
+            {"oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]},
+            ("then.then", "then.else"),
+            ("else.else.else",),
+        ),
+        ({"minProperties": 9, "additionalProperties": False}, (), ()),
     ],
     ids=["plain", "allOf", "not", "closed", "dependent", "oneOf", "empty"],
 )
 def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
-    more: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    more: dict[str, Any],
+    open_shown: tuple[str, ...],
+    open_asked: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A return shown field by field is one the belief asked whole reaches, and no other is."""
+    """A return shown field by field is one the belief asked whole reaches, and no other is,
+    where valgebra decides the belief whole. Of the exclusive union it decides no side a status
+    other than `lost` reaches, which needs `more`: no value found carries it, so those returns
+    are unproven either way. The last side's value found, `lost` with no `more`, shows its
+    return reached, which asked whole is unproven."""
     tools, task = _looked({**_LOOKED, **more}), read_task("look", {}, True)
     program = read_program(_TESTED)
     shown = verify(program, tools, task)
     monkeypatch.setattr(verifier._Walk, "holds", lambda *_: False)
-    assert verify(program, tools, task) == shown
+    asked = verify(program, tools, task)
+    assert tuple(left.where for left in shown.unproven) == open_shown
+    assert tuple(left.where for left in asked.unproven) == open_shown + open_asked
+    kept = tuple(where for where in shown.returns if where not in open_asked)
+    assert replace(asked, unproven=()) == replace(shown, returns=kept, unproven=())
+
+
+#: `_LOOKED`'s statuses over an array of items, where each status but `lost` needs `more`.
+_OPENED = {
+    "type": "object",
+    "properties": {
+        "status": {"enum": ["open", "shipped", "lost"]},
+        "items": {"type": "array", "items": {"enum": ["a", "b"]}},
+    },
+    "required": ["status", "items"],
+    "oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}],
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "inputs", "returns", "unproven"),
+    [
+        (
+            (
+                'c1 = look()\nif c1.status in ("open",):\n    if q in ("a",):\n        return c1\n'
+                "    stop(c1)\nstop(c1)\n"
+            ),
+            {"q": {"type": "string"}},
+            (),
+            (("then.then", ("c1.status",)),),
+        ),
+        (
+            (
+                'c1 = look()\nfor it in c1.items:\n    if c1.status in ("open",):\n'
+                '        if it in ("a",):\n            return c1\n        stop(c1)\n    stop(c1)\n'
+                "stop(c1)\n"
+            ),
+            {},
+            ("for:it.then.then",),
+            (),
+        ),
+    ],
+    ids=["left-open-before-a-value-proven", "a-holder-proven-through-its-item"],
+)
+def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet_it(
+    source: str,
+    inputs: dict[str, Any],
+    returns: tuple[str, ...],
+    unproven: tuple[tuple[str, tuple[str, ...]], ...],
+) -> None:
+    """A status but `lost` needs `more`, of an exclusive union valgebra leaves open, and no value
+    found carries it: a return under that test is unproven though a later test is proven, and
+    a run on a value with `more` returns there. Under a test on the result's item as well, a
+    value built holding the item, its holder's test read with it, proves the return."""
+    program = read_program(source)
+    task = read_task("t", inputs, True)
+    checked = verify(program, _looked(_OPENED), task)
+    assert checked.returns == returns
+    assert tuple((left.where, left.tested) for left in checked.unproven) == unproven
+    value = {"status": "open", "more": 1, "items": ["a"]}
+    calls = {"look": lambda: value}
+    assert run(program, _looked(_OPENED), task, {"q": "a"} if inputs else {}, calls).outcome == (
+        "returned"
+    )
+
+
+#: How each of a policy's two cases leaves a return: unmet, unproven, or reached.
+_LEFT_BY = {"unmet": ("c1", None), "unproven": (None, "c1"), "reached": (None, None)}
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "returns", "unproven", "unreached"),
+    [
+        ("unproven", "reached", ("case:c1:1",), (), ()),
+        ("reached", "unproven", ("case:c1:0",), (), ()),
+        ("unproven", "unmet", (), ("case:c1:0",), ()),
+        ("unmet", "unproven", (), ("case:c1:1",), ()),
+        ("unmet", "unmet", (), (), ("case:c1:0",)),
+        ("unproven", "unproven", (), ("case:c1:0",), ()),
+    ],
+)
+def test_a_return_counts_where_a_case_proves_it_reached_and_is_unproven_where_one_leaves_it_open(
+    first: str,
+    second: str,
+    returns: tuple[str, ...],
+    unproven: tuple[str, ...],
+    unreached: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A policy splitting the result walks the return once a case: it counts where a case proves
+    it reached, is unproven where none does and one leaves it open, and is unreached where
+    each proves no value meets the tests on the way."""
+    peek = read_contract(
+        {
+            "name": "peek",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"k": {"enum": ["a", "b"]}},
+                "required": ["k"],
+            },
+        }
+    )
+    split = read_policy(
+        {
+            "name": "split at a",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "peek",
+                    "result": {"properties": {"k": {"const": "a"}}},
+                    "to": "s",
+                }
+            ],
+        }
+    )
+    answers = iter((_LEFT_BY[first], _LEFT_BY[second]))
+    monkeypatch.setattr(verifier._Walk, "reach", lambda *_: next(answers))
+    program = read_program("c1 = peek()\nreturn c1\n")
+    checked = verify(program, {"peek": peek}, read_task("t", {}, True), policies=[split])
+    assert checked.returns == returns
+    assert checked.unproven == tuple(Unproven(where, "c1", ("c1",)) for where in unproven)
+    assert checked.unreached == tuple(Unreached(where, "c1", ("c1",)) for where in unreached)
 
 
 def test_a_return_its_fields_show_asks_no_whole_belief(monkeypatch: pytest.MonkeyPatch) -> None:

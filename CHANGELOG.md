@@ -26,6 +26,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   return holds its link of no value, a vacuous pass (Kupferman and Vardi 1999, §1), and every
   verdict reads as before. A return one case of a policy's split reaches is reached. The
   robot-skills study's "a return on a status the result never takes" gains the note.
+- `Verification.unproven` and `Unproven`: each return valgebra proves neither reached by some
+  execution nor by none, where the walk left it and the references whose tests it does not prove
+  a value meets together, and a critique's note naming each, `unproven: return c1 (at
+  for:it.then.then); valgebra does not prove a value meets the tests of c1.x, it on the way, so
+  no execution is proven to return there`. The note leaves every link's verdict as it is.
 - `Branch.negated`: whether the program writes the test negated, `not in` or `!=`. `then` is
   still the side where the value lies in the set; `render` writes a negated test as written, so
   a program read back is the program read, and `Branch.written` gives the sides in the order the
@@ -50,6 +55,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- `Verification.weak` and `Critique.weak` count a return only where valgebra proves some
+  execution reaches it: each value a test on the way narrowed proven to hold one meeting its
+  tests, a value found or a belief proven not empty, and a loop's item read with its holder.
+  That some execution returns is existential, and a belief holding more values than any run
+  establishes no such claim (Godefroid 2014, §7). A program whose only return stands under a test
+  on an item "a" and one on a holder no result with an item "a" holds was weak, where every run
+  stops; it is not, and its return is noted unproven. Under an exclusive union valgebra leaves
+  open, a return a value found does not show is unproven, which costs a return `weak` counted.
 - `read_task` raises `ValueError` on an input it holds whose name no program spells, naming
   what Python reads it as: `class` a keyword, `a-b` no identifier, `__debug__` its constant,
   and `𝔘` and `ﬁx` the names `U` and `fix`, which the task may hold as well. A task holding one

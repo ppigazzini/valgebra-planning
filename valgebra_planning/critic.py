@@ -1243,7 +1243,7 @@ class Critique:
 
     @property
     def weak(self) -> bool:
-        """Return whether some path returns and each stop is one the task tolerates."""
+        """Return whether valgebra proves some path returns, and each stop the task tolerates."""
         return self.verification.weak
 
 
@@ -1601,6 +1601,13 @@ def critique(
         f"unreached: return {left.returned} (at {left.where or 'top'}); valgebra proves no value "
         f"meets the tests of {', '.join(left.tested)} on the way, so no execution returns there"
         for left in checked.unreached
+    ]
+    # A return valgebra proves neither reached nor unreached counts toward no weak program.
+    notes += [
+        f"unproven: return {left.returned} (at {left.where or 'top'}); valgebra does not prove a "
+        f"value meets the tests of {', '.join(left.tested)} on the way, so no execution is "
+        "proven to return there"
+        for left in checked.unproven
     ]
     notes += [f"assumed: {a}" for a in sorted({a for link in checked.links for a in link.assumed})]
     if types is not None:

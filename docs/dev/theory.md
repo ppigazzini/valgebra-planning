@@ -669,11 +669,18 @@ HELD-BY: test_a_loop_binding_a_name_read_past_its_iteration_is_refused_naming_th
 **A weak program is accepted where its task tolerates each stop.** A weak solution reaches the
 goal on some execution (Cimatti et al. 2003, Def. 2.10). A task names, for a tool or an input,
 the set its whole value may lie in where a path stops on it, as an object not found; a program
-every link of which is proven, some execution of which returns, and every stop of which
-valgebra proves inside the set its task names there is weak in that sense, every other end
-being one the task accepts. A return under a test valgebra proves no value of the path's
-belief meets is reached on no execution (Bertoli et al. 2006, Def. 3.4): its link is proven of
-no value, and it counts for nothing. A stop under a test that left a value the program holds no
+every link of which is proven, some execution of which valgebra proves returns, and every stop
+of which valgebra proves inside the set its task names there is weak in that sense, every
+other end being one the task accepts. That some execution returns is existential, and a
+belief holding more values than any run, as the walk's may, establishes no existential
+property (Godefroid 2014, §7; Graf and Saidi 1997, §1). So a return counts only where each value
+a test on the way narrowed is proven to hold one meeting its tests: a value found, or valgebra
+proving the belief not empty, and for a loop's item a value of its holder's belief, the
+holder's own tests read with it, holding an array of such items. A return under a test valgebra
+proves no value of the path's belief meets is reached on no execution (Bertoli et al. 2006,
+Def. 3.4): its link is proven of no value, and it counts for nothing. One valgebra proves
+neither of, as a return under tests on two items of one array, read apart, is noted unproven
+and counts for nothing either. A stop under a test that left a value the program holds no
 member is no gap either: its belief is empty and adds nothing to the final beliefs a strong
 solution is read from (Bertoli et al. 2006, Thm. 3.5), so a key test on a required key strands
 no `else`. A value of the belief, found among the members known of
@@ -683,9 +690,9 @@ met by one stopping only where it may. A program stopping on every execution ret
 is never accepted so.
 **[LOAD-BEARING: weak-acceptance]**
 
-IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.unmet, verify.py::_Walk.holds, verify.py::_Walk.emptied
+IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.reach, verify.py::Unproven, verify.py::_Walk.holds, verify.py::_Walk.emptied
 
-HELD-BY: test_a_weak_program_stops_only_where_its_task_tolerates, test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default, test_a_weak_program_reaches_the_return_it_counts, test_the_returns_reached_are_the_ones_the_whole_belief_shows, test_a_return_its_fields_show_asks_no_whole_belief, test_a_value_tested_whole_is_asked_whole, test_a_contract_shows_a_value_of_its_fields_members, test_a_stop_a_test_left_no_value_is_no_gap
+HELD-BY: test_a_weak_program_stops_only_where_its_task_tolerates, test_a_return_counts_only_where_valgebra_proves_a_value_meets_every_test_on_the_way, test_a_return_counts_where_a_case_proves_it_reached_and_is_unproven_where_one_leaves_it_open, test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default, test_a_weak_program_reaches_the_return_it_counts, test_the_returns_reached_are_the_ones_the_whole_belief_shows, test_a_return_its_fields_show_asks_no_whole_belief, test_a_value_tested_whole_is_asked_whole, test_a_contract_shows_a_value_of_its_fields_members, test_a_stop_a_test_left_no_value_is_no_gap
 
 **A return in a loop's body ends the program at the first item reaching it.** A strong
 solution's execution structure is acyclic, and all its terminal states are in the goal (Cimatti

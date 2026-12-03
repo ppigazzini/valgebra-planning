@@ -15,7 +15,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
 from valgebra_planning.run import ToolError, run
-from valgebra_planning.verify import Link, verify
+from valgebra_planning.verify import Link, Unproven, verify
 
 NAME = {"type": "string", "pattern": "^[a-z]+$"}
 TOOLS = {
@@ -2043,6 +2043,139 @@ def test_a_link_on_an_item_or_its_holder_refutes_only_where_no_test_narrowed_the
         )
         broken |= run(read_program(source), tools, task, {}, calls).why is not None
     assert broken == (verdict == "refuted")
+
+
+#: Where a return stands under tests on a `PAIRED` result's item and on its holder.
+UNDER = "for:it.then.then"
+
+
+@pytest.mark.parametrize(
+    ("body", "where", "tested", "proven", "returned"),
+    [
+        (
+            'if it in ("a",):\n        if c1.x in (2,):\n            return c1\n        stop(c1)',
+            UNDER,
+            ("c1.x", "it"),
+            False,
+            False,
+        ),
+        (
+            'if it in ("a",):\n        if c1.x in (1,):\n            return c1\n        stop(c1)',
+            UNDER,
+            (),
+            True,
+            True,
+        ),
+        (
+            'if c1.x in (2,):\n        if it in ("a",):\n            return c1\n        stop(c1)',
+            UNDER,
+            ("c1.x", "it"),
+            False,
+            False,
+        ),
+        (
+            'if c1.x in (1,):\n        if it in ("a",):\n            return c1\n        stop(c1)',
+            UNDER,
+            (),
+            True,
+            True,
+        ),
+        ('if it in ("a",):\n        return c1', "for:it.then", (), True, True),
+        (
+            (
+                "for row in c1.rows:\n        for y in row.items:\n"
+                '            if y in ("a",):\n                if c1.x in (2,):\n'
+                "                    return c1\n                stop(c1)\n"
+                "            stop(c1)\n        stop(c1)"
+            ),
+            "for:it.for:row.for:y.then.then",
+            ("c1.x", "y"),
+            False,
+            False,
+        ),
+        (
+            (
+                "for row in c1.rows:\n        for y in row.items:\n"
+                '            if y in ("a",):\n                if c1.x in (1,):\n'
+                "                    return c1\n                stop(c1)\n"
+                "            stop(c1)\n        stop(c1)"
+            ),
+            "for:it.for:row.for:y.then.then",
+            (),
+            True,
+            True,
+        ),
+        (
+            (
+                'if it in ("a",):\n        for o in c1.others:\n            if o in (1,):\n'
+                "                return c1\n            stop(c1)\n        stop(c1)"
+            ),
+            "for:it.then.for:o.then",
+            ("it", "o"),
+            False,
+            True,
+        ),
+    ],
+    ids=[
+        "item-then-holder-apart",
+        "item-then-holder-together",
+        "holder-then-item-apart",
+        "holder-then-item-together",
+        "item-alone",
+        "nested-item-apart",
+        "nested-item-together",
+        "two-items-of-one-holder",
+    ],
+)
+def test_a_return_counts_only_where_valgebra_proves_a_value_meets_every_test_on_the_way(
+    body: str, where: str, tested: tuple[str, ...], *, proven: bool, returned: bool
+) -> None:
+    """That some run returns is an existential claim, which two beliefs of one value establish
+    nowhere (Godefroid 2014, §7). A return under a test on an item and one on its holder counts
+    where valgebra proves the holder, its own test read with it, holds an array of such items,
+    and two items of one holder are read apart, so a run may return where nothing is proven.
+    A return counted is one some run reaches, and where every run stops the program is not
+    weak (Cimatti et al. 2003, Def. 2.10)."""
+    source = f"c1 = get()\nfor it in c1.items:\n    {body}\n    stop(c1)\nstop(c1)\n"
+    program = read_program(source)
+    tools = _paired()
+    task = read_task("t", {}, True, stops={"get": PAIRED})
+    checked = verify(program, tools, task)
+    assert checked.weak == proven
+    assert checked.returns == ((where,) if proven else ())
+    assert checked.unproven == (() if proven else (Unproven(where, "c1", tested),))
+    noted = [note for note in critique(source, tools, task).notes if note.startswith("unproven")]
+    said = (
+        f"unproven: return c1 (at {where}); valgebra does not prove a value meets the tests of "
+        f"{', '.join(tested)} on the way, so no execution is proven to return there"
+    )
+    assert noted == [said] * (not proven)
+    outcomes = {
+        run(program, tools, task, {}, {"get": lambda value=value: value}).outcome
+        for value in PAIRED_MEMBERS
+    }
+    assert ("returned" in outcomes) == returned
+
+
+def test_a_return_a_policy_s_silent_walk_reads_is_left_unproven_as_the_walk_leaves_it() -> None:
+    """A policy walks a loop's body silently to a fixpoint before it is read aloud, under the
+    beliefs the walk reads it under: the return is unproven there as the walk leaves it."""
+    source = (
+        'c1 = get()\nfor it in c1.items:\n    if it in ("a",):\n        if c1.x in (2,):\n'
+        "            return c1\n        stop(c1)\n    stop(c1)\nstop(c1)\n"
+    )
+    anywhere = read_policy(
+        {
+            "name": "anywhere",
+            "initial": "s",
+            "bad": [],
+            "transitions": [{"from": "s", "tool": "get", "to": "s"}],
+        }
+    )
+    task = read_task("t", {}, True, stops={"get": PAIRED})
+    checked = verify(read_program(source), _paired(), task, policies=[anywhere])
+    assert (checked.weak, checked.returns) == (False, ())
+    assert checked.unproven == (Unproven(UNDER, "c1", ("c1.x", "it")),)
 
 
 #: Two results whose `x` decides their items, as `PAIRED`'s does, listed whole.
