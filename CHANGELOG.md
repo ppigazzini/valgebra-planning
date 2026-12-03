@@ -73,6 +73,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   and `𝔘` and `ﬁx` the names `U` and `fix`, which the task may hold as well. A task holding one
   was read, and the planner wrote it bare, `f(x=class)`, a program the reader refuses, or a
   program reading another name. An input the task does not require is read whatever its name.
+- `read_task` raises `ValueError` on an input it holds named as a name of the program's language,
+  `stop`, `retry` or `ToolError`, as on one named as a tool. A program has no other spelling of
+  the three, so Python would call the input's value, or test an error against it, where the
+  program writes the language's own. The planner wrote `stop(c1)`, `retry(...)` and
+  `except ToolError:` in a weak program under such an input, a program the reader refused for the
+  first two and read as the tools' error for the third.
 - The planner's reason names each tool the goal may be reached through that may refuse and is
   given no value to stop on, only constants or no argument: `count may refuse, and the task
   holds no value to stop on`, or, where the task holds a value, that a program stops on it
@@ -232,6 +238,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - The stubs parse whatever a listing holds: NUL in a title or a description, a lone surrogate,
   and three quotes in a tool's name or in an argument's name past the Basic Multilingual Plane
   each made the stubs no Python.
+- The reader reads a handler as Python reads it (The Python Language Reference, 3.15, §8.4.1). A
+  value the program binds as `ToolError`, a call's result or a loop's item, is refused at the
+  handler, where Python tests the error against it and raises `TypeError` on a value no
+  exception class is; so is one handed to `read_program` as an input, and an input named `tools`
+  under `except tools.ToolError:`. A handler naming the error by a name the program binds, reads
+  or calls, `except ToolError as c0:`, is refused at its line, since Python binds the error to
+  it and clears it at the handler's end: the reader read the program's own `c0`, the input or
+  the tool there and after.
 - A stub's docstring is raw, as PEP 257 asks of one holding a backslash, so the docstring Python
   builds is the text a model reads. From 3.13, where the compiler cleans a docstring, a schema
   holding a character past the Basic Multilingual Plane made the stubs no Python: its JSON

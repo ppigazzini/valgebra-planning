@@ -44,7 +44,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
-from valgebra_planning.program import member, place, spelled
+from valgebra_planning.program import LANGUAGE, member, place, spelled
 
 __all__ = [
     "Contract",
@@ -1010,7 +1010,10 @@ def read_task(
     (`program.spelled`) is a `ValueError`: ``class`` is a keyword, ``a-b`` no identifier,
     ``__debug__`` Python's constant, and Python reads a name in its NFKC form, so a capital in
     Fraktur as the plain capital and a name holding the ligature U+FB01 as one spelling ``fi``,
-    names a task may hold as well (The Python Language Reference, 3.15, §2.3.4).
+    names a task may hold as well (The Python Language Reference, 3.15, §2.3.4). So is an input
+    named as a name the program's language spells, `stop`, `retry` or `ToolError`, as one named
+    as a tool is (`unclashed`): a program holding it calls or tests the input's value where it
+    spells the language's name, and has no other spelling of that name.
     """
     held = {}
     optional: frozenset[str] = frozenset()
@@ -1088,9 +1091,16 @@ def read_task(
 
 
 def _spelled(task: str, var: object) -> None:
-    """Raise a `ValueError` naming ``task``'s input ``var`` where no program spells its name."""
+    """Raise a `ValueError` naming ``task``'s input ``var`` where no program spells its name.
+
+    Nor may an input hold a name of the program's language (`program.LANGUAGE`). A name Python
+    reads as one of them in its NFKC form is no name a program spells already.
+    """
     if isinstance(var, str) and spelled(var):
-        return
+        if var not in LANGUAGE:
+            return
+        message = f"task {task!r} names an input as a name of the program's language: {var}"
+        raise ValueError(message)
     if not isinstance(var, str) or not var.isidentifier():
         why = "which is no Python identifier"
     elif keyword.iskeyword(var):

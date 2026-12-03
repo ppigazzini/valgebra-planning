@@ -248,10 +248,15 @@ def _guarded_call(
         raise _fail(statement, "a try catches `ToolError` alone")
     if handler.name is not None:
         _bindable(handler, handler.name)
+        _CAUGHT.get()[handler.lineno, handler.col_offset] = handler
     call = _call(statement.body[0])
     handled = _block(_onto(handler.body, rest), handler, looping=looping)
     return Call(call.tool, call.bindings, call.result, call.retry, handled, call.line)
 
+
+#: The handlers a read finds binding the error to a name, by their places in the text: Python
+#: clears the name at the handler's end, which `_as_python` reads.
+_CAUGHT: ContextVar[dict[tuple[int, int], ast.ExceptHandler]] = ContextVar("_CAUGHT")
 
 #: Whether the program may await: a block, read with Python's top-level `await`, or a function
 #: written `async def`. `read_program` sets it, and a plain `def` awaits nothing.
@@ -945,6 +950,7 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
         )
         raise ProgramError(what)
     reading, added, scoped = _MODULE.set(module), _ADDED.set(int(wrapped)), _SCOPES.set({})
+    caught = _CAUGHT.set({})
     # Python refuses `await` in a function written `def`, and reads it at a block's top level.
     awaits = _AWAITS.set(False) if isinstance(function, ast.FunctionDef) else None
     try:
@@ -966,6 +972,7 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
         _MODULE.reset(reading)
         _ADDED.reset(added)
         _SCOPES.reset(scoped)
+        _CAUGHT.reset(caught)
         if awaits is not None:
             _AWAITS.reset(awaits)
         if _READ.get() is not None:
@@ -996,7 +1003,9 @@ def _bounded(program: Block, module: ast.Module, source: str, *, shared: bool) -
 def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[str]]) -> None:
     """Add what ``block`` binds, calls as a tool or the language's name, and reads, to ``names``.
 
-    A block the reader shares between sides is read once.
+    A handler is read as a name Python reads where the program spells the language's own, the
+    class it tests the error against, `ToolError`. A block the reader shares between sides is
+    read once.
     """
     if id(block) in seen:
         return
@@ -1007,6 +1016,7 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
         called.update((call.tool, "retry") if call.retry else (call.tool,))
         read.update(ref.variable for _, ref in call.bindings if isinstance(ref, Ref))
         if call.on_error is not None:
+            called.add("ToolError")
             _names(call.on_error, seen, names)
     end = block.end
     if not isinstance(end, Next):
@@ -1031,7 +1041,8 @@ def _spelled(module: ast.Module) -> dict[str, ast.expr]:
     in f.x:` are read off the name, so a value the program binds under it is what Python reads
     there. A tool read off the tools module, as `tools.f(x=1)` or `if v in tools.f.x:`, is read
     off the name `tools` in turn, which is a module only where the program holds no value under
-    it.
+    it. So is the class a handler tests the error against, `ToolError` in `except ToolError:`
+    and `tools` in `except tools.ToolError:`.
     """
     found: dict[str, ast.expr] = {}
     for node in ast.walk(module):
@@ -1042,11 +1053,45 @@ def _spelled(module: ast.Module) -> dict[str, ast.expr]:
             isinstance(op, ast.In | ast.NotIn) for op in node.ops
         ):
             places += [(name, side) for side in node.comparators for name in _reads(side, 1)]
+        elif isinstance(node, ast.ExceptHandler) and node.type is not None:
+            places += [(name, node.type) for name in _reads(node.type, 0)]
         for name, place in places:
             first = found.get(name)
             if first is None or (place.lineno, place.col_offset) < (first.lineno, first.col_offset):
                 found[name] = place
     return found
+
+
+#: What Python reads a name for, where it is not called: `tools` holds each tool, and
+#: `ToolError` the class a handler tests the error against.
+_READ_AS = {"tools": "reads each tool off", "ToolError": "tests the error against"}
+
+
+def _cleared(
+    caught: Mapping[tuple[int, int], ast.ExceptHandler],
+    bound: set[str],
+    held: set[str],
+    spoken: set[str],
+) -> None:
+    """Raise `ProgramError` where a handler ``caught`` binds the error to a name in ``spoken``.
+
+    Python binds the error to a handler's `as` name and clears it at the handler's end (The
+    Python Language Reference, 3.15, §8.4.1), so the name holds no value the program reads there
+    or after; one only the handler binds is never read. ``caught`` holds the handlers binding the
+    error, by their places in the text, ``bound`` the names the program binds, and ``held`` those
+    and the task's inputs, which name the kind refused; the first in the text is refused.
+    """
+    named = {at: (node, node.name) for at, node in caught.items() if node.name in spoken}
+    if not named:
+        return
+    handler, name = named[min(named)]
+    if name in bound:
+        kind = "a name the program binds"
+    elif name in held:
+        kind = "a task input"
+    else:
+        kind = "a name the program reads"
+    raise _fail(handler, f"{name} is {kind}, so Python binds the error to it and clears it")
 
 
 def _reads(node: ast.expr, fields: int) -> list[str]:
@@ -1104,7 +1149,8 @@ def _as_python(
     A decorated function is replaced by what the decorator returns. A name bound anywhere in a
     function is the function's own throughout it, and a block's after its binding: either way
     Python calls what the name holds, where the reader calls the tool or the language's name it
-    spells. A block of no function reads each of the task's ``inputs`` by its name, read in its
+    spells, or tests the error against it at a handler; and Python clears a handler's `as` name
+    after it. A block of no function reads each of the task's ``inputs`` by its name, read in its
     NFKC form as Python reads a name (The Python Language Reference, 3.15, §2.3.4), so a call by an
     input's name, as a tool's alias may be, calls the input's value. Python passes a function
     nothing beside its parameters, so with the task's ``inputs`` each parameter is one of them
@@ -1134,9 +1180,12 @@ def _as_python(
     spelled = _spelled(module) if clashing else {}
     for name in sorted(clashing & spelled.keys()):
         kind = "a name the program binds" if name in bound else "a task input"
-        reads = "reads each tool off" if name == "tools" else "calls"
+        reads = _READ_AS.get(name, "calls")
         what = f"{name} is {kind}, so Python {reads} the value it holds"
         raise _fail(spelled[name], what)
+    caught = _CAUGHT.get()
+    if caught:
+        _cleared(caught, bound, held, held | called | read | {"tools"})
     if function is None or inputs is None:
         return
     for parameter in parameters:

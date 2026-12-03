@@ -270,11 +270,14 @@ def slot(tool: str, argument: str) -> str:
     return place(tool, (argument,))
 
 
-#: The names a program and its stubs bind beside the tools: the language's own calls, the
-#: preamble's class and the typing names it imports, and the builtins a stub's hints read.
-BOUND = frozenset(
-    {"stop", "retry", "ToolError", "Any", "Literal", "str", "int", "float", "bool", "list", "dict"}
-)
+#: The names a program's language spells beside the tools: `stop` ends a path, `retry` calls a
+#: read-only or idempotent tool again, and `ToolError`, the preamble's class, is what a handler
+#: tests a tool's error against.
+LANGUAGE = frozenset({"stop", "retry", "ToolError"})
+
+#: The names a program and its stubs bind beside the tools: the language's own, the typing names
+#: the preamble imports, and the builtins a stub's hints read.
+BOUND = LANGUAGE | {"Any", "Literal", "str", "int", "float", "bool", "list", "dict"}
 
 
 @lru_cache(maxsize=_NAMES)

@@ -960,6 +960,62 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 3: stop is a name the program binds, so Python calls the value it holds",
         ),
         (
+            (
+                "ToolError = h()\ntry:\n    c2 = f(x=1)\nexcept ToolError:\n    return x\n"
+                "return c2.n\n"
+            ),
+            (
+                "line 4: ToolError is a name the program binds, so Python tests the error against"
+                " the value it holds"
+            ),
+        ),
+        (
+            (
+                "def plan(x, ToolError):\n    try:\n        c1 = f(x=x)\n    except ToolError:\n"
+                "        return x\n    return c1.n\n"
+            ),
+            (
+                "line 4: ToolError is a name the program binds, so Python tests the error against"
+                " the value it holds"
+            ),
+        ),
+        (
+            "try:\n    c1 = f(x=1)\nexcept ToolError as x:\n    return x\nreturn c1.n\n",
+            "line 3: x is a task input, so Python binds the error to it and clears it",
+        ),
+        (
+            "c0 = h()\ntry:\n    c1 = f(x=1)\nexcept ToolError as c0:\n    c2 = h()\nreturn c0.n\n",
+            "line 4: c0 is a name the program binds, so Python binds the error to it and clears it",
+        ),
+        (
+            (
+                "c0 = h()\ntry:\n    c1 = f(x=1)\nexcept ToolError as c0:\n    return x\n"
+                "try:\n    c2 = f(x=2)\nexcept ToolError as x:\n    return x\nreturn c0.n\n"
+            ),
+            "line 4: c0 is a name the program binds, so Python binds the error to it and clears it",
+        ),
+        (
+            (
+                "try:\n    c1 = f(x=1)\nexcept ToolError as f:\n    c2 = f(x=2)\n    return c2.n\n"
+                "return c1.n\n"
+            ),
+            "line 3: f is a name the program reads, so Python binds the error to it and clears it",
+        ),
+        (
+            "try:\n    c1 = f(x=1)\nexcept ToolError as e:\n    return e\nreturn c1.n\n",
+            "line 3: e is a name the program reads, so Python binds the error to it and clears it",
+        ),
+        (
+            (
+                "try:\n    c1 = f(x=1)\nexcept ToolError as ToolError:\n    return x\n"
+                "try:\n    c2 = f(x=2)\nexcept ToolError:\n    return x\nreturn c2.n\n"
+            ),
+            (
+                "line 3: ToolError is a name the program reads, so Python binds the error to it"
+                " and clears it"
+            ),
+        ),
+        (
             "def plan(x, y):\n    c1 = f(x=x)\n    return c1.n\n",
             "line 1: y is a parameter no input of the task names",
         ),
@@ -975,7 +1031,10 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
 )
 def test_the_reader_refuses_what_python_would_run_otherwise(source: str, refused: str) -> None:
     # Python runs what `@cache` returns, calls the value `h` returned as `f`, passes a
-    # function nothing beside its parameters, and finds no `x` a function does not take.
+    # function nothing beside its parameters, and finds no `x` a function does not take. It
+    # tests an error against the value a handler's class names, and binds the error to the
+    # handler's `as` name, which it clears at the handler's end (The Python Language Reference,
+    # 3.15, §8.4.1).
     with pytest.raises(ProgramError, match=f"^{re.escape(refused)}$"):
         critique(source, NAMED, FROM_X)
 
@@ -988,6 +1047,8 @@ def test_the_reader_refuses_what_python_would_run_otherwise(source: str, refused
         "c1 = f(x=x)\nreturn c1.n\n",
         "    c1 = f(x=x)\n    return c1.n\n",
         "c1 = h()\nc1 = f(x=c1.n)\nreturn c1.n\n",
+        "try:\n    c1 = f(x=x)\nexcept ToolError as e:\n    return x\nreturn c1.n\n",
+        "try:\n    c1 = f(x=x)\nexcept tools.ToolError:\n    return x\nreturn c1.n\n",
     ],
 )
 def test_a_function_taking_the_task_s_inputs_and_a_block_read_as_before(source: str) -> None:
@@ -997,15 +1058,22 @@ def test_a_function_taking_the_task_s_inputs_and_a_block_read_as_before(source: 
 def test_the_text_is_walked_for_a_bound_name_only_where_one_is_called(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A program calling no name it binds is read off its calls, and its text is not walked."""
+    """A program calling no name it binds is read off its calls, and its text is not walked; nor
+    is one holding no handler walked for the name a handler binds the error to."""
     walked = []
     spelled = critic._spelled
     monkeypatch.setattr(critic, "_spelled", lambda module: walked.append(module) or spelled(module))
+    handled = []
+    cleared = critic._cleared
+    monkeypatch.setattr(critic, "_cleared", lambda *read: handled.append(read) or cleared(*read))
     assert critique("def plan(x):\n    c1 = f(x=x)\n    return c1.n\n", NAMED, FROM_X).accepted
-    assert walked == []
+    assert walked == handled == []
     with pytest.raises(ProgramError, match=r"^line 2: f is a name the program binds"):
         critique("f = h()\nc2 = f(x=1)\nreturn c2.n\n", NAMED, FROM_X)
     assert len(walked) == 1
+    guarded = "try:\n    c1 = f(x=x)\nexcept ToolError as e:\n    return x\nreturn c1.n\n"
+    assert critique(guarded, NAMED, FROM_X).accepted
+    assert (len(walked), len(handled)) == (1, 1)
 
 
 @pytest.mark.parametrize(("tests", "read"), [(12, True), (13, False)])
@@ -1322,8 +1390,12 @@ def test_an_input_is_held_by_the_name_python_reads_it_by(
             "line 2: tools is a name the program binds",
         ),
         ("c1 = f(x=tools)\nreturn c1.n\n", None),
+        (
+            "try:\n    c1 = f(x=tools)\nexcept tools.ToolError:\n    return tools\nreturn c1.n\n",
+            "line 3: tools is a task input",
+        ),
     ],
-    ids=["a-block", "a-function", "the-bare-name"],
+    ids=["a-block", "a-function", "the-bare-name", "a-handler"],
 )
 def test_a_task_input_named_tools_holds_the_name_each_tool_is_read_off(
     source: str, said: str | None
@@ -1334,6 +1406,16 @@ def test_a_task_input_named_tools_holds_the_name_each_tool_is_read_off(
         return
     with pytest.raises(ProgramError, match=f"^{re.escape(said)}, so Python reads each tool off"):
         critique(source, NAMED, task)
+
+
+def test_an_input_handed_to_the_reader_as_toolerror_holds_the_class_a_handler_reads() -> None:
+    """`read_task` holds no input so named, and the reader, handed one, reads the handler's class
+    off it as Python does: a string, which `except` raises `TypeError` testing an error against."""
+    source = "try:\n    c1 = f(x=q)\nexcept ToolError:\n    return q\nreturn c1.n\n"
+    said = "line 3: ToolError is a task input, so Python tests the error against the value it holds"
+    with pytest.raises(ProgramError, match=f"^{re.escape(said)}$"):
+        read_program(source, ["ToolError", "q"])
+    assert read_program(source, ["q"]) == read_program(source)
 
 
 def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:

@@ -33,7 +33,12 @@ refuses as a keyword's name; a tool of that name is written `__debug___`, as Pyt
 `__debug__(...)` as a call of its constant. A `try` holds one call and one
 `except ToolError:`, as the preamble says: two calls in one, an `else` or a `finally` is refused at
 the `try`'s line, and two calls are written as two blocks, or with the `return` after the `try`
-where its handler ends the path. A program the reader does not read is refused naming the line and
+where its handler ends the path. A handler is read as Python reads it (The Python Language
+Reference, 3.15, §8.4.1): a value the program binds as `ToolError` is refused at the handler,
+where Python would test the error against it, and so is a handler naming the error by a name the
+program binds, reads or calls, `except ToolError as c1:`, since Python binds the error to it and
+clears it at the handler's end. `except ToolError as e:` reads as `except ToolError:` where
+nothing else names `e`. A program the reader does not read is refused naming the line and
 the form it reads there. A call left unbound, awaited or not, is answered with the assignment to
 write, `c2 = notify(...)`, and a call returned or stopped on with the assignment and the `return c2`
 or `stop(c2)` after it; the name is numbered past every `c<n>` the program writes, so it binds no

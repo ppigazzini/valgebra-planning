@@ -586,6 +586,21 @@ def test_a_task_input_no_program_spells_is_refused_naming_what_python_reads(
             read_task("t", inputs, {"type": "string"})
 
 
+@pytest.mark.parametrize("name", ["stop", "retry", "ToolError"])
+def test_a_task_input_named_as_a_name_of_the_program_s_language_is_refused(name: str) -> None:
+    """A program spells `stop`, `retry` and `ToolError` as the language's own, and has no other
+    spelling of them, so an input so named is what Python would call or test an error against
+    there: the planner wrote each in a weak program, which the reader then refused. Held by no
+    program, as one not required is, the name is no input's."""
+    said = f"task 't' names an input as a name of the program's language: {name}"
+    whole = {"type": "object", "properties": {name: {"type": "string"}}, "required": [name]}
+    for inputs in ({name: {"type": "string"}}, whole):
+        with pytest.raises(ValueError, match=f"^{re.escape(said)}$"):
+            read_task("t", inputs, {"type": "string"})
+    unheld = {"type": "object", "properties": {name: {}, "ok": {}}, "required": ["ok"]}
+    assert read_task("t", unheld, {"type": "string"}).optional == {name}
+
+
 def test_a_task_input_named_by_no_text_is_refused() -> None:
     inputs: Any = {1: {"type": "string"}}
     with pytest.raises(ValueError, match=r"^task 't': no program spells its input 1, which is no"):
