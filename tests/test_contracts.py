@@ -13,6 +13,7 @@ from typing import Any, cast
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from jsonschema import Draft202012Validator
 
 from valgebra_planning import contracts as contracts_module
 from valgebra_planning._valgebra import (
@@ -26,7 +27,10 @@ from valgebra_planning._valgebra import (
     complement,
     intersection,
     nothing,
+    read_tool,
 )
+from valgebra_planning.cells import EDGES
+from valgebra_planning.codemode import stub
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
@@ -41,6 +45,7 @@ from valgebra_planning.contracts import (
     failures,
     field_slot,
     fixes,
+    having,
     inside,
     item_slots,
     keys_read,
@@ -136,6 +141,7 @@ def test_a_reference_resolves_where_the_tool_wrote_it() -> None:
     spec = {
         "name": "ref",
         "inputSchema": {
+            "type": "object",
             "$ref": "#/$defs/args",
             "$defs": {
                 "args": {
@@ -1260,13 +1266,16 @@ def test_a_slot_s_members_are_those_its_schema_names(
     assert slot.members() is found
 
 
-def test_a_listed_value_its_asserted_format_refuses_is_no_member() -> None:
+def test_a_listed_value_its_asserted_format_refuses_is_neither_listed_nor_a_member() -> None:
     """The schema lists it, and the set read with formats asserted holds it not."""
     dated = {"enum": ["soon", "2026-11-25"], "format": "date"}
     spec = {"name": "look", "inputSchema": {"type": "object"}}
     look = read_contract({**spec, "outputSchema": _record_schema(on=dated)}, assert_format=True)
-    assert look.result("on").listed() == ("soon", "2026-11-25")
+    assert look.result("on").listed() == ("2026-11-25",)
     assert look.result("on").members() == ("2026-11-25",)
+    assert read_contract({**spec, "outputSchema": _record_schema(on=dated)}).result(
+        "on"
+    ).listed() == ("soon", "2026-11-25")
 
 
 def test_a_declared_field_s_slot_is_read_once_and_an_undeclared_one_is_not_kept() -> None:
@@ -1384,8 +1393,8 @@ def _chained(links: int) -> dict[str, Any]:
 
 
 def test_a_field_behind_any_chain_of_bare_references_is_a_slot_of_its_set() -> None:
-    # The walk follows bare references as far as the companion's `read_tool` does, any length to
-    # a cycle: twelve deep, the record's field is a slot as two deep, holding its own set.
+    # The walk follows bare references any length, to a cycle: twelve deep, the record's field is
+    # a slot as two deep, holding its own set.
     near, far = _returning(_chained(2)), _returning(_chained(12))
     assert [slot.path for slot in near.results] == [(), ("a",), ("a", "id")]
     assert [slot.path for slot in far.results] == [(), ("a",), ("a", "id")]
@@ -1458,15 +1467,263 @@ def _referenced(count: int) -> dict[str, Any]:
     return {"$ref": "#/$defs/r0", "$defs": defs}
 
 
-@pytest.mark.parametrize("count", [7, 8, 9, 40])
-def test_an_input_object_is_read_through_as_many_references_as_the_companion_follows(
-    count: int,
+@pytest.mark.parametrize("count", [1, 2, 9, 40])
+def test_a_chain_of_references_is_read_beside_type_object_and_refused_bare(count: int) -> None:
+    # MCP 2026-07-28 gives an `inputSchema` the literal `type: "object"`, and the SDK client
+    # refuses a listing whose root is a bare `$ref`: the library path refuses it as well, and
+    # reads the chain once the root states the literal beside it. A task's inputs are this
+    # package's own form, and a bare chain is read as their one schema.
+    chain = _referenced(count)
+    listing = {"name": "t", "inputSchema": {"type": "object", **chain}}
+    (argument,) = read_contract(listing).arguments
+    assert (argument.tool, argument.path, argument.required) == ("t", ("a",), True)
+    assert argument.values.is_valid("x")
+    assert not argument.values.is_valid(1)
+    with pytest.raises(Unsupported, match=r'root does not state type: "object"$'):
+        read_contract({"name": "t", "inputSchema": chain})
+    task = read_task("t", chain, True)
+    assert (list(task.held), task.optional) == (["a"], frozenset())
+    assert task.held["a"][0].values == argument.values
+
+
+@pytest.mark.parametrize(
+    "root",
+    [_referenced(1), {"type": ["object"], "properties": {"a": {"type": "string"}}}],
+    ids=["bare-reference", "type-list"],
+)
+def test_a_library_listing_a_tool_whose_root_states_no_literal_object_is_refused(
+    tmp_path: Path, root: dict[str, Any]
 ) -> None:
-    # The companion's `read_tool` reads a tool through any chain of bare references, and the
-    # arguments are listed through the same: one past a bound the two did not share would pass
-    # the companion's read and be refused as listing no properties.
-    listing = {"name": "t", "inputSchema": _referenced(count)}
-    assert [(slot.tool, slot.path) for slot in read_contract(listing).arguments] == [("t", ("a",))]
+    # The MCP SDK client refuses a listing holding either root, and the library path refuses it.
+    tools = {"tools": [{"name": "t", "inputSchema": root}]}
+    (tmp_path / "tools.json").write_text(json.dumps(tools), encoding="utf-8")
+    with pytest.raises(Unsupported, match='root does not state type: "object"'):
+        read_library(tmp_path)
+
+
+#: The definitions a root names its arguments through.
+_ARGUMENTS: dict[str, Any] = {
+    "args": {
+        "type": "object",
+        "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
+        "required": ["a"],
+    }
+}
+#: Roots stating `type: "object"`, each naming its arguments in a form of its own, with the names
+#: every record holds: a plain root, one requiring a name no property declares, a `$ref` and an
+#: `allOf` beside the literal, a property an `allOf` narrows, a `oneOf` of records, a dependency,
+#: and an `allOf` no object meets.
+ROOT_FORMS: dict[str, tuple[dict[str, Any], set[str]]] = {
+    "plain": (
+        {
+            "type": "object",
+            "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
+            "required": ["a"],
+        },
+        {"a"},
+    ),
+    "undeclared": (
+        {
+            "type": "object",
+            "properties": {"b": {"type": "integer"}},
+            "required": ["a", "b"],
+            "additionalProperties": {"type": "string"},
+        },
+        {"a", "b"},
+    ),
+    "reference": ({"type": "object", "$ref": "#/$defs/args", "$defs": _ARGUMENTS}, {"a"}),
+    "all-of": (
+        {
+            "type": "object",
+            "allOf": [{"$ref": "#/$defs/args"}, {"required": ["b"]}],
+            "$defs": _ARGUMENTS,
+        },
+        {"a", "b"},
+    ),
+    "narrowed": (
+        {
+            "type": "object",
+            "properties": {"k": {"enum": ["x", "y", "z"]}},
+            "required": ["k"],
+            "allOf": [{"properties": {"k": {"enum": ["x", "y"]}}}],
+        },
+        {"k"},
+    ),
+    "one-of": (
+        {
+            "type": "object",
+            "oneOf": [
+                {
+                    "properties": {"k": {"const": "x"}, "x": {"type": "string"}},
+                    "required": ["k", "x"],
+                },
+                {
+                    "properties": {"k": {"const": "y"}, "y": {"type": "integer"}},
+                    "required": ["k", "y"],
+                },
+            ],
+        },
+        {"k"},
+    ),
+    "dependent": (
+        {
+            "type": "object",
+            "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
+            "dependentRequired": {"a": ["b"]},
+        },
+        set(),
+    ),
+    "empty": (
+        {
+            "type": "object",
+            "allOf": [
+                {"properties": {"a": {"type": "string"}}, "additionalProperties": False},
+                {"properties": {"b": {"type": "integer"}}, "required": ["b"]},
+            ],
+        },
+        set(),
+    ),
+}
+
+
+@pytest.mark.parametrize("form", ROOT_FORMS)
+def test_each_root_form_is_read_alike_by_read_contract_read_task_and_read_tool(form: str) -> None:
+    # One reading lists a root's names, the companion's, each name's set the meet of what every
+    # branch says there (Attouche et al. 2024, §4.5): a plain root names its arguments itself, in
+    # the sets the companion lists. A name is required where every record holds it, as each
+    # branch of the `oneOf` requires `k`, and a root no object meets names none.
+    root, holding = ROOT_FORMS[form]
+    contract = read_contract({"name": "t", "inputSchema": root})
+    task = read_task("t", root, True)
+    arguments = {slot.path[0]: slot.values for slot in contract.arguments}
+    listed = Compiler(root).properties()
+    assert set(arguments) == set(listed)
+    for name, values in listed.items():
+        held = arguments[name]
+        assert values.relation_to(held) == held.relation_to(values) == "subset"
+    assert contract.accepts == read_tool({"name": "t", "inputSchema": root}).arguments
+    assert {slot.path[0] for slot in contract.arguments if slot.required} == holding
+    assert contract.plain is (form in {"plain", "undeclared"})
+    assert {var: slots[0].values for var, slots in task.held.items()} == {
+        name: arguments[name] for name in holding
+    }
+    assert task.optional == frozenset(arguments) - holding
+
+
+def test_a_task_input_a_reference_lists_holds_the_fields_its_schema_guarantees() -> None:
+    # An input the companion lists through a `$ref` holds the set it reads at the name, and the
+    # slot of each field the declaring schema requires below, as a mapping's input does.
+    row = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    args = {"properties": {"a": row}, "required": ["a"]}
+    root = {"type": "object", "$ref": "#/$defs/args", "$defs": {"args": args}}
+    held = read_task("t", root, True).held["a"]
+    assert [slot.path for slot in held] == [(), ("n",)]
+    field = read_task("t", {"a": row}, True).held["a"][1].values
+    assert held[1].values.relation_to(field) == field.relation_to(held[1].values) == "subset"
+
+
+def test_a_name_an_all_of_narrows_lists_the_values_its_set_holds() -> None:
+    # The root's own `properties` lists `z`, which the branch beside it refuses: the slot draws
+    # from the root's spelling, and lists and shows only what its set holds.
+    contract = read_contract({"name": "t", "inputSchema": ROOT_FORMS["narrowed"][0]})
+    assert contract.argument("k").listed() == ("x", "y")
+    assert "k: Literal['x', 'y']" in stub(contract)
+
+
+def test_an_argument_draws_from_a_schema_an_object_holding_of_every_record_gives() -> None:
+    # The set is the companion's, and a sampler starts from the property an object holding of
+    # every record declares, the first read; else from what such an object's
+    # `additionalProperties` gives a name it requires; else from `true`, as for a name only a
+    # branch of a `oneOf` declares.
+    root = {
+        "type": "object",
+        "required": ["a", "d"],
+        "allOf": [
+            {"properties": {"a": {"type": "string"}}},
+            {
+                "properties": {"a": {}},
+                "required": ["c"],
+                "additionalProperties": {"type": "integer"},
+            },
+        ],
+    }
+    contract = read_contract({"name": "t", "inputSchema": root})
+    assert [(s.path[0], s.schema, s.required) for s in contract.arguments] == [
+        ("a", {"type": "string"}, True),
+        ("c", {"type": "integer"}, True),
+        ("d", True, True),
+    ]
+    reference = read_contract({"name": "t", "inputSchema": ROOT_FORMS["reference"][0]})
+    assert reference.argument("a").schema is _ARGUMENTS["args"]["properties"]["a"]
+    union = read_contract({"name": "t", "inputSchema": ROOT_FORMS["one-of"][0]})
+    assert [slot.schema for slot in union.arguments] == [True, True, True]
+
+
+def test_an_object_two_branches_apply_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A chain of definitions each applying the next twice is read an object at a time, its
+    # references resolved once for each object holding one, not twice more at each link.
+    resolved: list[str] = []
+    resolve = Compiler.resolve
+
+    def counted(self: Compiler, reference: str, *, within: object = None) -> object:
+        resolved.append(reference)
+        return resolve(self, reference, within=within)
+
+    monkeypatch.setattr(Compiler, "resolve", counted)
+    twice = [{"$ref": "#/$defs/d1"}, {"$ref": "#/$defs/d1"}]
+    defs = {"d0": {"allOf": twice}, "d1": {"properties": {"a": {"type": "string"}}}}
+    root = {"type": "object", "allOf": [{"$ref": "#/$defs/d0"}] * 2, "$defs": defs}
+    assert contracts_module._applying(Compiler(root), root) == ({"a": {"type": "string"}}, set())
+    assert resolved == ["#/$defs/d0", "#/$defs/d1", "#/$defs/d1"]
+
+
+def test_a_call_to_a_tool_no_object_meets_is_refuted() -> None:
+    contract = read_contract({"name": "t", "inputSchema": ROOT_FORMS["empty"][0]})
+    links = critique("c1 = t()\nreturn c1\n", {"t": contract}, read_task("t", {}, True))
+    assert ("the arguments of t <= its input schema", "refuted") in [
+        (link.claim, link.verdict) for link in links.verification.links
+    ]
+
+
+#: The schemas a task gives an input it passes on as an argument.
+GIVEN = [{"type": "string"}, {"type": "integer"}, {"const": "x"}, {"const": "y"}, {}]
+
+
+def test_no_call_proven_on_a_root_form_passes_a_record_python_jsonschema_refuses() -> None:
+    # Each task gives one or two names an input of one of `GIVEN`'s sets and calls the tool with
+    # them. Where every link is proven, each record of the edge values and the constants its
+    # inputs hold is one python-jsonschema accepts: a plain root's arguments alone, any other's
+    # whole record proven inside the input set. Every root but the empty one proves a call.
+    pool = [*EDGES, "x", "y"]
+    proving: set[str] = set()
+    for form, (root, _) in ROOT_FORMS.items():
+        contract = read_contract({"name": "t", "inputSchema": root, "outputSchema": {}})
+        oracle = Draft202012Validator(root)
+        for size in (1, 2):
+            for names in itertools.combinations("abkxy", size):
+                for schemas in itertools.product(GIVEN, repeat=size):
+                    task = read_task("t", dict(zip(names, schemas, strict=True)), True)
+                    called = ", ".join(f"{name}={name}" for name in names)
+                    program = f"c1 = t({called})\nreturn c1\n"
+                    if not critique(program, {"t": contract}, task).verification.proven:
+                        continue
+                    proving.add(form)
+                    held = [task.held[name][0].values for name in names]
+                    for record in itertools.product(*([*filter(s.is_valid, pool)] for s in held)):
+                        assert oracle.is_valid(dict(zip(names, record, strict=True))), (
+                            form,
+                            record,
+                        )
+    assert proving == set(ROOT_FORMS) - {"empty"}
+
+
+def test_a_task_s_inputs_refused_name_how_they_were_read() -> None:
+    # A schema is an object or a boolean, so inputs holding a list are one schema, and inputs
+    # holding schemas alone a schema for each input: the refusal says which it read.
+    with pytest.raises(Unsupported, match=r"^task 't' reads its inputs as one schema: keyword"):
+        read_task("t", {"type": "object", "required": "a"}, True)
+    with pytest.raises(Unsupported, match=r"^task 't' reads its input 'a' by its own schema: "):
+        read_task("t", {"a": {"$ref": "#/$defs/none"}}, True)
 
 
 def test_a_node_whose_properties_or_required_is_malformed_lists_no_property() -> None:
@@ -1481,16 +1738,30 @@ def test_a_node_whose_properties_or_required_is_malformed_lists_no_property() ->
     )
 
 
-def test_a_tool_whose_input_object_the_walk_cannot_find_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The companion's `read_tool` refuses an input schema naming no object through the bare
-    # references the walk follows too, so no listing reaches this while the two agree: the
-    # refusal keeps a tool whose arguments cannot be listed from being read as taking none.
-    monkeypatch.setattr("valgebra_planning.contracts._object_node", lambda *_: None)
-    said = "tool 'find_order' has an inputSchema whose properties cannot be listed"
-    with pytest.raises(Unsupported, match=f"^{said}$"):
-        read_contract(LOOKUP)
+def test_a_root_past_valgebra_s_limit_lists_what_the_objects_holding_of_every_record_name() -> None:
+    # The companion reads no meet past valgebra's limit, and valgebra leaves undecided whether
+    # every record holds `a`: the names the root and the object its `$ref` applies declare are
+    # listed, each in the set it compiles to alone, required where one of them requires it, and
+    # the whole record's link decides the rest.
+    # They come in the order the companion lists names, sorted, though the root declares `c`
+    # before its reference's.
+    defs = PAST_LIMIT["$defs"]
+    held = {**defs, "D13": {**defs["D13"], "required": ["a"]}}
+    declared = {"c": {"type": "integer"}}
+    root = {"type": "object", "properties": declared, "$ref": "#/$defs/D13", "$defs": held}
+    with pytest.raises(Unsupported, match="schema is too large"):
+        Compiler(root).properties()
+    assert inside(compile_schema(root), having("a")) == "undecided"
+    contract = read_contract({"name": "t", "inputSchema": root})
+    assert [(s.path, s.required) for s in contract.arguments] == [
+        (("a",), True),
+        (("b",), False),
+        (("c",), False),
+    ]
+    assert not contract.plain
+    assert contract.argument("a").values.is_valid(_deep(1, 13))
+    assert not contract.argument("a").values.is_valid(_deep("x", 13))
+    assert read_task("t", root, True).held["a"][0].values.is_valid(_deep(1, 13))
 
 
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:

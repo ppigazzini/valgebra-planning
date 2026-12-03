@@ -121,6 +121,29 @@ All notable changes to valgebra-planning are recorded here. The format follows
   holding more than a dozen such predicates of one kind is past what `abstract` is for. It names
   the three coarser abstractions predicate abstraction offers and the planner does not take,
   with what each would lose.
+- `read_contract` lists a tool's arguments through valgebra-jsonschema's `Compiler.properties`
+  where the root of its input schema is no plain one: a `$ref` beside `type: "object"` lists its
+  target's names, and an `allOf`, a `oneOf` or a dependency each name a branch declares, each in
+  the set every branch gives it there, where 0.0.14 listed the root's own `properties` alone and
+  read such a tool as taking no other argument. A name is required where every record the root
+  admits holds it, as `k` where each branch of a `oneOf` requires it, and a root valgebra proves
+  no object meets lists none, a call to its tool refuted and its record found by `vacuities`. A
+  root that is a bare `$ref` or lists `type: ["object"]` raises `Unsupported`, as the MCP SDK
+  client refuses a listing holding one (MCP 2026-07-28, `Tool.inputSchema`), where 0.0.14
+  followed the reference and read the list; no tool is refused any longer as one whose input
+  properties cannot be listed.
+- `read_task` reads `inputs` as one schema wherever a value of it is no schema, a `$ref`'s text
+  or a list among them, where 0.0.14 read only `"type": "object"` so: a root that is a bare
+  `$ref` or `type: ["object"]` lists its inputs as `read_contract` lists arguments, where it
+  raised that no program spells the input `$ref`, or that a schema is no list. A schema the
+  companion refuses raises `Unsupported` naming how `inputs` was read, `task 't' reads its
+  inputs as one schema:` or `task 't' reads its input 'a' by its own schema:`.
+- `Slot.listed` holds only the listed values the slot's set holds: with formats asserted,
+  `"soon"` listed beside a date is not listed, and a stub's `Literal` names no value its tool
+  refuses.
+- valgebra-jsonschema's floor is 0.0.13, whose `Compiler.properties` lists each key a branch of
+  a root names with what a member holds at it, and whose `read_tool` reads an input schema only
+  where its root states `type: "object"` itself.
 
 ### Fixed
 

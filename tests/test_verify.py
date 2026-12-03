@@ -1361,8 +1361,7 @@ def test_a_witness_a_caller_writes_is_not_the_slots(source: str, inside: str) ->
         "inputSchema": {
             "type": "object",
             "properties": {"at": at, "like": at},
-            "required": ["at", "like"],
-            "not": {"required": ["at"], "properties": {"at": {"required": ["n"]}}},
+            "not": {"required": ["at", "like"]},
         },
         "outputSchema": {"type": "string"},
     }

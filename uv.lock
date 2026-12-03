@@ -2083,16 +2083,16 @@ wheels = [
 
 [[package]]
 name = "valgebra-jsonschema"
-version = "0.0.12"
+version = "0.0.13"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "typing-extensions" },
     { name = "valgebra" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3d/8b/b96c881c167e057cfac0342569fc6226d001c744f16bccc07b8f7cd3439f/valgebra_jsonschema-0.0.12.tar.gz", hash = "sha256:3bede7bcd400ce761faa27ecd7870d871ff0ca6252a649161efc70f418c43670", size = 332972, upload-time = "2026-11-30T00:23:00.313Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/1b/b3371313d9b61f00975f5becfca2a8be03f023676bd97d43737661ecee6c/valgebra_jsonschema-0.0.13.tar.gz", hash = "sha256:80d1600582df444a7c04d43d19196778ea2efab44ae3935a1c5883f4920c34f5", size = 339746, upload-time = "2026-12-03T17:43:12.967Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b2/8b/78fe9ae459636b9f13fa72e0960be852204a6b0211381c3d508c711c3228/valgebra_jsonschema-0.0.12-py3-none-any.whl", hash = "sha256:f9e50e1de11a6c1d5c10004a9697bb54e36e3d17142f5ceafc8ea1a7776fe8a3", size = 79506, upload-time = "2026-11-30T00:22:58.83Z" },
+    { url = "https://files.pythonhosted.org/packages/98/64/6118d2cc2422dc20bd38beb1174e1aa87d2b7d7da3a2c5b7adb80ad405b9/valgebra_jsonschema-0.0.13-py3-none-any.whl", hash = "sha256:31a90697ccdee842a4710b52f863c6e71cc60e0a5b8356149ac1f1bf70ec8812", size = 81359, upload-time = "2026-12-03T17:43:11.138Z" },
 ]
 
 [[package]]
@@ -2116,6 +2116,7 @@ build = [
 dev = [
     { name = "griffelib" },
     { name = "hypothesis" },
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -2133,6 +2134,7 @@ mutation = [
 ]
 test = [
     { name = "hypothesis" },
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "pytest" },
 ]
@@ -2141,7 +2143,7 @@ test = [
 requires-dist = [
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0,<3" },
     { name = "valgebra", specifier = ">=0.0.39" },
-    { name = "valgebra-jsonschema", specifier = ">=0.0.10" },
+    { name = "valgebra-jsonschema", specifier = ">=0.0.13" },
 ]
 provides-extras = ["mcp"]
 
@@ -2150,6 +2152,7 @@ build = [{ name = "hatchling", specifier = ">=1.33.0" }]
 dev = [
     { name = "griffelib", specifier = ">=2.4.1" },
     { name = "hypothesis", specifier = ">=6.170.17" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mcp", specifier = ">=2.3.0,<3" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.2.0" },
@@ -2167,6 +2170,7 @@ mutation = [
 ]
 test = [
     { name = "hypothesis", specifier = ">=6.170.17" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mcp", specifier = ">=2.3.0,<3" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]

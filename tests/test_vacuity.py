@@ -265,6 +265,25 @@ def test_a_tool_with_no_output_schema_is_read_for_its_arguments_alone(tmp_path: 
     }
 
 
+def test_a_tool_whose_root_no_object_meets_lists_no_argument_and_its_record_is_found(
+    tmp_path: Path,
+) -> None:
+    # Each branch of the `allOf` holds of every record, and no object meets both: the companion
+    # lists no key, and the record of no argument a call would send is found refused.
+    empty = {
+        "type": "object",
+        "allOf": [
+            {"properties": {"a": {"type": "string"}}, "additionalProperties": False},
+            {"properties": {"b": {"type": "integer"}}, "required": ["b"]},
+        ],
+    }
+    assert read_contract({"name": "t", "inputSchema": empty}).arguments == ()
+    tools = [{"name": "t", "inputSchema": empty}]
+    assert _found(_written(tmp_path, tools={"tools": tools})) == {
+        ("tool t", "no argument record is accepted", "proven")
+    }
+
+
 def test_a_goal_in_an_older_draft_is_asked_of_valgebra_alone(tmp_path: Path) -> None:
     # A goal is kept as written, and the companion's sampler reads a document upgraded: an older
     # draft's goal yields no value drawn, and whether it is empty is valgebra's to say.

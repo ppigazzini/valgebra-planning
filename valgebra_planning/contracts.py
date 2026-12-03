@@ -114,9 +114,11 @@ class Slot:
     slot, and no text joined from them does: MCP allows a tool's name a dot, so the argument
     ``c`` of ``a.b`` and the argument ``b.c`` of ``a`` are two slots one dotted text would spell
     alike. A message writes the pair as a program does (`valgebra_planning.program.place`).
-    ``schema`` is the subschema as written,
-    which a sampler draws members from against ``root``, the document it sits in; ``values``
-    is the set it compiles to.
+    ``schema`` is a subschema as written whose set holds ``values``, which a sampler draws
+    members from against ``root``, the document it sits in. ``values`` is the set the schema
+    compiles to, or, for an argument or an input a root names through more than the plain
+    keywords, the set valgebra-jsonschema's `Compiler.properties` reads at the name, which may
+    be narrower (`_names`).
     """
 
     tool: str
@@ -142,10 +144,15 @@ class Slot:
     _stream: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
 
     def listed(self) -> Sequence[Any] | None:
-        """Return every JSON value the slot's schema lists, or None where it lists none."""
+        """Return every JSON value the slot's schema lists that its set holds, None for no list.
+
+        The schema's set may hold more than ``values``, so a value it lists is kept only where
+        the set holds it.
+        """
         if not self._listed:
             found = finite(self.schema, self.root)
-            object.__setattr__(self, "_listed", (found if found is None else tuple(found),))
+            kept = found if found is None else tuple(filter(self.values.is_valid, found))
+            object.__setattr__(self, "_listed", (kept,))
         return self._listed[0]
 
     def members(self) -> Sequence[Any]:
@@ -498,18 +505,18 @@ def compiled(compiler: Compiler, schema: object) -> Validator[Any]:
 
 
 #: The keywords a schema asserts with or that refuse it, but those that only name a place or a
-#: resource: beside one of them a root's `$ref` is not bare, as valgebra-jsonschema's `read_tool`
-#: reads one. A keyword the compiler does not read is no assertion, nor is an annotation.
+#: resource: beside one of them a `$ref` is not bare, and the object holding both is the schema
+#: read. A keyword the compiler does not read is no assertion, nor is an annotation.
 _ASSERTING = (SUPPORTED | REFUSED) - {"$ref", "$id", "$anchor", "$dynamicAnchor"}
 
 
 def _object_node(compiler: Compiler, schema: object) -> dict[str, Any] | None:
-    """Return the object schema a root names, following bare references, or None.
+    """Return the object schema a schema names, following bare references, or None.
 
-    A root is followed through as many bare references as valgebra-jsonschema's `read_tool`
-    follows, each resolved against the base URI of the schema object holding it, as the
-    companion compiles it: under an embedded resource, ``#/$defs/x`` names the resource's. A
-    chain meeting a schema object twice names none; the companion refuses such a cycle first.
+    A schema is followed through any chain of bare references, each resolved against the base
+    URI of the schema object holding it, as the companion compiles it: under an embedded
+    resource, ``#/$defs/x`` names the resource's. A chain meeting a schema object twice names
+    none; the companion refuses such a cycle first.
     """
     here = schema
     followed: set[int] = set()
@@ -542,8 +549,76 @@ def _named_schemas(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]
     return {**properties, **dict.fromkeys(sorted(required - set(properties)), extra)}, required
 
 
-def _plain(node: dict[str, Any]) -> bool:
-    return set(node) - _HOLDERS <= _PLAIN
+def _plain(node: object) -> bool:
+    return isinstance(node, dict) and set(node) - _HOLDERS <= _PLAIN
+
+
+def _applying(compiler: Compiler, root: object) -> tuple[dict[str, Any], frozenset[str]]:
+    """Return a schema for each name the objects holding of every value of ``root`` name.
+
+    The names they require come second. The objects are the root and what its `allOf` branches
+    and its `$ref` apply in place, and theirs in turn, each holding of every value the root
+    admits (Core, sections 8.2.3.1 and 10.2.1.1), each reference resolved against the base URI
+    of the object holding it, and each object read once. A name one declares takes that
+    property's schema, the first in the order read, and a name one requires and none declares
+    the schema `_named_schemas` gives it: either holds every value a member carries at the name.
+    A branch of an `anyOf`, a `oneOf` or a condition holds of some values alone, and is not
+    read.
+    """
+    declared: dict[str, Any] = {}
+    extra: dict[str, Any] = {}
+    required: set[str] = set()
+    pending: list[object] = [root]
+    seen: set[int] = set()
+    while pending:
+        node = pending.pop(0)
+        if not isinstance(node, dict) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        named, needed = _named_schemas(node)
+        properties, _ = _properties(node)
+        for name, schema in named.items():
+            (declared if name in properties else extra).setdefault(name, schema)
+        required |= needed
+        if isinstance(branches := node.get("allOf"), list):
+            pending += branches
+        if isinstance(reference := node.get("$ref"), str):
+            pending.append(compiler.resolve(reference, within=node))
+    return {**extra, **declared}, frozenset(required)
+
+
+def _names(
+    compiler: Compiler, root: object, whole: Validator[Any]
+) -> tuple[dict[str, object], dict[str, Validator[Any]] | None, frozenset[str]]:
+    """Return a schema for each name ``root`` lists, the set of each, and those every record holds.
+
+    A plain root names each itself: a name it declares or requires takes the set its schema
+    compiles to (`_named_schemas`), required where the root requires it, and its sets are
+    ``None``, each compiled where its reader holds the name. Any other root is read through
+    valgebra-jsonschema's `Compiler.properties`: each key a branch names, with the values a
+    member holds there, the meet of what every keyword of every branch says as the companion
+    reads it, and none where valgebra proves the root admits no object. A name is required where
+    an object every record lies in requires it (`_applying`), or where valgebra proves every
+    record of ``whole`` holds it, as each branch of a `oneOf` may require a name the root leaves
+    optional. Its schema is the one `_applying` gives, ``True`` where none does: a sampler's
+    start, every draw kept by the set, and what the walk listing the fields below it reads, so a
+    field another object requires alone is not listed. A root past valgebra's limit, whose meet
+    the companion leaves unread, names what `_applying` finds, sorted as the companion lists
+    names, each read alone as `compiled` reads a slot past it, an upper bound the whole record's
+    link narrows.
+    """
+    if isinstance(root, dict) and _plain(root):
+        named, required = _named_schemas(root)
+        return named, None, required
+    named, required = _applying(compiler, root)
+    try:
+        found = compiler.properties()
+    except Unsupported:
+        found = {name: compiled(compiler, schema) for name, schema in sorted(named.items())}
+    held = frozenset(
+        name for name in found if name in required or inside(whole, having(name)) == "subset"
+    )
+    return {name: named.get(name, True) for name in found}, found, held
 
 
 def _result_slots(
@@ -706,32 +781,34 @@ def read_contract(
     does not declare, and `Contract.declared` keeps the published one. A field keeps the set its
     record declares, which a closing at the root leaves as written. With ``refuses``, the
     contract's `Contract.refuses` is set: the tool refuses some arguments its schemas admit, an
-    outcome no listing states. Raises `Unsupported` for what valgebra-jsonschema refuses to
-    read, a closed result among them, and for an input schema whose properties it cannot list,
-    and `TypeError` for annotations that are no object or a hint that is no boolean.
+    outcome no listing states.
+
+    An argument is each name the input schema's root lists, as `_names` reads it: a plain root
+    names each itself, and any other is read through valgebra-jsonschema's `Compiler.properties`,
+    so a `$ref` beside ``type: "object"`` and an `allOf` list the names their targets and
+    branches declare, each in the set every branch gives it, and a root valgebra proves to admit
+    no object lists none, its tool called with no record it accepts. Raises `Unsupported` for
+    what valgebra-jsonschema refuses to read: an input schema whose root does not state
+    ``type: "object"`` itself, as the MCP SDK client refuses it (MCP 2026-07-28,
+    `Tool.inputSchema`), and a closed result among them; and `TypeError` for annotations that
+    are no object or a hint that is no boolean.
     """
     tool = read_tool(spec, assert_format=assert_format)
     annotations = _annotations(spec, tool.name)
     root = _root(spec["inputSchema"])
     compiler = Compiler(root, assert_format=assert_format)
-    node = _object_node(compiler, root)
-    if node is None:
-        msg = f"tool {tool.name!r} has an inputSchema whose properties cannot be listed"
-        raise Unsupported(msg)
-    # Beside `patternProperties` a required name no property declares takes any value, and the
-    # contract is no plain one, its record link holding it.
-    declared, required = _named_schemas(node)
+    schemas, sets, required = _names(compiler, root, tool.arguments)
     arguments = tuple(
         Slot(
             tool.name,
             (name,),
-            subschema,
-            compiled(compiler, subschema),
+            schema,
+            compiled(compiler, schema) if sets is None else sets[name],
             required=name in required,
             root=root,
             asserted=assert_format,
         )
-        for name, subschema in declared.items()
+        for name, schema in schemas.items()
     )
     output = spec.get("outputSchema")
     results: tuple[Slot, ...] = ()
@@ -759,7 +836,7 @@ def read_contract(
         results=results,
         accepts=tool.arguments,
         returns=returns,
-        plain=_plain(node),
+        plain=_plain(root),
         idempotent=_idempotent(annotations),
         hints=_hints(annotations),
         declared=declared,
@@ -871,12 +948,12 @@ def read_task(
     """Read a task: the schema of each value the agent starts with, and of the goal.
 
     ``inputs`` maps each input to its schema, or is one object schema of them all, as a tool's
-    ``inputSchema`` is: each property it requires is an input, read under the object's root so
-    a reference into its ``$defs`` resolves, a required name no property declares in the set
-    ``additionalProperties`` gives it, as `read_contract` reads an argument, and each it
-    declares and does not require is named in `Task.optional` and not held. A mapping's values
-    are schemas, never the string ``"object"``, so an ``inputs`` holding ``"type": "object"``
-    is read as the object.
+    ``inputSchema`` is. A schema is an object or a boolean, so ``inputs`` holding another value,
+    as ``"type": "object"``, ``"type": ["object"]``, a ``$ref``'s text or an ``allOf``'s list
+    are, is the one schema, and otherwise the mapping. The one schema lists its names as
+    `read_contract` lists a tool's arguments, a root that is a bare ``$ref`` among them: each
+    name every record of it holds is an input, read under its root so a reference into its
+    ``$defs`` resolves, and each other is named in `Task.optional` and not held.
     ``stops`` maps a tool or an input to the JSON Schema of the whole value a path may stop on
     there. ``fallbacks`` are goals the task accepts where ``goal`` is not reached, in the order
     it prefers them: the task's goal is then the union of all, and the planner returns in the
@@ -889,8 +966,8 @@ def read_task(
     the inputs a program must read before it returns, as the run whose events the task asks;
     one that is no input is a `ValueError`. With
     ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it. Raises
-    `Unsupported` for a schema valgebra-jsonschema refuses to read, the inputs' object among
-    them.
+    `Unsupported` for a schema valgebra-jsonschema refuses to read, naming how ``inputs`` was
+    read: as the one schema, or an input by its own.
 
     A program holds an input by its name, so an input it holds whose name no program spells
     (`program.spelled`) is a `ValueError`: ``class`` is a keyword, ``a-b`` no identifier,
@@ -900,24 +977,32 @@ def read_task(
     """
     held = {}
     optional: frozenset[str] = frozenset()
-    if inputs.get("type") == "object":
+    if not all(isinstance(schema, (dict, bool)) for schema in inputs.values()):
         # The object is compiled whole first, as a tool's `inputSchema` is: a keyword no schema
         # may hold, as a `required` that is no list, is refused, not read as no input.
-        compile_schema(inputs, assert_format=assert_format)
+        try:
+            whole = compile_schema(inputs, assert_format=assert_format)
+        except Unsupported as error:
+            msg = f"task {name!r} reads its inputs as one schema: {error}"
+            raise Unsupported(msg) from error
         root = _root(inputs)
         compiler = Compiler(root, assert_format=assert_format)
-        node = _object_node(compiler, root)
-        named, required = _named_schemas(node) if node is not None else ({}, frozenset())
+        schemas, sets, required = _names(compiler, root, whole)
         for var in sorted(required):
             _spelled(name, var)
-            held[var] = _guaranteed(var, compiler, named[var])
-        optional = frozenset(named) - frozenset(held)
+            values = None if sets is None else sets[var]
+            slots = _guaranteed(var, compiler, schemas[var], values)
+            held[var] = slots if values is None else (replace(slots[0], values=values), *slots[1:])
+        optional = frozenset(schemas) - required
     else:
         for var, schema in inputs.items():
             _spelled(name, var)
-            root = _root(schema)
-            compiler = Compiler(root, assert_format=assert_format)
-            held[var] = _guaranteed(var, compiler, root)
+            try:
+                root = _root(schema)
+                held[var] = _guaranteed(var, Compiler(root, assert_format=assert_format), root)
+            except Unsupported as error:
+                msg = f"task {name!r} reads its input {var!r} by its own schema: {error}"
+                raise Unsupported(msg) from error
     goals = tuple(
         (compile_schema(schema, assert_format=assert_format), schema)
         for schema in (goal, *fallbacks)

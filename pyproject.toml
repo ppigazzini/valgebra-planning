@@ -26,7 +26,7 @@ dependencies = [
     "valgebra>=0.0.39",
     # JSON Schema and MCP tool listings read into valgebra's sets, from the release the studies
     # were read on, and with no ceiling for the same reason.
-    "valgebra-jsonschema>=0.0.10",
+    "valgebra-jsonschema>=0.0.13",
 ]
 
 [project.optional-dependencies]
@@ -50,6 +50,9 @@ Issues = "https://github.com/ppigazzini/valgebra-planning/issues"
 # beside the built artifact, so a module the suite needs and no group names fails there.
 test = [
     "hypothesis>=6.170.17",
+    # The oracle a proof of a call is read against: a record a proof admits, python-jsonschema
+    # accepts.
+    "jsonschema>=4.26.0",
     # The `mcp` extra's client and server: the live-server and proxy tests run on it.
     "mcp>=2.3.0,<3",
     "pytest>=9.2.0",

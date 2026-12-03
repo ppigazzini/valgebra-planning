@@ -54,9 +54,11 @@ The tracking code lies inside `find_parcel`'s argument, and the parcel identifie
 guarantees inside the goal.
 
 A task's inputs are a mapping of each input to its schema, or one object schema of them all, as
-an MCP tool's `inputSchema` is: each property the object requires is an input, read under the
-object's root so a reference into its `$defs` resolves, and each it declares and does not
-require is named in `Task.optional` and held by no slot, since the agent may not hold it.
+an MCP tool's `inputSchema` is. A schema is an object or a boolean, so inputs holding another
+value, as `"type": "object"`, `"type": ["object"]` or a `$ref`'s text, are the one schema. It
+lists its names as `read_contract` lists a tool's arguments: each name every record of it holds
+is an input, read under its root so a reference into its `$defs` resolves, and each other name
+is named in `Task.optional` and held by no slot, since the agent may not hold it.
 
 **The package itself exports nothing**, and `valgebra_planning.__all__` is empty. Three
 modules define a function of their own name, `run`, `verify` and `proxy`, so a function

@@ -12,10 +12,19 @@ each step.
 ## Contracts as slots
 
 An agent fills each argument of a call from a value it holds, so a tool is read as slots
-(`valgebra_planning/contracts.py`): one per property of its MCP `inputSchema`, a required name
-no property declares included, in the set `additionalProperties` gives it (Core, section
-10.3.2.3), and one per field its `outputSchema` guarantees, nested to three
-levels, beside the whole result. valgebra-jsonschema compiles each slot against the tool's own
+(`valgebra_planning/contracts.py`): one per name its MCP `inputSchema` lists, and one per field
+its `outputSchema` guarantees, nested to three levels, beside the whole result. A root of
+`type`, `properties`, `required` and `additionalProperties` alone, beside annotations and
+definitions, is plain, and lists each name itself, a required name no property declares in the
+set `additionalProperties` gives it (Core, section 10.3.2.3). Any other root is read through
+valgebra-jsonschema's `Compiler.properties`: each key a branch of the root names, through a
+`$ref` beside `type: "object"`, an `allOf`, a `oneOf` or a dependency, in the set every branch
+gives it there, so a branch narrowing a key the root declares narrows the argument, and a root
+valgebra proves no object meets lists none, its tool taking no call. An argument is required
+where every record the root admits holds it, as each branch of a `oneOf` may require a name the
+root leaves optional. A root that does not state `type: "object"` itself, a bare `$ref` or
+`type: ["object"]`, is refused, as the MCP SDK client refuses a listing holding one (MCP
+2026-07-28, `Tool.inputSchema`). valgebra-jsonschema compiles each slot against the tool's own
 schema as root, and an older draft reads as it means. A slot past valgebra's limit on a set's
 nodes, as a definition used at thousands of places is when each use is a copy, is read as the
 companion reads a whole document past it (`compile_with_fallbacks`): the same set, held as a
@@ -35,8 +44,9 @@ the key, an upper bound of its values. A field valgebra proves some value lacks,
 narrowing a field on the way, reads refuted, and one whose presence valgebra leaves undecided
 reads undecided. A task holds the slots of each value the agent
 starts with, read as a result's are, a field kept only where valgebra proves every value of the
-input carrying it inside its slot, and the set its goal is; inputs written as one object schema
-are read as a tool's arguments are, a required name no property declares included. A value's
+input carrying it inside its slot, and the set its goal is; inputs written as one schema are
+read as a tool's arguments are, a root that is a bare `$ref` or `type: ["object"]` among them,
+each name every record holds an input. A value's
 source is read by its name, as a flow rule names its sources by input or by tool alike, an
 input in either form, so a task names no input as a tool: `verify`, `critique`, `plan`, `run` and `read_library` raise `ValueError` on one.
 A program holds an input by its name, so `read_task` raises `ValueError` on an input it holds
