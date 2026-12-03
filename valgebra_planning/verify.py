@@ -873,10 +873,10 @@ class _Walk:
         kept, left = (held._replace(values=values) for values in sides(held.values, tested))
         # Which branch runs carries the tested value's influence: an implicit flow.
         tested = path._replace(tested=path.tested | {held.origin.tool})
-        for side, narrowed, name in (
-            (test.then, kept, "then"),
-            (test.otherwise, left, "else"),
-        ):
+        # Each side is walked, and named, as the program writes it: a negated test writes the
+        # side outside the set first, as its `if`'s body.
+        for side, inside_set, name in test.written:
+            narrowed = kept if inside_set else left
             branched = {**env, test.ref: narrowed}
             if not self.reached(branched, test.ref.variable):
                 continue

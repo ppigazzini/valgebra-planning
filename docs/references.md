@@ -74,6 +74,10 @@ directions.
   7 (ICFP), 2023, article 196. [doi:10.1145/3607838](https://doi.org/10.1145/3607838).
   Selection of a field the record's type proves defined, and the projection that types it;
   open and closed record types.
+- **Castagna and Duboc 2024.** G. Castagna, G. Duboc. Guard analysis and safe erasure gradual
+  typing: a type system for Elixir. [arXiv:2408.14345v6](https://arxiv.org/abs/2408.14345v6),
+  2024. A guard compiled to a type test, a negated guard to the test of its negation (Figs.
+  23-24), and the narrowing a test gives each side of a branch.
 - **Attouche et al. 2024.** L. Attouche, M.-A. Baazizi, D. Colazzo, G. Ghelli, C. Sartiani,
   S. Scherzinger. Validation of modern JSON Schema: formalization and complexity. Proc. ACM
   Program. Lang. 8 (POPL), 2024, article 49.

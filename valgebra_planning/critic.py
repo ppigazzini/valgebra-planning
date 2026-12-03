@@ -12,7 +12,8 @@ awaited or not; fields as attributes or as string subscripts; ``return``; ``stop
 an argument as a value the program holds or a JSON constant (``state="delivered"``);
 ``if``/``elif``/``else`` testing a value against a tool's argument (``ref in tool.argument``)
 or against listed constants (``==``, ``!=``, ``in``, ``not in``), or a key of a record
-(``"field" in ref``); ``retry(tool(...))``; and
+(``"field" in ref``), each test also negated by ``not``, as ``not ref in (...)``, which Python
+reads as ``ref not in (...)``; ``retry(tool(...))``; and
 ``try:`` around one call with ``except ToolError:``; ``for item in ref:`` over an array, whose
 body ends each iteration where its statements run out and never returns; and ``pass``. Anything
 else is refused by line, never skipped, and so is what Python would run otherwise than it is
@@ -266,14 +267,30 @@ def _slot(node: ast.expr) -> tuple[str, str] | None:
     return None
 
 
+def _negated(test: ast.expr) -> tuple[ast.expr, bool]:
+    """Return the comparison a test negates by `not`, and whether an odd count of them does.
+
+    Python reads `not x in y` as `x not in y` (The Python Language Reference, 3.15, §6.10.2 and
+    §6.11), and `not x == y` as `x != y` on JSON values, whose `!=` negates `==`: each `not`
+    swaps the sides, as `not in` and `!=` do, and two read as none, as a negated guard compiles
+    to the test of its negation and back (Castagna and Duboc 2024, Fig. 23, Fig. 24).
+    """
+    negated = False
+    while isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        test, negated = test.operand, not negated
+    return test, negated
+
+
 def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
-    test = statement.test
+    test, negated = _negated(statement.test)
     if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
         raise _fail(statement, "a test compares one value once")
     op, right = test.ops[0], test.comparators[0]
     then = _block(statement.body, statement, looping=looping)
     otherwise = _block(statement.orelse, statement, looping=looping)
-    if isinstance(op, (ast.NotIn, ast.NotEq)):
+    # The program's `if` body runs where the value lies outside the set: `then` is its `else`.
+    negated = isinstance(op, (ast.NotIn, ast.NotEq)) != negated
+    if negated:
         then, otherwise = otherwise, then
     left = test.left
     if isinstance(left, ast.Constant) and isinstance(left.value, str):
@@ -281,10 +298,10 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
             raise _fail(statement, "a key is tested with `in` or `not in`")
         if not left.value:
             raise _fail(statement, "a key is tested by its name, and an empty one is none")
-        return Branch(_ref(right), "", "", then, otherwise, key=left.value)
+        return Branch(_ref(right), "", "", then, otherwise, key=left.value, negated=negated)
     ref = _ref(left)
     if isinstance(op, (ast.In, ast.NotIn)) and (tested := _slot(right)) is not None:
-        return Branch(ref, *tested, then, otherwise)
+        return Branch(ref, *tested, then, otherwise, negated=negated)
     if (
         isinstance(op, (ast.In, ast.NotIn))
         and isinstance(right, ast.Constant)
@@ -295,7 +312,7 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
         raise _fail(statement, "a value is compared for equality with a constant")
     if not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
         raise _fail(statement, "a test is a membership or an equality")
-    return Branch(ref, "", "", then, otherwise, _constants(right))
+    return Branch(ref, "", "", then, otherwise, _constants(right), negated=negated)
 
 
 def _falling(statement: ast.If, rest: Sequence[ast.stmt]) -> ast.If:

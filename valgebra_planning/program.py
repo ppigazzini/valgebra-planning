@@ -159,6 +159,11 @@ class Branch:
     reads the fields the key opens. With ``tool`` empty the set is ``values``, read as a JSON
     Schema ``enum``: ``1`` and ``1.0`` are one value there. Otherwise it is the argument
     ``argument`` of ``tool``.
+
+    ``then`` runs where ``ref`` lies in the set, and ``otherwise`` where it does not. With
+    ``negated`` set the program writes the test negated, ``ref not in ...`` or ``ref != ...``,
+    so it writes ``then`` as its ``else`` and ``otherwise`` as its ``if``'s body, and a place
+    names each side as the program writes it.
     """
 
     ref: Ref
@@ -168,6 +173,18 @@ class Branch:
     otherwise: Block
     values: tuple[Any, ...] = ()
     key: str = ""
+    negated: bool = False
+
+    @property
+    def written(self) -> tuple[tuple[Block, bool, str], tuple[Block, bool, str]]:
+        """Return each side in the order the program writes it, the `if` body first.
+
+        Each is the side's block, whether ``ref`` lies in the set there, and its name, ``then``
+        or ``else``.
+        """
+        inside, outside = (self.then, True), (self.otherwise, False)
+        first, second = (outside, inside) if self.negated else (inside, outside)
+        return (*first, "then"), (*second, "else")
 
     @property
     def against(self) -> str:
@@ -397,11 +414,33 @@ def _ending(
             aliases.add(alias(end.tool))
             if alias(end.tool) in names:
                 against = f"tools.{against}"
-        tested = f"{quoted(end.key)} in {end.ref}" if end.key else f"{end.ref} in {against}"
+        among = "not in" if end.negated else "in"
+        tested = (
+            f"{quoted(end.key)} {among} {end.ref}" if end.key else f"{end.ref} {among} {against}"
+        )
+        first, second = (end.otherwise, end.then) if end.negated else (end.then, end.otherwise)
         lines.append(f"{indent}if {tested}:")
-        _rendered(end.then, indent + "    ", lines, names, found)
+        _rendered(first, indent + "    ", lines, names, found)
         lines.append(f"{indent}else:")
-        _rendered(end.otherwise, indent + "    ", lines, names, found)
+        _rendered(second, indent + "    ", lines, names, found)
+
+
+def sided(branch: Branch, then: Block, otherwise: Block, ref: Ref | None = None) -> Branch:
+    """Return ``branch`` with ``then`` and ``otherwise`` as its sides, and ``ref`` where given.
+
+    Built by position: `dataclasses.replace` reads each field by name, which costs a planner's
+    rewrite of a program more than its search does.
+    """
+    return Branch(
+        branch.ref if ref is None else ref,
+        branch.tool,
+        branch.argument,
+        then,
+        otherwise,
+        branch.values,
+        branch.key,
+        branch.negated,
+    )
 
 
 def steps(block: Block) -> int:
@@ -453,13 +492,10 @@ def _renumber(block: Block, names: dict[str, str], first: int) -> Block:
         body, rest = _renumber(end.body, names, after), _renumber(end.after, names, after)
         ending = For(_renamed(end.ref, names), end.item, body, rest)
     else:
-        ending = Branch(
-            _renamed(end.ref, names),
-            end.tool,
-            end.argument,
+        ending = sided(
+            end,
             _renumber(end.then, names, after),
             _renumber(end.otherwise, names, after),
-            end.values,
-            end.key,
+            _renamed(end.ref, names),
         )
     return Block(tuple(calls), ending)

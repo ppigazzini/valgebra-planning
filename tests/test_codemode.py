@@ -357,9 +357,17 @@ def test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default()
 def test_the_preamble_says_what_a_try_holds_and_the_reader_refuses_the_rest(written: str) -> None:
     # The preamble a model reads names the one shape the reader takes, so a model is told the
     # language before it writes a `try` the reader refuses at its line.
-    assert "one call in\n`try:`/`except ToolError:`, the call alone in the `try`" in PREAMBLE
+    told = " ".join(PREAMBLE.split())
+    assert "one call in `try:`/`except ToolError:`, the call alone in the `try`" in told
     with pytest.raises(ProgramError, match=r"^line 1: a try holds one call and one"):
         read_program(written)
+
+
+@pytest.mark.parametrize("test", ["c1.n not in (1,)", "c1.n != 1", "'n' not in c1"])
+def test_the_preamble_names_the_negated_tests_the_reader_reads(test: str) -> None:
+    told = " ".join(PREAMBLE.split())
+    assert "on an object, each also negated, `not in` or `!=`," in told
+    read_program(f"c1 = f()\nif {test}:\n    return c1\nstop(c1)\n")
 
 
 def test_the_preamble_s_program_is_one_the_critic_reads_and_proves() -> None:

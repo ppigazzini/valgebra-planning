@@ -73,6 +73,7 @@ from valgebra_planning.program import (
     aliases,
     render,
     renumber,
+    sided,
 )
 from valgebra_planning.verify import Verification, verify
 
@@ -1676,15 +1677,7 @@ def _literal(block: Block, literals: Mapping[Ref, Any]) -> Block:
     )
     end = block.end
     if isinstance(end, Branch):
-        end = Branch(
-            end.ref,
-            end.tool,
-            end.argument,
-            _literal(end.then, literals),
-            _literal(end.otherwise, literals),
-            end.values,
-            end.key,
-        )
+        end = sided(end, _literal(end.then, literals), _literal(end.otherwise, literals))
     elif isinstance(end, For):
         end = For(end.ref, end.item, _literal(end.body, literals), _literal(end.after, literals))
     return Block(calls, end)
@@ -2046,8 +2039,7 @@ def _prune(block: Block, stops: dict[int, frozenset[int]], kept: frozenset[str])
             _pair_stops(then, otherwise, stops)
             block = Block((*block.calls, *then.calls), then.end)
         else:
-            branch = Branch(end.ref, end.tool, end.argument, then, otherwise, end.values, end.key)
-            block = Block(block.calls, branch)
+            block = Block(block.calls, sided(end, then, otherwise))
     calls = [
         call
         if call.on_error is None
@@ -2101,7 +2093,7 @@ def _changed(block: Block, at: _Address, change: Callable[[Block, int], Block]) 
         otherwise = (
             _changed(end.otherwise, tuple(rest), change) if kind == "else" else end.otherwise
         )
-        end = Branch(end.ref, end.tool, end.argument, then, otherwise, end.values, end.key)
+        end = sided(end, then, otherwise)
     elif isinstance(end, For):
         body = _changed(end.body, tuple(rest), change) if kind == "body" else end.body
         after = _changed(end.after, tuple(rest), change) if kind == "after" else end.after
@@ -2163,7 +2155,7 @@ def _sunk(side: str) -> Callable[[Block, int], Block]:
             then = Block((call, *then.calls), then.end)
         else:
             otherwise = Block((call, *otherwise.calls), otherwise.end)
-        branch = Branch(end.ref, end.tool, end.argument, then, otherwise, end.values, end.key)
+        branch = sided(end, then, otherwise)
         return Block(holder.calls[:index] + holder.calls[index + 1 :], branch)
 
     return sink

@@ -6,8 +6,21 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Branch.negated`: whether the program writes the test negated, `not in` or `!=`. `then` is
+  still the side where the value lies in the set; `render` writes a negated test as written, so
+  a program read back is the program read, and `Branch.written` gives the sides in the order the
+  program writes them. The reader reads `not` before a test as the negated test, `not v in (...)`
+  as `v not in (...)` and `not not` as no `not`, where it refused it as "a test compares one value
+  once". The stubs' preamble names the negated tests.
+
 ### Changed
 
+- A note names the sides of a negated test as the program writes them: the body of
+  `if r.u != "a":` is `then`, as the body of `if r.u == "b":` is, where it was `else`, and the
+  notes of the two sides come in the order the program writes them. The method page says what
+  each step of a place names.
 - Under an `implicit` flow rule, `run` and `arun` walk the program as `verify` does once before
   the first call, and read from that walk the tests what follows each loop runs under
   (`exit_tests`): a run costs one verification's walk more. A run under no such rule walks

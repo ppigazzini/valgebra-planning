@@ -264,6 +264,10 @@ unasked, and is named with the code that owns it.
   before it, and the one walk takes 1.22 (`_rendered` and `_ending` in
   `valgebra_planning/program.py`,
   `test_a_tool_whose_alias_the_program_holds_is_called_off_the_tools_module`).
+- **A branch is rebuilt by position.** The planner's rewrites and `renumber` give a branch new
+  sides through `sided`, which builds it from its fields in order, where `dataclasses.replace`
+  reads each by name (`sided` in `valgebra_planning/program.py`,
+  `test_a_negated_test_renders_as_written_and_reads_back`).
 
 ## Measured and not taken
 

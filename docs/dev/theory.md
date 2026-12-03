@@ -592,6 +592,17 @@ IMPLEMENTED-BY: codemode.py
 
 HELD-BY: test_a_model_s_program_is_repaired_by_the_critique_it_is_handed, test_the_rounds_run_out_on_a_program_never_mended, test_a_program_the_reader_refuses_is_handed_back_as_the_reason, test_a_model_handed_the_key_test_writes_a_program_the_critic_accepts
 
+**A negated test is the test of its negation.** Python reads `x not in s` as the negation of
+`x in s` and `not` as the negation of its operand (The Python Language Reference, 3.15,
+§6.10.2, §6.11), so the reader reads `not x in s` as `x not in s`, and two `not`s as none, as a
+negated guard is compiled to the test of its negation and back (Castagna and Duboc 2024,
+Fig. 23, Fig. 24). A negated test narrows each side as its positive form does, the sides
+exchanged. **[LOAD-BEARING: negated-tests]**
+
+IMPLEMENTED-BY: critic.py::_negated
+
+HELD-BY: test_a_test_negated_by_not_is_read_as_python_reads_it, test_a_negated_test_renders_as_written_and_reads_back
+
 **A weak program is accepted where its task tolerates each stop.** A weak solution reaches the
 goal on some execution (Cimatti et al. 2003, Def. 2.10). A task names, for a tool or an input,
 the set its whole value may lie in where a path stops on it, as an object not found; a program

@@ -63,7 +63,9 @@ the link is undecided where none does.
 ## The verifier
 
 A program is calls, then one ending: a return, a stop, or a branch on whether a value lies in a
-tool's argument or in listed constants (`valgebra_planning/program.py`). A call binds each
+tool's argument or in listed constants, or holds a key (`valgebra_planning/program.py`), each
+test also written negated, `not in` or `!=`; Python reads `not` before a test as the negated
+test, so `not v in (...)` is `v not in (...)`. A call binds each
 argument to a value the program holds or to a JSON constant written into it, and a test lists
 JSON constants, each the literal `render` writes, `-1` and `[1, 2]` among them. Its text reads as
 Python. The planner names each call's result `c` and a number, numbered past every input the task
@@ -410,6 +412,14 @@ walks a string's characters and an object's keys, where a run reads a key and an
 a program is proven where the two agree and refuted, with the value, where they do not.
 Mined types decide nothing here either: a binding crossing two types the observed calls tell apart
 is a note, and the program is accepted on its links alone.
+
+A note names its place by the walk to it, the program's own block being `top` and each step
+joined to the one before by a dot: `then` is a test's `if` body and `else` what runs where the
+test fails, as the program writes the test, so the body of `if v != "a":` is `then`; `for:item`
+is a loop's body; `empty:item` and `items:item` are what follows the loop, walked apart where
+the array may hold no item and where it holds some, and only where the two differ;
+`case:c2:0` is a case the result `c2` is split into, one cell of a policy's guards; and
+`error:tool` is the block taking a call's error.
 
 `valgebra_planning/codemode.py` gives the tools as typed Python stubs for a model to write
 against, each docstring holding the tool's own input and output schemas, since a pattern or a

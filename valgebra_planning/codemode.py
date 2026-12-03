@@ -41,9 +41,10 @@ PREAMBLE = '''"""Tools to write a program against.
 
 A program binds each call's result to a name and passes every argument by name: a value it
 holds, a field of one, or a JSON constant. It tests a value with `if value in tool.argument:`,
-`==`, `in (...)` or `"key" in value` on an object, and loops with `for item in value:` on an
-array. It wraps a call to a read-only or idempotent tool in `retry(...)`, and one call in
-`try:`/`except ToolError:`, the call alone in the `try` and no `else` or `finally` after it.
+`==`, `in (...)` or `"key" in value` on an object, each also negated, `not in` or `!=`, and
+loops with `for item in value:` on an array. It wraps a call to a read-only or idempotent tool
+in `retry(...)`, and one call in `try:`/`except ToolError:`, the call alone in the `try` and no
+`else` or `finally` after it.
 It ends each path in `return value` or `stop(value)`.
 A program for another task reads:
 

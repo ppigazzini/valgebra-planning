@@ -25,7 +25,7 @@ from valgebra_planning.library import read_library
 from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
-from valgebra_planning.program import Block, Branch, For, Ref, Return, Stop, render
+from valgebra_planning.program import Block, Branch, For, Ref, Return, Stop, render, renumber
 from valgebra_planning.verify import Link
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
@@ -76,7 +76,8 @@ async def plan(tracking):
     assert isinstance(end, Branch)
     assert end.values == ("delivered",)
     assert result.verification.count("proven") == len(result.verification.links) == 9
-    assert result.notes == ("uncovered: c1.parcel.state (at else)",)
+    # The stop is the body of the `!=` test, its `then` as the program writes it.
+    assert result.notes == ("uncovered: c1.parcel.state (at then)",)
 
 
 def test_the_naive_chain_gets_its_counterexamples_and_the_guards_to_add() -> None:
@@ -258,6 +259,135 @@ def test_a_call_left_unbound_is_answered_only_with_an_assignment_the_reader_read
     with pytest.raises(ProgramError) as refused:
         read_program(source)
     assert str(refused.value) == said
+
+
+@pytest.mark.parametrize(
+    ("negated", "plain"),
+    [
+        ("not c1.parcel.state in ('lost',)", "c1.parcel.state not in ('lost',)"),
+        ("not c1.parcel.state == 'lost'", "c1.parcel.state != 'lost'"),
+        ("not c1.parcel.state not in ('lost',)", "c1.parcel.state in ('lost',)"),
+        ("not not c1.parcel.state in ('lost',)", "c1.parcel.state in ('lost',)"),
+        ("not 'parcel' in c1", "'parcel' not in c1"),
+        (
+            "not c1.parcel.weight_g in book_return.weight_g",
+            "c1.parcel.weight_g not in book_return.weight_g",
+        ),
+    ],
+    ids=["in", "equal", "not-in", "twice", "a-key", "an-argument"],
+)
+def test_a_test_negated_by_not_is_read_as_python_reads_it(negated: str, plain: str) -> None:
+    """`not x in y` is `x not in y`, and each `not` swaps the sides again."""
+    body = "\n    c2 = notify(tracking=tracking)\n    return c2\nstop(c1)\n"
+    read = read_program(f"{_FOUND}if {negated}:{body}")
+    assert read == read_program(f"{_FOUND}if {plain}:{body}")
+    assert isinstance(read.end, Branch)
+    assert read.end.negated == (" not in " in plain or " != " in plain)
+
+
+#: The result of `h`, which the task asks for.
+_N = {
+    "type": "object",
+    "properties": {"n": {"type": "integer"}},
+    "required": ["n"],
+    "additionalProperties": False,
+}
+#: A tool whose result's `u` is "a" or "b", and one whose `k` is at most 5.
+_SIDES = {
+    "g": read_contract(
+        {
+            "name": "g",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"u": {"enum": ["a", "b"]}},
+                "required": ["u"],
+                "additionalProperties": False,
+            },
+        }
+    ),
+    "h": read_contract(
+        {
+            "name": "h",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"k": {"type": "integer", "maximum": 5}},
+            },
+            "outputSchema": _N,
+        }
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("test", "body", "otherwise", "notes"),
+    [
+        (
+            test,
+            "x = h(k=9)\n    return x",
+            "stop(r)",
+            (
+                "refuted: 9 <= h.k (at then); 9 lies outside; write a constant h.k admits",
+                "uncovered: r (at else)",
+            ),
+        )
+        for test in ("r.u == 'b'", "r.u != 'a'", "r.u not in ('a',)", "not r.u in ('a',)")
+    ]
+    + [
+        (
+            "r.u != 'a'",
+            "stop(r)",
+            "y = h(k=8)\n    return y",
+            (
+                "refuted: 8 <= h.k (at else); 8 lies outside; write a constant h.k admits",
+                "uncovered: r (at then)",
+            ),
+        ),
+        (
+            "r.u != 'a'",
+            "x = h(k=9)\n    return x",
+            "y = h(k=8)\n    return y",
+            (
+                "refuted: 9 <= h.k (at then); 9 lies outside; write a constant h.k admits",
+                "refuted: 8 <= h.k (at else); 8 lies outside; write a constant h.k admits",
+            ),
+        ),
+    ],
+    ids=["equal", "unequal", "not-in", "not", "the-else-calls", "both-call"],
+)
+def test_a_negated_test_s_notes_name_its_sides_as_written(
+    test: str, body: str, otherwise: str, notes: tuple[str, ...]
+) -> None:
+    """The body of `if r.u != "a":` is the test's `then`, as of `if r.u == "b":`, and the notes
+    come in the order the program writes the sides."""
+    source = f"r = g()\nif {test}:\n    {body}\nelse:\n    {otherwise}\n"
+    task = read_task("t", {}, _N)
+    assert critique(source, _SIDES, task).notes == notes
+
+
+@pytest.mark.parametrize(
+    ("test", "written"),
+    [
+        ("c1.parcel.state != 'lost'", "c1.parcel.state not in ('lost',)"),
+        ("not 'parcel' in c1", '"parcel" not in c1'),
+        (
+            "c1.parcel.weight_g not in book_return.weight_g",
+            "c1.parcel.weight_g not in book_return.weight_g",
+        ),
+    ],
+    ids=["unequal", "a-key", "an-argument"],
+)
+def test_a_negated_test_renders_as_written_and_reads_back(test: str, written: str) -> None:
+    source = f"{_FOUND}if {test}:\n    c2 = notify(tracking=tracking)\n    return c2\nstop(c1)\n"
+    read = read_program(source)
+    text = render(read)
+    assert text == (
+        f"{_FOUND}if {written}:\n    c2 = notify(tracking=tracking)\n    return c2\n"
+        "else:\n    stop(c1)"
+    )
+    assert read_program(text) == read
+    # Numbering the results again, as the planner compares two branches, keeps the test written.
+    assert renumber(read) == read
 
 
 _BOUND = "a call's result is bound to a name"
