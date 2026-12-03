@@ -6,6 +6,36 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-04
+
+A release of the verifier's proof that a return is reached, of a reader that refuses what Python
+refuses at the line Python names, of places written as a program writes them, and of five security
+fixes, tested on valgebra 0.0.39 and valgebra-jsonschema 0.0.13. A return counts toward weak only
+where valgebra proves some run reaches it, and `Verification.unreached` and `Verification.unproven`
+hold the others; a loop's item and the value its array is read from are one value; a test on a field
+the program may not hold walks its sides with the key shown; and a note names the lines reading it,
+and the sides of a negated test as the program writes them. The reader refuses a text at the line
+Python names, a test Python's equality and JSON's part on, and a loop's item read past the iteration
+binding it. Five defects of 0.0.14 stand under Security, each a program 0.0.14 proves that a run
+refuses or that breaks a rule the proof holds it to: a call a loop's handler lets fail, made again
+on the next item; a loop's later items read past a test that may end the run; a listing naming one
+tool twice; an input's field held where the input may lack it; and a draft-07 postcondition's `$ref`
+beside `maxItems`. Counted by tools/perf.py against 0.0.14 over repeated calls, a plan reads 1.00 to
+1.04 of the instructions, a stub listing and the findings 1.00 to 1.01, a verification 1.08 to 1.12
+and the robot's 1.01, a critique 1.10 to 1.12, a reading 1.08, a rendering 1.27 and sixty programs
+with mistakes 1.58; a first verification reads 1.01 to 1.04, and 1.16 on the two smallest, of which
+1.13 is the code's and the rest the collection Python makes at exit. Timed with the collector off or
+on, a verification takes 1.12 to 1.15 of 0.0.14's time, a critique 1.14 to 1.15, a reading 1.11, a
+rendering 1.27 to 1.28, the bookings plan 1.08, the parcels plan and a stub listing 1.01, and the
+mistakes 1.84 to 1.86, of which the walk of the sides of a test on a field a program may lack takes
+1.78 of its parent's time. Each rise is a reading the release adds: a verification's, the line of
+each link, a value found holding each nested field a test narrowed, whether a return is reached, and
+a loop's exits; a critique's, its verification's; the mistakes', the sides of each test on a field a
+program may lack, whose notes come in the round that refutes the read where a model paid a round for
+the key test first; a reading's, the refusals that agree with Python; a rendering's, the names a
+program holds, read so a call by an alias one of them shadows is written off the tools module; and
+the bookings plan's, the verification and the rendering it reads.
+
 ### Added
 
 - `program.member(name)`, how a program writes a field or an argument after what holds it,
@@ -326,11 +356,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   set, held as a predicate, so a link into it is refuted where the value is of another kind and
   undecided otherwise. A schema using one definition 8,192 times, which `read_tool` and a task's
   goal read, was refused, and `read_server` left its tool out.
-- `read_server` leaves out a name its listing gives two tools, both unread, with a
-  `UserWarning` naming it, as it leaves out a tool `read_contract` refuses, and `read_library`
-  refuses a `tools.json` naming two tools alike, naming it. Each kept one contract in silence and
-  held the other tool's calls to it: free text passed to the strict tool's `pattern` was proven.
-  A proxy lists neither.
 - `read_library` reads a flow rule's source against the inputs each task holds, as `read_task`
   reads them, where it read the keys of each task's `inputs`: a source naming an input of a task
   written as one object schema was refused as naming no input, and one naming `properties` was
@@ -359,27 +384,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   value neither test admits, so `two(v=c1.a.b)` was refuted by 1 and the return under both
   tests counted reached, on a side no run takes. The link is proven there and no return is
   reached.
-- `read_task` holds a field of an input only where valgebra proves every value of the input
-  carrying it inside its slot, the inclusion `read_contract` asks of a result's field, read by
-  one function for both. An input `{"properties": {"a": ...}, "required": ["a"]}`, which says
-  nothing of being an object and holds `"hello"`, held `x.a` present, so `put(v=x.a)` was proven
-  and the run refused it; a field reached through a `$dynamicRef` was held in a set narrower
-  than its values, so `return x.t.sub` was proven into a goal its value lies outside.
-- `Postcondition.field` reads a field from the document `shows` is compiled from, a document of
-  an older draft upgraded, where it read the document as written in 2020-12's meaning: under a
-  draft-07 `shows` whose field is `{"$ref": ..., "maxItems": 2}`, the field was read capped at
-  two items, though the `$ref` overrides its siblings there and `shows` holds a longer array.
 - `verify` records a return in a loop's body, and its tie, once: under a policy, each walk taking
   the policy's states to a fixpoint recorded them again, so `Verification.returns` read
   `("for:row", "for:row", "")` and the command line wrote the tie twice.
-- A call that answered with an error in a loop, its handler running out, comes before the next
-  iteration's calls and before what follows the loop, as a retry written out does: `for it in
-  c1.xs: try: book(id=c1.id) except ToolError: pass` was proven, and a run on two items books
-  `c1.id` twice after the first booking may have acted. A call reading the whole item is no
-  repeat where valgebra proves the array holds no item twice; a repeat across iterations is
-  refuted on an array the program may hold, shown in the note where it alone makes the two
-  calls equal, and undecided where none is found. The robot-skills study's loop whose body
-  tries, then calls is refuted: a scan may hold one object twice.
 - A program of no function calling a task input's name, as an input `a_b` beside a tool `a.b`
   whose alias it is, is refused at its line, as a call to a name the program binds is: Python
   calls the input's value. The names are compared in the NFKC form Python reads an identifier
@@ -414,10 +421,40 @@ All notable changes to valgebra-planning are recorded here. The format follows
   source holds what follows to that test on an empty array too, where a run of a refuted program
   returned. Where a policy reads a call's result, a run reads the tests of the case its result
   lies in, as the verifier walks each cell of the policy's guards apart.
+
+### Security
+
+- A call that answered with an error in a loop, its handler running out, comes before the next
+  iteration's calls and before what follows the loop, as a retry written out does: `for it in
+  c1.xs: try: book(id=c1.id) except ToolError: pass` was proven, and a run on two items books
+  `c1.id` twice after the first booking may have acted. A call reading the whole item is no
+  repeat where valgebra proves the array holds no item twice; a repeat across iterations is
+  refuted on an array the program may hold, shown in the note where it alone makes the two
+  calls equal, and undecided where none is found. The robot-skills study's loop whose body
+  tries, then calls is refuted: a scan may hold one object twice.
 - `verify` and `run` hold a loop's body from its second item on to the tests of the paths of the
   body that may end the run, as what follows the loop: `send(msg="hi")` before `if c1.flag in
   ("on",): stop(c1)` in a loop over another tool's two items was proven under an `implicit` rule
-  on the flag's tool, while one message or two are sent as the flag answers.
+  on the flag's tool, while one message or two are sent as the flag answers, and a run sent
+  the second.
+- `read_server` leaves out a name its listing gives two tools, both unread, with a
+  `UserWarning` naming it, as it leaves out a tool `read_contract` refuses, and `read_library`
+  refuses a `tools.json` naming two tools alike, naming it. Each kept one contract in silence and
+  held the other tool's calls to it: free text passed to the strict tool's `pattern` was proven.
+  A proxy lists neither.
+- `read_task` holds a field of an input only where valgebra proves every value of the input
+  carrying it inside its slot, the inclusion `read_contract` asks of a result's field, read by
+  one function for both. An input `{"properties": {"a": ...}, "required": ["a"]}`, which says
+  nothing of being an object and holds `"hello"`, held `x.a` present, so `put(v=x.a)` was proven
+  and the run refused it; a field reached through a `$dynamicRef` was held in a set narrower
+  than its values, so `return x.t.sub` was proven into a goal its value lies outside, and
+  `put(v=x.t.sub)` into an argument of that set, where a run refused the call on an object.
+- `Postcondition.field` reads a field from the document `shows` is compiled from, a document of
+  an older draft upgraded, where it read the document as written in 2020-12's meaning: under a
+  draft-07 `shows` whose field is `{"$ref": ..., "maxItems": 2}`, the field was read capped at
+  two items, though the `$ref` overrides its siblings there and `shows` holds a longer array:
+  a program passing the field to a tool taking two items at most was proven, and a run on
+  three refused the call.
 
 ## [0.0.14] - 2026-12-01
 
@@ -2147,7 +2184,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...HEAD
+[0.0.15]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.11...v0.0.12
