@@ -1751,3 +1751,114 @@ def test_a_task_input_s_field_crossing_the_observed_types_is_noted() -> None:
     types = Types({("input", "o.k"): 0, ("argument", "h.y"): 1})
     notes = critic._crossed(read_program("c1 = h(y=o.k)\nreturn c1\n"), {}, types, frozenset({"o"}))
     assert notes == ["assumed: the observed calls show o.k and h.y as two types"]
+
+
+_ROW = {
+    "type": "object",
+    "properties": {"kind": {"enum": ["a", "b"]}, "id": {"type": "string"}},
+    "required": ["kind", "id"],
+    "additionalProperties": False,
+}
+_ONE = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+_LEFT = "valgebra proves no value meets the tests of {} on the way, so no execution returns there"
+
+
+@pytest.mark.parametrize(
+    ("test", "noted"),
+    [('row.kind in ("c",)', True), ('row.kind == "c"', True), ('row.kind in ("a",)', False)],
+    ids=["listed", "equal", "met"],
+)
+def test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing(
+    test: str, *, noted: bool
+) -> None:
+    """The return holds its link of no value: a note names it, and the verdicts are as before."""
+    rows = {"type": "object", "properties": {"rows": {"type": "array", "items": _ROW}}}
+    contracts = {
+        "rows": read_contract(
+            {
+                "name": "rows",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {**rows, "required": ["rows"], "additionalProperties": False},
+            }
+        ),
+        "one": read_contract({"name": "one", "inputSchema": _ONE, "outputSchema": _ONE}),
+    }
+    task = read_task("the record of the first row of kind c", {}, _ONE)
+    source = (
+        "c1 = rows()\n"
+        "for row in c1.rows:\n"
+        f"    if {test}:\n"
+        "        c2 = one(id=row.id)\n"
+        "        return c2\n"
+        "stop(c1)\n"
+    )
+    checked = critique(source, contracts, task)
+    left = f"unreached: return c2 (at for:row.then); {_LEFT.format('row.kind')}"
+    assert checked.notes == ("uncovered: c1 (at top)", *[left] * noted)
+    assert (checked.verified, checked.weak, checked.verification.returns) == (
+        True,
+        False,
+        () if noted else ("for:row.then",),
+    )
+
+
+#: A side no case enters holding a return in an error block, in a loop's body and in a test's.
+_NESTED = (
+    "    try:\n        c2 = peek()\n    except ToolError:\n        return c1\n"
+    "    for x in c2.xs:\n        return c2\n"
+    "    if c2.k in ('a',):\n        return c1\n    stop(c2)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("listed", "side", "unreached"),
+    [
+        ('"a"', "    return c1\n", ()),
+        ('"c"', "    return c1\n", (("case:c1:0.then", "c1", ("c1.k",)),)),
+        (
+            '"c"',
+            _NESTED,
+            tuple(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2", "c1")),
+        ),
+    ],
+    ids=["reached-in-one-case", "reached-in-none", "nested"],
+)
+def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
+    listed: str, side: str, unreached: tuple[tuple[str, str, tuple[str, ...]], ...]
+) -> None:
+    """A policy splitting the result walks each case: a return one case reaches is reached, and
+    a side a case's value misses is not walked, its returns left at the side's place."""
+    peek = read_contract(
+        {
+            "name": "peek",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"k": {"enum": ["a", "b"]}, "xs": {"type": "array"}},
+                "required": ["k", "xs"],
+            },
+        }
+    )
+    split = read_policy(
+        {
+            "name": "split at a",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "peek",
+                    "result": {"properties": {"k": {"const": "a"}}},
+                    "to": "s",
+                }
+            ],
+        }
+    )
+    source = f"c1 = peek()\nif c1.k in ({listed},):\n{side}stop(c1)\n"
+    checked = critique(source, {"peek": peek}, read_task("t", {}, True), policies=[split])
+    assert checked.verification.unreached == unreached
+    notes = [note for note in checked.notes if note.startswith("unreached: ")]
+    assert notes == [
+        f"unreached: return {returned} (at {where}); {_LEFT.format(', '.join(tested))}"
+        for where, returned, tested in unreached
+    ]

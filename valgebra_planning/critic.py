@@ -1121,6 +1121,12 @@ def critique(
         f"{_gap(gap.ref)} (at {gap.where or 'top'})" + ("; the task tolerates it" * gap.tolerated)
         for gap in checked.gaps
     ]
+    # A return no execution reaches holds its link vacuously: it is noted, and refutes nothing.
+    notes += [
+        f"unreached: return {left.returned} (at {left.where or 'top'}); valgebra proves no value "
+        f"meets the tests of {', '.join(left.tested)} on the way, so no execution returns there"
+        for left in checked.unreached
+    ]
     notes += [f"assumed: {a}" for a in sorted({a for link in checked.links for a in link.assumed})]
     if types is not None:
         notes += _crossed(program, {}, types, frozenset(task.held))

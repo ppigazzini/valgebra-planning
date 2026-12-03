@@ -113,7 +113,10 @@ is proven, some path of which returns, and every stop of which lies in the set i
 there; `Critique.weak` reads that, and each such stop's note says the task tolerates it.
 `Repair.met` reads whether the last program met the mode the rounds ran in, where
 `Repair.accepted` reads strict acceptance. A
-program stopping on every path returns on none and is never accepted so.
+program stopping on every path returns on none and is never accepted so. A return under a test
+valgebra proves no value meets, as one naming a constant outside a field's `enum`, is reached on
+no execution and counts as no return: its note names it, `unreached: return c2 (at
+for:row.then)`, with the references tested, and decides nothing, as a note on types does.
 
 ## What makes the proof hold
 

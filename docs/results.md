@@ -134,7 +134,7 @@ where a stop the task tolerates is left, and `proven, no return` where no execut
   the object as given is: the grasp may have acted, and the other name may hold the same object.
 - A stop on a field the result may lack is refuted, as a return on one is. A return under a
   status the result never takes is reached on no execution, so its program, which only stops,
-  is not weak.
+  is not weak, and its critique notes the return unreached.
 - The two loops run as Python runs them: the call after the test, and the call after the error
   block, are made for each item. The second is refuted: its error block runs out, so a grasp that
   answered with an error, and may have acted, comes before the next item's, and a scan holding

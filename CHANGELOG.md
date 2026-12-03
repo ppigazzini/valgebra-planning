@@ -8,6 +8,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `Verification.unreached` and `Unreached`: each return no execution reaches, where the walk
+  left it and the references a test on the way narrowed to a value valgebra proves none meets,
+  and a critique's note naming each, `unreached: return c2 (at for:row.then); valgebra proves no
+  value meets the tests of row.kind on the way, so no execution returns there`. A return under
+  `row.kind == "c"` where `kind` is `"a"` or `"b"` drew no note. The note decides nothing: such a
+  return holds its link of no value, a vacuous pass (Kupferman and Vardi 1999, §1), and every
+  verdict reads as before. A return one case of a policy's split reaches is reached. The
+  robot-skills study's "a return on a status the result never takes" gains the note.
 - `Branch.negated`: whether the program writes the test negated, `not in` or `!=`. `then` is
   still the side where the value lies in the set; `render` writes a negated test as written, so
   a program read back is the program read, and `Branch.written` gives the sides in the order the

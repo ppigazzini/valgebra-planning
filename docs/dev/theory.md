@@ -363,11 +363,15 @@ tool meets, a transition the ones before it from its state take every value of, 
 endorsed set that admits nothing or everything of its sink, and a postcondition whose condition
 meets no result of its call or whose read's set meets none or holds every one, are each such a
 specification, and each is a set question valgebra decides: emptiness, inclusion, a meet. One valgebra leaves
-undecided is reported as undecided, never as vacuous. **[LOAD-BEARING: vacuity]**
+undecided is reported as undecided, never as vacuous. A program's own test is one more: a return
+under tests valgebra proves no value meets holds its link of no value, as a property of every
+request holds where no request is sent, and such a pass is suspected and reported beside it,
+never turned into a failure (Kupferman and Vardi 1999, §1): every run of the program meets every
+link. **[LOAD-BEARING: vacuity]**
 
-IMPLEMENTED-BY: vacuity.py, vacuity.py::_postcondition
+IMPLEMENTED-BY: vacuity.py, vacuity.py::_postcondition, verify.py::Unreached
 
-HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found
+HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does
 
 ## Mined types
 
@@ -620,7 +624,7 @@ met by one stopping only where it may. A program stopping on every execution ret
 is never accepted so.
 **[LOAD-BEARING: weak-acceptance]**
 
-IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.reaches, verify.py::_Walk.holds, verify.py::_Walk.emptied
+IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.unmet, verify.py::_Walk.holds, verify.py::_Walk.emptied
 
 HELD-BY: test_a_weak_program_stops_only_where_its_task_tolerates, test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default, test_a_weak_program_reaches_the_return_it_counts, test_the_returns_reached_are_the_ones_the_whole_belief_shows, test_a_return_its_fields_show_asks_no_whole_belief, test_a_value_tested_whole_is_asked_whole, test_a_contract_shows_a_value_of_its_fields_members, test_a_stop_a_test_left_no_value_is_no_gap
 

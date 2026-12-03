@@ -435,7 +435,10 @@ meets, a result the closed reading empties named as such; a policy transition na
 and a policy no transition that can fire takes to a bad state; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition
 whose `when` meets no result of its call, or whose `shows` meets no result of its read or holds
-every one; a policy or rule no task is held to. Values drawn from a schema are tried first, a member found proving a set
+every one; a policy or rule no task is held to. A program's own test is one more: a return under
+tests valgebra proves no value meets holds its link of no value, as a property of every request
+holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
+verdict, which it leaves as it is (`Verification.unreached`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported
 as undecided.
 

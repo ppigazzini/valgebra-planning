@@ -491,7 +491,8 @@
       "refuted": [],
       "undecided": [],
       "notes": [
-        "uncovered: c1 (at else); the task tolerates it"
+        "uncovered: c1 (at else); the task tolerates it",
+        "unreached: return c1.status (at then); valgebra proves no value meets the tests of c1.status on the way, so no execution returns there"
       ]
     },
     {

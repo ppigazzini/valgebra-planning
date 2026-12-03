@@ -71,7 +71,7 @@ from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Cells, Policy, result_guards
 from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
 
-__all__ = ["Gap", "Link", "Tie", "Verdict", "Verification", "verify"]
+__all__ = ["Gap", "Link", "Tie", "Unreached", "Verdict", "Verification", "verify"]
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
@@ -128,6 +128,23 @@ class Tie(NamedTuple):
     others: tuple[str, ...]
 
 
+class Unreached(NamedTuple):
+    """A return no execution reaches, and the values tested on the way that leave it none.
+
+    Its link holds of no value, so it holds vacuously, as a property of every request holds
+    where no request is sent (Kupferman and Vardi 1999, §1): the return is noted beside the
+    verdict and changes none, since every run of the program meets every link.
+    """
+
+    #: Where the return stands, as a link names it, or the side holding it where the walk did not
+    #: enter the side: the first place a walk left it unreached.
+    where: str
+    #: The value returned, as the program writes it.
+    returned: str
+    #: Each reference a test on the way narrowed, of the value valgebra proves none meets them.
+    tested: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Verification:
     """The links of a program and the gaps it leaves."""
@@ -147,6 +164,9 @@ class Verification:
     #: Where asked, each return at which another value the program holds lies in the goal: the
     #: goal does not tell that value from the one returned (`_Walk.tied`).
     tied: tuple[Tie, ...] = ()
+    #: Each return no execution reaches, on any path the walk takes to it: the tests on the way
+    #: leave a value valgebra proves has no member, so the return is left out of ``returns``.
+    unreached: tuple[Unreached, ...] = ()
 
     @property
     def proven(self) -> bool:
@@ -285,6 +305,10 @@ class _Walk:
     items: dict[int, int] = field(default_factory=dict)
     #: Where each return some execution reaches stands (`Verification.returns`).
     returns: list[str] = field(default_factory=list)
+    #: Each return some execution reaches, by its node's id, and each a walk left unreached, at
+    #: the first place it was: those no walk reaches are `Verification.unreached`.
+    reaching: set[int] = field(default_factory=set)
+    left: dict[int, Unreached] = field(default_factory=dict)
     #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
     awaits: list[_Awaited] = field(default_factory=list)
     #: The set each key a `per` argument held was bound in, read when two keys are asked apart,
@@ -541,8 +565,17 @@ class _Walk:
         if held is not None:
             claim = f"return {end.ref} <= goal"
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
-            if self.reaches(env):
+            unmet = self.unmet(env)
+            if unmet is None:
                 self.returns.append(where)
+                self.reaching.add(id(end))
+            else:
+                tested = sorted(
+                    str(ref)
+                    for ref, one in env.items()
+                    if ref.variable == unmet and one.values is not one.origin.values
+                )
+                self.left.setdefault(id(end), Unreached(where, str(end.ref), tuple(tested)))
             if self.ties is not None and (others := self.tied(end, env)):
                 self.ties.append(Tie(where, str(end.ref), others))
         if self.task.reads:
@@ -758,6 +791,7 @@ class _Walk:
         recorded, a subset of what the walk read aloud records for the loop in the same case.
         """
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
+        reached = self.reaching, self.left
         ends, exits = self.ends, self.exits
         self.ends, self.exits = [], []
         if silent:
@@ -765,11 +799,13 @@ class _Walk:
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
             self.returns, self.ties = [], None if self.ties is None else []
+            self.reaching, self.left = set(), {}
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
         self.ends, self.exits = ends, exits
         if silent:
             self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
+            self.reaching, self.left = reached
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)
@@ -879,6 +915,9 @@ class _Walk:
             narrowed = kept if inside_set else left
             branched = {**env, test.ref: narrowed}
             if not self.reached(branched, test.ref.variable):
+                for unwalked in _returns_in(side):
+                    unreached = Unreached(_join(where, name), str(unwalked.ref), (str(test.ref),))
+                    self.left.setdefault(id(unwalked), unreached)
                 continue
             self.block(side, branched, _join(where, name), tested)
 
@@ -890,15 +929,15 @@ class _Walk:
         empty and adds nothing to the final beliefs a strong solution is read from (Bertoli et
         al. 2006, Thm. 3.5), as a key test on a required key leaves its `else`. Each narrowed
         reference's own set is asked, an answer `inside` keeps by its validators, and not the
-        whole belief, which `reaches` asks of a return: a side only two tests empty together
+        whole belief, which `unmet` asks of a return: a side only two tests empty together
         keeps its stop.
         """
         return any(
             held.values is not held.origin.values and _proven_empty(held) for held in env.values()
         )
 
-    def reaches(self, env: dict[Ref, _Held]) -> bool:
-        """Return whether a path here is an execution: no value a test narrowed is proven none.
+    def unmet(self, env: dict[Ref, _Held]) -> str | None:
+        """Return a value a test narrowed that valgebra proves no value meets; None on an execution.
 
         A test narrows the value it reads (Bertoli et al. 2006, Def. 3.4), and a side valgebra
         proves no value of that belief meets is reached on no execution, so an end there is no
@@ -907,13 +946,14 @@ class _Walk:
         narrowed = {
             ref.variable for ref, held in env.items() if held.values is not held.origin.values
         }
-        for variable in narrowed:
+        # Sorted, so the value named is the same whatever the hash seed.
+        for variable in sorted(narrowed):
             root = env.get(_ref(variable))
             if root is None or self.holds(env, variable):
                 continue
             if self.belief(env, variable).relation_to(nothing) == "subset":
-                return False
-        return True
+                return variable
+        return None
 
     def holds(
         self,
@@ -2273,6 +2313,19 @@ def _join(where: str, branch: str) -> str:
     return f"{where}.{branch}" if where else branch
 
 
+def _returns_in(block: Block) -> list[Return]:
+    """Return each return in ``block``: its end's, its error blocks', its sides' and its loop's."""
+    found = [end for call in block.calls if call.on_error for end in _returns_in(call.on_error)]
+    end = block.end
+    if isinstance(end, Return):
+        found.append(end)
+    elif isinstance(end, Branch):
+        found += [*_returns_in(end.then), *_returns_in(end.otherwise)]
+    elif isinstance(end, For):
+        found += [*_returns_in(end.body), *_returns_in(end.after)]
+    return found
+
+
 #: The states of every policy a path may be in, one set per policy, and then one per policy with
 #: lapses, the states it may be in whatever time passed (`_Walk.lapsing`).
 _States = tuple[frozenset[str], ...]
@@ -2709,6 +2762,7 @@ def verify(
         walk.missing or {},
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
+        tuple(left for end, left in walk.left.items() if end not in walk.reaching),
     )
 
 
