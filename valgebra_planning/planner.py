@@ -71,6 +71,7 @@ from valgebra_planning.program import (
     Return,
     Stop,
     aliases,
+    place,
     render,
     renumber,
     sided,
@@ -88,7 +89,12 @@ DEPTH = 6
 #: and the plan's reason names the bound.
 MAX_BINDINGS = 16
 
-_GOAL = "goal"
+#: How a plan names a predicate: its kind, then for a slot's set the tool or the input and each
+#: step of the path apart, as `predicates` names them. A text joining a tool and a path would
+#: spell the argument ``c`` of ``a.b`` and the argument ``b.c`` of ``a`` alike.
+_Name = tuple[str, ...]
+
+_GOAL: _Name = ("goal",)
 #: What the reference a task's constant is held under starts with, which no program names.
 _CONSTANT = "constant:"
 #: A name a result may be written under, `valgebra_planning.program.renumber`'s ``c1``, ``c2`` ...
@@ -152,16 +158,16 @@ RANKING = 2_000
 _GUARD = 2
 
 
-def _argument_name(slot: Slot) -> str:
-    return f"argument:{slot.name}"
+def _argument_name(slot: Slot) -> _Name:
+    return ("argument", slot.tool, *slot.path)
 
 
-def _result_name(slot: Slot) -> str:
-    return f"result:{slot.name}"
+def _result_name(slot: Slot) -> _Name:
+    return ("result", slot.tool, *slot.path)
 
 
-def _held_name(slot: Slot) -> str:
-    return f"held:{slot.name}"
+def _held_name(slot: Slot) -> _Name:
+    return ("held", slot.tool, *slot.path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,7 +446,7 @@ class _Search:
             return listed([self.literals[ref]])
         return self.values(state.cells(ref))
 
-    def cells_of(self, name: str) -> frozenset[int]:
+    def cells_of(self, name: _Name) -> frozenset[int]:
         return self.abstraction.cells_of(self.abstraction.index(name))
 
     def taken(self, contract: Contract, slot: Slot) -> frozenset[int]:
@@ -460,7 +466,7 @@ class _Search:
             )
         return self.gives[contract.name]
 
-    def holds(self, name: str) -> bool:
+    def holds(self, name: _Name) -> bool:
         """Return whether a named set is one the cells were cut by."""
         try:
             self.abstraction.index(name)
@@ -1467,7 +1473,7 @@ class _Search:
         """Return whether the mined types let ``ref`` fill ``slot``; always, with none mined."""
         if self.types is None:
             return True
-        return self.types.agree(_source(state, ref), ("argument", slot.name))
+        return self.types.agree(_source(state, ref), ("argument", slot.tool, slot.path))
 
     @staticmethod
     def current(
@@ -1600,7 +1606,7 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
     for contract in _reachable(listed, task, frozenset(listed)).values():
         guaranteed = {slot.path for slot in contract.results}
         found += [
-            field.name
+            place(field.tool, field.path)
             for slot in contract.results
             if slot.path
             for key in slot.declared()
@@ -1647,7 +1653,7 @@ def _near_the_goal(
 ) -> list[str]:
     """Return each result field listing no members that meets the goal and lies outside it."""
     return sorted(
-        slot.name
+        place(slot.tool, slot.path)
         for name, contract in contracts.items()
         if name in mattering
         for slot in contract.results
@@ -1698,14 +1704,14 @@ def _sourceless(
     """
     held = [slot.values for slots in task.held.values() for slot in slots]
     results = [slot.values for contract in contracts.values() for slot in contract.results]
-    fixed = {f"{tool}.{argument}" for tool, argument, _ in task.constants}
+    fixed = {(tool, (argument,)) for tool, argument, _ in task.constants}
     return sorted(
-        (slot.name, any(_meets(value, slot.values) for value in held))
+        (place(slot.tool, slot.path), any(_meets(value, slot.values) for value in held))
         for name, contract in contracts.items()
         if name in among
         for slot in contract.arguments
         if slot.required
-        and slot.name not in fixed
+        and (slot.tool, slot.path) not in fixed
         and not any(_meets(value, slot.values) for value in results)
         and not any(value.relation_to(slot.values) == "subset" for value in held)
     )
@@ -1801,12 +1807,12 @@ def _apart(state: _State) -> instances.Apart:
 
 def _result_key(origin: str, ref: Ref) -> SlotKey:
     """Return the slot a reference reads, as the miner names it."""
-    return ("result", ".".join((origin, *ref.path)))
+    return ("result", origin, ref.path)
 
 
 def _input_key(ref: Ref) -> SlotKey:
     """Return the slot a reference to a task input reads, as the miner names it."""
-    return ("input", ".".join((ref.variable, *ref.path)))
+    return ("input", ref.variable, ref.path)
 
 
 def _weakly(
@@ -1866,9 +1872,7 @@ def _assumed(
     for call in block.calls:
         for name, ref in call.bindings:
             if isinstance(ref, Ref):
-                found += _resting(
-                    ref, f"{call.tool}.{name}", made.get(ref.variable), types, contracts
-                )
+                found += _resting(ref, (call.tool, name), made.get(ref.variable), types, contracts)
         if call.retry:
             found += [f"retry {call.tool}: {a}" for a in retry_assumptions(contracts[call.tool])]
         if call.on_error is not None:
@@ -1898,7 +1902,9 @@ def _alike(
                 continue
             choice = alike.get((call.tool, ref.variable))
             if choice is not None and choice[0] == name:
-                found.append(f"{ref} -> {call.tool}.{name}, of {' and '.join(choice)}, sets alike")
+                found.append(
+                    f"{ref} -> {place(call.tool, (name,))}, of {' and '.join(choice)}, sets alike"
+                )
         if call.on_error is not None:
             found += _alike(call.on_error, alike, made | {call.result})
         made |= {call.result}
@@ -1911,12 +1917,14 @@ def _alike(
 
 def _resting(
     ref: Ref,
-    argument: str,
+    argument: tuple[str, str],
     source: str | None,
     types: Types | None,
     contracts: Mapping[str, Contract],
 ) -> list[str]:
-    """Return what a binding of ``ref`` into ``argument`` rests on: a mined type, an output seen.
+    """Return what a binding of ``ref`` into ``argument``, a tool and its argument, rests on.
+
+    It rests on a mined type or on an output seen.
 
     ``source`` is the tool whose result ``ref`` reads, None for a task input. Under mined types
     a slot no observation typed agrees with every argument (`valgebra_planning.mining.Types`),
@@ -1924,15 +1932,17 @@ def _resting(
     location no call shows keeps no type a merge could refute (Guo et al. 2022, §7.4).
     """
     key = _input_key(ref) if source is None else _result_key(source, ref)
+    tool, name = argument
+    into = place(tool, (name,))
     found = []
-    if types is not None and types.typed(key, ("argument", argument)):
-        found.append(f"{ref} -> {argument}")
+    if types is not None and types.typed(key, ("argument", tool, (name,))):
+        found.append(f"{ref} -> {into}")
     elif types is not None:
-        found.append(f"{ref} -> {argument}, resting on no observation")
+        found.append(f"{ref} -> {into}, resting on no observation")
     if source is not None and contracts[source].inferred:
-        found.append(f"{ref} -> {argument}, from the output of {source} as observed")
+        found.append(f"{ref} -> {into}, from the output of {source} as observed")
     if source is not None and contracts[source].declared is not None:
-        found.append(f"{ref} -> {argument}, from the output of {source} read closed")
+        found.append(f"{ref} -> {into}, from the output of {source} read closed")
     return found
 
 
@@ -1949,16 +1959,20 @@ def predicates(
 ) -> list[Predicate]:
     """Return every argument and the goal, and each result or input some of them may read.
 
-    A value no argument and no goal can hold is never passed on, so its cells cost the
-    search and decide nothing; it is left out, with its reference. The sets are gathered in
-    the order of their names, which fixes the cut: valgebra leaves some meets undecided, and
-    which ones depends on the order the cut splits by and draws its members in, so a listing
-    order of its own would make a library's count that order's. The members a policy's guard on
-    a result lists cut the cells too, so the field it reads is held and a test can split on it,
-    and so does the field a key test on an acted postcondition's read opens.
+    Each set is named by its kind, then a slot's by its tool or input and each step of its path
+    apart, so each place is read under a predicate of its own: one abstract variable stands for
+    one concrete predicate (Graf and Saidi 1997, §2.2), and a text joining a tool and a path
+    would spell the argument ``c`` of ``a.b`` and the argument ``b.c`` of ``a`` alike, reading
+    the second under the first's set. A value no argument and no goal can hold is never passed
+    on, so its cells cost the search and decide nothing; it is left out, with its reference. The
+    sets are gathered in the order of their names, which fixes the cut: valgebra leaves some
+    meets undecided, and which ones depends on the order the cut splits by and draws its members
+    in, so a listing order of its own would make a library's count that order's. The members a
+    policy's guard on a result lists cut the cells too, so the field it reads is held and a test
+    can split on it, and so does the field a key test on an acted postcondition's read opens.
     """
     listings = [
-        (f"guard:{tool}:{index}", guard.values)
+        (("guard", tool, str(index)), guard.values)
         for tool, held in sorted(_guards(policies).items())
         for index, guard in enumerate(held)
     ]
@@ -1984,7 +1998,7 @@ def predicates(
     ]
     entries.append((_GOAL, task.goal, task.goal_schema, task.goal_schema))
     entries += [
-        (f"{_GOAL}:{index}", values, schema, schema)
+        ((*_GOAL, str(index)), values, schema, schema)
         for index, (values, schema) in enumerate(task.preferred)
     ]
     entries += [
@@ -2538,7 +2552,7 @@ def plan(
     abstraction = abstract(predicates(contracts, task, policies, postconditions), seed=seed)
     # A task naming goals in an order gets a search toward each, the first's stops filled from
     # the next's: one toward their union would return in whichever is shallowest.
-    names = [f"{_GOAL}:{index}" for index in range(len(task.preferred))] or [_GOAL]
+    names = [(*_GOAL, str(index)) for index in range(len(task.preferred))] or [_GOAL]
     searches = [
         _Search(
             contracts,

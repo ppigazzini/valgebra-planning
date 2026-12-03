@@ -41,6 +41,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
+from valgebra_planning.program import place
 
 __all__ = [
     "Contract",
@@ -107,7 +108,11 @@ class Slot:
     """One value a tool takes or returns: where it sits, and the set it lies in.
 
     ``path`` is the argument's name for an argument, and the field names leading to it for a
-    result, the empty path being the whole result. ``schema`` is the subschema as written,
+    result, the empty path being the whole result. The pair of ``tool`` and ``path`` names the
+    slot, and no text joined from them does: MCP allows a tool's name a dot, so the argument
+    ``c`` of ``a.b`` and the argument ``b.c`` of ``a`` are two slots one dotted text would spell
+    alike. A message writes the pair as a program does (`valgebra_planning.program.place`).
+    ``schema`` is the subschema as written,
     which a sampler draws members from against ``root``, the document it sits in; ``values``
     is the set it compiles to.
     """
@@ -133,11 +138,6 @@ class Slot:
     _declared: tuple[Sequence[str], ...] = field(default=(), init=False, repr=False, compare=False)
     #: The seed and the count `stream` last drew with, the values, and the stream's state after.
     _stream: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
-
-    @property
-    def name(self) -> str:
-        """Return the slot as a program writes it: ``tool.path``."""
-        return ".".join((self.tool, *self.path)) if self.path else self.tool
 
     def listed(self) -> Sequence[Any] | None:
         """Return every JSON value the slot's schema lists, or None where it lists none."""
@@ -768,10 +768,11 @@ def unclashed(task: Task, contracts: Mapping[str, object]) -> None:
             continue
         slots = [s for s in getattr(contracts[tool], "arguments", ()) if s.path == (argument,)]
         if not slots:
-            msg = f"task {task.name!r} fixes {tool}.{argument}, which is no argument of a tool"
+            written = place(tool, (argument,))
+            msg = f"task {task.name!r} fixes {written}, which is no argument of a tool"
             raise ValueError(msg)
         if not slots[0].values.is_valid(value):
-            msg = f"task {task.name!r} fixes {tool}.{argument} to a value outside its set"
+            msg = f"task {task.name!r} fixes {place(tool, (argument,))} to a value outside its set"
             raise ValueError(msg)
 
 
@@ -787,7 +788,8 @@ def fixes(task: Task, contracts: Mapping[str, object]) -> None:
         slots = getattr(contracts.get(tool), "arguments", ())
         if not any(slot.path == (argument,) for slot in slots):
             msg = (
-                f"task {task.name!r} reads {tool}.{argument} fresh, which is no argument of a tool"
+                f"task {task.name!r} reads {place(tool, (argument,))} fresh, which is no "
+                "argument of a tool"
             )
             raise ValueError(msg)
     unclashed(task, contracts)
@@ -835,8 +837,8 @@ def read_task(
     *,
     stops: Mapping[str, object] | None = None,
     fallbacks: Sequence[object] = (),
-    constants: Mapping[str, Any] | None = None,
-    fresh: Sequence[str] = (),
+    constants: Mapping[str, Mapping[str, Any]] | None = None,
+    fresh: Mapping[str, Sequence[str]] | None = None,
     reads: Sequence[str] = (),
     assert_format: bool = False,
 ) -> Task:
@@ -852,10 +854,12 @@ def read_task(
     ``stops`` maps a tool or an input to the JSON Schema of the whole value a path may stop on
     there. ``fallbacks`` are goals the task accepts where ``goal`` is not reached, in the order
     it prefers them: the task's goal is then the union of all, and the planner returns in the
-    first where it can. ``constants`` maps ``tool.argument`` to the JSON value the task's intent
-    fixes it to, as ``{"confirm_with_user.action": "grasp"}``. ``fresh`` names each
-    ``tool.argument`` whose value is read after the last call before it that may act; one
-    both fixed and fresh is a `ValueError`, since a constant is read at no time. ``reads`` names
+    first where it can. ``constants`` maps a tool to the JSON value of each argument the task's
+    intent fixes, as ``{"confirm_with_user": {"action": "grasp"}}``, and ``fresh`` a tool to the
+    arguments whose value is read after the last call before it that may act, as
+    ``{"grasp": ["distance"]}``: a place is the pair of a tool and an argument, keyed apart, as a
+    tool's name may hold a dot. Either of another shape is a `TypeError`, and an argument both
+    fixed and fresh a `ValueError`, since a constant is read at no time. ``reads`` names
     the inputs a program must read before it returns, as the run whose events the task asks;
     one that is no input is a `ValueError`. With
     ``assert_format``, ``format`` is read as an assertion, as `read_contract` reads it. Raises
@@ -888,16 +892,24 @@ def read_task(
         (origin, compile_schema(schema, assert_format=assert_format))
         for origin, schema in (stops or {}).items()
     )
-    fixed = [(*_sink(name, sink, "a constant"), value) for sink, value in (constants or {}).items()]
-    read_fresh = tuple(_sink(name, sink, "a fresh argument") for sink in fresh)
+    fixed = [
+        (tool, argument, value)
+        for tool, values in _by_tool(name, constants, "constants", Mapping).items()
+        for argument, value in values.items()
+    ]
+    read_fresh = tuple(
+        (tool, argument)
+        for tool, arguments in _by_tool(name, fresh, "fresh", Sequence).items()
+        for argument in arguments
+    )
     # A constant is written into the program and read at no time, so no call can come after
     # the last one before it that may act: fixed and fresh at once, the task asks for nothing
     # a program can hold.
     for tool, argument, _ in fixed:
         if (tool, argument) in read_fresh:
             message = (
-                f"task {name!r}: {tool}.{argument} is fixed to a constant and read fresh, and a "
-                "constant is read at no time"
+                f"task {name!r}: {place(tool, (argument,))} is fixed to a constant and read fresh, "
+                "and a constant is read at no time"
             )
             raise ValueError(message)
     for var in sorted(set(reads) - set(held)):
@@ -919,13 +931,29 @@ def read_task(
     )
 
 
-def _sink(task: str, sink: str, what: str) -> tuple[str, str]:
-    """Return the tool and the argument ``tool.argument`` names, or raise `ValueError`."""
-    tool, dot, argument = sink.rpartition(".")
-    if not dot or not tool or not argument:
-        msg = f"task {task!r}: {what} names `tool.argument`, not {sink!r}"
-        raise ValueError(msg)
-    return tool, argument
+def _by_tool(task: str, given: object, key: str, kind: type) -> Mapping[str, Any]:
+    """Return ``given``, a mapping of each tool to what ``key`` gives its arguments, or raise.
+
+    What a tool maps to is a ``kind`` of argument names: a mapping to their values, or a list
+    of them, never a string, whose characters no argument's name lists. Another shape is a
+    `TypeError` naming the key and the tool.
+    """
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping):
+        msg = f"task {task!r}: {key!r} maps each tool to its arguments, not {type(given).__name__}"
+        raise TypeError(msg)
+    for tool, arguments in given.items():
+        if (
+            not isinstance(tool, str)
+            or isinstance(arguments, str)
+            or not isinstance(arguments, kind)
+            or not all(isinstance(argument, str) for argument in arguments)
+        ):
+            shape = "an object of values" if kind is Mapping else "a list"
+            msg = f"task {task!r}: {key!r} maps the tool {tool!r} to its arguments in {shape}"
+            raise TypeError(msg)
+    return given
 
 
 def listed(values: Sequence[Any]) -> Validator[Any]:

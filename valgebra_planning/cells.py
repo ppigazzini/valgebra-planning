@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import itertools
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -72,9 +72,13 @@ Status = Literal["inhabited", "undecided"]
 
 @dataclass(frozen=True, slots=True)
 class Predicate:
-    """A set a plan reads, with the schema it compiles from and the names standing for it."""
+    """A set a plan reads, with the schema it compiles from and the names standing for it.
 
-    names: tuple[str, ...]
+    A name is a key the caller gives, read by equality alone: the planner names a slot's set by
+    its kind, its tool and its path apart (`valgebra_planning.planner.predicates`).
+    """
+
+    names: tuple[Hashable, ...]
     values: Validator[Any]
     schema: object
     root: object
@@ -114,12 +118,12 @@ class Abstraction:
     cells: tuple[Cell, ...]
     asked: int = 0
     _members: dict[int, frozenset[int]] = field(default_factory=dict)
-    _index: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
+    _index: dict[Hashable, int] = field(default_factory=dict, repr=False, compare=False)
 
-    def index(self, name: str) -> int:
+    def index(self, name: Hashable) -> int:
         """Return the predicate a name stands for, or raise `KeyError`."""
         if not self._index:
-            # A name two predicates bear stands for the first.
+            # A name two predicates bear stands for the first; the planner names each set once.
             for i, predicate in reversed(list(enumerate(self.predicates))):
                 self._index |= dict.fromkeys(predicate.names, i)
         return self._index[name]
@@ -152,7 +156,9 @@ class Abstraction:
         return sum(self.cells[i].status == "undecided" for i in cells)
 
 
-def gather(entries: Iterable[tuple[str, Validator[Any], object, object]]) -> list[Predicate]:
+def gather(
+    entries: Iterable[tuple[Hashable, Validator[Any], object, object]],
+) -> list[Predicate]:
     """Merge named sets valgebra holds equal into one predicate each, keeping order.
 
     Two schemas differing in a description, a title or a default compile to one set, and a

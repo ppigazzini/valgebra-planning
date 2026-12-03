@@ -158,8 +158,8 @@ _SHAPES: dict[str, dict[str, Any]] = {
                 "name": _TEXT,
                 "inputs": _OBJECT,
                 "stops": _OBJECT,
-                "constants": _OBJECT,
-                "fresh": _TEXTS,
+                "constants": {"type": "object", "additionalProperties": _OBJECT},
+                "fresh": {"type": "object", "additionalProperties": _TEXTS},
                 "reads": _TEXTS,
                 "policies": _TEXTS,
                 "flows": _TEXTS,
@@ -193,7 +193,15 @@ _SHAPES: dict[str, dict[str, Any]] = {
         {
             "type": "object",
             "required": ["name", "sources", "sink"],
-            "properties": {"name": _TEXT, "sources": _TEXTS, "sink": _TEXT},
+            "properties": {
+                "name": _TEXT,
+                "sources": _TEXTS,
+                "sink": {
+                    "type": "object",
+                    "required": ["tool", "argument"],
+                    "properties": {"tool": _TEXT, "argument": _TEXT},
+                },
+            },
         },
     ),
     # An observation holds the inputs a run started with or names the tool it called; each is
@@ -564,7 +572,7 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
                 stops=spec.get("stops"),
                 fallbacks=goals[1:],
                 constants=spec.get("constants"),
-                fresh=spec.get("fresh", ()),
+                fresh=spec.get("fresh"),
                 reads=spec.get("reads", ()),
                 assert_format=asserted,
             )

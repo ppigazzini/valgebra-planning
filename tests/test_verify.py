@@ -1398,7 +1398,7 @@ def _taking(output: dict[str, Any], taken: object) -> dict[str, Any]:
 #: fixing a refund's status.
 ANY_VALUE = read_task("any", {}, True)
 NONNEGATIVE = {"type": "integer", "minimum": 0}
-SHIPPED = {"refund.status": "shipped"}
+SHIPPED = {"refund": {"status": "shipped"}}
 
 
 def test_a_return_is_read_from_an_input_it_reaches_along_two_bindings() -> None:
@@ -1488,7 +1488,7 @@ def test_a_constant_the_task_fixes_is_compared_as_the_json_value_the_run_compare
             "annotations": {"readOnlyHint": True},
         }
     )
-    task = read_task("t", {}, True, constants={"act.n": fixed})
+    task = read_task("t", {}, True, constants={"act": {"n": fixed}})
     program = read_program(f"c1 = act(n={written})\nreturn c1\n")
     (link,) = [link for link in verify(program, {"act": act}, task).links if "task's" in link.claim]
     assert link.verdict == ("proven" if same else "refuted")
@@ -1531,7 +1531,13 @@ def test_a_literal_key_is_the_json_value_the_run_compares(
     made = {"measure": lambda **_: {"d": 2.0}, "act": lambda **_: None, "ask": lambda **_: {}}
     task = read_task("t", {}, True)
     keyed = read_flow(
-        {"name": "keyed", "sources": ["measure"], "sink": "act.d", "only": True, "key": "id"}
+        {
+            "name": "keyed",
+            "sources": ["measure"],
+            "sink": {"tool": "act", "argument": "d"},
+            "only": True,
+            "key": "id",
+        }
     )
     asked = read_policy(
         {
@@ -1786,7 +1792,13 @@ def test_a_read_whose_result_the_program_does_not_hold_holds_nothing_a_claim_sho
 
 
 def test_a_rule_on_its_sources_asks_nothing_of_a_literal_nor_of_a_value_the_program_lacks() -> None:
-    statuses = read_flow({"name": "statuses", "sources": ["find_order"], "sink": "refund.status"})
+    statuses = read_flow(
+        {
+            "name": "statuses",
+            "sources": ["find_order"],
+            "sink": {"tool": "refund", "argument": "status"},
+        }
+    )
 
     def flowed(status: str) -> list[tuple[str, str]]:
         source = (
@@ -1817,7 +1829,7 @@ def test_a_reading_an_action_left_stale_reaches_a_fresh_sink_only_inside_the_end
         {
             "name": "measured",
             "sources": ["measure"],
-            "sink": "grasp.d",
+            "sink": {"tool": "grasp", "argument": "d"},
             "only": True,
             "fresh": True,
             "endorsed": endorsed,
@@ -2223,7 +2235,7 @@ def test_an_argument_the_task_fixes_bound_to_no_value_held_is_refuted_once() -> 
         "refund an order",
         {"order_id": ORDER_ID},
         {"type": "string", "pattern": "^re_"},
-        constants={"refund.status": "shipped"},
+        constants={"refund": {"status": "shipped"}},
     )
     program = read_program(
         "c1 = find_order(order_id=order_id)\n"
@@ -2305,7 +2317,7 @@ def test_an_input_is_read_fresh_only_before_every_call_that_may_act() -> None:
         "refund an order",
         {"order_id": ORDER_ID},
         {"type": "string", "pattern": "^re_"},
-        fresh=["find_order.order_id", "refund.order_id"],
+        fresh={"find_order": ["order_id"], "refund": ["order_id"]},
     )
     links = verify(GUARDED, TOOLS, task).links
     assert [
@@ -2330,7 +2342,7 @@ def test_an_argument_read_fresh_rests_on_the_annotations_unless_every_server_is_
     tools = {name: replace(tool, trusted=trusted) for name, tool in TOOLS.items()}
     claim = "refund.{} is read after every call before it that may act"
     links = verify(GUARDED, tools, read_task("t", {"order_id": ORDER_ID}, True)).links
-    fresh = read_task("t", {"order_id": ORDER_ID}, True, fresh=["refund.order_id", "refund.status"])
+    fresh = read_task("t", {"order_id": ORDER_ID}, True, fresh={"refund": ["order_id", "status"]})
     assert list(verify(GUARDED, tools, fresh).links) == [
         *links[:3],
         Link("then", claim.format("order_id"), "refuted"),
@@ -2458,9 +2470,8 @@ def test_each_argument_a_task_fixes_is_read_on_each_call_to_its_tool() -> None:
     its tool, beside the arguments it does not fix: a literal by equality, a value held by its
     set, and an argument left out as refuted."""
     constants = {
-        "find_order.order_id": "ord_1",
-        "refund.order_id": "ord_1",
-        "refund.status": "shipped",
+        "find_order": {"order_id": "ord_1"},
+        "refund": {"order_id": "ord_1", "status": "shipped"},
     }
     fixed = read_task("t", {"order_id": ORDER_ID}, True, constants=constants)
     body = (

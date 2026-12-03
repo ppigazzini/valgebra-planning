@@ -35,7 +35,7 @@ LIBRARY = read_library(ROBOT)
 MEASURED = {
     "name": "measured",
     "sources": ["estimate_pose"],
-    "sink": "grasp.distance_m",
+    "sink": {"tool": "grasp", "argument": "distance_m"},
     "only": True,
     "key": "object_id",
 }
@@ -108,7 +108,14 @@ def test_the_planner_reads_a_listed_rule_after_a_call_that_may_have_acted() -> N
 
     def planned(fresh: object) -> str:
         rules = [
-            read_flow({**MEASURED, "sink": f"{sink}.distance_m", "name": sink, "fresh": fresh})
+            read_flow(
+                {
+                    **MEASURED,
+                    "sink": {"tool": sink, "argument": "distance_m"},
+                    "name": sink,
+                    "fresh": fresh,
+                }
+            )
             for sink in ("grasp", "pinch")
         ]
         found = plan(hands, pick, depth=6, errors=True, flows=rules)
@@ -259,7 +266,7 @@ def test_an_input_a_loop_s_body_reads_fresh_is_read_before_its_act_on_a_second_i
         "pick each",
         {**EACH, "d": {"type": "number"}},
         {"type": "string"},
-        fresh=["grasp.distance_m"],
+        fresh={"grasp": ["distance_m"]},
     )
     source = "for item in objects:\n    c1 = grasp(object_id=item, distance_m=d)\nreturn o"
     links = verify(read_program(source), LIBRARY.tools, task).links

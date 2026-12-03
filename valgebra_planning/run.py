@@ -38,7 +38,18 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Cells, Monitor, Policy, result_guards
-from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
+from valgebra_planning.program import (
+    Block,
+    Branch,
+    Call,
+    Const,
+    For,
+    Next,
+    Ref,
+    Return,
+    Stop,
+    place,
+)
 from valgebra_planning.verify import exit_tests
 
 __all__ = [
@@ -524,18 +535,18 @@ class _Runner:
             if tool == call.tool and (
                 argument not in arguments or json_key(arguments[argument]) != json_key(value)
             ):
-                broken.append(f"{tool}.{argument} is not the task's {Const.of(value)}")
+                broken.append(f"{place(tool, (argument,))} is not the task's {Const.of(value)}")
         bound = dict(call.bindings)
         for tool, argument in self.task.fresh:
             ref = bound.get(argument)
             if tool != call.tool or ref is None:
                 continue
             if isinstance(ref, Const):
-                broken.append(f"{tool}.{argument} is a constant, no reading")
+                broken.append(f"{place(tool, (argument,))} is a constant, no reading")
                 continue
             at, acting = self.acted
             if at > env[ref.variable][1].made:
-                broken.append(f"{tool}.{argument} reads {ref}, returned before {acting}")
+                broken.append(f"{place(tool, (argument,))} reads {ref}, returned before {acting}")
         return broken
 
     def flowing(self, call: Call, arguments: dict[str, Any], env: _Env) -> list[str]:

@@ -473,7 +473,7 @@ def _picking(made: list[str]) -> dict[str, Callable[..., Any]]:
     ("task", "source", "refused", "made", "tool"),
     [
         (
-            read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"]),
+            read_task("pick", OBJECT, PICKED, fresh={"grasp": ["distance"]}),
             (
                 "c1 = pose(object_id=object_id)\nc2 = walk_to()\n"
                 'c3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n'
@@ -483,14 +483,14 @@ def _picking(made: list[str]) -> dict[str, Callable[..., Any]]:
             "grasp",
         ),
         (
-            read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"]),
+            read_task("pick", OBJECT, PICKED, fresh={"grasp": ["distance"]}),
             'c3 = grasp(distance=0.4, hand="left")\nreturn c3.status\n',
             "grasp.distance is a constant, no reading",
             [],
             "grasp",
         ),
         (
-            read_task("pick", OBJECT, PICKED, constants={"grasp.hand": "left"}),
+            read_task("pick", OBJECT, PICKED, constants={"grasp": {"hand": "left"}}),
             (
                 "c1 = pose(object_id=object_id)\n"
                 'c3 = grasp(distance=c1.distance, hand="right")\nreturn c3.status\n'
@@ -943,7 +943,7 @@ def test_a_source_that_acts_answers_with_a_fresh_value() -> None:
         {
             "name": "arrived",
             "sources": ["walk_to"],
-            "sink": "grasp.object_id",
+            "sink": {"tool": "grasp", "argument": "object_id"},
             "only": True,
             "fresh": True,
         }
@@ -979,7 +979,7 @@ def test_a_rule_holds_every_origin_it_names_and_admits_its_endorsed_set() -> Non
         {
             "name": "near",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "endorsed": {"maximum": 0.5},
         }
@@ -988,7 +988,11 @@ def test_a_rule_holds_every_origin_it_names_and_admits_its_endorsed_set() -> Non
     assert _held(plain.format("0.6"), flows=[endorsed]).outcome == "refused"
     # A rule naming its sources alone refuses their values, and admits every other.
     untrusted = read_flow(
-        {"name": "untrusted", "sources": ["estimate_pose"], "sink": measured.sink}
+        {
+            "name": "untrusted",
+            "sources": ["estimate_pose"],
+            "sink": {"tool": measured.tool, "argument": measured.argument},
+        }
     )
     read = (
         "c1 = estimate_pose(object_id=o)\n"
@@ -1003,7 +1007,12 @@ def test_a_rule_holds_every_origin_it_names_and_admits_its_endorsed_set() -> Non
 
 def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
     implicit = read_flow(
-        {"name": "steered", "sources": ["detect"], "sink": "grasp.object_id", "implicit": True}
+        {
+            "name": "steered",
+            "sources": ["detect"],
+            "sink": {"tool": "grasp", "argument": "object_id"},
+            "implicit": True,
+        }
     )
     tested = (
         "c1 = detect(label=a)\nif c1.found in (True,):\n    c2 = grasp(object_id=o, distance_m=d)\n"
@@ -1014,10 +1023,20 @@ def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
     )
     # A rule on another tool's sink is passed over, and each origin tested is named.
     walked = read_flow(
-        {"name": "walked", "sources": ["detect"], "sink": "walk_to.object_id", "implicit": True}
+        {
+            "name": "walked",
+            "sources": ["detect"],
+            "sink": {"tool": "walk_to", "argument": "object_id"},
+            "implicit": True,
+        }
     )
     both = read_flow(
-        {"name": "steered", "sources": ["detect", "a"], "sink": "grasp.object_id", "implicit": True}
+        {
+            "name": "steered",
+            "sources": ["detect", "a"],
+            "sink": {"tool": "grasp", "argument": "object_id"},
+            "implicit": True,
+        }
     )
     nested = (
         'c1 = detect(label=a)\nif a in ("mug",):\n    if c1.found in (True,):\n'
@@ -1030,7 +1049,12 @@ def test_an_implicit_rule_refuses_a_sink_under_a_test_on_its_source() -> None:
     # What follows a loop runs only where no iteration ended the run: under each test a path of
     # the body ending the run is under, the array's among them, as the verifier reads it.
     scanned = read_flow(
-        {"name": "steered", "sources": ["scan"], "sink": "grasp.object_id", "implicit": True}
+        {
+            "name": "steered",
+            "sources": ["scan"],
+            "sink": {"tool": "grasp", "argument": "object_id"},
+            "implicit": True,
+        }
     )
     after = "c3 = grasp(object_id=o, distance_m=d)\nreturn c3.grasp_id\n"
     scanning = "c1 = scan(object_id=o)\nfor it in c1.items:\n"
@@ -1194,7 +1218,7 @@ def test_a_run_s_flow_refusal_carries_the_rule_s_reason() -> None:
         {
             "name": "measured",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "reason": "grasp only at a distance the pose measured",
         }
@@ -1450,7 +1474,7 @@ def test_a_run_not_enforced_records_every_input_its_return_is_not_read_from() ->
 
 def test_a_run_not_enforced_records_every_rule_of_its_task_a_call_breaks() -> None:
     task = read_task(
-        "pick", OBJECT, PICKED, constants={"grasp.hand": "left"}, fresh=["grasp.distance"]
+        "pick", OBJECT, PICKED, constants={"grasp": {"hand": "left"}}, fresh={"grasp": ["distance"]}
     )
     program = read_program(
         "c1 = pose(object_id=object_id)\nc2 = walk_to()\n"
@@ -1466,7 +1490,7 @@ def test_a_run_not_enforced_records_every_rule_of_its_task_a_call_breaks() -> No
 
 
 def test_a_reading_made_after_the_last_call_that_may_act_is_fresh() -> None:
-    task = read_task("pick", OBJECT, PICKED, fresh=["grasp.distance"])
+    task = read_task("pick", OBJECT, PICKED, fresh={"grasp": ["distance"]})
     program = read_program(
         "c2 = walk_to()\nc1 = pose(object_id=object_id)\n"
         'c3 = grasp(distance=c1.distance, hand="left")\nreturn c3.status\n'
@@ -1632,8 +1656,8 @@ def test_a_run_holds_each_fresh_argument_of_each_call_past_those_of_other_tools(
         "pick",
         OBJECT,
         PICKED,
-        constants={"grasp.hand": "left"},
-        fresh=["pose.object_id", "grasp.distance"],
+        constants={"grasp": {"hand": "left"}},
+        fresh={"pose": ["object_id"], "grasp": ["distance"]},
     )
     program = read_program(
         "c1 = pose(object_id=object_id)\nc2 = walk_to()\n"
@@ -1645,7 +1669,7 @@ def test_a_run_holds_each_fresh_argument_of_each_call_past_those_of_other_tools(
 
 
 def test_each_fresh_argument_a_call_passes_a_constant_is_named_no_reading() -> None:
-    task = read_task("pick", OBJECT, PICKED, fresh=["grasp.distance", "grasp.hand"])
+    task = read_task("pick", OBJECT, PICKED, fresh={"grasp": ["distance", "hand"]})
     program = read_program('c3 = grasp(distance=0.4, hand="left")\nreturn c3.status\n')
     calls: list[str] = []
     ran = run(program, PICKING, task, {"object_id": "mug"}, _picking(calls), enforce=False)
@@ -1670,7 +1694,7 @@ def test_a_fresh_argument_of_one_tool_holds_no_call_to_another_taking_one_of_its
     }
     answers = {"look": {"v": "a"}, "act": {"done": True}, "pose": {"d": 1.0}, "take": {"ok": True}}
     drivers = {name: (lambda name=name, **_: answers[name]) for name in answers}
-    task = read_task("t", {}, {"type": "boolean"}, fresh=["pose.x"])
+    task = read_task("t", {}, {"type": "boolean"}, fresh={"pose": ["x"]})
     program = read_program("c1 = look()\nc2 = act()\nc3 = take(x=c1.v)\nreturn c3.ok\n")
     ran = run(program, tools, task, {}, drivers, enforce=False)
     assert (ran.outcome, ran.broken) == ("returned", ())
@@ -1961,7 +1985,7 @@ def test_a_keyed_value_from_a_call_given_no_key_is_returned_for_no_key_the_sink_
         {
             "name": "found",
             "sources": ["detect"],
-            "sink": "grasp.object_id",
+            "sink": {"tool": "grasp", "argument": "object_id"},
             "only": True,
             "key": "object_id",
         }
@@ -1995,7 +2019,7 @@ def test_what_follows_a_loop_runs_under_each_test_a_path_ending_the_run_took(
         {
             "name": "steered",
             "sources": ["detect", "scan"],
-            "sink": "grasp.object_id",
+            "sink": {"tool": "grasp", "argument": "object_id"},
             "implicit": True,
         }
     )

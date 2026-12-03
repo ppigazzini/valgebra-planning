@@ -67,8 +67,8 @@ else:
 
 def test_an_optional_field_is_no_result_slot() -> None:
     # The planner holds every result slot after a call, so a field that may be absent is none.
-    assert "track.parcel.note" not in [slot.name for slot in TOOLS["track"].results]
-    assert "track.parcel.id" in [slot.name for slot in TOOLS["track"].results]
+    assert ("parcel", "note") not in [slot.path for slot in TOOLS["track"].results]
+    assert ("parcel", "id") in [slot.path for slot in TOOLS["track"].results]
 
 
 def test_a_test_for_the_key_makes_the_field_a_value_the_program_holds() -> None:

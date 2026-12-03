@@ -189,7 +189,12 @@ def test_every_held_value_is_read_as_a_result_is(holder: Holder, reader: str) ->
     if reader == "a flow rule's sink":
         flows = [
             read_flow(
-                {"name": "tags", "sources": [source_name], "sink": "use.tag", "endorsed": TAG}
+                {
+                    "name": "tags",
+                    "sources": [source_name],
+                    "sink": {"tool": "use", "argument": "tag"},
+                    "endorsed": TAG,
+                }
             )
         ]
     checked = verify(read_program(source), contracts, task, flows=flows)

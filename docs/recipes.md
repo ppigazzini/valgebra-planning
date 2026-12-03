@@ -353,7 +353,7 @@ on_file = read_flow(
     {
         "name": "notices go to the address on file",
         "sources": ["find_order"],
-        "sink": "notify.email",
+        "sink": {"tool": "notify", "argument": "email"},
         "only": True,
     }
 )
@@ -667,7 +667,7 @@ measured = read_flow(
     {
         "name": "the distance is measured for the object",
         "sources": ["estimate_pose"],
-        "sink": "grasp.distance_m",
+        "sink": {"tool": "grasp", "argument": "distance_m"},
         "only": True,
         "fresh": True,
         "key": "object_id",
@@ -801,7 +801,12 @@ held_for = read_policy(
     }
 )
 the_users_yes = read_flow(
-    {"name": "the user's yes", "sources": ["confirm"], "sink": "walk_to.token", "only": True}
+    {
+        "name": "the user's yes",
+        "sources": ["confirm"],
+        "sink": {"tool": "walk_to", "argument": "token"},
+        "only": True,
+    }
 )
 
 
@@ -968,7 +973,12 @@ ends = {
 }
 task = read_task("pick", {"name": {"type": "string"}}, GRASP_ID, stops=ends)
 the_users_yes = read_flow(
-    {"name": "the user's yes", "sources": ["confirm"], "sink": "grasp.answer", "only": True}
+    {
+        "name": "the user's yes",
+        "sources": ["confirm"],
+        "sink": {"tool": "grasp", "argument": "answer"},
+        "only": True,
+    }
 )
 confirmed_first = read_policy(
     {

@@ -94,7 +94,7 @@ def test_each_argument_is_a_slot_and_says_whether_it_is_required() -> None:
     contract = read_contract(LOOKUP)
     order_id = contract.argument("order_id")
     assert order_id.required
-    assert order_id.name == "find_order.order_id"
+    assert (order_id.tool, order_id.path) == ("find_order", ("order_id",))
     assert order_id.values.is_valid("ord_12")
     assert not order_id.values.is_valid("12")
     assert not contract.argument("verbose").required
@@ -1007,10 +1007,10 @@ def test_a_task_fixing_an_argument_it_reads_fresh_is_refused() -> None:
             "t",
             {},
             True,
-            constants={"grasp.distance": 0.3},
-            fresh=["grasp.distance"],
+            constants={"grasp": {"distance": 0.3}},
+            fresh={"grasp": ["distance"]},
         )
-    read_task("t", {}, True, constants={"grasp.distance": 0.3}, fresh=["grasp.force"])
+    read_task("t", {}, True, constants={"grasp": {"distance": 0.3}}, fresh={"grasp": ["force"]})
 
 
 #: A tool taking rows that each hold a name and a number in bounds, and no other key.
@@ -1414,7 +1414,7 @@ def test_an_input_object_is_read_through_as_many_references_as_the_companion_fol
     # arguments are listed through the same: one past a bound the two did not share would pass
     # the companion's read and be refused as listing no properties.
     listing = {"name": "t", "inputSchema": _referenced(count)}
-    assert [slot.name for slot in read_contract(listing).arguments] == ["t.a"]
+    assert [(slot.tool, slot.path) for slot in read_contract(listing).arguments] == [("t", ("a",))]
 
 
 def test_a_node_whose_properties_or_required_is_malformed_lists_no_property() -> None:
@@ -1613,26 +1613,53 @@ def test_a_task_with_one_goal_prefers_none() -> None:
 
 
 @pytest.mark.parametrize(
-    ("given", "said"),
+    ("given", "refused", "said"),
     [
-        ({"constants": {"nodot": 1}}, "task 't': a constant names `tool.argument`, not 'nodot'"),
-        ({"fresh": ["nodot"]}, "task 't': a fresh argument names `tool.argument`, not 'nodot'"),
         (
-            {"constants": {"notify.email": "a@b.c"}, "fresh": ["notify.email"]},
+            {"constants": [("notify", "email", 1)]},
+            TypeError,
+            "task 't': 'constants' maps each tool to its arguments, not list",
+        ),
+        (
+            {"constants": {"notify.email": "a@b.c"}},
+            TypeError,
             (
-                "task 't': notify.email is fixed to a constant and read fresh, and a constant is"
-                " read at no time"
+                "task 't': 'constants' maps the tool 'notify.email' to its arguments in an object "
+                "of values"
+            ),
+        ),
+        (
+            {"constants": {"notify": {1: "a@b.c"}}},
+            TypeError,
+            "task 't': 'constants' maps the tool 'notify' to its arguments in an object of values",
+        ),
+        (
+            {"fresh": ["notify.email"]},
+            TypeError,
+            "task 't': 'fresh' maps each tool to its arguments, not list",
+        ),
+        (
+            {"fresh": {"notify": "email"}},
+            TypeError,
+            "task 't': 'fresh' maps the tool 'notify' to its arguments in a list",
+        ),
+        (
+            {"constants": {"notify": {"email": "a@b.c"}}, "fresh": {"notify": ["email"]}},
+            ValueError,
+            (
+                "task 't': notify.email is fixed to a constant and read fresh, and a constant is "
+                "read at no time"
             ),
         ),
     ],
-    ids=["constant", "fresh", "both"],
+    ids=["constants-list", "constants-dotted", "constants-key", "fresh-list", "fresh-text", "both"],
 )
-def test_a_task_s_sink_that_names_no_argument_or_two_readings_is_refused(
-    given: dict[str, Any], said: str
+def test_a_task_s_place_of_another_shape_or_read_two_ways_is_refused(
+    given: dict[str, Any], refused: type[Exception], said: str
 ) -> None:
-    with pytest.raises(ValueError, match=r"^task 't'") as refused:
+    with pytest.raises(refused, match=r"^task 't'") as raised:
         read_task("t", {}, {}, **given)
-    assert str(refused.value) == said
+    assert str(raised.value) == said
 
 
 #: A tool taking and answering an address, its title only in its annotations.
@@ -1721,15 +1748,23 @@ def test_a_postcondition_naming_what_the_listing_lacks_is_refused_naming_itself(
     assert str(refused.value).startswith(said)
 
 
-def test_a_sink_s_tool_is_named_up_to_its_last_dot() -> None:
-    # MCP allows a dot in a tool's name: `g1.grasp.distance` is `g1.grasp`'s.
-    assert read_task("t", {}, {}, constants={"g1.grasp.distance": 1}).constants == (
-        ("g1.grasp", "distance", 1),
+def test_a_task_names_a_place_by_its_tool_and_its_argument_apart() -> None:
+    # MCP allows a dot in a tool's name and in an argument's: the argument `c` of `a.b` and the
+    # argument `b.c` of `a` are two places, and no text is split to read either.
+    task = read_task(
+        "t",
+        {},
+        {},
+        constants={"a.b": {"c": 1}, "a": {"b.c": 2}},
+        fresh={"a.b": ["d"], "a": ["b.d"]},
     )
-    for sink in (".x", "x.", "x"):
-        with pytest.raises(ValueError, match=r"a constant names `tool\.argument`") as refused:
-            read_task("t", {}, {}, constants={sink: 1})
-        assert str(refused.value) == f"task 't': a constant names `tool.argument`, not {sink!r}"
+    assert task.constants == (("a.b", "c", 1), ("a", "b.c", 2))
+    assert task.fresh == (("a.b", "d"), ("a", "b.d"))
+    with pytest.raises(ValueError, match="read fresh") as refused:
+        read_task("t", {}, {}, constants={"a.b": {"c": 1}}, fresh={"a.b": ["c"]})
+    assert str(refused.value).startswith("task 't': a_b.c is fixed to a constant")
+    for fresh in ({"a": ["b.c"]}, {"a.b": ["d"]}):
+        assert read_task("t", {}, {}, constants={"a.b": {"c": 1}}, fresh=fresh).constants
 
 
 def test_a_key_no_reader_reads_is_refused_naming_each_and_every_key_read() -> None:
@@ -1740,11 +1775,11 @@ def test_a_key_no_reader_reads_is_refused_naming_each_and_every_key_read() -> No
 
 def test_a_task_fixing_or_reading_fresh_what_the_tools_lack_is_refused_by_name() -> None:
     contracts = {"mail": read_contract(MAILER)}
-    two = read_task("t", {}, {}, constants={"a.x": 1, "b.y": 2})
+    two = read_task("t", {}, {}, constants={"a": {"x": 1}, "b": {"y": 2}})
     with pytest.raises(ValueError, match="not listed") as refused:
         fixes(two, contracts)
     assert str(refused.value) == "task 't' fixes an argument of a tool not listed: a, b"
-    fresh = read_task("t", {}, {}, fresh=["send.to"])
+    fresh = read_task("t", {}, {}, fresh={"send": ["to"]})
     with pytest.raises(ValueError, match="fresh") as refused:
         fixes(fresh, contracts)
     assert str(refused.value) == "task 't' reads send.to fresh, which is no argument of a tool"
@@ -1752,13 +1787,13 @@ def test_a_task_fixing_or_reading_fresh_what_the_tools_lack_is_refused_by_name()
 
 def test_a_task_s_constants_are_held_to_each_tool_given_past_one_left_out() -> None:
     contracts = {"mail": read_contract(MAILER)}
-    task = read_task("t", {}, {}, constants={"send.to": 1, "mail.to": 2})
+    task = read_task("t", {}, {}, constants={"send": {"to": 1}, "mail": {"to": 2}})
     with pytest.raises(ValueError, match="outside its set") as refused:
         unclashed(task, contracts)
     assert str(refused.value) == "task 't' fixes mail.to to a value outside its set"
     # A tool given as no contract holds no argument to fix.
     with pytest.raises(ValueError, match="no argument") as refused:
-        unclashed(read_task("t", {}, {}, constants={"mail.to": 2}), {"mail": object()})
+        unclashed(read_task("t", {}, {}, constants={"mail": {"to": 2}}), {"mail": object()})
     assert str(refused.value) == "task 't' fixes mail.to, which is no argument of a tool"
     clashing = read_task("t", {"mail": {}, "send": {}}, {})
     with pytest.raises(ValueError, match="as a tool") as refused:

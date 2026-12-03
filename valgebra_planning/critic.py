@@ -872,18 +872,22 @@ class Critique:
         return self.verification.weak
 
 
-def _guard(link: Link, written: Mapping[str, str], *, apart: bool = False) -> str | None:
+def _guard(link: Link, places: frozenset[str], *, apart: bool = False) -> str | None:
     """Return the test that narrows a binding's value into its argument, if the claim is one.
 
-    ``written`` holds how a program names each argument, by the name a claim does: a claim
-    writes ``g1.grasp.width``, and a test of it ``g1_grasp.width``. Where valgebra proves no
-    value the reference may hold lies in the argument, no test narrows it in: the remedy says
-    so, and offers a loop where the value found is an array, whose items the argument may take.
+    ``places`` holds each argument as a program writes it (`valgebra_planning.program.slot`),
+    as a claim ending in one names it, ``g1_grasp.width`` or ``send["from"]``: the claim is one
+    where it ends in one of them, the longest, and no text of it is split, so a value or a key
+    holding `` <= `` reads as written. Where valgebra proves no value the reference may hold
+    lies in the argument, no test narrows it in: the remedy says so, and offers a loop where the
+    value found is an array, whose items the argument may take.
     """
-    subject, _, named = link.claim.partition(" <= ")
-    if not named or subject.startswith("return ") or "." not in named:
+    claim = link.claim
+    ending = (place for place in places if claim.endswith(f" <= {place}"))
+    argument = max(ending, key=len, default=None)
+    if argument is None or claim.startswith("return "):
         return None
-    argument = written.get(named, named)
+    subject = claim.removesuffix(f" <= {argument}")
     if subject[0] in "'\"-0123456789[{" or subject in ("True", "False", "None"):
         return f"write a constant {argument} admits"
     if apart:
@@ -1027,7 +1031,7 @@ _NO_HINT: _Hint = ((), False)
 
 def _remedy(
     link: Link,
-    written: Mapping[str, str],
+    places: frozenset[str],
     contracts: Mapping[str, Contract] | None = None,
     hint: _Hint = _NO_HINT,
 ) -> str | None:
@@ -1059,26 +1063,31 @@ def _remedy(
     if claim.startswith("flow "):
         return _EXPLICIT
     ended = next((done for end, done in _ENDINGS.items() if claim.endswith(end)), None)
-    return ended or _guard(link, written, apart=apart)
+    return ended or _guard(link, places, apart=apart)
 
 
 def _crossing(
-    ref: Ref, target: SlotKey, made: dict[str, str], types: Types, inputs: frozenset[str]
+    ref: Ref, call: Call, name: str, made: dict[str, str], types: Types, inputs: frozenset[str]
 ) -> str | None:
-    """Return the note a binding of ``ref`` into ``target`` crossing the observed types takes."""
+    """Return the note a binding of ``ref`` into the argument ``name`` of ``call`` takes.
+
+    A binding takes one where it crosses the observed types.
+    """
+    source: SlotKey
     if ref.variable in made:
-        source = ("result", ".".join((made[ref.variable], *ref.path)))
+        source = ("result", made[ref.variable], ref.path)
     elif ref.variable in inputs:
-        source = ("input", ".".join((ref.variable, *ref.path)))
+        source = ("input", ref.variable, ref.path)
     else:
         return None
+    target: SlotKey = ("argument", call.tool, (name,))
     if types.agree(source, target):
         return None
     if types.typed(source, target):
-        return f"assumed: the observed calls show {ref} and {target[1]} as two types"
+        return f"assumed: the observed calls show {ref} and {slot(call.tool, name)} as two types"
     return (
-        f"assumed: the observed calls show {target[1]} taking a tool's result, and {ref} is a"
-        " task input they never show"
+        f"assumed: the observed calls show {slot(call.tool, name)} taking a tool's result, and "
+        f"{ref} is a task input they never show"
     )
 
 
@@ -1092,8 +1101,7 @@ def _crossed(block: Block, made: dict[str, str], types: Types, inputs: frozenset
         note
         for call in block.calls
         for name, ref in call.bindings
-        if isinstance(ref, Ref)
-        and (note := _crossing(ref, ("argument", f"{call.tool}.{name}"), made, types, inputs))
+        if isinstance(ref, Ref) and (note := _crossing(ref, call, name, made, types, inputs))
     ]
     nested = [call.on_error for call in block.calls if call.on_error is not None]
     if isinstance(block.end, Branch):
@@ -1145,7 +1153,7 @@ def critique(
         postconditions=postconditions,
     )
     notes = []
-    written: dict[str, str] = {}
+    places: frozenset[str] = frozenset()
     lacking, apart = checked.lacking, checked.apart
     hinted = bool(lacking or apart)
     # Each read of a field a record may lack is a link, and one key test holds every read of it
@@ -1165,17 +1173,17 @@ def critique(
             reads += [read] * (read not in reads)
             lines += [link.line] * (bool(link.line) and link.line not in lines)
             continue
-        written = written or {
-            argument.name: slot(contract.name, argument.path[0])
+        places = places or frozenset(
+            slot(contract.name, argument.path[0])
             for contract in contracts.values()
             for argument in contract.arguments
-        }
+        )
         where = f" (at {link.where})" if link.where else ""
         note = f"{link.verdict}: {link.claim}{where}"
         if link.counterexample:
             note += f"; {_witnessed(link)}"
         hint = (lacking.get(place, ()), place in apart) if hinted else _NO_HINT
-        remedy = _remedy(link, written, contracts, hint)
+        remedy = _remedy(link, places, contracts, hint)
         if remedy is not None:
             note += f"; {remedy}"
         notes.append(note)

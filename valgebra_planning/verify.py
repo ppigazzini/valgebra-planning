@@ -69,7 +69,18 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Cells, Policy, result_guards
-from valgebra_planning.program import Block, Branch, Call, Const, For, Next, Ref, Return, Stop
+from valgebra_planning.program import (
+    Block,
+    Branch,
+    Call,
+    Const,
+    For,
+    Next,
+    Ref,
+    Return,
+    Stop,
+    place,
+)
 
 __all__ = ["Gap", "Link", "Tie", "Unreached", "Verdict", "Verification", "verify"]
 
@@ -1448,11 +1459,12 @@ class _Walk:
             if slot is None or held is None:
                 continue
             bound[name] = held
-            self.inclusion(where, f"{ref} <= {slot.name}", ref, held, slot.values, env)
+            written = place(slot.tool, slot.path)
+            self.inclusion(where, f"{ref} <= {written}", ref, held, slot.values, env)
         given = dict(call.bindings)
         for slot in contract.arguments:
             if slot.required and slot.path[0] not in given:
-                self.add(where, f"{slot.name} is bound", "refuted")
+                self.add(where, f"{place(slot.tool, slot.path)} is bound", "refuted")
         return bound
 
     def flowing(self, call: Call, env: dict[Ref, _Held], where: str, path: _Path) -> None:
@@ -2083,7 +2095,7 @@ class _Walk:
             if tool != call.tool or argument not in given:
                 continue
             ref = given[argument]
-            claim = f"{tool}.{argument} is read after every call before it that may act"
+            claim = f"{place(tool, (argument,))} is read after every call before it that may act"
             root = env.get(_ref(ref.variable)) if isinstance(ref, Ref) else None
             fresh = root is not None and root.returned not in path.stale
             hinted = fresh and not all(c.trusted for c in self.contracts.values())
@@ -2100,7 +2112,7 @@ class _Walk:
         for tool, argument, value in self.task.constants:
             if tool != call.tool:
                 continue
-            claim = f"{call.tool}.{argument} is the task's {Const.of(value)}"
+            claim = f"{place(call.tool, (argument,))} is the task's {Const.of(value)}"
             ref = dict(call.bindings).get(argument)
             if ref is None:
                 self.add(where, claim, "refuted")
@@ -2120,7 +2132,8 @@ class _Walk:
         """Add the link of a constant inside the argument it fills, decided by membership."""
         inside = slot.values.is_valid(const.value)
         found = () if inside else (const.value,)
-        self.add(where, f"{const} <= {slot.name}", "proven" if inside else "refuted", found)
+        claim = f"{const} <= {place(slot.tool, slot.path)}"
+        self.add(where, claim, "proven" if inside else "refuted", found)
 
     def held(self, env: dict[Ref, _Held], ref: Ref, where: str) -> _Held | None:
         """Return the set ``ref`` lies in, or None with the link it fails added.
@@ -2180,7 +2193,7 @@ class _Walk:
         try:
             return contract.argument(name)
         except KeyError:
-            self.add(where, f"{tool}.{name} is an argument", "refuted")
+            self.add(where, f"{place(tool, (name,))} is an argument", "refuted")
             return None
 
 

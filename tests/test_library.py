@@ -139,8 +139,10 @@ SHAPED = [
     ("tasks", ("tasks", 0, "inputs"), "x", "tasks[0].inputs", "dict", "'x'"),
     ("tasks", ("tasks", 0, "stops"), "x", "tasks[0].stops", "dict", "'x'"),
     ("tasks", ("tasks", 0, "constants"), "x", "tasks[0].constants", "dict", "'x'"),
-    ("tasks", ("tasks", 0, "fresh"), "x", "tasks[0].fresh", "list", "'x'"),
-    ("tasks", ("tasks", 0, "fresh"), [1], "tasks[0].fresh[0]", "str", "1"),
+    ("tasks", ("tasks", 0, "constants"), {"t": 1}, "tasks[0].constants.t", "dict", "1"),
+    ("tasks", ("tasks", 0, "fresh"), "x", "tasks[0].fresh", "dict", "'x'"),
+    ("tasks", ("tasks", 0, "fresh"), {"t": "x"}, "tasks[0].fresh.t", "list", "'x'"),
+    ("tasks", ("tasks", 0, "fresh"), {"t": [1]}, "tasks[0].fresh.t[0]", "str", "1"),
     ("tasks", ("tasks", 0, "reads"), "x", "tasks[0].reads", "list", "'x'"),
     ("tasks", ("tasks", 0, "policies"), "p", "tasks[0].policies", "list", "'p'"),
     ("tasks", ("tasks", 0, "flows"), "f", "tasks[0].flows", "list", "'f'"),
@@ -195,7 +197,21 @@ SHAPED = [
     ("flows", ("flows", 0, "name"), 1, "flows[0].name", "str", "1"),
     ("flows", ("flows", 0, "sources"), "x", "flows[0].sources", "list", "'x'"),
     ("flows", ("flows", 0, "sources"), [1], "flows[0].sources[0]", "str", "1"),
-    ("flows", ("flows", 0, "sink"), 1, "flows[0].sink", "str", "1"),
+    ("flows", ("flows", 0, "sink"), 1, "flows[0].sink", "dict", "1"),
+    ("flows", ("flows", 0, "sink"), "t.a", "flows[0].sink", "dict", "'t.a'"),
+    ("flows", ("flows", 0, "sink", "tool"), 1, "flows[0].sink.tool", "str", "1"),
+    ("flows", ("flows", 0, "sink", "argument"), 1, "flows[0].sink.argument", "str", "1"),
+    *(
+        (
+            "flows",
+            ("flows", 0, "sink", key),
+            DROP,
+            f"flows[0].sink.{key}",
+            f"required key '{key}'",
+            "missing",
+        )
+        for key in ("tool", "argument")
+    ),
     *(
         ("flows", ("flows", 0, key), DROP, f"flows[0].{key}", f"required key '{key}'", "missing")
         for key in ("name", "sources", "sink")
@@ -472,7 +488,7 @@ def test_a_task_reads_its_stops_its_fresh_arguments_and_its_mined_types(
         "inputs": TRACKING,
         "goal": LABEL,
         "stops": {"find_parcel": {"type": "object"}},
-        "fresh": ["book_return.state"],
+        "fresh": {"book_return": ["state"]},
     }
     library = read_library(_library(tmp_path, tasks=_tasks(task)))
     read = library.problem("a label, stopping on a lost parcel").task

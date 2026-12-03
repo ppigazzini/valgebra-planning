@@ -170,7 +170,7 @@ def test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only() -> Non
         {
             "name": "notices go to listed names",
             "sources": ["names"],
-            "sink": "notify.name",
+            "sink": {"tool": "notify", "argument": "name"},
             "only": True,
         }
     )
@@ -186,7 +186,12 @@ def test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only() -> Non
 
 def test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow() -> None:
     rule = read_flow(
-        {"name": "alerts", "sources": ["search"], "sink": "alert.message", "implicit": True}
+        {
+            "name": "alerts",
+            "sources": ["search"],
+            "sink": {"tool": "alert", "argument": "message"},
+            "implicit": True,
+        }
     )
     looped = LOOP.replace("c2 = notify(name=entity.name)", "c2 = alert(message=query)")
     claims = _claims(looped, flows=[rule])
@@ -449,7 +454,11 @@ def test_a_field_two_objects_down_an_item_is_read_as_a_result_s_is() -> None:
 def test_a_flow_rule_reads_a_field_the_verifier_reads_below_an_item() -> None:
     # No environment holds `run.meta.tag`: the rule reads it as the verifier does.
     rule = read_flow(
-        {"name": "tags are trusted", "sources": ["list_runs"], "sink": "find_by_tag.tag"}
+        {
+            "name": "tags are trusted",
+            "sources": ["list_runs"],
+            "sink": {"tool": "find_by_tag", "argument": "tag"},
+        }
     )
     source = TAGGED.replace(
         "for tag in run.tags:\n            hits = find_by_tag(tag=tag)",
@@ -918,7 +927,12 @@ def test_an_item_of_an_item_is_read_off_the_result_as_the_program_holds_it_now(
 
 
 ALERTS = read_flow(
-    {"name": "alerts", "sources": ["search"], "sink": "alert.message", "implicit": True}
+    {
+        "name": "alerts",
+        "sources": ["search"],
+        "sink": {"tool": "alert", "argument": "message"},
+        "implicit": True,
+    }
 )
 A_OR_B = 'if entity.name in ("a", "b"):'
 
@@ -1032,7 +1046,16 @@ def _sent(
         "log": lambda **_: {},
         "send": lambda msg: sent.append(msg) or {"id": "s"},
     }
-    flows = [read_flow({"name": "taint", "sources": sources, "sink": "send.msg", "implicit": True})]
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": sources,
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
     ran = run(read_program(source), DRAWN, DRAWN_TASK, {}, tools, flows=flows)
     return ran.refused, ran.outcome, sent
 
@@ -1068,7 +1091,16 @@ for it in {array}:
         stop(c1)
 return c2
 """
-    flows = [read_flow({"name": "taint", "sources": ["web"], "sink": "send.msg", "implicit": True})]
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
     checked = verify(read_program(source), DRAWN, DRAWN_TASK, flows=flows)
     claims = {link.claim: link.verdict for link in checked.links}
     assert claims.get("flow taint: send runs under a test on web") == verdict
@@ -1104,7 +1136,16 @@ def test_a_later_iteration_runs_under_a_path_ending_the_run_at_any_depth(ending:
     it: the second item's message runs under its tests whichever paths the first took."""
     source = f'c1 = web()\nc2 = web2()\nfor it in c2.items:\n    c4 = send(msg="hi")\n{ending}'
     source += "return c2\n"
-    flows = [read_flow({"name": "taint", "sources": ["web"], "sink": "send.msg", "implicit": True})]
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
     checked = verify(read_program(source), DRAWN, DRAWN_TASK, flows=flows)
     claims = {link.claim: link.verdict for link in checked.links}
     assert claims.get("flow taint: send runs under a test on web") == "refuted"
@@ -1164,7 +1205,14 @@ if c1.flag in ("off",):
 return c2
 """
     flows = [
-        read_flow({"name": "taint", "sources": ["web2"], "sink": "send.msg", "implicit": True})
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web2"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
     ]
     rules: dict[str, Any] = {"flows": flows, "policies": policies}
     checked = verify(read_program(source), DRAWN, DRAWN_TASK, **rules)
@@ -1197,7 +1245,14 @@ for {item} in c1.items:
         + 'if c1.flag in ("off",):\n    c99 = send(msg="hi")\n    return c99\nreturn c2\n'
     )
     flows = [
-        read_flow({"name": "taint", "sources": ["web2"], "sink": "send.msg", "implicit": True})
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web2"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
     ]
     rules: dict[str, Any] = {"flows": flows, "policies": [_ON_OR_OFF]}
     checked = verify(read_program(source), DRAWN, DRAWN_TASK, **rules)
@@ -1273,7 +1328,16 @@ def test_a_proven_implicit_flow_sends_alike_whatever_its_sources_answer(
     calls to the sink, where every flow link is proven (Debenedetti et al. 2025, §7): no tool
     answers with an error, so each run ends in a return or a stop, and no run of a proven
     program is refused."""
-    flows = [read_flow({"name": "taint", "sources": sources, "sink": "send.msg", "implicit": True})]
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": sources,
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
     try:
         checked = critique(source, DRAWN, DRAWN_TASK, flows=flows).verification
     except ProgramError:
@@ -1537,7 +1601,10 @@ def test_a_body_no_iteration_of_which_ends_starts_from_the_instances_before_the_
 
 def test_an_argument_a_task_fixes_is_read_off_an_item_s_field() -> None:
     fixed = read_task(
-        "count", {"query": {"type": "string"}}, {"type": "integer"}, constants={"notify.name": "a"}
+        "count",
+        {"query": {"type": "string"}},
+        {"type": "integer"},
+        constants={"notify": {"name": "a"}},
     )
     checked = verify(read_program(LOOP), TOOLS, fixed)
     assert [(link.where, link.claim, link.verdict) for link in checked.links][1:3] == [
@@ -1548,13 +1615,33 @@ def test_an_argument_a_task_fixes_is_read_off_an_item_s_field() -> None:
 
 #: Rules on two sinks: a fresh one first, then literals and tests on the alert's message.
 RULES = [
-    {"name": "notices", "sources": ["search"], "sink": "notify.name", "only": True}
+    {
+        "name": "notices",
+        "sources": ["search"],
+        "sink": {"tool": "notify", "argument": "name"},
+        "only": True,
+    }
     | {"fresh": True, "endorsed": {"enum": ["a"]}},
-    {"name": "alerts", "sources": ["search"], "sink": "alert.message", "only": True}
+    {
+        "name": "alerts",
+        "sources": ["search"],
+        "sink": {"tool": "alert", "argument": "message"},
+        "only": True,
+    }
     | {"endorsed": {"type": "string", "maxLength": 3}},
-    {"name": "tested", "sources": ["search", "query"], "sink": "alert.message", "implicit": True},
-    {"name": "searched", "sources": ["search"], "sink": "alert.message", "implicit": True},
-    {"name": "raw", "sources": ["search"], "sink": "alert.message"},
+    {
+        "name": "tested",
+        "sources": ["search", "query"],
+        "sink": {"tool": "alert", "argument": "message"},
+        "implicit": True,
+    },
+    {
+        "name": "searched",
+        "sources": ["search"],
+        "sink": {"tool": "alert", "argument": "message"},
+        "implicit": True,
+    },
+    {"name": "raw", "sources": ["search"], "sink": {"tool": "alert", "argument": "message"}},
 ]
 ALERTED = """\
 if query in ("q",):
@@ -1668,7 +1755,7 @@ def test_a_body_may_act_by_any_call_it_makes_at_any_depth(
     """A body may act by a call to a tool no contract names, and by a call after a loop inside
     it that makes none: its second iteration reads a value held before its act."""
     names = {"type": "array", "items": NAME}
-    task = read_task("t", {"xs": names}, True, fresh=["notify.name"])
+    task = read_task("t", {"xs": names}, True, fresh={"notify": ["name"]})
     checked = verify(read_program(source), TOOLS, task)
     assert [(link.where, link.claim, link.verdict) for link in checked.links] == links
 

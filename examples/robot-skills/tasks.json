@@ -187,7 +187,9 @@
         "type": "boolean"
       },
       "constants": {
-        "confirm_with_user.action": "grasp"
+        "confirm_with_user": {
+          "action": "grasp"
+        }
       }
     },
     {

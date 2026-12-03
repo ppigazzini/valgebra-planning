@@ -32,6 +32,7 @@ __all__ = [
     "Return",
     "Stop",
     "alias",
+    "place",
     "render",
     "steps",
 ]
@@ -236,13 +237,23 @@ class Block:
     end: Return | Stop | Branch | For | Next
 
 
-def slot(tool: str, argument: str) -> str:
-    """Return how a program's test names the argument ``argument`` of ``tool``.
+def place(tool: str, path: tuple[str, ...]) -> str:
+    """Return how a message names the place ``path`` of ``tool``: as a program writes it.
 
-    The tool is written by its alias, and an argument Python does not spell subscripted, as a
-    field is: ``send["from"]``.
+    A place is the pair of a tool and a path, an argument and the fields below it or a field of
+    the result, and no text is split back into one. A message writes the tool by its alias and
+    each step as a reference writes a field, one Python does not spell subscripted: ``send.to``,
+    ``send["from"]``. MCP allows a tool's name a dot (MCP 2026-07-28, server/tools), so the
+    argument ``c`` of a tool ``a.b`` is ``a_b.c`` and the argument ``b.c`` of ``a`` is
+    ``a["b.c"]``: a step holding a dot is subscripted, and `aliases` refuses two tools of one
+    library that one alias spells, so two places of a library are written apart.
     """
-    return alias(tool) + _member(argument)
+    return alias(tool) + _written(path)
+
+
+def slot(tool: str, argument: str) -> str:
+    """Return how a program's test names the argument ``argument`` of ``tool`` (`place`)."""
+    return place(tool, (argument,))
 
 
 #: The names a program and its stubs bind beside the tools: the language's own calls, the

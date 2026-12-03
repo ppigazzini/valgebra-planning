@@ -675,7 +675,7 @@ def test_each_tool_that_may_act_a_fresh_rule_s_list_leaves_out_is_named() -> Non
         {
             "name": "a-plain",
             "sources": ["find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": True,
         }
@@ -684,7 +684,7 @@ def test_each_tool_that_may_act_a_fresh_rule_s_list_leaves_out_is_named() -> Non
         {
             "name": "b-listed",
             "sources": ["verify_contact", "find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": ["book_return", "redirect"],
         }

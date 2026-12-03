@@ -31,19 +31,22 @@ TASK = next(
 def test_slots_holding_one_observed_value_are_one_type() -> None:
     types = mine(OBSERVED, TOOLS)
     assert types.agree(
-        ("result", "find_parcel.parcel.contact"), ("argument", "verify_contact.email")
+        ("result", "find_parcel", ("parcel", "contact")), ("argument", "verify_contact", ("email",))
     )
-    assert types.agree(("result", "verify_contact.email"), ("argument", "notify.email"))
-    assert not types.agree(("result", "find_parcel.parcel.contact"), ("argument", "notify.email"))
+    assert types.agree(("result", "verify_contact", ("email",)), ("argument", "notify", ("email",)))
+    assert not types.agree(
+        ("result", "find_parcel", ("parcel", "contact")), ("argument", "notify", ("email",))
+    )
     assert types.agree(
-        ("result", "find_parcel.parcel.parcel_id"), ("argument", "book_return.parcel_id")
+        ("result", "find_parcel", ("parcel", "parcel_id")),
+        ("argument", "book_return", ("parcel_id",)),
     )
     # A slot never observed carries no type, so nothing narrows what fills it.
     assert types.agree(
-        ("result", "find_parcel.parcel.parcel_id"), ("argument", "redirect.parcel_id")
+        ("result", "find_parcel", ("parcel", "parcel_id")), ("argument", "redirect", ("parcel_id",))
     )
     assert not types.typed(
-        ("result", "find_parcel.parcel.parcel_id"), ("argument", "redirect.parcel_id")
+        ("result", "find_parcel", ("parcel", "parcel_id")), ("argument", "redirect", ("parcel_id",))
     )
 
 
@@ -71,8 +74,8 @@ def test_an_integer_of_a_thousand_or_less_links_nothing(shared: float, *, linked
     ]
     types = mine(weights, TOOLS)
     weighed, booked = (
-        ("result", "find_parcel.parcel.weight_g"),
-        ("argument", "book_return.weight_g"),
+        ("result", "find_parcel", ("parcel", "weight_g")),
+        ("argument", "book_return", ("weight_g",)),
     )
     assert types.typed(weighed, booked)
     assert types.agree(weighed, booked) is linked
@@ -205,13 +208,15 @@ PLANNED: list[dict[str, Any]] = [
 
 
 def test_a_planned_call_s_arguments_link_nothing() -> None:
-    confidence = ("result", "detect_object.confidence")
-    distance = ("argument", "grasp.distance_m")
+    confidence = ("result", "detect_object", ("confidence",))
+    distance = ("argument", "grasp", ("distance_m",))
     unmarked = [{key: value for key, value in call.items() if key != "planned"} for call in PLANNED]
     assert mine(WATCHED + unmarked, ROBOT).agree(confidence, distance)
     types = mine(WATCHED + PLANNED, ROBOT)
     assert not types.agree(confidence, distance)
-    assert types.typed(("result", "detect_object.object_id"), ("argument", "grasp.object_id"))
+    assert types.typed(
+        ("result", "detect_object", ("object_id",)), ("argument", "grasp", ("object_id",))
+    )
     found = plan(ROBOT, PICK, types=types)
     assert found.program is not None
     assert "distance_m=c2.distance_m" in render(found.program)
@@ -220,10 +225,12 @@ def test_a_planned_call_s_arguments_link_nothing() -> None:
 
 def test_a_task_input_no_log_shows_fills_no_argument_a_tool_s_result_was_seen_in() -> None:
     types = mine(WATCHED, ROBOT)
-    name = ("input", "name")
-    assert types.agree(name, ("argument", "detect_object.name"))
-    assert not types.agree(name, ("argument", "grasp.object_id"))
-    assert types.agree(("result", "detect_object.confidence"), ("argument", "redirect.target"))
+    name = ("input", "name", ())
+    assert types.agree(name, ("argument", "detect_object", ("name",)))
+    assert not types.agree(name, ("argument", "grasp", ("object_id",)))
+    assert types.agree(
+        ("result", "detect_object", ("confidence",)), ("argument", "redirect", ("target",))
+    )
     held = read_task("grasp a known object", {"object_id": OBJECT_ID}, GRASP_ID)
     untyped = plan(ROBOT, held).program
     assert untyped is not None
@@ -251,8 +258,8 @@ def test_a_task_input_no_log_shows_fills_no_argument_a_tool_s_result_was_seen_in
 def test_a_task_input_a_log_shows_is_typed_as_any_slot() -> None:
     held = read_task("grasp a known object", {"object_id": OBJECT_ID}, GRASP_ID)
     types = mine([{"inputs": {"object_id": "obj_1"}}, *WATCHED], ROBOT)
-    assert types.agree(("input", "object_id"), ("argument", "grasp.object_id"))
-    assert not types.agree(("input", "object_id"), ("argument", "grasp.distance_m"))
+    assert types.agree(("input", "object_id", ()), ("argument", "grasp", ("object_id",)))
+    assert not types.agree(("input", "object_id", ()), ("argument", "grasp", ("distance_m",)))
     found = plan(ROBOT, held, types=types)
     assert found.program is not None
     assert "object_id -> estimate_pose.object_id" in found.assumed
@@ -262,11 +269,11 @@ def test_each_field_of_an_input_record_a_log_shows_is_typed_as_any_slot() -> Non
     # An input holding a record is a slot, and so is each field of it, as a result's are: the
     # id links to the argument the detection's id filled, and the name to the one it filled.
     types = mine([{"inputs": {"target": {"object_id": "obj_1", "name": "cup"}}}, *WATCHED], ROBOT)
-    assert types.agree(("input", "target.object_id"), ("argument", "grasp.object_id"))
-    assert types.agree(("input", "target.name"), ("argument", "detect_object.name"))
-    assert not types.agree(("input", "target.name"), ("argument", "grasp.object_id"))
-    assert types.typed(("input", "target"), ("input", "target.object_id"))
-    assert not types.agree(("input", "target"), ("argument", "grasp.object_id"))
+    assert types.agree(("input", "target", ("object_id",)), ("argument", "grasp", ("object_id",)))
+    assert types.agree(("input", "target", ("name",)), ("argument", "detect_object", ("name",)))
+    assert not types.agree(("input", "target", ("name",)), ("argument", "grasp", ("object_id",)))
+    assert types.typed(("input", "target", ()), ("input", "target", ("object_id",)))
+    assert not types.agree(("input", "target", ()), ("argument", "grasp", ("object_id",)))
 
 
 def test_a_call_to_a_tool_no_contract_names_links_nothing() -> None:
@@ -278,8 +285,8 @@ def test_a_call_to_a_tool_no_contract_names_links_nothing() -> None:
         {"tool": "notify", "arguments": {"email": address}, "result": {"notice_id": "ntc_1"}},
     ]
     assert mine(calls, TOOLS).of == {
-        ("argument", "notify.email"): 0,
-        ("result", "notify.notice_id"): 1,
+        ("argument", "notify", ("email",)): 0,
+        ("result", "notify", ("notice_id",)): 1,
     }
 
 
@@ -300,17 +307,17 @@ def test_a_boolean_result_is_shaped_as_a_boolean_and_no_integer() -> None:
 
 def test_small_integers_two_inputs_hold_are_each_typed_alone() -> None:
     types = mine([{"inputs": {"page": 3, "limit": 3, "size": 7}}], TOOLS)
-    assert types.typed(("input", "page"), ("input", "limit"))
-    assert len({types.of[("input", name)] for name in ("page", "limit", "size")}) == 3
+    assert types.typed(("input", "page", ()), ("input", "limit", ()))
+    assert len({types.of["input", name, ()] for name in ("page", "limit", "size")}) == 3
 
 
 def test_a_value_of_an_untyped_slot_agrees_with_any_argument() -> None:
     """A result never observed is no task input: it may fill an argument a result was seen in."""
     types = mine([{"tool": "notify", "arguments": {}, "result": {"notice_id": "ntc_1"}}], TOOLS)
-    seen = ("result", "notify.notice_id")
+    seen = ("result", "notify", ("notice_id",))
     assert types.of[seen] in types.returned
-    assert types.agree(("result", "find_parcel.parcel.contact"), seen)
-    assert not types.agree(("input", "contact"), seen)
+    assert types.agree(("result", "find_parcel", ("parcel", "contact")), seen)
+    assert not types.agree(("input", "contact", ()), seen)
 
 
 def test_an_array_seen_only_empty_is_shaped_with_no_items() -> None:

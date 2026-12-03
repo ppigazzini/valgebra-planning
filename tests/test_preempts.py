@@ -57,7 +57,13 @@ ANSWERS = {
 FAILED = object()
 
 MEASURED = read_flow(
-    {"name": "measured", "sources": ["pose"], "sink": "grasp.distance", "only": True, "fresh": True}
+    {
+        "name": "measured",
+        "sources": ["pose"],
+        "sink": {"tool": "grasp", "argument": "distance"},
+        "only": True,
+        "fresh": True,
+    }
 )
 MOVING = read_policy(
     {

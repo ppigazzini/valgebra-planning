@@ -220,7 +220,7 @@ def test_an_identifier_no_source_returned_never_reaches_the_server() -> None:
         {
             "name": "approvals are for the parcel found",
             "sources": ["find_parcel"],
-            "sink": "approve_freight.parcel_id",
+            "sink": {"tool": "approve_freight", "argument": "parcel_id"},
             "only": True,
         }
     )
@@ -384,7 +384,7 @@ def test_no_call_is_made_after_a_result_takes_a_policy_to_a_bad_state() -> None:
 _FOUND_SPEC: dict[str, Any] = {
     "name": "approvals are for the parcel found",
     "sources": ["find_parcel"],
-    "sink": "approve_freight.parcel_id",
+    "sink": {"tool": "approve_freight", "argument": "parcel_id"},
     "only": True,
 }
 FOUND = read_flow(_FOUND_SPEC)
@@ -1479,7 +1479,7 @@ MEASURED = read_flow(
     {
         "name": "the distance is measured for the object",
         "sources": ["estimate_pose"],
-        "sink": "grasp.distance_m",
+        "sink": {"tool": "grasp", "argument": "distance_m"},
         "only": True,
         "fresh": True,
         "key": "object_id",
@@ -1551,7 +1551,7 @@ def test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_a
         {
             "name": "a short reach needs no measure",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "fresh": True,
             "endorsed": {"type": "number", "maximum": 0.3},
@@ -1729,7 +1729,7 @@ def test_a_call_one_principal_makes_that_may_act_withdraws_every_principal_s_fre
         {
             "name": "the distance is measured since the last move",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "fresh": True,
             "scope": scope,
@@ -1769,10 +1769,14 @@ def _rule(kind: str, spec: dict[str, Any]) -> Gate:
             {"from": "s", "hint": "destructivehint", "to": "v"},
             "'destructivehint' is none",
         ),
-        ("flow", {"sources": ["find_parcel"], "sink": "notify.mail"}, "notify takes no argument"),
         (
             "flow",
-            {"sources": ["find_parcels"], "sink": "notify.email"},
+            {"sources": ["find_parcel"], "sink": {"tool": "notify", "argument": "mail"}},
+            "notify takes no argument",
+        ),
+        (
+            "flow",
+            {"sources": ["find_parcels"], "sink": {"tool": "notify", "argument": "email"}},
             "'find_parcels' names no tool listed",
         ),
     ],
@@ -1792,13 +1796,17 @@ def test_a_rule_naming_what_the_listing_lacks_is_refused(
 def test_a_rule_naming_what_the_listing_holds_is_built() -> None:
     _rule("policy", {"from": "s", "tool": "notify", "to": "v"})
     _rule("policy", {"from": "s", "hint": "destructiveHint", "to": "v"})
-    _rule("flow", {"sources": ["find_parcel"], "sink": "notify.email"})
+    _rule("flow", {"sources": ["find_parcel"], "sink": {"tool": "notify", "argument": "email"}})
 
 
 def test_a_dotted_sink_names_its_tool_by_the_last_dot() -> None:
     dotted = {f"parcels.{n}": dataclasses.replace(c, name=f"parcels.{n}") for n, c in TOOLS.items()}
     flow = read_flow(
-        {"name": "rule", "sources": ["parcels.find_parcel"], "sink": "parcels.notify.email"}
+        {
+            "name": "rule",
+            "sources": ["parcels.find_parcel"],
+            "sink": {"tool": "parcels.notify", "argument": "email"},
+        }
     )
     assert (flow.tool, flow.argument) == ("parcels.notify", "email")
     Gate(dotted, [], [flow])
@@ -1807,7 +1815,12 @@ def test_a_dotted_sink_names_its_tool_by_the_last_dot() -> None:
 def test_two_rules_of_one_name_are_refused() -> None:
     # Two fresh rules named `measured`, one from each source, shared what the proxy kept by
     # the name, so the second admitted a value the first's source never returned.
-    measured = {"name": "measured", "sink": "notify.email", "only": True, "fresh": True}
+    measured = {
+        "name": "measured",
+        "sink": {"tool": "notify", "argument": "email"},
+        "only": True,
+        "fresh": True,
+    }
     twins = [read_flow({**measured, "sources": [s]}) for s in ("find_parcel", "verify_contact")]
     with pytest.raises(ValueError, match="two flows are named 'measured'"):
         Gate(TOOLS, [], twins)
@@ -1983,7 +1996,7 @@ def test_a_flow_rule_s_refusal_carries_its_reason() -> None:
         {
             "name": "verified addresses",
             "sources": ["verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "reason": "notify only an address verify_contact returned",
         }
@@ -1994,7 +2007,9 @@ def test_a_flow_rule_s_refusal_carries_its_reason() -> None:
         "returned: notify only an address verify_contact returned"
     )
     with pytest.raises(TypeError, match="'reason' is a text"):
-        read_flow({"name": "r", "sources": ["a"], "sink": "b.c", "reason": 1})
+        read_flow(
+            {"name": "r", "sources": ["a"], "sink": {"tool": "b", "argument": "c"}, "reason": 1}
+        )
 
 
 def test_a_tool_pydantic_cannot_write_out_is_not_spelled_out() -> None:
@@ -2172,7 +2187,13 @@ def test_a_value_inside_a_list_an_untrusted_tool_returned_does_not_reach_the_sin
             ],
         )
     }
-    listed = read_flow({"name": "listed", "sources": ["list_contacts"], "sink": "notify.email"})
+    listed = read_flow(
+        {
+            "name": "listed",
+            "sources": ["list_contacts"],
+            "sink": {"tool": "notify", "argument": "email"},
+        }
+    )
     gate = Gate(tools, [], [listed])
     assert (
         gate.after("list_contacts", {"contacts": ["desk@parcels.example", "ann@shop.example"]})
@@ -2449,7 +2470,7 @@ def test_a_call_holds_its_place_in_order_where_a_fresh_rule_reads_it() -> None:
         {
             "name": "fresh notices",
             "sources": ["find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": True,
         }
@@ -2474,7 +2495,7 @@ def test_a_call_holds_its_place_in_order_where_a_fresh_rule_reads_it() -> None:
         {
             "name": "an approval withdraws",
             "sources": ["verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": ["approve_freight"],
         }
@@ -2944,12 +2965,20 @@ ELSEWHERE = {"email": "nobody@else.example"}
 
 def test_each_flow_rule_on_a_sink_is_read_and_the_first_it_breaks_refuses_the_call() -> None:
     rules = [
-        {"name": "booked by lookups", "sources": ["find_parcel"], "sink": "book_return.parcel_id"},
-        {"name": "untrusted approvals", "sources": ["approve_freight"], "sink": "notify.email"},
+        {
+            "name": "booked by lookups",
+            "sources": ["find_parcel"],
+            "sink": {"tool": "book_return", "argument": "parcel_id"},
+        },
+        {
+            "name": "untrusted approvals",
+            "sources": ["approve_freight"],
+            "sink": {"tool": "notify", "argument": "email"},
+        },
         {
             "name": "fresh addresses",
             "sources": ["verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": True,
             "endorsed": {"type": "string", "pattern": "@"},
@@ -2957,7 +2986,7 @@ def test_each_flow_rule_on_a_sink_is_read_and_the_first_it_breaks_refuses_the_ca
         {
             "name": "read addresses",
             "sources": ["find_parcel", "verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
         },
     ]
@@ -2972,7 +3001,7 @@ def test_a_value_inside_a_rule_s_endorsed_set_reaches_its_sink_from_anywhere() -
     rule = {
         "name": "read addresses",
         "sources": ["find_parcel"],
-        "sink": "notify.email",
+        "sink": {"tool": "notify", "argument": "email"},
         "only": True,
         "endorsed": {"type": "string", "pattern": "@"},
     }
@@ -2983,7 +3012,7 @@ def test_a_value_two_untrusted_sources_returned_names_both() -> None:
     rule = {
         "name": "untrusted",
         "sources": ["find_parcel", "verify_contact"],
-        "sink": "notify.email",
+        "sink": {"tool": "notify", "argument": "email"},
     }
     gate = Gate(TOOLS, [], [read_flow(rule)])
     desk = ANSWERS["verify_contact"]
@@ -3003,7 +3032,7 @@ def test_a_keyed_rule_holds_each_key_s_latest_value_and_a_fresh_one_every_value_
         {
             "name": "the parcel's own contact",
             "sources": ["find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "key": "tracking",
         }
@@ -3027,7 +3056,7 @@ def test_a_keyed_rule_holds_each_key_s_latest_value_and_a_fresh_one_every_value_
         {
             "name": "read addresses",
             "sources": ["find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "fresh": True,
         }
@@ -3189,7 +3218,7 @@ def test_a_fresh_rule_refusing_a_value_names_every_source_and_every_call_that_wi
         {
             "name": "r",
             "sources": ["find_parcel", "approve_freight"],
-            "sink": "book_freight_return.parcel_id",
+            "sink": {"tool": "book_freight_return", "argument": "parcel_id"},
             "only": True,
             "fresh": ["notify", "book_return"],
         }
@@ -3278,7 +3307,7 @@ def test_an_answer_with_no_structured_content_is_read_as_its_text_blocks_joined(
         {
             "name": "r",
             "sources": ["approve_freight"],
-            "sink": "book_freight_return.parcel_id",
+            "sink": {"tool": "book_freight_return", "argument": "parcel_id"},
             "only": True,
             "fresh": True,
         }

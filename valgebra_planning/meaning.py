@@ -46,6 +46,7 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.contracts import Contract, Slot, meet
 from valgebra_planning.library import Library
+from valgebra_planning.program import place
 from valgebra_planning.vacuity import Certainty, Finding
 
 __all__ = ["findings"]
@@ -293,9 +294,11 @@ def findings(library: Library) -> list[Finding]:
     """Return every contract of ``library`` wider than its keywords suggest, or that may be."""
     tools = dict(library.tools)
     goals = [problem.task.goal for problem in library.problems]
-    targets = [(slot.name, slot.values) for tool in tools.values() for slot in tool.arguments] + [
-        (f"the goal of {p.task.name}", p.task.goal) for p in library.problems
-    ]
+    targets = [
+        (place(slot.tool, slot.path), slot.values)
+        for tool in tools.values()
+        for slot in tool.arguments
+    ] + [(f"the goal of {p.task.name}", p.task.goal) for p in library.problems]
     found: list[Finding] = []
     for name, contract in sorted(tools.items()):
         where = f"tool {name}"
@@ -305,22 +308,23 @@ def findings(library: Library) -> list[Finding]:
                 found.append(
                     Finding(
                         where,
-                        f"{slot.name} takes every string: its `format` is read as an annotation",
+                        f"{place(slot.tool, slot.path)} takes every string: its `format` is "
+                        "read as an annotation",
                         certainty,
                     )
                 )
             found += [
-                Finding(where, f"{slot.name} has no {side} bound", "proven")
+                Finding(where, f"{place(slot.tool, slot.path)} has no {side} bound", "proven")
                 for side in _open_sides(slot)
             ]
         if contract.arguments:
             found += [
                 Finding(
                     where,
-                    f"the input schema's `const` at {place} has no `type` beside it",
+                    f"the input schema's `const` at {at} has no `type` beside it",
                     "proven",
                 )
-                for place in _untyped_consts(contract.arguments[0].root)
+                for at in _untyped_consts(contract.arguments[0].root)
             ]
         found += [
             Finding(

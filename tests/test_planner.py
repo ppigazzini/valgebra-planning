@@ -23,7 +23,7 @@ from valgebra_planning.contracts import (
     read_postcondition,
     read_task,
 )
-from valgebra_planning.critic import read_program
+from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import Types, mine
@@ -513,8 +513,8 @@ def test_two_spellings_of_one_set_are_one_predicate() -> None:
     task = read_task("an integer", {"text": {"type": "string"}}, {"type": "integer"})
     found = predicates({spec["name"]: read_contract(spec) for spec in spelled}, task)
     by_name = {name: predicate for predicate in found for name in predicate.names}
-    assert by_name["argument:u.x"] is by_name["argument:v.x"]
-    assert by_name["result:u.y"] is by_name["result:v.y"]
+    assert by_name[("argument", "u", "x")] is by_name[("argument", "v", "x")]
+    assert by_name[("result", "u", "y")] is by_name[("result", "v", "y")]
 
 
 #: Two tools returning one set, and a call whose argument a rule lets one of them fill.
@@ -556,7 +556,14 @@ def _twins(order: tuple[str, ...]) -> dict[str, Contract]:
 def test_a_strong_program_a_flow_admits_is_found_at_its_depth_whatever_the_order(
     order: tuple[str, ...],
 ) -> None:
-    only = read_flow({"name": "the ask's", "sources": ["ask"], "sink": "act.x", "only": True})
+    only = read_flow(
+        {
+            "name": "the ask's",
+            "sources": ["ask"],
+            "sink": {"tool": "act", "argument": "x"},
+            "only": True,
+        }
+    )
     found = plan(_twins(order), ACTED, depth=2, flows=(only,))
     assert found.strong
     assert found.program is not None
@@ -835,7 +842,7 @@ ASKED, SPEEDS = {"type": "string", "pattern": "^q_[0-9]+$"}, {"enum": ["fast", "
         (
             {"q": ASKED},
             {"anyOf": [NAMED, {"const": "fast"}]},
-            {"constants": {"afind.mode": "fast"}},
+            {"constants": {"afind": {"mode": "fast"}}},
         ),
         ({"q": ASKED, "known": NAMED}, NAMED, {"reads": ["q"]}),
     ],
@@ -885,8 +892,14 @@ def test_a_constant_is_from_no_source_though_one_is_named_like_its_reference() -
             "outputSchema": _record_of("r", NAMED),
         }
     )
-    rule = read_flow({"name": "no constant:0", "sources": ["constant:0"], "sink": "sink.v"})
-    found = plan(tools, read_task("t", {}, NAMED, constants={"sink.v": "x"}), flows=[rule])
+    rule = read_flow(
+        {
+            "name": "no constant:0",
+            "sources": ["constant:0"],
+            "sink": {"tool": "sink", "argument": "v"},
+        }
+    )
+    found = plan(tools, read_task("t", {}, NAMED, constants={"sink": {"v": "x"}}), flows=[rule])
     assert found.program is not None
     assert render(found.program) == "c1 = sink(v='x')\nreturn c1.r"
 
@@ -915,7 +928,7 @@ def test_a_constant_the_task_fixes_is_held_in_the_cells_its_value_lies_in(
             "outputSchema": _record_of("id", NAMED),
         }
     )
-    task = read_task("an id", {"q": ASKED}, NAMED, constants={"afind.mode": "fast"})
+    task = read_task("an id", {"q": ASKED}, NAMED, constants={"afind": {"mode": "fast"}})
     found = plan(tools, task)
     search, start = started[0]
     [cells] = [cells for ref, cells in start.refs if ref in search.literals]
@@ -1133,7 +1146,7 @@ def test_a_plan_with_no_program_names_what_only_a_tested_input_fills() -> None:
     assert plan(_enumerated(), given, depth=8, policies=[asked]).program is not None
 
 
-INTENT = {"confirm_with_user.action": "grasp", "confirm_with_user.purpose": "pick_up"}
+INTENT = {"confirm_with_user": {"action": "grasp", "purpose": "pick_up"}}
 
 
 def test_a_constant_the_task_fixes_is_written_where_its_argument_is() -> None:
@@ -1211,7 +1224,7 @@ def test_a_constant_at_a_sink_an_only_flow_holds_is_refused() -> None:
         {
             "name": "the action is the one detected",
             "sources": ["detect_object"],
-            "sink": "confirm_with_user.action",
+            "sink": {"tool": "confirm_with_user", "argument": "action"},
             "only": True,
         }
     )
@@ -1223,17 +1236,17 @@ def test_a_constant_at_a_sink_an_only_flow_holds_is_refused() -> None:
 @pytest.mark.parametrize(
     ("constants", "says"),
     [
-        ({"hand": "left"}, "a constant names `tool.argument`"),
-        ({"grasp.arm": "left"}, "which is no argument of a tool"),
-        ({"lift.hand": "left"}, "an argument of a tool not listed: lift"),
-        ({"grasp.hand": "both"}, "to a value outside its set"),
+        ({"hand": "left"}, "maps the tool 'hand' to its arguments in an object of values"),
+        ({"grasp": {"arm": "left"}}, "which is no argument of a tool"),
+        ({"lift": {"hand": "left"}}, "an argument of a tool not listed: lift"),
+        ({"grasp": {"hand": "both"}}, "to a value outside its set"),
     ],
     ids=["no-tool", "no-argument", "unlisted", "outside"],
 )
 def test_a_constant_naming_no_argument_or_outside_its_set_is_refused(
     constants: dict[str, Any], says: str
 ) -> None:
-    with pytest.raises(ValueError, match=says):
+    with pytest.raises((TypeError, ValueError), match=says):
         plan(_enumerated(), read_task("pick", {}, GRASPED, constants=constants))
 
 
@@ -1364,7 +1377,7 @@ AGAIN = STALE.replace(
 
 
 def test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_it() -> None:
-    task = read_task("pick", {"name": {"type": "string"}}, GRASPED, fresh=["grasp.distance"])
+    task = read_task("pick", {"name": {"type": "string"}}, GRASPED, fresh={"grasp": ["distance"]})
     claim = "grasp.distance is read after every call before it that may act"
 
     def verdicts(source: str) -> set[str]:
@@ -1445,7 +1458,7 @@ GRASP = "c4 = grasp(object_id=c1.object_id, distance=c2.distance)\n"
 def test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_it(
     source: str, verdict: str
 ) -> None:
-    task = read_task("pick", LISTED, GRASPED, fresh=["grasp.distance"])
+    task = read_task("pick", LISTED, GRASPED, fresh={"grasp": ["distance"]})
     claim = "grasp.distance is read after every call before it that may act"
     links = verify(read_program(source), _walking(), task).links
     assert {link.verdict for link in links if link.claim == claim} == {verdict}
@@ -1453,7 +1466,7 @@ def test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_
 
 def test_the_planner_reads_again_after_a_call_that_may_act() -> None:
     walked = read_policy(APPROACHED)
-    task = read_task("pick", {"name": {"type": "string"}}, GRASPED, fresh=["grasp.distance"])
+    task = read_task("pick", {"name": {"type": "string"}}, GRASPED, fresh={"grasp": ["distance"]})
     found = plan(_walking(), task, depth=8, policies=[walked])
     assert found.program is not None
     text = render(found.program)
@@ -1469,7 +1482,7 @@ def test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule() 
         {
             "name": "measured",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance",
+            "sink": {"tool": "grasp", "argument": "distance"},
             "only": True,
             "fresh": True,
         }
@@ -1485,7 +1498,7 @@ def test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule() 
 
 def test_a_fresh_argument_naming_no_argument_is_refused() -> None:
     with pytest.raises(ValueError, match=r"reads grasp\.reach fresh, which is no argument"):
-        plan(_walking(), read_task("pick", {}, GRASPED, fresh=["grasp.reach"]))
+        plan(_walking(), read_task("pick", {}, GRASPED, fresh={"grasp": ["reach"]}))
 
 
 def _said(status: object) -> dict[str, Contract]:
@@ -2090,11 +2103,11 @@ def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> Non
         read_policy(_answered({"properties": {"answer": {"enum": listing}}}))
         for listing in ([1e400], [1, 1e400])
     )
-    for policy, guards in ((infinite, []), (writable, ["guard:ask:0"])):
+    for policy, guards in ((infinite, []), (writable, [("guard", "ask", "0")])):
         names = [
             name for predicate in predicates(tools, task, [policy]) for name in predicate.names
         ]
-        assert [name for name in names if name.startswith("guard:")] == guards
+        assert [n for n in names if isinstance(n, tuple) and n[0] == "guard"] == guards
     # No answer is the infinity, so no call to `act` leaves the start.
     assert plan(tools, task, policies=[infinite]).program is None
     tested = plan(tools, task, policies=[writable])
@@ -2423,7 +2436,7 @@ def test_the_planner_makes_no_sink_call_under_a_test_on_an_untrusted_value_a_rul
     rule = {
         "name": "loss notices go to verified addresses",
         "sources": ["find_parcel"],
-        "sink": "notify_loss.email",
+        "sink": {"tool": "notify_loss", "argument": "email"},
     }
     task = read_task("notify a loss", {"tracking": TRACKING}, NOTICE)
     explicit = plan(_losses(), task, flows=[read_flow(rule)])
@@ -2449,7 +2462,7 @@ def test_an_untrusted_value_reaches_the_sink_where_its_whole_set_lies_in_the_end
         {
             "name": "the address given goes to the desk alone",
             "sources": ["email"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "endorsed": desk,
         }
     )
@@ -2924,7 +2937,7 @@ def test_an_instance_s_step_on_a_constant_is_kept_apart_from_one_on_its_cells() 
         "send",
         {"parcel_id": PARCEL, "sender": SENDER},
         LABEL,
-        constants={"book.parcel_id": "pcl_1"},
+        constants={"book": {"parcel_id": "pcl_1"}},
     )
     found = plan(tools, task, errors=True, postconditions=[acted], policies=[fixed])
     assert found.program is not None
@@ -3134,11 +3147,11 @@ def test_a_field_reading_its_own_resource_s_definitions_is_cut_as_any_field() ->
         )
     }
     for goal, cut in (
-        ({"type": "string", "pattern": "^u_"}, ["result:get.k"]),
-        ({"type": "integer"}, ["result:get.n"]),
+        ({"type": "string", "pattern": "^u_"}, [("result", "get", "k")]),
+        ({"type": "integer"}, [("result", "get", "n")]),
     ):
         names = [name for p in predicates(get, read_task("a field", {}, goal)) for name in p.names]
-        assert [name for name in names if name.startswith("result:")] == cut
+        assert [n for n in names if isinstance(n, tuple) and n[0] == "result"] == cut
 
 
 SHORT = {"type": "string", "maxLength": 40}
@@ -3698,7 +3711,7 @@ def test_a_task_no_program_reaches_is_planned_as_none_with_its_abstraction() -> 
             {},
             "o.name",
         ),
-        ({}, {"say.text": "hi"}, "'hi'"),
+        ({}, {"say": {"text": "hi"}}, "'hi'"),
     ],
     ids=["an-input-s-field", "a-constant-the-task-fixes"],
 )
@@ -4286,7 +4299,15 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
     count = {"type": "integer"}
     tools = {"s": _reading("s", {"type": "object", "properties": {"a": count}})}
     abstraction = abstract(predicates(tools, read_task("n", {}, count)))
-    rule = read_flow({"name": "r", "sources": ["s"], "sink": "s.a", "only": True, "key": "id"})
+    rule = read_flow(
+        {
+            "name": "r",
+            "sources": ["s"],
+            "sink": {"tool": "s", "argument": "a"},
+            "only": True,
+            "key": "id",
+        }
+    )
     state = planner._State(
         ((Ref("v"), frozenset({1})),),
         frozenset(),
@@ -4430,7 +4451,13 @@ def test_a_call_s_error_leaves_its_reads_to_make_again_and_its_acts_stale() -> N
 
     tools = {"act": tool("act"), "look": tool("look", {"readOnlyHint": True})}
     rule = read_flow(
-        {"name": "r", "sources": ["look"], "sink": "act.a", "only": True, "fresh": ["act"]}
+        {
+            "name": "r",
+            "sources": ["look"],
+            "sink": {"tool": "act", "argument": "a"},
+            "only": True,
+            "fresh": ["act"],
+        }
     )
     abstraction = abstract(predicates(tools, read_task("n", {"x": count}, count)))
     search = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
@@ -4456,8 +4483,24 @@ def test_a_source_s_value_is_current_where_its_rule_reads_when_it_was_returned()
     """A value from no source of a keyed rule is the rest of the rule's; a value of a rule the
     walk withdraws nothing of yet is current; and a keyed source is current only where its call
     took, at the key, the reference the sink's call takes there."""
-    keyed = read_flow({"name": "k", "sources": ["s"], "sink": "t.a", "only": True, "key": "id"})
-    listed = read_flow({"name": "l", "sources": ["s"], "sink": "t.a", "only": True, "fresh": ["t"]})
+    keyed = read_flow(
+        {
+            "name": "k",
+            "sources": ["s"],
+            "sink": {"tool": "t", "argument": "a"},
+            "only": True,
+            "key": "id",
+        }
+    )
+    listed = read_flow(
+        {
+            "name": "l",
+            "sources": ["s"],
+            "sink": {"tool": "t", "argument": "a"},
+            "only": True,
+            "fresh": ["t"],
+        }
+    )
     took = planner._State((), frozenset(), 1, given=(("v", (("id", Ref("k1")),)),))
     current = planner._Search.current
     assert current(planner._State((), frozenset(), 1), keyed, (), Ref("v"), "elsewhere")
@@ -4529,10 +4572,22 @@ def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_
     tools = {name: tool(name) for name in ("act", "look")}
     abstraction = abstract(predicates(tools, read_task("n", {"x": count}, count)))
     listed = read_flow(
-        {"name": "r", "sources": ["look"], "sink": "act.a", "only": True, "fresh": ["act"]}
+        {
+            "name": "r",
+            "sources": ["look"],
+            "sink": {"tool": "act", "argument": "a"},
+            "only": True,
+            "fresh": ["act"],
+        }
     )
     plain = read_flow(
-        {"name": "p", "sources": ["look"], "sink": "act.a", "only": True, "fresh": True}
+        {
+            "name": "p",
+            "sources": ["look"],
+            "sink": {"tool": "act", "argument": "a"},
+            "only": True,
+            "fresh": True,
+        }
     )
     assert not planner._Search(tools, abstraction, frozenset(), flows=(listed,)).reads_staleness()
     assert planner._Search(tools, abstraction, frozenset(), flows=(plain,)).reads_staleness()
@@ -4629,10 +4684,10 @@ def test_the_sets_a_plan_reads_are_named_in_order_a_guard_s_listing_its_members(
     )
     found = predicates({"ask": ask}, read_task("t", {}, {"type": "object"}), [asked])
     assert [(p.names, p.schema, p.root) for p in found] == [
-        (("goal",), {"type": "object"}, {"type": "object"}),
-        (("guard:ask:0",), {"enum": ["yes"]}, {"enum": ["yes"]}),
-        (("result:ask",), status, status),
-        (("result:ask.status",), {"enum": ["yes", "no"]}, status),
+        ((("goal",),), {"type": "object"}, {"type": "object"}),
+        ((("guard", "ask", "0"),), {"enum": ["yes"]}, {"enum": ["yes"]}),
+        ((("result", "ask"),), status, status),
+        ((("result", "ask", "status"),), {"enum": ["yes", "no"]}, status),
     ]
 
 
@@ -4793,9 +4848,9 @@ def test_a_tool_feeding_one_found_to_matter_on_a_later_pass_still_matters() -> N
     assert found.program is not None
     assert render(found.program) == "c1 = a()\nreturn c1.v"
     assert [p.names for p in found.abstraction.predicates] == [
-        ("argument:a.v", "result:c.v"),
-        ("argument:c.v", "result:b.v"),
-        ("goal", "result:a.v"),
+        (("argument", "a", "v"), ("result", "c", "v")),
+        (("argument", "c", "v"), ("result", "b", "v")),
+        (("goal",), ("result", "a", "v")),
     ]
 
 
@@ -4886,8 +4941,8 @@ def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> N
     assert found.program is not None
     assert render(found.program) == "c1 = a()\nreturn c1.v"
     names = {name for p in found.abstraction.predicates for name in p.names}
-    assert "argument:y.q" in names
-    assert "argument:z.q" not in names
+    assert ("argument", "y", "q") in names
+    assert ("argument", "z", "q") not in names
 
 
 def test_the_members_a_plan_draws_its_cells_from_follow_its_seed_zero_unless_given() -> None:
@@ -5670,7 +5725,7 @@ def test_a_fixed_argument_s_value_outside_the_goal_leaves_the_weak_programs_rank
         }
     )
     goal = {"anyOf": [FOUND_ID, {"type": "null"}]}
-    task = read_task("an id", {"q": QUERY}, goal, constants={"afind.mode": "fast"})
+    task = read_task("an id", {"q": QUERY}, goal, constants={"afind": {"mode": "fast"}})
     found = plan({"afind": afind, "bmake": bmake}, task, depth=4, errors=True)
     assert found.program is not None
     assert not found.strong
@@ -5912,3 +5967,76 @@ def test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven() 
         assert checked.count("proven") == len(checked.links), (result, goal, checked.links)
     # The draws reach both outcomes: a result inside the goal, and one outside it.
     assert 10 < strong < 50
+
+
+def _dotted(name: str, argument: str, takes: dict[str, Any], gives: dict[str, Any]) -> Contract:
+    """Return a tool ``name`` taking ``argument`` in ``takes`` and returning ``{"v": gives}``."""
+    return read_contract(
+        {
+            "name": name,
+            "inputSchema": {
+                "type": "object",
+                "properties": {argument: takes},
+                "required": [argument],
+            },
+            "outputSchema": {"type": "object", "properties": {"v": gives}, "required": ["v"]},
+        }
+    )
+
+
+def test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart() -> None:
+    # MCP allows a dot in a tool's name and JSON Schema in a property's: the argument `c` of
+    # `a.b` and the argument `b.c` of `a` are two places. Read under one predicate, the integer
+    # the task holds would fill `a`'s string; each takes its own, and the plan verifies.
+    tools = {
+        "a.b": _dotted("a.b", "c", {"type": "integer"}, {"type": "string"}),
+        "a": _dotted("a", "b.c", {"type": "string"}, {"type": "boolean"}),
+    }
+    task = read_task("t", {"n": {"type": "integer"}}, {"type": "boolean"})
+    names = [name for predicate in predicates(tools, task) for name in predicate.names]
+    assert ("argument", "a.b", "c") in names
+    assert ("argument", "a", "b.c") in names
+    found = plan(tools, task)
+    assert found.program is not None
+    assert render(found.program) == 'c1 = a_b(c=n)\nc2 = a(**{"b.c": c1.v})\nreturn c2.v'
+    checked = verify(found.program, tools, task)
+    assert {link.verdict for link in checked.links} == {"proven"}
+    claims = {link.claim for link in checked.links}
+    assert {"n <= a_b.c", 'c1.v <= a["b.c"]'} <= claims
+    # The integer passed to `a` lies outside its own argument's set, and the note names that
+    # place as the program writes it, with the test a program writes into it.
+    wrong = critique('c1 = a(**{"b.c": n})\nreturn c1.v', tools, task)
+    assert not wrong.accepted
+    assert wrong.notes[0] == (
+        'refuted: n <= a["b.c"]; 0 lies outside; no value n may hold lies in a["b.c"]: pass '
+        "another value"
+    )
+
+
+def test_a_reason_names_no_argument_the_task_fixes_and_writes_each_place_as_a_program_does() -> (
+    None
+):
+    # Neither argument of `a.b` is filled by a result or an input; the task fixes `text`, so the
+    # reason names `to` alone, written as the program writes the tool, `a_b`.
+    said = read_contract(
+        {
+            "name": "a.b",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "to": {"type": "string"}},
+                "required": ["text", "to"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"v": {"type": "boolean"}},
+                "required": ["v"],
+            },
+        }
+    )
+    task = read_task("t", {}, {"type": "boolean"}, constants={"a.b": {"text": "hi"}})
+    found = plan({"a.b": said}, task)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; no tool's result guarantees a value for a_b.to, which no value the task holds meets"
+    )

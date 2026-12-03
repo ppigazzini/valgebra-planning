@@ -8,6 +8,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `program.place(tool, path)`, how a message names a place: the tool by its alias and each step
+  as a reference writes a field, a step Python does not spell subscripted, `a_b.c` for the
+  argument `c` of `a.b` and `a["b.c"]` for the argument `b.c` of `a`.
 - `Link.line`, the line of the statement the walk read when it made the link, and `line` on
   `Call`, `Return`, `Stop`, `Branch` and `For`, the line of the text a statement stands on as
   `read_program` reads it, a text indented whole included. Neither is part of what the link or
@@ -30,6 +33,18 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A place is the pair of a tool and a path, and no text joined from the two names one: a task's
+  `constants` map a tool to the value of each argument fixed, `{"confirm_with_user": {"action":
+  "grasp"}}`, its `fresh` a tool to the arguments read fresh, `{"grasp": ["distance_m"]}`, and a
+  flow rule's `sink` is `{"tool": "notify", "argument": "email"}`, where each was a
+  `tool.argument` text split at its last dot. Another shape is a `TypeError` naming the key and
+  the tool. `Slot.name` is gone, `(slot.tool, slot.path)` naming a slot; `SlotKey` is a kind, a
+  tool or an input, and a path, `("argument", "send", ("to",))`; the planner names a predicate
+  `("argument", tool, *path)` and its other sets `("goal",)` and `("guard", tool, "0")`, and
+  `Predicate.names` holds any hashable keys.
+- Every message naming a place writes it as a program does (`program.place`): a link's claim,
+  a run's refusal, a finding, a plan's reason and the notes `assumed` and crossed types,
+  `n <= a_b.c` where it wrote `n <= a.b.c`. A name Python spells reads as it did.
 - valgebra's floor is 0.0.39, which reads a field's name as a word of a pattern's language
   where the field's set holds a recursion: a program the planner calls strong toward a goal
   keyed by a pattern, `{"type": "object", "patternProperties": {"^a": {}}}`, from a result
@@ -61,6 +76,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- Two places one dotted text spells, the argument `c` of a tool `a.b` and the argument `b.c` of
+  `a`, both names MCP allows, are two predicates: they were one name, under which the second
+  read the first's set, so a value of the first's set could fill the second's and a plan pass
+  what its own verification refutes. An argument whose name holds a dot is fixed or read fresh
+  by a task and guarded by a flow rule, which no text split at its last dot could name.
+- A critique's remedy reads the argument a claim ends in as the program writes it, among the
+  arguments the tools take, so a reference subscripted by a key holding ` <= ` is tested as
+  written, where the claim was split at its first ` <= `.
 - A call returned or stopped on, `return one(id=x)` or `stop(one(id=x))`, is answered with the
   assignment to write and the `return c2` or `stop(c2)` after it, as a call left unbound is, where
   it was told "a value is a variable and the fields below it"; an awaited call left unbound is

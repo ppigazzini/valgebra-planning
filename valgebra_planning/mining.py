@@ -36,9 +36,10 @@ from valgebra_planning.contracts import Contract
 
 __all__ = ["SlotKey", "Types", "infer_outputs", "mine"]
 
-#: A slot as the miner names it: ``("argument", "tool.name")``, ``("result", "tool.path")``, or
-#: ``("input", "name.path")`` for a task input.
-SlotKey = tuple[str, str]
+#: A slot as the miner names it: its kind, ``"argument"``, ``"result"`` or ``"input"`` for a task
+#: input, the tool or the input it belongs to, and its path, each apart: ``("argument", "send",
+#: ("to",))``. A tool's name may hold a dot, so no text joined from the three names one slot.
+SlotKey = tuple[str, str, tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +105,7 @@ def _linking(value: Any, key: SlotKey) -> object:
 
 def _inputs(value: Any, path: tuple[str, ...]) -> list[tuple[SlotKey, tuple[bool, Any]]]:
     """Return a task input's slots: the whole value, and each field of a record, as held."""
-    found = [(("input", ".".join(path)), (True, value))]
+    found: list[tuple[SlotKey, tuple[bool, Any]]] = [(("input", path[0], path[1:]), (True, value))]
     if isinstance(value, dict):
         for name, field in value.items():
             found += _inputs(field, (*path, name))
@@ -128,10 +129,10 @@ def _holders(
             continue
         chosen = () if call.get("planned") else contract.arguments
         seen = [
-            (("argument", slot.name), _walk(call.get("arguments", {}), slot.path))
+            (("argument", slot.tool, slot.path), _walk(call.get("arguments", {}), slot.path))
             for slot in chosen
         ] + [
-            (("result", slot.name), _walk(call.get("result"), slot.path))
+            (("result", slot.tool, slot.path), _walk(call.get("result"), slot.path))
             for slot in contract.results
             if slot.path
         ]

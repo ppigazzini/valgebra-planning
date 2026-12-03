@@ -74,8 +74,11 @@ def test_a_live_listing_reads_as_the_listing_on_disk() -> None:
     live = asyncio.run(_listed(_server(_drawn(random.Random(0)))))
     assert set(live) == set(TOOLS)
     for name, contract in TOOLS.items():
-        assert [s.name for s in live[name].arguments] == [s.name for s in contract.arguments]
-        assert [s.name for s in live[name].results] == [s.name for s in contract.results]
+        for live_slots, slots in (
+            (live[name].arguments, contract.arguments),
+            (live[name].results, contract.results),
+        ):
+            assert [(s.tool, s.path) for s in live_slots] == [(s.tool, s.path) for s in slots]
         assert live[name].idempotent == contract.idempotent
 
 
@@ -156,7 +159,7 @@ def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:
             return await read_server(client, listing=[built])
 
     contract = asyncio.run(listed())["t"]
-    assert [slot.name for slot in contract.arguments] == ["t.k", "t.to"]
+    assert [slot.path for slot in contract.arguments] == [("k",), ("to",)]
     assert contract.accepts.is_valid({"k": "a", "to": "plain"})
     assert contract.returns is not None
     assert contract.returns.is_valid({"ok": True, "more": 1})
@@ -264,8 +267,8 @@ def test_a_server_built_from_typed_functions_is_read_with_its_derived_output_sch
         return {"label_id": f"lbl_{parcel_id}"}
 
     contracts = asyncio.run(_listed(server))
-    assert [slot.name for slot in contracts["book"].arguments] == ["book.parcel_id"]
-    assert "book.label_id" in [slot.name for slot in contracts["book"].results]
+    assert [slot.path for slot in contracts["book"].arguments] == [("parcel_id",)]
+    assert ("label_id",) in [slot.path for slot in contracts["book"].results]
 
 
 CONFIRM = {

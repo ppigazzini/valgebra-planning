@@ -357,15 +357,19 @@ def test_a_flow_no_task_is_held_to_is_found(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("sink", ["notify.address", "mail.email"], ids=["no-argument", "no-tool"])
-def test_a_flow_whose_sink_is_no_tool_s_argument_guards_nothing(sink: str) -> None:
+@pytest.mark.parametrize(
+    "sink",
+    [{"tool": "notify", "argument": "address"}, {"tool": "mail", "argument": "email"}],
+    ids=["no-argument", "no-tool"],
+)
+def test_a_flow_whose_sink_is_no_tool_s_argument_guards_nothing(sink: dict[str, str]) -> None:
     # The loader refuses such a rule; a library built otherwise is read as it stands, and a
     # rule whose sink takes no value lets nothing through.
     flow = read_flow({"name": "unread", "sources": ["find_parcel"], "sink": sink})
     library = replace(read_library(PARCELS), flows={flow.name: flow})
     assert {(f.where, f.finding, f.certainty) for f in vacuities(library)} == {
         ("flow unread", "no task is held to it", "proven"),
-        ("flow unread", f"sink {sink} is no tool's argument", "proven"),
+        ("flow unread", f"sink {sink['tool']}.{sink['argument']} is no tool's argument", "proven"),
     }
 
 
@@ -373,7 +377,9 @@ def test_a_rule_naming_what_no_library_holds_is_found_where_no_reader_refused_it
     """A library built past `read_library`, which refuses either, holds a flow whose source and
     a policy whose transition name nothing it lists: each is a finding, proven, by its place."""
     library = read_library(PARCELS)
-    loose = read_flow({"name": "loose", "sources": ["nope"], "sink": "notify.email"})
+    loose = read_flow(
+        {"name": "loose", "sources": ["nope"], "sink": {"tool": "notify", "argument": "email"}}
+    )
     naming = read_policy(
         {
             "name": "naming",
@@ -691,7 +697,7 @@ def test_an_endorsed_set_is_parted_from_a_sink_by_draws_against_its_root() -> No
         {
             "name": "f",
             "sources": ["ghost"],
-            "sink": "send.to",
+            "sink": {"tool": "send", "argument": "to"},
             "endorsed": {"type": "number", "maximum": -100},
         }
     )
@@ -830,7 +836,7 @@ def test_a_sink_s_draws_follow_seed_zero_where_they_part_an_endorsed_set() -> No
         {
             "name": "f",
             "sources": ["send"],
-            "sink": "send.to",
+            "sink": {"tool": "send", "argument": "to"},
             "endorsed": {"type": "number", "minimum": -500, "maximum": -200},
         }
     )

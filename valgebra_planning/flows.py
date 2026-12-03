@@ -36,6 +36,7 @@ from typing import Any
 
 from valgebra_planning._valgebra import Validator, compile_schema
 from valgebra_planning.contracts import MCP_HINTS, Contract, flag, keys_read, scope_of
+from valgebra_planning.program import place
 
 __all__ = ["Flow", "read_flow"]
 
@@ -90,9 +91,12 @@ class Flow:
 
     @property
     def sink(self) -> str:
-        """Return the sink as a program writes it."""
-        return f"{self.tool}.{self.argument}"
+        """Return the sink as a program writes it (`valgebra_planning.program.place`)."""
+        return place(self.tool, (self.argument,))
 
+
+#: The keys a flow rule's sink reads: a place is a tool and an argument, named apart.
+_SINK_KEYS = frozenset({"tool", "argument"})
 
 #: The keys a flow rule reads.
 _FLOW_KEYS = frozenset(
@@ -103,14 +107,16 @@ _FLOW_KEYS = frozenset(
 def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
     """Read a flow rule from its JSON form.
 
-    It holds ``name``, ``sources``, ``sink`` as ``tool.argument``, and optionally the
+    It holds ``name``, ``sources``, ``sink`` as ``{"tool": ..., "argument": ...}``, the two
+    named apart since a tool's name may hold a dot, and optionally the
     ``endorsed`` JSON Schema, ``implicit`` and ``only``, and with ``only``, ``fresh`` and
     ``key``, ``fresh`` true or the tools and hints whose calls withdraw what the sources
     returned, and ``reason``, why it holds, which a refusal under it carries. A source is a
     tool's name or a task input's. A key it does not read is a
-    `ValueError` naming it, and so are a sink that names no argument and ``fresh`` or ``key``
-    without ``only``, which would admit a value a rule refusing its sources' values refuses; a
-    flag that is no boolean, and a ``key`` that is no argument's name, is a `TypeError`.
+    `ValueError` naming it, and so are a sink lacking its tool or its argument and ``fresh`` or
+    ``key`` without ``only``, which would admit a value a rule refusing its sources' values
+    refuses; a sink that is no object of two texts, a flag that is no boolean, and a ``key``
+    that is no argument's name, is a `TypeError`.
     ``scope``, ``"shared"`` or ``"principal"``, names whom a proxy holds what the sources
     returned for, every client together or each principal apart. With
     ``assert_format``, ``format`` in the endorsed set is read as an assertion, as the library's
@@ -118,11 +124,7 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
     """
     where = f"flow {spec.get('name')!r}"
     keys_read(spec, _FLOW_KEYS, where)
-    # The last dot, as MCP allows one in a tool's name: `g1.grasp.distance` is `g1.grasp`'s.
-    tool, _, argument = spec["sink"].rpartition(".")
-    if not tool or not argument:
-        message = f"{where}: the sink {spec['sink']!r} is no tool.argument"
-        raise ValueError(message)
+    tool, argument = _sink(spec["sink"], where)
     implicit, only = flag(spec, "implicit", where), flag(spec, "only", where)
     fresh, withdrawn_by = _fresh(spec.get("fresh", False), where)
     key = spec.get("key", "")
@@ -155,6 +157,22 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
     )
 
 
+def _sink(sink: object, where: str) -> tuple[str, str]:
+    """Return the tool and the argument a rule's sink names apart, or raise naming the rule."""
+    if not isinstance(sink, Mapping):
+        message = f"{where}: the sink is an object naming its tool and its argument, not {sink!r}"
+        raise TypeError(message)
+    keys_read(sink, _SINK_KEYS, f"{where}: the sink")
+    if missing := sorted(_SINK_KEYS - sink.keys()):
+        message = f"{where}: the sink names its tool and its argument, and lacks {missing[0]!r}"
+        raise ValueError(message)
+    tool, argument = sink["tool"], sink["argument"]
+    if not isinstance(tool, str) or not isinstance(argument, str):
+        message = f"{where}: the sink's tool and argument are texts, not {tool!r} and {argument!r}"
+        raise TypeError(message)
+    return tool, argument
+
+
 def _fresh(given: object, where: str) -> tuple[bool, frozenset[str]]:
     """Return whether a rule reads freshness, and the tools and hints its list names.
 
@@ -176,13 +194,13 @@ def check_flow(
 
     A sink no tool listed is, an argument its tool does not take, or a source that is neither a
     listed tool nor one of ``inputs``, the inputs a library's tasks hold, makes the rule read
-    nothing, so a value reaches the sink it guards unchecked: ``grasp.dist`` for
-    ``grasp.distance`` held no grasp. A rule here is refused naming it, a `ValueError`.
+    nothing, so a value reaches the sink it guards unchecked: the argument ``dist`` of ``grasp``
+    for ``distance`` held no grasp. A rule here is refused naming it, a `ValueError`.
     """
     where = f"flow {flow.name!r}"
     contract = contracts.get(flow.tool)
     if contract is None:
-        message = f"{where}: the sink {flow.tool}.{flow.argument} names no tool listed"
+        message = f"{where}: the sink's tool {flow.tool!r} is no tool listed"
         raise ValueError(message)
     if flow.argument not in {slot.path[0] for slot in contract.arguments}:
         message = f"{where}: {flow.tool} takes no argument {flow.argument!r}"

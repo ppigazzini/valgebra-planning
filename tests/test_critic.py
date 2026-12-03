@@ -1345,10 +1345,12 @@ def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
     # program reads, and takes the policy's remedy, where it took a key test of `policy`.
     named = Link("", "policy .a is a value the program holds", "undecided", ())
     read = Link("", "c1.a is a value the program holds", "undecided", ())
-    remedy = critic._remedy(named, {})
+    remedy = critic._remedy(named, frozenset())
     assert remedy is not None
     assert remedy.startswith("this path reaches a bad state of the policy")
-    assert critic._remedy(read, {}) == 'test `if "a" in c1:` and read `c1.a` in that branch'
+    assert (
+        critic._remedy(read, frozenset()) == 'test `if "a" in c1:` and read `c1.a` in that branch'
+    )
 
 
 def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test() -> None:
@@ -1360,7 +1362,7 @@ def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test(
     named = Link("", "policy never twice is a value the program holds", "undecided", ())
     assert critic._keyed(unparsed) is None
     assert critic._keyed(named) is None
-    remedy = critic._remedy(named, {})
+    remedy = critic._remedy(named, frozenset())
     assert remedy is not None
     assert remedy.startswith("this path reaches a bad state of the policy")
 
@@ -1430,23 +1432,30 @@ _TESTED = "test `if {} in {}:` and make the call in that branch"
 _APART = "no value c1.x may hold lies in t.a: pass another value"
 
 
+#: The arguments of the tools ``t`` and ``send``, as a program writes them.
+_PLACES = frozenset({"t.a", "t_b.c", 'send["from"]'})
+
+
 @pytest.mark.parametrize(
-    ("claim", "counterexample", "apart", "written", "remedy"),
+    ("claim", "counterexample", "apart", "remedy"),
     [
-        ("c1.x <= t.a", (), False, {}, _TESTED.format("c1.x", "t.a")),
-        ("c1.x <= t.a", (), False, {"t.a": "t_a"}, _TESTED.format("c1.x", "t_a")),
-        ("X1.v <= t.a", (), False, {}, _TESTED.format("X1.v", "t.a")),
-        ("'v' <= t.a", (), False, {}, "write a constant t.a admits"),
-        ("True <= t.a", (), False, {}, "write a constant t.a admits"),
-        ("False <= t.a", (), False, {}, "write a constant t.a admits"),
-        ("None <= t.a", (), False, {}, "write a constant t.a admits"),
-        ("c1.x <= t.a", ([1],), True, {}, _APART + ", or pass an item, `for item in c1.x:`"),
-        ("c1.x <= t.a", (5,), True, {}, _APART),
-        ("c1.x <= t.a", (), True, {}, _APART),
-        ("return x <= goal", (), False, {}, None),
-        ("return c1.x <= t.a", (), False, {}, None),
-        ("c1.x <= goal", (), False, {}, None),
-        ("c1.x", (), False, {}, None),
+        ("c1.x <= t.a", (), False, _TESTED.format("c1.x", "t.a")),
+        ("c1.x <= t_b.c", (), False, _TESTED.format("c1.x", "t_b.c")),
+        ('c1.x <= send["from"]', (), False, _TESTED.format("c1.x", 'send["from"]')),
+        ('c1["a <= t.a"] <= t.a', (), False, _TESTED.format('c1["a <= t.a"]', "t.a")),
+        ("X1.v <= t.a", (), False, _TESTED.format("X1.v", "t.a")),
+        ("'v' <= t.a", (), False, "write a constant t.a admits"),
+        ("True <= t.a", (), False, "write a constant t.a admits"),
+        ("False <= t.a", (), False, "write a constant t.a admits"),
+        ("None <= t.a", (), False, "write a constant t.a admits"),
+        ("c1.x <= t.a", ([1],), True, _APART + ", or pass an item, `for item in c1.x:`"),
+        ("c1.x <= t.a", (5,), True, _APART),
+        ("c1.x <= t.a", (), True, _APART),
+        ("return x <= goal", (), False, None),
+        ("return c1.x <= t.a", (), False, None),
+        ("c1.x <= goal", (), False, None),
+        ("c1.x <= t.b", (), False, None),
+        ("c1.x", (), False, None),
     ],
 )
 def test_a_binding_s_remedy_tests_it_in_writes_a_constant_or_passes_another_value(
@@ -1454,13 +1463,15 @@ def test_a_binding_s_remedy_tests_it_in_writes_a_constant_or_passes_another_valu
     counterexample: tuple[Any, ...],
     *,
     apart: bool,
-    written: dict[str, str],
     remedy: str | None,
 ) -> None:
+    # A claim names an argument as the program writes it, one of `_PLACES`: no text is split, so
+    # a subscripted argument and a key holding ` <= ` read as written.
     link = Link("then", claim, "refuted", counterexample)
-    assert critic._guard(link, written, apart=apart) == remedy
+    assert critic._guard(link, _PLACES, apart=apart) == remedy
     if not apart:
-        assert critic._guard(link, written) == remedy
+        assert critic._guard(link, _PLACES) == remedy
+    assert critic._guard(link, frozenset()) is None
 
 
 @pytest.mark.parametrize(
@@ -1653,7 +1664,7 @@ def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(claim: str, rem
 def test_a_binding_crossing_the_observed_types_in_an_error_block_is_noted(end: str) -> None:
     """The error block binds `c1.v`, which the observations type apart from `h.y`, and the
     block is read whatever the program ends in after it."""
-    types = Types({("result", "f.v"): 0, ("argument", "h.y"): 1})
+    types = Types({("result", "f", ("v",)): 0, ("argument", "h", ("y",)): 1})
     source = "c1 = f()\ntry:\n    c2 = g()\nexcept ToolError:\n    c3 = h(y=c1.v)\n    return c3\n"
     notes = critic._crossed(read_program(source + end), {}, types, frozenset())
     assert notes == ["assumed: the observed calls show c1.v and h.y as two types"]
@@ -1663,9 +1674,11 @@ def test_a_link_s_remedy_reads_no_contracts_where_none_are_given() -> None:
     """With no contracts, no retried tool is read as refusing: its retry's remedy is the plain
     one."""
     link = Link("w", "c1.x <= t.y", "refuted")
-    assert critic._remedy(link, {}) == "test `if c1.x in t.y:` and make the call in that branch"
+    assert critic._remedy(link, frozenset({"t.y"})) == (
+        "test `if c1.x in t.y:` and make the call in that branch"
+    )
     retried = Link("w", "find_parcel may be retried", "refuted")
-    assert critic._remedy(retried, {}) == (
+    assert critic._remedy(retried, frozenset()) == (
         "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` "
         "block"
     )
@@ -1748,7 +1761,7 @@ def test_a_block_holding_nothing_is_refused_at_the_statement_it_follows(
 
 def test_a_task_input_s_field_crossing_the_observed_types_is_noted() -> None:
     """The observations type the field `k` of the input `o` apart from `h.y`, which it fills."""
-    types = Types({("input", "o.k"): 0, ("argument", "h.y"): 1})
+    types = Types({("input", "o", ("k",)): 0, ("argument", "h", ("y",)): 1})
     notes = critic._crossed(read_program("c1 = h(y=o.k)\nreturn c1\n"), {}, types, frozenset({"o"}))
     assert notes == ["assumed: the observed calls show o.k and h.y as two types"]
 

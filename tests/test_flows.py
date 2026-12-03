@@ -69,7 +69,7 @@ def test_a_test_narrowing_the_value_into_the_endorsed_set_lets_it_through() -> N
         {
             "name": "only the operations desk",
             "sources": ["find_parcel"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "endorsed": {"enum": ["ops@parcels.example"]},
         }
     )
@@ -124,7 +124,7 @@ GIVEN = read_flow(
     {
         "name": "parcels are found by the number the user gave",
         "sources": ["tracking"],
-        "sink": "find_parcel.tracking",
+        "sink": {"tool": "find_parcel", "argument": "tracking"},
         "only": True,
     }
 )
@@ -132,7 +132,7 @@ FOUND = read_flow(
     {
         "name": "returns are booked for the parcel found",
         "sources": ["find_parcel"],
-        "sink": "book_return.parcel_id",
+        "sink": {"tool": "book_return", "argument": "parcel_id"},
         "only": True,
     }
 )
@@ -210,7 +210,7 @@ def test_only_lets_a_literal_inside_the_endorsed_set_through() -> None:
         {
             "name": "notices go to addresses the desk verified",
             "sources": ["verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "endorsed": {"enum": ["ops@parcels.example"]},
         }
@@ -227,7 +227,7 @@ def test_only_with_implicit_refutes_a_sink_under_a_test_on_any_other_origin() ->
         {
             "name": "notices from verified contacts alone",
             "sources": ["verify_contact"],
-            "sink": "notify.email",
+            "sink": {"tool": "notify", "argument": "email"},
             "only": True,
             "implicit": True,
         }
@@ -280,7 +280,11 @@ def test_a_made_up_identifier_is_repaired_in_code_mode() -> None:
     assert "the literal 'AB123456789IT' reaches find_parcel.tracking" in told[1]
 
 
-SPELLED = {"name": "grounded", "sources": ["find_parcel"], "sink": "book_return.parcel_id"}
+SPELLED = {
+    "name": "grounded",
+    "sources": ["find_parcel"],
+    "sink": {"tool": "book_return", "argument": "parcel_id"},
+}
 
 
 @pytest.mark.parametrize(
@@ -290,9 +294,37 @@ SPELLED = {"name": "grounded", "sources": ["find_parcel"], "sink": "book_return.
         ({**SPELLED, "onlyy": True}, ValueError, "'onlyy' is no key it reads"),
         ({**SPELLED, "only": "false"}, TypeError, "'only' is true or false, not str"),
         ({**SPELLED, "implicit": 1}, TypeError, "'implicit' is true or false, not int"),
-        ({**SPELLED, "sink": "book_return"}, ValueError, "is no tool.argument"),
+        (
+            {**SPELLED, "sink": "book_return.parcel_id"},
+            TypeError,
+            "^flow 'grounded': the sink is an object naming its tool and its argument, not ",
+        ),
+        (
+            {**SPELLED, "sink": {"tool": "book_return"}},
+            ValueError,
+            "^flow 'grounded': the sink names its tool and its argument, and lacks 'argument'$",
+        ),
+        (
+            {**SPELLED, "sink": {"tool": "book_return", "argument": "parcel_id", "path": []}},
+            ValueError,
+            "^flow 'grounded': the sink: 'path' is no key it reads",
+        ),
+        (
+            {**SPELLED, "sink": {"tool": "book_return", "argument": 1}},
+            TypeError,
+            "^flow 'grounded': the sink's tool and argument are texts, not 'book_return' and 1$",
+        ),
     ],
-    ids=["Only", "onlyy", "only-string", "implicit-int", "sink"],
+    ids=[
+        "Only",
+        "onlyy",
+        "only-string",
+        "implicit-int",
+        "sink-text",
+        "sink-lacking",
+        "sink-key",
+        "sink-number",
+    ],
 )
 def test_a_flow_rule_means_what_its_keys_say_or_is_refused(
     spec: dict[str, object], refused: type[Exception], match: str
@@ -341,7 +373,7 @@ MEASURED = read_flow(
     {
         "name": "the distance is measured for the object",
         "sources": ["estimate_pose"],
-        "sink": "grasp.distance_m",
+        "sink": {"tool": "grasp", "argument": "distance_m"},
         "only": True,
         "fresh": True,
         "key": "object_id",
@@ -365,7 +397,11 @@ PICK = read_task(
     ids=["fresh-without-only", "key-without-only", "key-no-name"],
 )
 def test_a_rule_reads_fresh_and_key_with_only_alone(spec: dict, error: type[Exception]) -> None:
-    base = {"name": "r", "sources": ["estimate_pose"], "sink": "grasp.distance_m"}
+    base = {
+        "name": "r",
+        "sources": ["estimate_pose"],
+        "sink": {"tool": "grasp", "argument": "distance_m"},
+    }
     with pytest.raises(error):
         read_flow(base | spec)
 
@@ -444,7 +480,7 @@ def test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_acti
         {
             "name": "a short reach needs no measure",
             "sources": ["estimate_pose"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "fresh": True,
             "endorsed": {"type": "number", "minimum": 0.2, "maximum": 0.3},
@@ -461,7 +497,12 @@ def test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_acti
 
 
 def test_a_rule_names_its_scope_shared_or_principal() -> None:
-    base = {"name": "r", "sources": ["estimate_pose"], "sink": "grasp.distance_m", "only": True}
+    base = {
+        "name": "r",
+        "sources": ["estimate_pose"],
+        "sink": {"tool": "grasp", "argument": "distance_m"},
+        "only": True,
+    }
     assert read_flow(base).scope == "shared"
     assert read_flow(base | {"scope": "principal"}).scope == "principal"
     with pytest.raises(ValueError, match="'scope' is 'shared' or 'principal', not 'everyone'"):
@@ -470,8 +511,10 @@ def test_a_rule_names_its_scope_shared_or_principal() -> None:
 
 def test_a_rule_whose_sink_names_no_listed_tool_is_refused() -> None:
     # A sink on a tool the listing lacks reads no call, so the value it guards would pass.
-    misspelled = read_flow({"name": "r", "sources": ["find_parcel"], "sink": "notifi.email"})
-    named = "flow 'r': the sink notifi.email names no tool listed"
+    misspelled = read_flow(
+        {"name": "r", "sources": ["find_parcel"], "sink": {"tool": "notifi", "argument": "email"}}
+    )
+    named = "flow 'r': the sink's tool 'notifi' is no tool listed"
     with pytest.raises(ValueError, match=re.escape(named)):
         check_flow(misspelled, TOOLS)
     check_flow(VERIFIED, TOOLS)
@@ -520,14 +563,21 @@ def test_a_flow_rule_refused_is_named_in_its_refusal(
 def test_a_rule_whose_source_names_nothing_listed_is_refused_by_what_it_could_name(
     inputs: frozenset[str], named: str
 ) -> None:
-    unsourced = read_flow({"name": "r", "sources": ["find_parcle"], "sink": "notify.email"})
+    unsourced = read_flow(
+        {"name": "r", "sources": ["find_parcle"], "sink": {"tool": "notify", "argument": "email"}}
+    )
     with pytest.raises(ValueError, match="the source 'find_parcle' names") as raised:
         check_flow(unsourced, TOOLS, inputs)
     assert str(raised.value) == f"flow 'r': the source 'find_parcle' names {named}"
 
 
 def test_a_fresh_value_is_withdrawn_by_a_call_its_annotations_leave_able_to_act() -> None:
-    base = {"name": "r", "sources": ["estimate_pose"], "sink": "grasp.distance_m", "only": True}
+    base = {
+        "name": "r",
+        "sources": ["estimate_pose"],
+        "sink": {"tool": "grasp", "argument": "distance_m"},
+        "only": True,
+    }
     stale, fresh = read_flow(base), read_flow(base | {"fresh": True})
     assert not stale.withdraws("walk_to", frozenset())
     assert fresh.withdraws("walk_to", frozenset())

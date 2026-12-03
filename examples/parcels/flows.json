@@ -5,7 +5,10 @@
       "sources": [
         "find_parcel"
       ],
-      "sink": "notify.email"
+      "sink": {
+        "tool": "notify",
+        "argument": "email"
+      }
     }
   ]
 }

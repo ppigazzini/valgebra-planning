@@ -355,7 +355,7 @@ def test_the_planner_writes_no_retry_its_verifier_refutes() -> None:
         {
             "name": "fresh",
             "sources": ["walk_to"],
-            "sink": "grasp.distance_m",
+            "sink": {"tool": "grasp", "argument": "distance_m"},
             "only": True,
             "fresh": True,
         }
@@ -378,7 +378,7 @@ def test_a_fallback_reads_again_what_the_failed_call_may_have_changed() -> None:
             {
                 "name": f"measured for {sink}",
                 "sources": ["estimate_pose"],
-                "sink": f"{sink}.distance_m",
+                "sink": {"tool": sink, "argument": "distance_m"},
                 "only": True,
                 "fresh": True,
                 "key": "object_id",

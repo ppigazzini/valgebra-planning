@@ -112,7 +112,7 @@ def test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
             ],
         }
     )
-    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL, fresh=["t.v"])
+    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL, fresh={"t": ["v"]})
     found = plan(TOOLS | {"w": reader}, task, depth=3, policies=[stepped], weak=False)
     assert found.program is not None
     assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"
