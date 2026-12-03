@@ -8,6 +8,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `Link.line`, the line of the statement the walk read when it made the link, and `line` on
+  `Call`, `Return`, `Stop`, `Branch` and `For`, the line of the text a statement stands on as
+  `read_program` reads it, a text indented whole included. Neither is part of what the link or
+  the program says, so two that differ in lines alone are equal; a program the planner builds
+  carries 0.
 - `Verification.unreached` and `Unreached`: each return no execution reaches, where the walk
   left it and the references a test on the way narrowed to a value valgebra proves none meets,
   and a critique's note naming each, `unreached: return c2 (at for:row.then); valgebra proves no
@@ -25,6 +30,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- The reads of a field a record may lack that one key test holds at one place take one note,
+  naming the key test, each read and the line of each statement reading them, `refuted: r.tag is
+  a value the program holds (at for:r, lines 3, 4 and 5)`, where each read took a note of its
+  own in the same words. The robot-skills study's "a stop on a field the result may lack" names
+  line 2.
 - A test on a field the program may not hold, `if r.tag in ("x",):` where a row may lack `tag`,
   walks its sides with each key on the path shown, as the key test the note asks for would show
   it: a run refuses the read before either side runs. Their notes come in the round that refutes

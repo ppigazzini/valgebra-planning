@@ -66,6 +66,16 @@ def _fail(node: ast.AST, what: str) -> ProgramError:
     return ProgramError(f"line {getattr(node, 'lineno', '?')}: {what}")
 
 
+#: The lines a reading's parse adds before the text: one where the text, indented whole, is
+#: read as a function's body, under the `def` the reader writes before it.
+_ADDED: ContextVar[int] = ContextVar("_ADDED", default=0)
+
+
+def _line(statement: ast.stmt) -> int:
+    """Return the line of the text ``statement`` stands on, 1 the first."""
+    return statement.lineno - _ADDED.get()
+
+
 def _ref(node: ast.expr) -> Ref:
     if isinstance(node, ast.Name):
         return Ref(node.id)
@@ -178,7 +188,7 @@ def _guarded_call(
         raise _fail(statement, "a try catches `ToolError` alone")
     call = _call(statement.body[0])
     handled = _block(_onto(handler.body, rest), handler, looping=looping)
-    return Call(call.tool, call.bindings, call.result, call.retry, handled)
+    return Call(call.tool, call.bindings, call.result, call.retry, handled, call.line)
 
 
 def _call(statement: ast.Assign) -> Call:
@@ -199,7 +209,8 @@ def _call(statement: ast.Assign) -> Call:
             value = value.value
     if not isinstance(value, ast.Call) or value.args:
         raise _fail(statement, "a call passes every argument by name")
-    return Call(_tool(value.func), _bindings(value), statement.targets[0].id, retry=retry)
+    result = statement.targets[0].id
+    return Call(_tool(value.func), _bindings(value), result, retry=retry, line=_line(statement))
 
 
 def _bindings(call: ast.Call) -> tuple[tuple[str, Ref | Const], ...]:
@@ -298,10 +309,13 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
             raise _fail(statement, "a key is tested with `in` or `not in`")
         if not left.value:
             raise _fail(statement, "a key is tested by its name, and an empty one is none")
-        return Branch(_ref(right), "", "", then, otherwise, key=left.value, negated=negated)
+        line = _line(statement)
+        return Branch(
+            _ref(right), "", "", then, otherwise, key=left.value, negated=negated, line=line
+        )
     ref = _ref(left)
     if isinstance(op, (ast.In, ast.NotIn)) and (tested := _slot(right)) is not None:
-        return Branch(ref, *tested, then, otherwise, negated=negated)
+        return Branch(ref, *tested, then, otherwise, negated=negated, line=_line(statement))
     if (
         isinstance(op, (ast.In, ast.NotIn))
         and isinstance(right, ast.Constant)
@@ -312,7 +326,8 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
         raise _fail(statement, "a value is compared for equality with a constant")
     if not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
         raise _fail(statement, "a test is a membership or an equality")
-    return Branch(ref, "", "", then, otherwise, _constants(right), negated=negated)
+    values = _constants(right)
+    return Branch(ref, "", "", then, otherwise, values, negated=negated, line=_line(statement))
 
 
 def _falling(statement: ast.If, rest: Sequence[ast.stmt]) -> ast.If:
@@ -365,7 +380,7 @@ def _loop(statement: ast.For, rest: Block) -> For:
     if not isinstance(statement.target, ast.Name) or statement.orelse:
         raise _fail(statement, "a loop names one item and has no `else`")
     body = _block(statement.body, statement, looping=True)
-    return For(_ref(statement.iter), statement.target.id, body, rest)
+    return For(_ref(statement.iter), statement.target.id, body, rest, _line(statement))
 
 
 def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
@@ -379,7 +394,7 @@ def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
     """
     if isinstance(last, ast.Return) and last.value is not None:
         _unbound(last, last.value, "return {}")
-        return Return(_ref(last.value))
+        return Return(_ref(last.value), _line(last))
     if isinstance(last, ast.If):
         return _branch(last, looping=looping)
     if (
@@ -389,7 +404,7 @@ def _ending(last: ast.stmt, *, looping: bool) -> Return | Stop | Branch:
         and len(last.value.args) == 1
     ):
         _unbound(last, last.value.args[0], "stop({})")
-        return Stop(_ref(last.value.args[0]))
+        return Stop(_ref(last.value.args[0]), _line(last))
     raise _fail(last, _unread(last) or "a block ends in a return, a stop or a test")
 
 
@@ -600,11 +615,12 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     # its first statement, as a block is by the statement holding it.
     first = function or (body[0] if body else None)
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-    reading = _MODULE.set(module)
+    reading, added = _MODULE.set(module), _ADDED.set(int(wrapped))
     try:
         program = _block(body, first)
     finally:
         _MODULE.reset(reading)
+        _ADDED.reset(added)
         if shared := _READ.get() is not None:
             _READ.set(None)
     # A program sharing nothing writes out the end of each path, so its text bounds them.
@@ -922,7 +938,16 @@ def _witnessed(link: Link) -> str:
 
 
 def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
-    """Return the key test that holds a field a link reads untested, if the link is one.
+    """Return the key test that holds a field a link reads untested, if the link is one."""
+    found = _key_test(link, lacking)
+    if found is None:
+        return None
+    test, read = found
+    return f"test `{test}` and read `{read}` in that branch"
+
+
+def _key_test(link: Link, lacking: tuple[str, ...] = ()) -> tuple[str, str] | None:
+    """Return the key test that holds a field a link reads untested, and the read, if it is one.
 
     A record found lacking the key, or one whose key valgebra leaves undecided, holds the field
     under a test showing the key; an unbound variable or an absent record above it does not.
@@ -940,7 +965,30 @@ def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
     # The key the record may lack is the first the read could not show present, not the last.
     lacking = lacking or ref.path
     record = Ref(ref.variable, lacking[:-1])
-    return f"test `if {json.dumps(lacking[-1])} in {record}:` and read `{ref}` in that branch"
+    return f"if {json.dumps(lacking[-1])} in {record}:", str(ref)
+
+
+def _and(items: Sequence[str]) -> str:
+    """Return ``items`` as a sentence lists them: `a`, `a and b`, `a, b and c`."""
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else items[0]
+
+
+def _key_note(link: Link, test: str, reads: list[str], lines: list[int]) -> str:
+    """Return the one note for a key test that holds each read of ``reads`` at one place.
+
+    ``link`` is the first such read's, whose value lacking the key the note shows; ``lines``
+    are the lines of the statements reading them, one at least, since `critique` reads a text and
+    each statement of it stands on a line.
+    """
+    held = (
+        f"{reads[0]}{_HELD}" if len(reads) == 1 else f"{_and(reads)} are values the program holds"
+    )
+    at = [f"at {link.where}"] if link.where else []
+    at.append(f"line{'s' * (len(lines) > 1)} {_and([str(line) for line in sorted(lines)])}")
+    placed = f" ({', '.join(at)})"
+    shown = f"; {_witnessed(link)}" if link.counterexample else ""
+    reading = _and([f"`{read}`" for read in reads])
+    return f"{link.verdict}: {held}{placed}{shown}; test `{test}` and read {reading} in that branch"
 
 
 #: A fresh rule's claim on a source's value, and a keyed rule's: the source, the calls, the sink.
@@ -1100,8 +1148,22 @@ def critique(
     written: dict[str, str] = {}
     lacking, apart = checked.lacking, checked.apart
     hinted = bool(lacking or apart)
+    # Each read of a field a record may lack is a link, and one key test holds every read of it
+    # at one place: such reads take one note, which names each line reading them.
+    keyed: dict[tuple[str, str, str], tuple[int, Link, list[str], list[int]]] = {}
     for place, link in enumerate(checked.links):
         if link.verdict == "proven":
+            continue
+        found = _key_test(link, lacking.get(place, ()) if hinted else ())
+        if found is not None:
+            test, read = found
+            if (group := keyed.get((link.verdict, link.where, test))) is None:
+                keyed[link.verdict, link.where, test] = (len(notes), link, [read], [])
+                notes.append("")
+                group = keyed[link.verdict, link.where, test]
+            _, _, reads, lines = group
+            reads += [read] * (read not in reads)
+            lines += [link.line] * (bool(link.line) and link.line not in lines)
             continue
         written = written or {
             argument.name: slot(contract.name, argument.path[0])
@@ -1117,6 +1179,8 @@ def critique(
         if remedy is not None:
             note += f"; {remedy}"
         notes.append(note)
+    for (_, _, test), (at, first, reads, lines) in keyed.items():
+        notes[at] = _key_note(first, test, reads, lines)
     notes += [
         f"{_gap(gap.ref)} (at {gap.where or 'top'})" + ("; the task tolerates it" * gap.tolerated)
         for gap in checked.gaps

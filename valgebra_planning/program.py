@@ -17,7 +17,7 @@ import keyword
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -135,6 +135,9 @@ class Call:
     result: str
     retry: bool = False
     on_error: Block | None = None
+    #: The line of the program's text the statement stands on, 1 the first, as `read_program`
+    #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
+    line: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +145,9 @@ class Return:
     """Hand back the value of a reference: the task's goal must hold it."""
 
     ref: Ref
+    #: The line of the program's text the statement stands on, 1 the first, as `read_program`
+    #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
+    line: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +155,9 @@ class Stop:
     """End a path the program does not cover; ``ref`` is the value left uncovered there."""
 
     ref: Ref
+    #: The line of the program's text the statement stands on, 1 the first, as `read_program`
+    #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
+    line: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +183,9 @@ class Branch:
     values: tuple[Any, ...] = ()
     key: str = ""
     negated: bool = False
+    #: The line of the program's text the statement stands on, 1 the first, as `read_program`
+    #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
+    line: int = field(default=0, compare=False)
 
     @property
     def written(self) -> tuple[tuple[Block, bool, str], tuple[Block, bool, str]]:
@@ -211,6 +223,9 @@ class For:
     item: str
     body: Block
     after: Block
+    #: The line of the program's text the statement stands on, 1 the first, as `read_program`
+    #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
+    line: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +455,7 @@ def sided(branch: Branch, then: Block, otherwise: Block, ref: Ref | None = None)
         branch.values,
         branch.key,
         branch.negated,
+        branch.line,
     )
 
 

@@ -419,7 +419,12 @@ test fails, as the program writes the test, so the body of `if v != "a":` is `th
 is a loop's body; `empty:item` and `items:item` are what follows the loop, walked apart where
 the array may hold no item and where it holds some, and only where the two differ;
 `case:c2:0` is a case the result `c2` is split into, one cell of a policy's guards; and
-`error:tool` is the block taking a call's error.
+`error:tool` is the block taking a call's error. Each read of a field a record may lack is a link
+of its own, and one key test holds every read of it at one place, so those reads take one note,
+naming the key test, each read and the line of each statement reading them: `refuted: r.tag is a
+value the program holds (at for:r, lines 3, 4 and 5)`. Each link carries the line of the
+statement the walk read when it made it (`Link.line`), and each statement of a program read from
+text its own (`line`), neither a part of what the link or the program says.
 
 `valgebra_planning/codemode.py` gives the tools as typed Python stubs for a model to write
 against, each docstring holding the tool's own input and output schemas, since a pattern or a

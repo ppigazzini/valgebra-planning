@@ -105,6 +105,10 @@ class Link:
     #: from observed calls or read closed, the annotation hints a policy or a retry reads. The
     #: verdict is valgebra's over the contracts and these.
     assumed: tuple[str, ...] = ()
+    #: The line of the statement the walk read when it made the link, as the program's text
+    #: writes it: a call, a test, a loop, a return or a stop. 0 where the program was read from
+    #: no text, as the planner's are. It is no part of what the link says.
+    line: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +309,8 @@ class _Walk:
     items: dict[int, int] = field(default_factory=dict)
     #: Where each return some execution reaches stands (`Verification.returns`).
     returns: list[str] = field(default_factory=list)
+    #: The line of the statement being read, which each link added carries (`Link.line`).
+    line: int = 0
     #: Each return some execution reaches, by its node's id, and each a walk left unreached, at
     #: the first place it was: those no walk reaches are `Verification.unreached`.
     reaching: set[int] = field(default_factory=set)
@@ -527,8 +533,31 @@ class _Walk:
         root = env.get(_ref(ref.variable))
         return None if root is None else (root.version, ref.path)
 
+    def add(
+        self,
+        where: str,
+        claim: str,
+        verdict: Verdict,
+        counterexample: tuple[Any, ...] = (),
+        assumed: tuple[str, ...] = (),
+    ) -> None:
+        """Add a link, carrying the line of the statement the walk reads.
+
+        The link is built here, once: a frozen `Link` costs as much to copy as to build.
+        """
+        self.links.append(Link(where, claim, verdict, counterexample, assumed, self.line))
+
     def block(self, block: Block, env: dict[Ref, _Held], where: str, path: _Path) -> None:
+        # Each statement's line is the walk's while it is read, and the holder's again after.
+        holder = self.line
+        try:
+            self.statements(block, env, where, path)
+        finally:
+            self.line = holder
+
+    def statements(self, block: Block, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         for index, call in enumerate(block.calls):
+            self.line = call.line or self.line
             cases = self.call(call, env, where, path)
             if len(cases) > 1:
                 rest = Block(block.calls[index + 1 :], block.end)
@@ -538,7 +567,17 @@ class _Walk:
                     )
                 return
             env, path = cases[0]
-        end = block.end
+        self.ending(block.end, env, where, path)
+
+    def ending(
+        self,
+        end: Return | Stop | Branch | For | Next,
+        env: dict[Ref, _Held],
+        where: str,
+        path: _Path,
+    ) -> None:
+        if not isinstance(end, Next):
+            self.line = end.line or self.line
         if isinstance(end, Return):
             self.returning(end, env, where, path)
         elif isinstance(end, Stop):
@@ -553,7 +592,7 @@ class _Walk:
                 self.ends.append((path.states, path.instances, path.acted))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
-                self.links.append(Link(where, "next ends an iteration of a loop", "refuted"))
+                self.add(where, "next ends an iteration of a loop", "refuted")
         elif isinstance(end, For):
             self.loop(end, env, where, path)
         else:
@@ -584,7 +623,7 @@ class _Walk:
             for var in sorted(self.task.reads):
                 verdict: Verdict = "proven" if var in read else "refuted"
                 claim = f"return {end.ref} is read from {var}"
-                self.links.append(Link(where, claim, verdict))
+                self.add(where, claim, verdict)
         self.obeyed(where, path)
         self.ended(path, env)
 
@@ -880,8 +919,7 @@ class _Walk:
                 late = path.states[len(self.policies) + self.lapsing.index(policy)]
                 if policy.reach(policy.due(late), ended=True) != "never":
                     assumed += _timing(policy, held, path.awaited)
-            link = Link(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
-            self.links.append(link)
+            self.add(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
 
     def branch(self, test: Branch, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Walk each side of a test, the tested reference narrowed to the side's set.
@@ -1026,7 +1064,7 @@ class _Walk:
         """
         contract = self.contracts.get(call.tool)
         if contract is None:
-            self.links.append(Link(where, f"{call.tool} is a tool", "refuted"))
+            self.add(where, f"{call.tool} is a tool", "refuted")
             return [(env, path)]
         self.flowing(call, env, where, path)
         version = self.version()
@@ -1188,7 +1226,7 @@ class _Walk:
                 verdict = "undecided"
             assumed = annotated(contract) if contract.idempotent else ()
             shown = next((w for _, w in found if w), ()) if verdict == "refuted" else ()
-            self.links.append(Link(where, f"{call.tool} may be retried", verdict, shown, assumed))
+            self.add(where, f"{call.tool} may be retried", verdict, shown, assumed)
         return path.acted | {attempt} if call.on_error is not None else path.acted
 
     def repeating(
@@ -1216,7 +1254,7 @@ class _Walk:
         if post is not None:
             claim = f"{attempt.tool} is made again where {post.read} shows it did not act"
             assumed = (post.name, f"{post.read} reads an effect of {post.after} at once")
-            self.links.append(Link(where, claim, "proven", (), assumed))
+            self.add(where, claim, "proven", (), assumed)
             return None
         if across is None:
             return True, ()
@@ -1414,7 +1452,7 @@ class _Walk:
         given = dict(call.bindings)
         for slot in contract.arguments:
             if slot.required and slot.path[0] not in given:
-                self.links.append(Link(where, f"{slot.name} is bound", "refuted"))
+                self.add(where, f"{slot.name} is bound", "refuted")
         return bound
 
     def flowing(self, call: Call, env: dict[Ref, _Held], where: str, path: _Path) -> None:
@@ -1424,7 +1462,7 @@ class _Walk:
                 continue
             if flow.implicit and (tested := sorted(filter(flow.holds, path.tested))):
                 claim = f"flow {flow.name}: {call.tool} runs under a test on {', '.join(tested)}"
-                self.links.append(Link(where, claim, "refuted"))
+                self.add(where, claim, "refuted")
             for name, ref in call.bindings:
                 if name == flow.argument:
                     self.flowed(flow, call, ref, env, where, path)
@@ -1453,7 +1491,7 @@ class _Walk:
             return
         claim = f"flow {flow.name}: {ref} from {held.origin.tool} reaches {flow.sink}"
         if flow.endorsed is None:
-            self.links.append(Link(where, claim, "refuted"))
+            self.add(where, claim, "refuted")
         else:
             self.inclusion(where, claim, ref, held, flow.endorsed, env)
 
@@ -1495,7 +1533,7 @@ class _Walk:
         if all(holds for _, holds, _ in read) or flow.endorsed is None:
             for claim, holds, assumed in read:
                 verdict = "proven" if holds else "refuted"
-                self.links.append(Link(where, claim, verdict, (), assumed if holds else ()))
+                self.add(where, claim, verdict, (), assumed if holds else ())
             return
         claim = f"flow {flow.name}: {ref} from {tool} reaches {flow.sink}"
         self.inclusion(where, claim, ref, held, flow.endorsed, env)
@@ -1527,7 +1565,7 @@ class _Walk:
         inside = flow.endorsed is not None and flow.endorsed.is_valid(const.value)
         found = () if inside else (const.value,)
         claim = f"flow {flow.name}: the literal {const} reaches {flow.sink}"
-        self.links.append(Link(where, claim, "proven" if inside else "refuted", found))
+        self.add(where, claim, "proven" if inside else "refuted", found)
 
     def failure(
         self,
@@ -1548,7 +1586,7 @@ class _Walk:
             verdict: Verdict = "proven" if retried else "refuted"
             resting = annotated(contract) if handled else retry_assumptions(contract)
             assumed = resting if retried else ()
-            self.links.append(Link(where, f"{call.tool} may be retried", verdict, (), assumed))
+            self.add(where, f"{call.tool} may be retried", verdict, (), assumed)
         if call.on_error is not None:
             # The result is never bound on this path, so the block reads what the call read.
             self.block(call.on_error, env, _join(where, f"error:{call.tool}"), path)
@@ -1599,7 +1637,7 @@ class _Walk:
             named += [a for _, ref in call.bindings for a in self.resting(env, ref)]
         assumed = tuple(dict.fromkeys(named))
         verdict = "refuted" if found else verdict
-        self.links.append(Link(where, claim, verdict, _own(found), assumed))
+        self.add(where, claim, verdict, _own(found), assumed)
 
     def jointly(
         self, env: dict[Ref, _Held], refs: Mapping[str, Ref | Const], record: Mapping[str, Any]
@@ -1660,7 +1698,7 @@ class _Walk:
             if self.disjoint is None:
                 self.disjoint = set()
             self.disjoint.add(len(self.links))
-        self.links.append(Link(where, claim, verdict, found, assumed))
+        self.add(where, claim, verdict, found, assumed)
 
     def assumption(self, held: _Held) -> tuple[str, ...]:
         """Return what a held value rests on: its tool's output schema inferred, or read closed.
@@ -2050,7 +2088,7 @@ class _Walk:
             fresh = root is not None and root.returned not in path.stale
             hinted = fresh and not all(c.trusted for c in self.contracts.values())
             assumed = ("the read-only annotations of the calls before it",) if hinted else ()
-            self.links.append(Link(where, claim, "proven" if fresh else "refuted", (), assumed))
+            self.add(where, claim, "proven" if fresh else "refuted", (), assumed)
 
     def fixed(self, call: Call, env: dict[Ref, _Held], where: str) -> None:
         """Add a link for each argument the task fixes: the call passes the task's constant.
@@ -2065,13 +2103,13 @@ class _Walk:
             claim = f"{call.tool}.{argument} is the task's {Const.of(value)}"
             ref = dict(call.bindings).get(argument)
             if ref is None:
-                self.links.append(Link(where, claim, "refuted"))
+                self.add(where, claim, "refuted")
                 continue
             if isinstance(ref, Const):
                 # The JSON values the runner compares: a literal `1.0` is the task's `1`.
                 same = json_key(ref.value) == json_key(value)
                 found = () if same else (ref.value,)
-                self.links.append(Link(where, claim, "proven" if same else "refuted", found))
+                self.add(where, claim, "proven" if same else "refuted", found)
                 continue
             # `bind` linked the reference as a value held: one it refuted there is refuted once.
             held = env.get(ref) or self.resolve(env, ref).held
@@ -2082,9 +2120,7 @@ class _Walk:
         """Add the link of a constant inside the argument it fills, decided by membership."""
         inside = slot.values.is_valid(const.value)
         found = () if inside else (const.value,)
-        self.links.append(
-            Link(where, f"{const} <= {slot.name}", "proven" if inside else "refuted", found)
-        )
+        self.add(where, f"{const} <= {slot.name}", "proven" if inside else "refuted", found)
 
     def held(self, env: dict[Ref, _Held], ref: Ref, where: str) -> _Held | None:
         """Return the set ``ref`` lies in, or None with the link it fails added.
@@ -2107,7 +2143,7 @@ class _Walk:
             if self.missing is None:
                 self.missing = {}
             self.missing[len(self.links)] = ref.path[: read.at + 1]
-        self.links.append(Link(where, claim, verdict, _own(lacking)))
+        self.add(where, claim, verdict, _own(lacking))
         return None
 
     def with_keys(self, env: dict[Ref, _Held], ref: Ref) -> tuple[dict[Ref, _Held], _Held | None]:
@@ -2139,12 +2175,12 @@ class _Walk:
         """
         contract = self.contracts.get(tool)
         if contract is None:
-            self.links.append(Link(where, f"{tool} is a tool", "refuted"))
+            self.add(where, f"{tool} is a tool", "refuted")
             return None
         try:
             return contract.argument(name)
         except KeyError:
-            self.links.append(Link(where, f"{tool}.{name} is an argument", "refuted"))
+            self.add(where, f"{tool}.{name} is an argument", "refuted")
             return None
 
 

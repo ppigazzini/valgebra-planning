@@ -148,6 +148,11 @@ unasked, and is named with the code that owns it.
   against 15 calls of `verify:parcels:0`, a frame for each member took 1.08 of the instructions
   before it, and the set asked directly takes 1.02
   (`test_a_value_found_carries_a_field_tested_inside_a_tested_record`).
+- **A link is built once.** `_Walk.add` builds each link from its parts with the line of the
+  statement the walk reads, where a link built and then copied to carry the line cost as much
+  again. Over 5 against 15 calls of `verify:parcels:0`, the copy took 1.38 of the instructions
+  before it, and the link built once takes 1.03
+  (`test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key_shown`).
 - **The walk's records are named tuples.** A held value, a read and a path are made at every call
   and every branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass;
   a reference the walk looks up is made once (`_ref`).

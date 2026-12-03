@@ -476,7 +476,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: c1.reason is a value the program holds; {'status': 'queued'} lies outside; test `if \"reason\" in c1:` and read `c1.reason` in that branch",
+        "refuted: c1.reason is a value the program holds (line 2); {'status': 'queued'} lies outside; test `if \"reason\" in c1:` and read `c1.reason` in that branch",
         "uncovered: c1.reason (at top); the task tolerates it"
       ]
     },

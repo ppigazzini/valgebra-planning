@@ -278,6 +278,11 @@ def test_a_field_a_test_on_the_way_may_have_kept_is_never_refuted() -> None:
     source = "r = get()\nif r.a in keep.a:\n    return r.a.k\nstop(r)"
     claims = {link.claim: link.verdict for link in verify(read_program(source), tools, TASK).links}
     assert claims["r.a.k is a value the program holds"] == "undecided"
+    # The note offers the key test and shows no value, since none was found lacking it.
+    assert critique(source, tools, TASK).notes[0] == (
+        "undecided: r.a.k is a value the program holds (at then, line 3); "
+        'test `if "k" in r.a:` and read `r.a.k` in that branch'
+    )
 
 
 TAG = {"enum": ["a", "b"]}
@@ -509,7 +514,8 @@ UNTESTED = "c1 = track(tracking=tracking)\nc2 = annotate(note=c1.parcel.note)\nr
 
 def test_the_critique_of_an_untested_optional_field_names_its_key_test() -> None:
     [note] = critique(UNTESTED, TOOLS, TASK).notes
-    assert note.startswith("refuted: c1.parcel.note is a value the program holds; ")
+    # The note names the line reading the field, the call on line 2.
+    assert note.startswith("refuted: c1.parcel.note is a value the program holds (line 2); ")
     assert note.endswith(
         '; test `if "note" in c1.parcel:` and read `c1.parcel.note` in that branch'
     )

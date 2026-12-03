@@ -1940,7 +1940,8 @@ def test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key
         f"    if {test}:\n        c2 = one(id=r.id, limit=500)\n        return c2\nstop(c1)\n"
     )
     notes = critique(source, _LIMITED, read_task("t", {}, _ONE)).notes
-    holds = f"refuted: {read} is a value the program holds (at for:r)"
+    # A key test's note names the line of the test reading the field; another names none.
+    holds = f"refuted: {read} is a value the program holds (at for:r{', line 3' * bool(key)})"
     keyed = (
         f"; {{'id': ''}} lies outside; test `if \"{key}\" in r:` and read `{read}` in that branch"
     )
@@ -1949,3 +1950,90 @@ def test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key
         *[after] * bool(after),
         "uncovered: c1 (at top)",
     )
+
+
+_READ_TWICE = "refuted: r.tag is a value the program holds (at for:r, lines 3, 4 and 5)"
+_KEY_TAG = '; test `if "tag" in r:` and read `r.tag` in that branch'
+_THRICE = "    c2 = one(id=r.tag)\n    c3 = one(id=r.tag)\n    c4 = one(id=r.tag)\n    return c4\n"
+_TWO_PLACES = (
+    "    if 'a' in r:\n        c2 = one(id=r.tag)\n        return c2\n"
+    "    c3 = one(id=r.tag)\n    return c3\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "notes"),
+    [
+        (_THRICE, (f"{_READ_TWICE}; {{'id': ''}} lies outside{_KEY_TAG}",)),
+        (
+            "    c2 = one(id=r.a.b)\n    c3 = one(id=r.a.b)\n    return c3\n",
+            (
+                (
+                    "refuted: r.a.b is a value the program holds (at for:r, lines 3 and 4); "
+                    "{'id': ''} lies outside; test `if \"a\" in r:` and read `r.a.b` in that branch"
+                ),
+            ),
+        ),
+        (
+            _TWO_PLACES,
+            (
+                (
+                    "refuted: r.tag is a value the program holds (at for:r.then, line 4); "
+                    f"{{'id': '', 'a': {{}}}} lies outside{_KEY_TAG}"
+                ),
+                (
+                    "refuted: r.tag is a value the program holds (at for:r.else, line 6); "
+                    f"{{'id': ''}} lies outside{_KEY_TAG}"
+                ),
+            ),
+        ),
+        (
+            "    c2 = one(id=r.a.b)\n    c3 = one(id=r.id, limit=r.a.c)\n    return c3\n",
+            (
+                (
+                    "refuted: r.a.b and r.a.c are values the program holds (at for:r, lines 3 "
+                    "and 4); {'id': ''} lies outside; test `if \"a\" in r:` and read `r.a.b` and "
+                    "`r.a.c` in that branch"
+                ),
+            ),
+        ),
+        (
+            (
+                "    try:\n        c2 = one(id=r.tag)\n    except ToolError:\n        stop(r)\n"
+                "    return c2\n"
+            ),
+            (
+                (
+                    "refuted: r.tag is a value the program holds (at for:r, line 4); {'id': ''} "
+                    f"lies outside{_KEY_TAG}"
+                ),
+                "uncovered: r (at for:r.error:one)",
+            ),
+        ),
+    ],
+    ids=["three-reads", "a-key-above", "two-places", "two-fields", "in-a-try"],
+)
+def test_a_key_test_the_program_lacks_is_noted_once_a_place_with_each_line(
+    body: str, notes: tuple[str, ...]
+) -> None:
+    """Each read of the field is a link, and one key test holds every read of it at one place:
+    the reads take one note, naming the lines reading them. Another place takes its own."""
+    source = f"c1 = rows()\nfor r in c1.rows:\n{body}stop(c1)\n"
+    found = critique(source, _LIMITED, read_task("t", {}, _ONE)).notes
+    assert found == (*notes, "uncovered: c1 (at top)")
+
+
+def test_a_link_and_a_statement_carry_the_line_the_text_writes_them_on() -> None:
+    """A text indented whole is read under a function the reader writes before it, and its
+    lines are still the text's; a line is no part of what a link or a program says."""
+    indented = (
+        "    c1 = rows()\n    for r in c1.rows:\n        c2 = one(id=r.tag)\n        return c2\n"
+        "    stop(c1)\n"
+    )
+    program = read_program(indented)
+    assert program == read_program(indented.replace("    ", "", 1).replace("\n    ", "\n"))
+    assert isinstance(program.end, For)
+    assert (program.calls[0].line, program.end.line, program.end.body.calls[0].line) == (1, 2, 3)
+    checked = critique(indented, _LIMITED, read_task("t", {}, _ONE)).verification
+    [read] = [link for link in checked.links if link.verdict != "proven"]
+    assert (read.line, read) == (3, Link(read.where, read.claim, read.verdict, read.counterexample))
