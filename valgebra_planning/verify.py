@@ -12,9 +12,9 @@ which hold no loop (Bertoli et al. 2006, Def. 2.8); a loop over an array, which 
 many items, unrolls each run to one such plan, and the walk reads its body once for every item
 (`_Walk.loop`), a belief holding each unrolling's, so the reading holds of each: a step of this
 package's own. A refuted link carries a value outside the inclusion
-where one is found among the examples given and the values drawn from the reference's own
-schema. A value found that way refutes an undecided link too, since a concrete member is a
-proof.
+where one is found among the examples given, the constants a test on the way narrowed the
+reference to, and the values drawn from its own schema. A value found that way refutes an
+undecided link too, since a concrete member is a proof.
 """
 
 from __future__ import annotations
@@ -286,6 +286,8 @@ class _Held(NamedTuple):
     #: The version of the call that returned the value, a loop's item's being its array's, an
     #: input's its own: what a flow rule reading when and for what a value was returned reads.
     returned: int = 0
+    #: The constants a test on the way narrowed the value to, each a value it may hold there.
+    shown: tuple[Any, ...] = ()
 
 
 @lru_cache(maxsize=_REFS)
@@ -1025,7 +1027,11 @@ class _Walk:
             # and a run reads a key: the two agree on an object alone.
             claim = f"{test.ref} is an object, whose keys `in` reads"
             self.inclusion(where, claim, test.ref, held, OBJECT, env)
-        kept, left = (held._replace(values=values) for values in sides(held.values, tested))
+        inside_values, outside_values = sides(held.values, tested)
+        # The side inside a test's constants may hold each of them its set admits, where a draw
+        # from the field's schema may hold none, so they are kept to be tried as its values.
+        kept = held._replace(values=inside_values, shown=test.values or held.shown)
+        left = held._replace(values=outside_values)
         # Which branch runs carries the tested value's influence: an implicit flow.
         tested = path._replace(tested=path.tested | {held.origin.tool})
         # Each side is walked, and named, as the program writes it: a negated test writes the
@@ -2325,9 +2331,10 @@ class _Walk:
         return (inside or drawn)[:_BUILT]
 
     def draws(self, variable: str, held: _Held) -> list[Any]:
-        """Return values to template one of ``variable``'s on: the examples given, then draws.
+        """Return values to template one of ``variable``'s on, those given or shown first.
 
-        They are drawn from the schema of the slot ``held`` comes from, once for each set and
+        The examples given come first, then the constants a test on the way narrowed it to, then
+        values drawn from the schema of the slot ``held`` comes from, once for each set and
         apart from the draws a counterexample is searched in. None need lie in the set: a
         template replaces the array, and what it proves is valgebra's.
         """
@@ -2339,12 +2346,18 @@ class _Walk:
                 found = self.builder.draw(held.origin.root, held.origin.schema, DRAWS)
             except (Unsupported, RecursionError):
                 found = []
-            known = self.drawn[id(held)] = (held, [*self.examples.get(variable, ()), *found])
+            given = [*self.examples.get(variable, ()), *held.shown]
+            known = self.drawn[id(held)] = (held, [*given, *found])
         return known[1]
 
     def candidates(self, ref: Ref, held: _Held) -> list[Any]:
-        """Return values the reference may hold there: the examples given, then draws."""
-        given = [v for v in self.examples.get(str(ref), ()) if held.values.is_valid(v)]
+        """Return values the reference may hold there, those given or shown first.
+
+        The examples given come first, then the constants a test on the way narrowed it to, which
+        no draw from the field's schema may hold, then the draws.
+        """
+        shown = (*self.examples.get(str(ref), ()), *held.shown)
+        given = [v for v in shown if held.values.is_valid(v)]
         return given + [v for v in self.draw(held.origin) if held.values.is_valid(v)]
 
     def draw(self, slot: Slot) -> Sequence[Any]:

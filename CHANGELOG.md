@@ -322,8 +322,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   holder of a 2, which `[1, 3]` is not. A witness reading an item is a value made from the
   innermost item out, each level's array holding one made below beside its own items, and
   checked by membership, or one valgebra proves the belief holds; where valgebra decides
-  neither the link is undecided, as `c1.count <= alert.message` in a loop over entities a
-  `pattern` names now is.
+  neither the link is undecided.
+- A constant a test narrowed a reference to is tried as a value it may hold, after the examples
+  given and before the values drawn from its schema. Under `c1.count in (0,)` in a loop over a
+  result's entities, `alert(message=c1.count)` read undecided, since no draw of `count` was 0
+  and valgebra leaves open whether a result with `count` 0 holds an entity, and is refuted by 0
+  on a result made of it. Under `it in ("zz",)` on string items, a holder of "zz" is made of the
+  test's constant where no draw holds it.
 - A value found in a belief carries each field tested below another tested field inside the
   set its test left it: under `c1.a in chk.x`, which keeps the `a` whose `b` is 2, and then
   `c1.a.b in (1,)`, a member of `chk.x` was placed at `a` and its `b` overwritten with 1, a

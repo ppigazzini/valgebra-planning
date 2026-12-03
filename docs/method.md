@@ -100,9 +100,10 @@ execution and leaves nothing uncovered: a key test on a key the result requires,
 one member a field lists, has no `else` a run takes, since the runner refuses a result outside its
 output set before any test reads it. A side only two tests empty together, each on its own
 field, keeps its stop. Each link reads proven, refuted or undecided, and a
-refuted or undecided one carries a value outside the inclusion where the examples given or the
-values drawn from the value's own schema hold one, shrunk before it is shown, shorter and then
-nearer zero, while it stays a value the program may hold and outside the inclusion. A concrete
+refuted or undecided one carries a value outside the inclusion where the examples given, the
+constants a test on the way narrowed the value to, or the values drawn from its own schema hold
+one, shrunk before it is shown, shorter and then nearer zero, while it stays a value the
+program may hold and outside the inclusion. A concrete
 member is a proof, so such a value refutes an undecided link. A field's declared schema may admit more than its record allows, as
 where an `allOf` narrows it, so a link on a field its declared set does not prove is asked of
 the value the field belongs to: whether the field lies inside on every such value carrying it.

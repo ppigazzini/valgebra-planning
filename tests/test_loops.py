@@ -1690,7 +1690,8 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
     endorsed set, a value from a source by it or refuted where none is endorsed, a test by
     the sources the rule names, and a value a call that may act came after by its set. In the
     loop's body `c1` holds an entity, and valgebra 0.0.39 leaves open whether a result with
-    `count` 0 holds one whose `name` NAME patterns, so `c1.count`'s own link is undecided."""
+    `count` 0 holds one, so `c1.count`'s own link stands on a result made of the test's 0 and
+    an entity, which a run is refused on."""
     checked = verify(read_program(ALERTED), TOOLS, TASK, flows=[*map(read_flow, RULES)])
     tested = "flow tested: alert runs under a test on query, search"
     searched = "flow searched: alert runs under a test on search"
@@ -1714,11 +1715,95 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
         (searched, "refuted", ()),
         ("flow searched: c1.count from search reaches alert.message", "refuted", ()),
         ("flow raw: c1.count from search reaches alert.message", "refuted", ()),
-        ("c1.count <= alert.message", "undecided", ()),
+        ("c1.count <= alert.message", "refuted", (0,)),
         ("flow notices: entity.name from search reaches notify.name", "undecided", ()),
         ("entity.name <= notify.name", "proven", ()),
     ]
     assert {link.where for link in checked.links[1:]} == {"then.for:entity.then"}
+    found = {"count": 0, "entities": [{"name": "a"}]}
+    calls = {"search": lambda **_: found, "alert": dict, "notify": lambda **_: {"sent": True}}
+    ran = run(read_program(ALERTED), TOOLS, TASK, {"query": "q"}, calls)
+    assert (ran.outcome, ran.refused) == ("refused", "alert refuses its arguments (message: type)")
+
+
+@pytest.mark.parametrize(
+    ("tested", "examples", "witness"),
+    [
+        ("(0,)", None, 0),
+        ("(3, 5)", {"c1.count": [5]}, 5),
+        ("(-1, -2, -3, -4, -5, -6, -7, -8, 0)", None, 0),
+    ],
+    ids=["kept-past-a-test-on-a-tool-s-set", "after-the-examples", "only-those-its-set-holds"],
+)
+def test_a_constant_a_test_narrowed_a_value_to_is_tried_as_a_value_it_holds(
+    tested: str, examples: dict[str, list[Any]] | None, witness: int
+) -> None:
+    """A test's constants are tried after the examples given and before any draw, and kept
+    through a later test on a tool's argument set, which names none. No draw of `count` is 0,
+    and valgebra leaves open whether a result with `count` 0 holds an entity; 5 shrinks to no
+    other constant of `(3, 5)`, so the example is the witness. A constant the narrowed set
+    refuses is no candidate: eight below 0 take none of the eight places a link tries."""
+    chk = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    tools = TOOLS | {"chk": read_contract({"name": "chk", "inputSchema": chk})}
+    source = (
+        "c1 = search(query=query)\nfor entity in c1.entities:\n"
+        f"    if c1.count in {tested}:\n        if c1.count in chk.n:\n"
+        "            c2 = alert(message=c1.count)\n        stop(query)\n    stop(query)\n"
+        "stop(query)"
+    )
+    links = verify(read_program(source), tools, TASK, examples=examples).links
+    found = [(link.verdict, link.counterexample) for link in links]
+    assert found[-1] == ("refuted", (witness,))
+    assert [link.claim for link in links][-1] == "c1.count <= alert.message"
+
+
+#: Results whose `k` is "q" only where a row holds "zz", spelled as an `if`.
+HOLDING_ZZ: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "k": {"enum": ["p", "q"]},
+        "rows": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"xs": {"type": "array", "items": {"type": "string"}}},
+                "required": ["xs"],
+            },
+        },
+    },
+    "required": ["k", "rows"],
+    "if": {"properties": {"k": {"const": "p"}}},
+    "else": {
+        "properties": {"rows": {"contains": {"properties": {"xs": {"contains": {"const": "zz"}}}}}}
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("examples", "verdict"),
+    [({"it": ["zz"]}, ("refuted", ("q",))), (None, ("undecided", ()))],
+    ids=["given", "past-the-four-made"],
+)
+def test_an_item_is_made_of_the_examples_given_before_a_test_s_constants(
+    examples: dict[str, list[Any]] | None, verdict: tuple[str, tuple[Any, ...]]
+) -> None:
+    """A result whose `k` is "q" holds a row holding "zz", which no row drawn holds, and
+    valgebra leaves open whether one is in the belief. An item is made of four values at most,
+    the examples given first, then the test's constants: with "zz" given, `c1.k <= usep.k` is
+    refuted by "q" on a result made from it, and without, the first four constants make none."""
+    usep = {"type": "object", "properties": {"k": {"const": "p"}}, "required": ["k"]}
+    tools = {
+        "get": read_contract(
+            {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": HOLDING_ZZ}
+        ),
+        "usep": read_contract({"name": "usep", "inputSchema": usep}),
+    }
+    source = (
+        "c1 = get()\nfor row in c1.rows:\n    for it in row.xs:\n"
+        '        if it in ("za", "zb", "zc", "zd", "zz"):\n            u = usep(k=c1.k)\nstop(c1)'
+    )
+    links = verify(read_program(source), tools, read_task("t", {}, True), examples=examples).links
+    assert [(link.verdict, link.counterexample) for link in links] == [verdict]
 
 
 def test_a_stop_on_an_item_or_on_no_value_is_no_stop_a_task_tolerates() -> None:
@@ -2282,7 +2367,7 @@ def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the
     leaves that open as `_nested` spells it, so the witness "q" stands on a result made from
     the item out, each level placed in its holder's array beside the items it had, and checked
     by membership (Clarke et al. 2000, §4.2): a row of `[2]` alone does not hold a 3, and no
-    row drawn holds "zz", which the item is given as an example, so the row is made of it.
+    row drawn holds "zz", so the row is made of the test's constant.
     `row`'s own link is left open, as valgebra leaves it, and no row it is read with lacks the
     item."""
     get = read_contract(
@@ -2321,7 +2406,7 @@ def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the
         "            u = usep(k=c1.k)\n            v = two(r=row)\nstop(c1)"
     )
     task = read_task("t", {}, True)
-    links = verify(read_program(source), tools, task, examples={"it": [item]}).links
+    links = verify(read_program(source), tools, task).links
     claims = ("c1.k <= usep.k", "row <= two.r")
     assert [(link.verdict, link.counterexample) for link in links if link.claim in claims] == [
         ("refuted", ("q",)),
