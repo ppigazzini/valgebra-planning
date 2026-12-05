@@ -102,16 +102,28 @@ def test_a_listing_is_read_tool_by_tool_one_valgebra_refuses_left_out() -> None:
     assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
 
 
-def test_a_tool_left_out_is_warned_of_at_the_line_awaiting_the_reading() -> None:
+#: A listing whose tool valgebra refuses, and one naming two tools alike: each is left out.
+LEFT_OUT = {
+    "refused": [
+        {"name": "odd", "inputSchema": {"type": "object", "$schema": "https://example.com/d"}}
+    ],
+    "named-twice": [{"name": "odd", "inputSchema": {"type": "object"}}] * 2,
+}
+
+
+@pytest.mark.parametrize("listing", LEFT_OUT.values(), ids=LEFT_OUT.keys())
+def test_a_tool_left_out_is_warned_of_at_the_line_awaiting_the_reading(
+    listing: list[dict[str, Any]],
+) -> None:
     # mutmut awaits a mutated coroutine through its trampoline's frame, which a warning's level
     # counts: the line the warning names is read where the function is its own.
     if hasattr(read_server, "__wrapped__"):
         pytest.skip("the trampoline's frame stands between the warning and its reader")
-    unread = {"name": "odd", "inputSchema": {"type": "object", "$schema": "https://example.com/d"}}
+    tools = [types.Tool.model_validate(tool) for tool in listing]
 
     async def listed() -> dict[str, Any]:
         async with Client(_server(_drawn(random.Random(0)))) as client:
-            return await read_server(client, listing=[types.Tool.model_validate(unread)])
+            return await read_server(client, listing=tools)
 
     with pytest.warns(UserWarning, match="^odd is left out: ") as warned:
         asyncio.run(listed())
@@ -135,9 +147,13 @@ def test_a_name_the_listing_gives_two_tools_is_left_out_with_a_warning() -> None
         async with Client(_server(_drawn(random.Random(0)))) as client:
             return await read_server(client, listing=listing)
 
-    with pytest.warns(UserWarning, match="^lookup is left out: the server lists 2 tools of that"):
+    with pytest.warns(
+        UserWarning, match="^lookup is left out: the server lists 2 tools of that"
+    ) as warned:
         contracts = asyncio.run(listed())
     assert sorted(contracts) == ["other"]
+    # The warning names a frame past the reader's own, the one awaiting the reading.
+    assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
 
 
 def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:

@@ -8,7 +8,8 @@ from typing import Any
 from unittest import mock
 
 from valgebra_planning import planner
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.mining import mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import render
@@ -233,3 +234,39 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
     assert seen
     assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]
     assert any(many > 1 for found, _ in seen for many in found.values())
+
+
+def test_a_mining_typing_no_value_keys_each_failure_as_no_mining_does() -> None:
+    """`a` and `b` each return a `v` that `c` takes, and no observation types one: `agree` reads
+    two untyped results alike, whichever tool returned them, so a state holding `a`'s `v` fails
+    where one holding `b`'s does, and the search under an empty mining expands the states the
+    search under none does."""
+
+    def named(key: str) -> dict[str, Any]:
+        return {"type": "string", "pattern": f"^{key}_[0-9]+$"}
+
+    def passing(name: str, takes: str, gives: str) -> Contract:
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {takes: named(takes)},
+                    "required": [takes],
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {gives: named(gives)},
+                    "required": [gives],
+                },
+                "annotations": {"readOnlyHint": True},
+            }
+        )
+
+    steps = (("a", "x", "v"), ("b", "x", "v"), ("c", "v", "w"), ("d", "w", "g"))
+    tools = {name: passing(name, takes, gives) for name, takes, gives in steps}
+    task = read_task("g", {"x": named("x")}, named("g"))
+    for depth in (2, 3):
+        bare = plan(tools, task, depth=depth)
+        mined = plan(tools, task, depth=depth, types=mine([], tools))
+        assert (mined.program, mined.expanded) == (bare.program, bare.expanded)

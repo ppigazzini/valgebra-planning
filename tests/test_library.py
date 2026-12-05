@@ -15,6 +15,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning import library
+from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.library import (
     asserts_format,
@@ -53,15 +55,19 @@ def _listing(**keys: Any) -> Any:
     return lambda document: document | keys
 
 
-def test_a_library_listing_two_tools_of_one_name_is_refused_naming_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("repeated", [1, 2], ids=["one-name", "two-names"])
+def test_a_library_listing_two_tools_of_one_name_is_refused_naming_it(
+    tmp_path: Path, repeated: int
+) -> None:
     # A call names a tool by its name alone, so one of the two contracts would hold the other's
-    # calls: the library is refused, as two names one alias spells are.
+    # calls: the library is refused, as two names one alias spells are, naming each in order.
     def twice(document: dict[str, Any]) -> dict[str, Any]:
-        first = document["tools"][0]
-        return document | {"tools": [*document["tools"], first | {"description": "again"}]}
+        again = [tool | {"description": "again"} for tool in document["tools"][:repeated]]
+        return document | {"tools": [*document["tools"], *again]}
 
-    name = json.loads((PARCELS / "tools.json").read_text(encoding="utf-8"))["tools"][0]["name"]
-    with pytest.raises(ValueError, match=f"^tools.json lists two tools named '{name}'$"):
+    listed = json.loads((PARCELS / "tools.json").read_text(encoding="utf-8"))["tools"]
+    names = ", ".join(sorted(repr(tool["name"]) for tool in listed[:repeated]))
+    with pytest.raises(ValueError, match=f"^tools.json lists two tools named {names}$"):
         read_library(_library(tmp_path, tools=twice))
 
 
@@ -111,6 +117,16 @@ def test_a_library_file_of_another_shape_is_refused_naming_where_it_first_fails(
     with pytest.raises(TypeError) as raised:
         read_library(_library(tmp_path, **{name: lambda _: document}))
     assert str(raised.value) == said
+
+
+def test_a_file_s_shape_is_an_object_whose_list_at_its_key_holds_its_items() -> None:
+    # Each file's shape is built of this one, at import: a document of another type, no list at
+    # the key or an item of another shape is refused, and a key beside is held to its own shape.
+    shape = compile_schema(library._file("rows", {"type": "string"}, note={"type": "integer"}))
+    refused = [[], "x", {"rows": "a"}, {"rows": {}}, {"rows": [1]}, {"note": "x"}]
+    assert [document for document in refused if shape.is_valid(document)] == []
+    held = [{}, {"rows": []}, {"rows": ["a"], "note": 1, "other": None}]
+    assert [document for document in held if not shape.is_valid(document)] == []
 
 
 #: A key a case drops rather than sets.

@@ -834,6 +834,52 @@ def test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at() -> None:
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
 
 
+TRACKING = {"type": "string", "pattern": "^trk_[0-9]+$"}
+#: The booking library and a tool shipping the label booked.
+SHIPPING = {
+    **BOOKING,
+    "ship": read_contract(_spec("ship", {"label_id": LABEL}, {"tracking": TRACKING}, None)),
+}
+
+
+@pytest.mark.parametrize("per", [{}, {"per": "parcel_id"}], ids=["one-automaton", "per-parcel"])
+def test_a_call_the_planner_makes_again_steps_each_policy_as_its_first_making_did(
+    per: dict[str, str],
+) -> None:
+    # The read-back licenses booking again where the first booking did not act, and a policy
+    # reads that booking as a second: a ship past it is the bad state, so the plan stops on
+    # the booking's error, and its policy is proven on every path.
+    twice = read_policy(
+        {
+            "name": "a parcel booked twice is not shipped",
+            "initial": "none",
+            "bad": ["shipped twice"],
+            "transitions": [
+                {"from": "none", "tool": "book", "to": "one"},
+                {"from": "one", "tool": "book", "to": "two"},
+                {"from": "two", "tool": "ship", "to": "shipped twice"},
+            ],
+        }
+        | per
+    )
+    acted = read_postcondition(BOOKED, SHIPPING)
+    task = read_task("ship", {"parcel_id": PARCEL}, TRACKING)
+    unpoliced = plan(SHIPPING, task, errors=True, postconditions=[acted]).program
+    assert unpoliced is not None
+    assert render(unpoliced).count("book(parcel_id=parcel_id)") == 2
+    found = plan(SHIPPING, task, errors=True, policies=[twice], postconditions=[acted])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n"
+        "try:\n    c2 = ship(label_id=c1.label_id)\nexcept ToolError:\n    stop(c1.label_id)\n"
+        "return c2.tracking"
+    )
+    checked = verify(
+        found.program, SHIPPING, task, errors=True, policies=[twice], postconditions=[acted]
+    )
+    assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
+
+
 def test_the_command_line_plans_a_library_s_block_and_proves_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

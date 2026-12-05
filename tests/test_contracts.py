@@ -1741,6 +1741,22 @@ def test_a_task_input_a_reference_lists_holds_the_fields_its_schema_guarantees()
     assert held[1].values.relation_to(field) == field.relation_to(held[1].values) == "subset"
 
 
+def test_a_task_input_a_branch_of_the_root_makes_an_object_holds_the_fields_it_requires() -> None:
+    # The root declares `p` without saying it is an object, which admits a value with no field;
+    # its `anyOf` says it is one. The set read at the name is the meet of every keyword, and
+    # `a` is held where valgebra proves that set inside the set selecting it, as the root's own
+    # declaration alone holds no field.
+    declared = {"properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    root = {
+        "type": "object",
+        "properties": {"p": declared},
+        "required": ["p"],
+        "anyOf": [{"properties": {"p": {"type": "object"}}}],
+    }
+    assert [slot.path for slot in read_task("t", root, True).held["p"]] == [(), ("a",)]
+    assert [slot.path for slot in read_task("t", {"p": declared}, True).held["p"]] == [()]
+
+
 def test_a_name_an_all_of_narrows_lists_the_values_its_set_holds() -> None:
     # The root's own `properties` lists `z`, which the branch beside it refuses: the slot draws
     # from the root's spelling, and lists and shows only what its set holds.
@@ -2541,7 +2557,9 @@ def test_the_parting_set_holds_every_value_python_s_in_and_json_s_answer_apart(
         # A place is read alone, so the set holds `[False, "b"]` too, which no listed value
         # equals: it may hold more than the values the two part on.
         (([0, "a"],), [[False, "a"], [False, "b"]], [[0, "a"], [True, "a"], [0], []]),
-        (({"a": 1.0},), [{"a": True}, {"a": True, "b": 2}], [{"a": 1}, {"a": False}, {}]),
+        # A place past the first holds what lies before it at any value, and no shorter array.
+        ((["a", 1],), [["a", True], ["b", True, None]], [["a", 1], ["a"], [True, "a"], "a"]),
+        (({"a": 1.0},), [{"a": True}, {"a": True, "b": 2}], [{"a": 1}, {"a": False}, {}, "a"]),
         ((True, 1), [], [True, 1, 0, False]),
     ],
 )
@@ -2559,6 +2577,16 @@ def test_no_parting_set_is_built_where_no_listed_value_holds_a_boolean_0_or_1(
     values: tuple[Any, ...],
 ) -> None:
     assert parting(values) is None
+
+
+def test_a_listing_of_texts_and_nulls_is_answered_before_the_kept_sets_are_read() -> None:
+    # A text or null holds no boolean and no number, so no set is built: the listing takes
+    # none of the places the sets of the listings holding one are kept in.
+    contracts_module._parted.cache_clear()
+    assert parting(("a", None)) is None
+    assert contracts_module._parted.cache_info().currsize == 0
+    assert parting((True,)) is not None
+    assert contracts_module._parted.cache_info().currsize == 1
 
 
 def test_a_value_no_json_holds_is_refused_by_parting() -> None:

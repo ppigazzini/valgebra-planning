@@ -517,6 +517,25 @@ def test_two_spellings_of_one_set_are_one_predicate() -> None:
     assert by_name[("result", "u", "y")] is by_name[("result", "v", "y")]
 
 
+def test_a_field_the_task_holds_is_named_by_its_input_and_path_after_an_argument_of_its_set() -> (
+    None
+):
+    # Each set is named by its kind, then a slot's by its input and each step of its path, and
+    # the sets are gathered in their names' order: the field `id` of the input `order` and the
+    # argument `a.v` hold one set, spelled as the argument.
+    x = {"type": "string", "pattern": "^x_"}
+    goal = {"type": "string", "pattern": "^g"}
+    a = _passing("a", x, goal)
+    task = read_task(
+        "t", {"order": {"type": "object", "properties": {"id": x}, "required": ["id"]}}, goal
+    )
+    found = predicates({"a": read_contract(a)}, task)
+    assert [predicate.names for predicate in found] == [
+        (("argument", "a", "x"), ("held", "order", "id")),
+        (("goal",), ("result", "a", "y")),
+    ]
+
+
 #: Two tools returning one set, and a call whose argument a rule lets one of them fill.
 TWINS = {
     "other": {"name": "other", "inputSchema": {"type": "object"}, "outputSchema": {}},
@@ -4136,6 +4155,23 @@ def test_the_reason_names_apart_an_argument_a_test_may_fill_and_one_nothing_held
     )
 
 
+def test_the_reason_names_each_argument_nothing_the_task_holds_meets() -> None:
+    taken = {
+        "type": "object",
+        "properties": {"side": {"enum": ["up", "down"]}, "hand": {"enum": ["left", "right"]}},
+        "required": ["side", "hand"],
+    }
+    goal = {"type": "string", "pattern": "^g"}
+    shown = {"type": "object", "properties": {"o": goal}, "required": ["o"]}
+    f = read_contract({"name": "f", "inputSchema": taken, "outputSchema": shown})
+    found = plan({"f": f}, read_task("t", {}, goal), depth=1, weak=False)
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; no tool's result guarantees a value for f.hand, f.side, which no value the task holds "
+        "meets"
+    )
+
+
 def test_a_stop_inside_a_fallback_goal_names_its_members_as_one_goal_of_their_union_does() -> None:
     # The goal of a task naming fallbacks is their union, spelled as the first goal, `g1`, which
     # lists none of the union's strings of `^g2`: a stopped cell holding them names its own.
@@ -6042,10 +6078,10 @@ def test_a_reason_names_no_argument_the_task_fixes_and_writes_each_place_as_a_pr
     )
 
 
-def _counting(arguments: dict[str, Any]) -> Contract:
+def _counting(arguments: dict[str, Any], name: str = "count") -> Contract:
     return read_contract(
         {
-            "name": "count",
+            "name": name,
             "inputSchema": {"type": "object", "properties": arguments, "required": [*arguments]},
             "outputSchema": {
                 "type": "object",
@@ -6066,6 +6102,16 @@ def test_a_task_holding_no_value_whose_call_may_refuse_names_the_tool() -> None:
     assert found.reason is not None
     assert found.reason.startswith("no program: ")
     assert found.reason.endswith("; count may refuse, and the task holds no value to stop on")
+
+
+def test_a_task_holding_no_value_names_each_tool_that_may_refuse() -> None:
+    tools = {name: _counting({}, name) for name in ("tally", "count")}
+    found = plan(tools, read_task("how many", {}, {"type": "integer"}))
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; each of count, tally may refuse, and the task holds no value to stop on"
+    )
 
 
 def test_a_refusal_the_search_stops_on_nothing_of_names_the_program_past_it() -> None:
