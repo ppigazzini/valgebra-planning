@@ -457,6 +457,79 @@ def test_a_record_no_call_makes_is_never_a_witness() -> None:
     assert (record.verdict, record.counterexample) == ("undecided", ())
 
 
+def test_a_record_of_a_constant_and_a_field_is_never_refuted_off_the_product() -> None:
+    """`b` is 1 on every result, so `pair(x=1, y=r.b)` makes the record the input set holds;
+    the field's declared set is every integer, so the product holds records no call makes,
+    and the link is undecided: a field is no whole value the program holds, a constant beside
+    it or not."""
+    one = {
+        "type": "object",
+        "required": ["a", "b"],
+        "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+        "not": {"properties": {"b": {"not": {"const": 1}}}},
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": one})
+    pair = read_contract({"name": "pair", "inputSchema": PAIRED})
+    source = read_program("r = get()\nu = pair(x=1, y=r.b)\nreturn r")
+    tools, task = {"get": get, "pair": pair}, read_task("pair", {}, True)
+    links = verify(source, tools, task).links
+    record = next(link for link in links if "arguments" in link.claim)
+    assert (record.verdict, record.counterexample) == ("undecided", ())
+    calls = {"get": lambda: {"a": 0, "b": 1}, "pair": dict}
+    assert run(source, tools, task, {}, calls).why is None
+
+
+@pytest.mark.parametrize(("side", "verdict"), [(8, "proven"), (9, "undecided")])
+def test_a_call_listing_records_up_to_the_bound_is_proven_off_its_listing(
+    side: int, verdict: str
+) -> None:
+    """`x` and `y` are equal on every result, each listing ``side`` names, so the call makes one
+    of ``side`` squared records: 64, `_RECORDS`, are read whole, and the one `pair` refuses is
+    no call's; 81 are more than the listing reads, and the link is left open."""
+    names = [f"s{i}" for i in range(side)]
+    values = {"enum": names}
+    equal = {
+        "type": "object",
+        "properties": {"x": values, "y": values},
+        "required": ["x", "y"],
+        "enum": [{"x": name, "y": name} for name in names],
+    }
+    refused = {"properties": {"a": {"const": "s0"}, "b": {"const": "s1"}}, "required": ["a", "b"]}
+    taken = {"type": "object", "properties": {"a": values, "b": values}, "not": refused}
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": equal})
+    pair = read_contract({"name": "pair", "inputSchema": taken})
+    program = read_program("r = get()\nu = pair(a=r.x, b=r.y)\nreturn r")
+    links = verify(program, {"get": get, "pair": pair}, read_task("pair", {}, True)).links
+    record = next(link for link in links if "arguments" in link.claim)
+    assert (record.verdict, record.counterexample) == (verdict, ())
+    assert (side * side <= verifier._RECORDS) == (verdict == "proven")
+
+
+def test_a_constant_beside_listed_fields_lists_the_constant_alone() -> None:
+    """`a` takes any string, which its schema lists none of, but the call passes "k" there
+    alone: with `x` and `y` equal on every result, the call makes one of four records, and the
+    one `pair` refuses is no call's."""
+    values = {"enum": ["s0", "s1"]}
+    equal = {
+        "type": "object",
+        "properties": {"x": values, "y": values},
+        "required": ["x", "y"],
+        "enum": [{"x": "s0", "y": "s0"}, {"x": "s1", "y": "s1"}],
+    }
+    refused = {"properties": {"b": {"const": "s0"}, "c": {"const": "s1"}}, "required": ["b", "c"]}
+    taken = {
+        "type": "object",
+        "properties": {"a": {"type": "string"}, "b": values, "c": values},
+        "not": refused,
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": equal})
+    pair = read_contract({"name": "pair", "inputSchema": taken})
+    program = read_program('r = get()\nu = pair(a="k", b=r.x, c=r.y)\nreturn r')
+    links = verify(program, {"get": get, "pair": pair}, read_task("pair", {}, True)).links
+    record = next(link for link in links if "arguments" in link.claim)
+    assert (record.verdict, record.counterexample) == ("proven", ())
+
+
 def test_a_record_a_call_makes_refutes_two_fields_of_one_value() -> None:
     apart = {
         "type": "object",
@@ -509,6 +582,25 @@ def test_a_witness_is_shrunk_before_it_is_shown(
         assert len(found) == len(witness)
     else:
         assert found == witness
+
+
+def test_a_field_its_set_leaves_open_is_proven_off_the_root_s_own_set() -> None:
+    """`a` is declared any integer, so its own set holds values `take` refuses, but every
+    result the output schema lists holds 0 or 1 there: the root's set proves the link."""
+    held = {
+        "type": "object",
+        "properties": {"a": {"type": "integer"}},
+        "required": ["a"],
+        "enum": [{"a": 0}, {"a": 1}],
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": held})
+    taken = {"type": "object", "properties": {"v": NONNEGATIVE}, "required": ["v"]}
+    take = read_contract({"name": "take", "inputSchema": taken})
+    program = read_program("r = get()\nu = take(v=r.a)\nreturn r")
+    links = verify(program, {"get": get, "take": take}, read_task("t", {}, True)).links
+    assert [(link.verdict, link.counterexample) for link in links if "take.v" in link.claim] == [
+        ("proven", ())
+    ]
 
 
 def test_a_tool_that_refuses_arguments_it_admits_is_never_retried() -> None:
@@ -2516,6 +2608,32 @@ def test_an_input_is_read_fresh_only_before_every_call_that_may_act() -> None:
     ]
 
 
+def test_an_error_block_reads_every_value_held_before_a_call_that_may_have_acted_stale() -> None:
+    """A refund that answered with an error may still have acted, so the order it names is
+    read in its block after a call that may have acted, as it is after one that answered."""
+    task = read_task(
+        "refund an order",
+        {"order_id": ORDER_ID},
+        {"type": "string", "pattern": "^re_"},
+        fresh={"refund": ["order_id"], "find_order": ["order_id"]},
+    )
+    program = read_program(
+        "try:\n"
+        '    c2 = refund(order_id=order_id, status="shipped")\n'
+        "except ToolError:\n"
+        "    c3 = find_order(order_id=order_id)\n"
+        "    stop(c3)\n"
+        "c4 = find_order(order_id=order_id)\n"
+        "return c2.refund_id\n"
+    )
+    links = verify(program, TOOLS, task).links
+    assert [(link.where, link.verdict) for link in links if "read after" in link.claim] == [
+        ("", "proven"),
+        ("error:refund", "refuted"),
+        ("", "refuted"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("trusted", "assumed"),
     [(False, ("the read-only annotations of the calls before it",)), (True, ())],
@@ -2990,6 +3108,25 @@ def test_a_template_through_a_value_that_is_no_record_opens_a_record_of_the_path
     template = verifier._template(7, ("x", "y"), listed([1]))
     assert template.is_valid({"x": {"y": 1}})
     assert not template.is_valid({"x": {"y": 2}})
+
+
+@pytest.mark.parametrize(
+    ("array", "arrays"),
+    [
+        ([1, 2], [[5], [5, 1, 2], [5, 2], [6], [6, 1, 2], [6, 2]]),
+        ([], [[5], [6]]),
+        ("ab", [[5], [6]]),
+        ({"x": 1}, [[5], [6]]),
+    ],
+    ids=["two-items", "empty", "a-string", "an-object"],
+)
+def test_an_array_holding_a_member_is_built_beside_the_items_an_array_had(
+    array: Any, arrays: list[list[Any]]
+) -> None:
+    """Each of the first two members stands alone, before the array's items, and in place of
+    the first of them; an empty array, or a value that is no array, has no item, so each
+    member stands alone."""
+    assert verifier._arrays(array, [5, 6, 7]) == arrays
 
 
 def test_each_field_a_reference_defines_is_drawn_with_its_definitions_resolved() -> None:

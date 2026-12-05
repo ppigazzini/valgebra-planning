@@ -1977,6 +1977,11 @@ _NESTED = (
     "    for x in c2.xs:\n        return c2\n"
     "    if c2.k in ('a',):\n        return c1\n    stop(c2)\n"
 )
+#: A side no case enters holding a return in an error block beside a test holding another.
+_BESIDE = (
+    "    try:\n        c2 = peek()\n    except ToolError:\n        return c1\n"
+    "    if c2.k in ('a',):\n        return c2\n    stop(c2)\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -1989,8 +1994,13 @@ _NESTED = (
             _NESTED,
             tuple(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2", "c1")),
         ),
+        (
+            '"c"',
+            _BESIDE,
+            tuple(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2")),
+        ),
     ],
-    ids=["reached-in-one-case", "reached-in-none", "nested"],
+    ids=["reached-in-one-case", "reached-in-none", "nested", "beside-a-test"],
 )
 def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
     listed: str, side: str, unreached: tuple[tuple[str, str, tuple[str, ...]], ...]

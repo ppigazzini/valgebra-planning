@@ -19,6 +19,7 @@ from valgebra_planning.program import (
     quoted,
     render,
     renumber,
+    sided,
     steps,
 )
 
@@ -57,6 +58,19 @@ def test_a_loop_whose_body_calls_nothing_is_written_with_pass_and_reads_back() -
     text = render(program)
     assert text == "for run in c1.runs:\n    pass\nreturn c1"
     assert read_program(text) == program
+
+
+def test_a_branch_given_new_sides_keeps_the_line_it_stands_on() -> None:
+    # Equality reads no line, so each field is compared on its own: the branch rebuilt stands
+    # on the test's line, which a note names.
+    program = read_program("a = find()\nif a.kind in (1,):\n    return a\nstop(a)\n")
+    branch = program.end
+    assert isinstance(branch, Branch)
+    then, otherwise = Block((), Return(Ref("a", ("id",)))), Block((), Next())
+    rebuilt = sided(branch, then, otherwise, Ref("b", ("kind",)))
+    assert (rebuilt.ref, rebuilt.then, rebuilt.otherwise) == (Ref("b", ("kind",)), then, otherwise)
+    assert (rebuilt.tool, rebuilt.argument, rebuilt.values) == ("", "", (1,))
+    assert (rebuilt.key, rebuilt.negated, rebuilt.line) == ("", False, 2)
 
 
 def test_the_longest_path_takes_a_loop_its_body_and_what_follows_it() -> None:

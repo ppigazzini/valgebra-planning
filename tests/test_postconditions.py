@@ -13,6 +13,7 @@ import pytest
 from valgebra_planning.cli import main
 from valgebra_planning.contracts import Contract, read_contract, read_postcondition, read_task
 from valgebra_planning.critic import read_program
+from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, read_library
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
@@ -907,6 +908,40 @@ def test_a_side_of_a_test_the_shown_read_misses_is_walked_on_no_path() -> None:
     assert "then.else" in {link.where for link in unshown}
     shown = verify(read_program(tested), TOOLS, TASK, postconditions=[POST]).links
     assert {link.where for link in shown} == {"", "then", "then.then"}
+
+
+def test_a_stop_in_a_loop_the_shown_read_misses_leaves_what_follows_untested() -> None:
+    """The pose shows a distance within reach, so no run stops on a distance of 10: what
+    follows the loop runs under no test on the pose, and the run reads the loop's exits off a
+    walk that reads the postcondition, as `verify` does. Read without it, a stop may end the
+    run there, and the message after the loop runs under the test on the pose."""
+    looped = DIRECT.replace(
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n    return c4.grasp_id\n",
+        "    for n in names:\n"
+        "        if c3.distance in (10,):\n"
+        "            stop(c3.distance)\n"
+        "    c5 = say(text=name)\n"
+        "    c4 = grasp(object_id=c1.object_id, distance=c3.distance)\n"
+        "    return c4.grasp_id\n",
+    )
+    rule = read_flow(
+        {
+            "name": "posed",
+            "sources": ["estimate_pose"],
+            "sink": {"tool": "say", "argument": "text"},
+            "implicit": True,
+        }
+    )
+    claim = "flow posed: say runs under a test on estimate_pose"
+    for posts, verdict, refused in ((), "refuted", claim), ((POST,), None, None):
+        checked = verify(read_program(looped), TOOLS, TASK, flows=[rule], postconditions=posts)
+        assert {link.claim: link.verdict for link in checked.links}.get(claim) == verdict
+        inputs = {"name": "cup", "names": ["a"], "objects": []}
+        tools = _tools(arrived=True, distance=0.4)
+        ran = run(
+            read_program(looped), TOOLS, TASK, inputs, tools, flows=[rule], postconditions=posts
+        )
+        assert (ran.refused, ran.value) == (refused, None if refused else "grs_1")
 
 
 def test_a_shown_read_returned_whole_lies_in_its_contract_and_what_it_shows() -> None:

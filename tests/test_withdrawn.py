@@ -97,6 +97,28 @@ def test_a_listed_rule_is_withdrawn_by_the_calls_it_names(
     assert (ran.outcome == "returned") is (verdict == "proven")
 
 
+def test_a_listed_call_that_answered_with_an_error_withdraws_a_reading_in_its_block() -> None:
+    """A walk that answered with an error may still have moved the robot, so the distance read
+    before it reaches no grasp in its block, as it reaches none after a walk that answered."""
+    source = (
+        "c1 = estimate_pose(object_id=o)\n"
+        "try:\n"
+        "    c2 = walk_to(object_id=o)\n"
+        "except ToolError:\n"
+        "    c3 = grasp(object_id=o, distance_m=c1.distance_m)\n"
+        "    return c3.grasp_id\n"
+        "c4 = grasp(object_id=o, distance_m=c1.distance_m)\n"
+        "return c4.grasp_id\n"
+    )
+    task = LIBRARY.problem("pick").task
+    links = verify(read_program(source), LIBRARY.tools, task, flows=[_rule(["walk_to"])]).links
+    assert [
+        (link.where, link.verdict)
+        for link in links
+        if "was returned after every call" in link.claim
+    ] == [("error:walk_to", "refuted"), ("", "refuted")]
+
+
 def test_the_planner_reads_a_listed_rule_after_a_call_that_may_have_acted() -> None:
     # A grasp that failed may have acted; under a list leaving it out, the pinch after it may
     # take the distance read before it, where `true` measures again first.

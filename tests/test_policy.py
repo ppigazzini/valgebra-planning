@@ -1590,6 +1590,7 @@ def test_a_policy_link_names_the_timing_it_rests_on_and_no_other_does(
     [
         ("c2 = look()\nexcept ToolError:\n    c3 = walk()\n    return c3\n", [(WITHIN,), ()]),
         ("c2 = look()\nexcept ToolError:\n    return c0\n", [(WITHIN,), (WITHIN,)]),
+        ("c2 = walk()\nexcept ToolError:\n    return c1\n", [(WITHIN,), (WITHIN,)]),
     ],
 )
 def test_an_error_block_names_the_calls_before_it_and_its_own(

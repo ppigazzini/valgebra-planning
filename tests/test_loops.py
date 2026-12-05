@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 from dataclasses import replace
 from typing import Any
@@ -15,8 +16,8 @@ from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
-from valgebra_planning.run import ToolError, run
-from valgebra_planning.verify import Link, Unreached, verify
+from valgebra_planning.run import ToolError, arun, run
+from valgebra_planning.verify import Link, Unreached, exit_tests, verify
 
 NAME = {"type": "string", "pattern": "^[a-z]+$"}
 TOOLS = {
@@ -208,6 +209,41 @@ def test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow() -> None:
     assert claims["flow alerts: alert runs under a test on search"] == "refuted"
 
 
+@pytest.mark.parametrize("entities", [[{"name": "a"}], []], ids=["one-item", "no-item"])
+def test_a_run_calls_a_loop_s_body_under_a_test_on_its_array_from_the_first_item(
+    entities: list[dict[str, Any]],
+) -> None:
+    """The first item's alert runs because `search` returned an item: a run refuses it, and
+    `arun` reads the loop as `run` does. Where the array is empty no alert is made, and the
+    run returns, though the walk the run reads the loop's exits from refutes `query` as a
+    name."""
+    rule = read_flow(
+        {
+            "name": "alerts",
+            "sources": ["search"],
+            "sink": {"tool": "alert", "argument": "message"},
+            "implicit": True,
+        }
+    )
+    source = (
+        "c1 = search(query=query)\nfor entity in c1.entities:\n    c2 = alert(message=query)\n"
+        "c3 = notify(name=query)\nreturn c1.count\n"
+    )
+    assert _claims(source, flows=[rule])["query <= notify.name"] == "refuted"
+    tools = {
+        "search": lambda **_: {"count": len(entities), "entities": entities},
+        "alert": lambda **_: {},
+        "notify": lambda **_: {"sent": True},
+    }
+    program, inputs = read_program(source), {"query": "q"}
+    refused = "flow alerts: alert runs under a test on search" if entities else None
+    for ran in (
+        run(program, TOOLS, TASK, inputs, tools, flows=[rule]),
+        asyncio.run(arun(program, TOOLS, TASK, inputs, tools, flows=[rule])),
+    ):
+        assert (ran.refused, ran.value) == (refused, None if entities else 0)
+
+
 def test_a_run_calls_the_body_once_for_each_item() -> None:
     made: list[str] = []
 
@@ -381,6 +417,41 @@ def test_a_return_in_a_body_and_its_tie_are_recorded_once(*, policed: bool) -> N
     checked = verify(read_program(source), tools, task, policies=policies, ties=True)
     assert checked.returns == ("for:row", "")
     assert [tie.where for tie in checked.tied] == ["for:row"]
+
+
+def test_a_walk_asked_for_no_tie_reads_none_in_a_silent_walk_either(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tie is a question valgebra is asked of every value held at a return: a walk not asked
+    for ties asks none, neither aloud nor in the walks a policy takes the body's states to a
+    fixpoint by."""
+    tied = verifier._Walk.tied
+    asked: list[str] = []
+
+    def counted(self: Any, end: Any, env: Any) -> tuple[str, ...]:
+        asked.append(str(end.ref))
+        return tied(self, end, env)
+
+    monkeypatch.setattr(verifier._Walk, "tied", counted)
+    rows = {"type": "array", "items": {"type": "object"}}
+    get = {
+        "name": "rows",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"type": "object", "properties": {"rows": rows}, "required": ["rows"]},
+    }
+    tools = {"rows": read_contract(get)}
+    walked = read_policy(
+        {
+            "name": "walked",
+            "initial": "start",
+            "bad": [],
+            "transitions": [{"from": "start", "tool": "rows", "to": "done"}],
+        }
+    )
+    source = "c1 = rows()\nfor row in c1.rows:\n    return row\nreturn c1\n"
+    task = read_task("t", {}, {"type": "object"})
+    checked = verify(read_program(source), tools, task, policies=[walked])
+    assert (checked.returns, checked.tied, asked) == (("for:row", ""), (), [])
 
 
 TAG = {"enum": ["a", "b"]}
@@ -1143,6 +1214,46 @@ return c2
 
 
 @pytest.mark.parametrize(
+    ("body", "silent"),
+    [
+        ('    c4 = send(msg="hi")\n    if c1.flag in ("on",):\n        stop(c1)\n', 1),
+        ('    c4 = send(msg="hi")\n    if c1.flag in ("on",):\n        c5 = log(x=it)\n', 0),
+        ('    c5 = log(x=it)\n    if c1.flag in ("on",):\n        stop(c1)\n', 0),
+    ],
+    ids=["sends-and-may-stop", "sends-and-never-stops", "stops-and-never-sends"],
+)
+def test_a_body_is_walked_again_for_a_later_iteration_only_where_it_sends_and_may_stop(
+    monkeypatch: pytest.MonkeyPatch, body: str, silent: int
+) -> None:
+    """A later iteration's tests are read only for the implicit rule's sink, and only a path of
+    the body ending the run adds one: a body that never sends, or never stops, is walked once,
+    aloud."""
+    iterate = verifier._Walk.iterate
+    walks: list[bool] = []
+
+    def counted(self: Any, *args: Any, silent: bool) -> Any:
+        # The walk reads the flag as a truth value, and so does the count.
+        walks.append(bool(silent))
+        return iterate(self, *args, silent=silent)
+
+    monkeypatch.setattr(verifier._Walk, "iterate", counted)
+    source = f"c1 = web()\nc2 = web2()\nfor it in c2.items:\n{body}return c2\n"
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
+    verify(read_program(source), DRAWN, DRAWN_TASK, flows=flows)
+    assert walks.count(True) == silent
+    assert walks.count(False) == 1
+
+
+@pytest.mark.parametrize(
     "ending",
     [
         (
@@ -1187,6 +1298,40 @@ def test_a_later_iteration_runs_under_a_path_ending_the_run_at_any_depth(ending:
     )
 
 
+@pytest.mark.parametrize(("implicit", "walks"), [(True, 1), (False, 0)], ids=["implicit", "not"])
+def test_a_run_walks_its_program_for_the_exit_tests_only_under_an_implicit_rule(
+    monkeypatch: pytest.MonkeyPatch, walks: int, *, implicit: bool
+) -> None:
+    """The tests what follows a loop runs under are the verifier's, read once before the run
+    where a flow rule is implicit; under no implicit rule nothing reads a test, and the run
+    walks no program for them."""
+    read: list[object] = []
+
+    def counted(*args: Any, **rules: Any) -> Any:
+        read.append(args[0])
+        return exit_tests(*args, **rules)
+
+    monkeypatch.setattr("valgebra_planning.run.exit_tests", counted)
+    source = 'c1 = web()\nc2 = web2()\nfor it in c2.items:\n    c4 = send(msg="hi")\nreturn c2\n'
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": implicit,
+            }
+        )
+    ]
+    tools = {
+        "web": lambda: {"items": [], "flag": "off"},
+        "web2": lambda: {"items": [{"k": "a"}] * 2, "flag": "on"},
+        "send": lambda **_: {"id": "s"},
+    }
+    ran = run(read_program(source), DRAWN, DRAWN_TASK, {}, tools, flows=flows)
+    assert (ran.outcome, len(read)) == ("returned", walks)
+
+
 #: A policy reading whether `web` answered "on", which splits a walk into a case for each answer.
 _ON_OR_OFF = read_policy(
     {
@@ -1206,10 +1351,34 @@ _ON_OR_OFF = read_policy(
 )
 
 
+#: `_ON_OR_OFF` read off the call's annotations: every read-only call's flag splits a walk.
+_READ_ON_OR_OFF = read_policy(
+    {
+        "name": "split",
+        "initial": "s",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": state,
+                "hint": "readOnlyHint",
+                "result": {"properties": {"flag": {"const": "on"}}},
+                "to": "on",
+            }
+            for state in ("s", "on", "off")
+        ]
+        + [{"from": state, "hint": "readOnlyHint", "to": "off"} for state in ("s", "on", "off")],
+    }
+)
+
+
 @pytest.mark.parametrize(
     ("policies", "verdict", "outcome"),
-    [([_ON_OR_OFF], None, "returned"), ([], "refuted", "refused")],
-    ids=["split-by-a-policy", "one-case"],
+    [
+        ([_ON_OR_OFF], None, "returned"),
+        ([_READ_ON_OR_OFF], None, "returned"),
+        ([], "refuted", "refused"),
+    ],
+    ids=["split-by-a-policy", "split-by-a-hint", "one-case"],
 )
 def test_a_run_reads_what_follows_a_loop_in_the_case_its_results_lie_in(
     policies: list[Any], verdict: str | None, outcome: str
@@ -2357,8 +2526,9 @@ ONES = {"type": "array", "items": {"enum": [1, 2, 3]}}
             "zz",
             {"k": "q", "rows": [{"xs": ["zz"]}]},
         ),
+        (ONES | {"minItems": 2, "maxItems": 2}, 2, {"k": "q", "rows": [{"xs": [2, 1]}]}),
     ],
-    ids=["any-row", "row-holding-a-3", "an-item-no-draw-holds"],
+    ids=["any-row", "row-holding-a-3", "an-item-no-draw-holds", "row-of-two-items"],
 )
 def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the_item_out(
     xs: dict[str, Any], item: Any, value: dict[str, Any]
@@ -2366,8 +2536,9 @@ def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the
     """Under `it in (item,)`, `c1` holds a row holding the item, so its `k` is "q". valgebra
     leaves that open as `_nested` spells it, so the witness "q" stands on a result made from
     the item out, each level placed in its holder's array beside the items it had, and checked
-    by membership (Clarke et al. 2000, §4.2): a row of `[2]` alone does not hold a 3, and no
-    row drawn holds "zz", so the row is made of the test's constant.
+    by membership (Clarke et al. 2000, §4.2): a row of `[2]` alone does not hold a 3, no
+    row drawn holds "zz", so the row is made of the test's constant, and a row of two items
+    holds the item in place of its first.
     `row`'s own link is left open, as valgebra leaves it, and no row it is read with lacks the
     item."""
     get = read_contract(
@@ -2416,6 +2587,38 @@ def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the
     assert get.returns.is_valid(value)
     calls = {"get": lambda: value, "usep": dict, "two": dict}
     assert run(read_program(source), tools, task, {}, calls).why is not None
+
+
+def test_a_record_of_a_holder_built_from_its_item_and_another_result_reads_each_apart() -> None:
+    """`c1` and `s` are two values, each asked for itself: under `it in ("zz",)`, `c1` is built
+    from the item out, as no value drawn holds "zz", and its `k` is "q", and `s` holds a `b` of
+    1, so the record `pair` refuses is a witness, as a run shows. Asked as one, `c1` would be
+    read with no item placed, which valgebra leaves open as `_nested` spells it. The value
+    built keeps the `id` of the value drawn it is built on, beside the `k` placed on it."""
+    held = _nested({"type": "array", "items": {"type": "string"}}, "zz")
+    held["properties"]["id"] = {"type": "string"}
+    held["required"].append("id")
+    get = {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": held}
+    one = {"type": "object", "properties": {"b": {"enum": [1, 2]}}, "required": ["b"]}
+    other = {"name": "other", "inputSchema": {"type": "object"}, "outputSchema": one}
+    refused = {"properties": {"a": {"const": "q"}, "b": {"const": 1}}, "required": ["a", "b"]}
+    taken = {"a": {"enum": ["p", "q"]}, "b": {"enum": [1, 2]}}
+    pair = {"name": "pair", "inputSchema": {"type": "object", "properties": taken, "not": refused}}
+    tools = {"get": read_contract(get), "other": read_contract(other), "pair": read_contract(pair)}
+    source = (
+        "c1 = get()\ns = other()\nfor row in c1.rows:\n    for it in row.xs:\n"
+        '        if it in ("zz",):\n            u = pair(a=c1.k, b=s.b)\nstop(c1)'
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    claim = "the arguments of pair <= its input schema"
+    assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
+        ("refuted", ({"a": "q", "b": 1},))
+    ]
+    value = {"id": "c_1", "k": "q", "rows": [{"xs": ["zz"]}]}
+    calls = {"get": lambda: value, "other": lambda: {"b": 1}, "pair": dict}
+    (broken,) = run(read_program(source), tools, task, {}, calls).broken
+    assert broken.startswith("pair refuses its arguments")
 
 
 def test_an_item_a_test_on_its_field_narrowed_is_built_into_its_holder() -> None:
@@ -2635,6 +2838,49 @@ def test_a_return_counts_where_valgebra_proves_a_value_meets_every_test_on_the_w
     assert ("returned" in outcomes) == reached
 
 
+def test_a_return_under_a_second_value_no_test_admits_is_unreached_past_one_shown() -> None:
+    """A value shown meets the test on `c1`, and valgebra proves no value meets the one on `c2`:
+    every value narrowed is read, so the return is unreached."""
+    source = (
+        "c1 = get()\nc2 = get()\nif c1.x in (1,):\n    if c2.x in (3,):\n        return c1\n"
+        "    stop(c1)\nstop(c1)\n"
+    )
+    task = read_task("t", {}, True, stops={"get": PAIRED})
+    checked = verify(read_program(source), _paired(), task)
+    assert (checked.weak, checked.returns) == (False, ())
+    assert checked.unreached == (Unreached("then.then", "c1", ("c2.x",)),)
+
+
+def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
+    """Under `it in ("zz",)` and `c1.k in ("q",)`, valgebra leaves `c1`'s belief open as an `if`
+    spells it, and no value drawn holds "zz"; `c1` holds the item, so it is read with it, and
+    the item is proven held by a result built from it: the return is reached."""
+    strings = {"type": "array", "items": {"type": "string"}}
+    held = {
+        "type": "object",
+        "properties": {"k": {"enum": ["p", "q"]}, "xs": strings},
+        "required": ["k", "xs"],
+        "if": {"properties": {"k": {"const": "p"}}},
+        "then": {"properties": {"xs": {"not": {"contains": {"const": "zz"}}}}},
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": held})
+    source = (
+        'c1 = get()\nfor it in c1.xs:\n    if it in ("zz",):\n        if c1.k in ("q",):\n'
+        "            return c1\n        stop(c1)\n    stop(c1)\nstop(c1)\n"
+    )
+    task = read_task("t", {}, True, stops={"get": held})
+    checked = verify(read_program(source), {"get": get}, task)
+    assert (checked.returns, checked.unproven, checked.unreached) == (
+        ("for:it.then.then",),
+        (),
+        (),
+    )
+    value = {"k": "q", "xs": ["zz"]}
+    assert run(read_program(source), {"get": get}, task, {}, {"get": lambda: value}).outcome == (
+        "returned"
+    )
+
+
 def test_a_return_a_policy_s_silent_walk_reads_is_left_as_the_walk_leaves_it() -> None:
     """A policy walks a loop's body silently to a fixpoint before it is read aloud, under the
     beliefs the walk reads it under: the return is unreached there as the walk leaves it."""
@@ -2673,6 +2919,38 @@ def test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing(
     links = verify(read_program(source), _paired(), read_task("t", {}, True)).links
     assert [link.verdict for link in links if link.claim == F_RECORD] == ["proven"]
     assert len(asked) == len(set(asked)) == 4
+
+
+def test_a_record_of_an_item_and_its_holder_no_schema_lists_is_refuted_by_one_value() -> None:
+    """Under the tests `c1.id` is "x" and the item "y": no schema lists a string, but valgebra
+    proves a result with that `id` holding that item, so the record `f` refuses is a witness,
+    as a run shows."""
+    held = {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "xs": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["id", "xs"],
+    }
+    get = {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": held}
+    refused = {"properties": {"a": {"const": "x"}, "b": {"const": "y"}}, "required": ["a", "b"]}
+    taken = {"a": {"type": "string"}, "b": {"type": "string"}}
+    f = {"name": "f", "inputSchema": {"type": "object", "properties": taken, "not": refused}}
+    tools = {"get": read_contract(get), "f": read_contract(f)}
+    source = (
+        'c1 = get()\nfor it in c1.xs:\n    if it in ("y",):\n        if c1.id in ("x",):\n'
+        "            u = f(a=c1.id, b=it)\nstop(c1)"
+    )
+    task = read_task("t", {}, True)
+    links = verify(read_program(source), tools, task).links
+    claim = "the arguments of f <= its input schema"
+    assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
+        ("refuted", ({"a": "x", "b": "y"},))
+    ]
+    calls = {"get": lambda: {"id": "x", "xs": ["y"]}, "f": dict}
+    (broken,) = run(read_program(source), tools, task, {}, calls).broken
+    assert broken.startswith("f refuses its arguments")
 
 
 #: Two results whose `x` decides their items, as `PAIRED`'s does, listed whole.
@@ -3058,6 +3336,159 @@ def test_an_attempt_whose_handler_runs_out_comes_before_the_next_iteration_s_cal
         assert booked[0] == booked[1]
     if verdict == "undecided":
         assert found[0].counterexample == ()
+
+
+#: A second call in the body of `TRIED`'s loop, whose handler runs out too.
+TRIED_AGAIN = "    try:\n        c3 = {call}\n    except ToolError:\n        pass\n"
+#: A booking whose handler runs out, written at the depth of a test's side or a loop's body.
+TRIED_BELOW = (
+    "        try:\n            c2 = book(id=c1.id)\n        except ToolError:\n            pass\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("statement", "where"),
+    [('    if it == "a":\n', "for:it.then"), ("    for jt in c1.one:\n", "for:it.for:jt")],
+    ids=["in-one-side-of-a-test", "in-a-loop-of-one-item-at-most"],
+)
+def test_an_attempt_whose_handler_runs_out_at_any_depth_comes_before_the_next_iteration(
+    statement: str, where: str
+) -> None:
+    """The booking's handler runs out in one side of a test, or in a loop that runs once at
+    most: the next iteration of the outer loop books `c1.id` again after it."""
+    tools = _booking(STRINGS)
+    held = {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "xs": STRINGS, "one": {**STRINGS, "maxItems": 1}},
+        "required": ["id", "xs", "one"],
+    }
+    get = {
+        "name": "get",
+        "inputSchema": {"type": "object"},
+        "outputSchema": held,
+        "annotations": {"readOnlyHint": True},
+    }
+    tools["get"] = read_contract(get)
+    source = f"c1 = retry(get())\nfor it in c1.xs:\n{statement}{TRIED_BELOW}return c1\n"
+    found = verify(read_program(source), tools, ANY_OBJECT, errors=True).links
+    retried = [link for link in found if link.claim == "book may be retried"]
+    assert [(link.where, link.verdict) for link in retried] == [(where, "refuted")]
+
+
+def test_a_unique_array_witnessing_two_iterations_is_built_of_the_seed_s_draws() -> None:
+    """The item's pattern names no value, so its slot's members are the one value drawn for it,
+    and the second item of a unique array comes from the slot's first draws on the seed's
+    stream: two verifications on one seed show the same array, on which the run books the
+    holder's id twice."""
+    coded = {
+        "type": "array",
+        "items": {"type": "string", "pattern": "^x[0-9]{6}$"},
+        "uniqueItems": True,
+    }
+    source = TRIED.format(argument="c1.id", after="")
+    shown = []
+    for _ in range(2):
+        (link,) = _retried(coded, source, seed=0)
+        assert (link.where, link.verdict) == ("for:it", "refuted")
+        (witness,) = link.counterexample
+        shown.append(witness)
+    assert shown[0] == shown[1]
+    assert len(set(shown[0])) == len(shown[0]) == 2
+    assert _booked(coded, source, shown[0]) == [{"id": "bk_1"}] * 2
+
+
+def test_an_array_holding_a_value_no_draw_names_is_witnessed_by_the_examples_given() -> None:
+    """The array holds "x123456", which neither the item's slot's members nor its draws name,
+    so only an example given for `it` builds an array the program may hold repeating the
+    booking."""
+    held = {"type": "array", "items": {"type": "string"}, "contains": {"const": "x123456"}}
+    source = TRIED.format(argument="it", after="")
+    (bare,) = _retried(held, source)
+    assert (bare.where, bare.verdict, bare.counterexample) == ("for:it", "undecided", ())
+    (given,) = _retried(held, source, examples={"it": ["x123456"]})
+    assert (given.where, given.verdict) == ("for:it", "refuted")
+    assert given.counterexample == (["x123456", "x123456"],)
+    assert _booked(held, source, ["x123456", "x123456"]) == [{"id": "x123456"}] * 2
+
+
+def test_an_example_is_tried_once_and_one_outside_the_item_s_set_not_at_all() -> None:
+    """A unique array repeats the booking of `c1.id` on two items apart: "q" given four times is
+    one value, and 1 is no string, so the array pairs "q" with the slot's first member rather
+    than stopping at four values tried."""
+    unique = {**STRINGS, "uniqueItems": True}
+    source = TRIED.format(argument="c1.id", after="")
+    (link,) = _retried(unique, source, examples={"it": ["q", 1, "q", "q", "q"]})
+    assert (link.where, link.verdict) == ("for:it", "refuted")
+    (witness,) = link.counterexample
+    assert witness[0] == "q"
+    assert len(set(witness)) == len(witness) == 2
+    assert _booked(unique, source, witness) == [{"id": "bk_1"}] * 2
+
+
+def test_each_loop_and_equality_its_calls_read_is_witnessed_by_an_array_of_its_own() -> None:
+    """In a unique array two items' ids are never equal, so no array repeats `book(id=it.id)`,
+    while two items repeat `file(id=c1.id)`: each question is answered for itself."""
+    unique = {"type": "array", "items": NAMED, "uniqueItems": True}
+    tools = _booking(unique)
+    file = {
+        "name": "file",
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}},
+        "outputSchema": {"type": "object"},
+        "annotations": {"destructiveHint": True},
+    }
+    tools["file"] = read_contract(file)
+    source = TRIED.format(argument="it.id", after="").replace(
+        "        pass\n", "        pass\n" + TRIED_AGAIN.format(call="file(id=c1.id)")
+    )
+    found = verify(read_program(source), tools, ANY_OBJECT, errors=True).links
+    retried = {link.claim: link for link in found if link.claim.endswith("may be retried")}
+    assert (
+        retried["book may be retried"].verdict,
+        retried["book may be retried"].counterexample,
+    ) == (
+        "undecided",
+        (),
+    )
+    filed = retried["file may be retried"]
+    assert filed.verdict == "refuted"
+    (witness,) = filed.counterexample
+    assert len(witness) == len({item["id"] for item in witness}) == 2
+
+
+def test_an_array_witnessing_a_loop_is_built_once_for_every_call_that_asks_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two bookings of `c1.id` in the body each outlive their iteration, and the next
+    iteration's two bookings are checked against both: the array is built once."""
+    tried = verifier._tried
+    built: list[str] = []
+
+    def counted(given: Any, slot: Any, seed: int) -> Any:
+        built.append(str(slot.schema))
+        return tried(given, slot, seed)
+
+    monkeypatch.setattr(verifier, "_tried", counted)
+    source = TRIED.format(argument="c1.id", after="").replace(
+        "        pass\n", "        pass\n" + TRIED_AGAIN.format(call="book(id=c1.id)")
+    )
+    found = _retried(STRINGS, source)
+    assert [(link.where, link.verdict) for link in found] == [
+        ("for:it", "refuted"),
+        ("for:it.error:book", "refuted"),
+        ("for:it", "refuted"),
+    ]
+    assert len(built) == 1
+
+
+def test_an_idempotent_booking_repeated_across_iterations_is_proven_with_no_array() -> None:
+    """The next iteration repeats the booking on two items, but the tool is idempotent: the
+    link is proven, resting on the annotation, and shows no array."""
+    tools = _booking(STRINGS)
+    tools["book"] = replace(tools["book"], idempotent=True)
+    source = TRIED.format(argument="c1.id", after="")
+    found = verify(read_program(source), tools, ANY_OBJECT, errors=True).links
+    (link,) = [link for link in found if link.claim == "book may be retried"]
+    assert (link.where, link.verdict, link.counterexample) == ("for:it", "proven", ())
 
 
 def test_an_item_of_two_values_is_refuted_on_the_array_repeating_one() -> None:
