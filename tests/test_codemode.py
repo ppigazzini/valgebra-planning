@@ -821,6 +821,10 @@ def test_an_argument_typed_by_a_list_of_kinds_is_hinted_as_any() -> None:
     assert written.startswith("def maybe(*, v: Any) -> Any:\n")
 
 
+def test_an_argument_whose_all_of_names_no_kind_is_hinted_as_any() -> None:
+    assert _signature({"allOf": [{"minimum": 0}]}) == "x: Any"
+
+
 def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> None:
     task = read_task("send", {"x": {"type": "string"}}, {"type": "string"})
     assert feedback(critique("return x\n", {}, task)) == "accepted"
@@ -840,6 +844,7 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         ("first\r  second\r\nthird", "first\n      second\n    third"),
         ("a\x0cb\u2028c\nd", "a\x0cb\u2028c\n    d"),
         ("first\n", "first"),
+        ("first\nsecond\n", "first\n    second"),
         ("plain", "plain"),
         ("naïve — plain", "naïve — plain"),
     ],
@@ -850,6 +855,7 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         "each-python-line-end",
         "no-other-line-end",
         "a-last-line-s-end",
+        "a-later-line-s-end",
         "plain",
         "plain-beyond-ascii",
     ],

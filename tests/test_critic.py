@@ -11,6 +11,7 @@ from typing import Any, NoReturn
 import pytest
 
 from valgebra_planning import critic
+from valgebra_planning import verify as verifier
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import (
@@ -149,6 +150,10 @@ def _caught(handler: str) -> str:
         (_tested("c1.parcel.weight_g < 3"), "line 2: a test is a membership or an equality"),
         (_FOUND, "line 1: a block ends in a return, a stop or a test"),
         (
+            f"{_FOUND}c2 = notify(tracking=c1)\n",
+            "line 2: a block ends in a return, a stop or a test",
+        ),
+        (
             f"{_FOUND}if c1.parcel.state in ('lost',):\n    return c1\n",
             "line 2: a block ends in a return, a stop or a test",
         ),
@@ -188,6 +193,11 @@ def _caught(handler: str) -> str:
             f"tools.find_parcel(tracking=tracking)\n{_FOUND}return c1\n",
             "line 1: a call's result is bound to a name: `c2 = find_parcel(...)`",
         ),
+        (
+            # A method is no tool, so the hint names none.
+            f"{_FOUND}c1.parcel.notify(tracking=tracking)\nreturn c1\n",
+            "line 2: a call's result is bound to a name: `c2 = tool(...)`",
+        ),
     ],
     ids=[
         "another-error",
@@ -200,6 +210,7 @@ def _caught(handler: str) -> str:
         "a-key-compared",
         "an-order",
         "a-call-last",
+        "two-calls-last",
         "an-if-running-out",
         "a-continue",
         "a-break",
@@ -208,6 +219,7 @@ def _caught(handler: str) -> str:
         "a-bare-return",
         "a-constant-before-the-last",
         "an-attribute-call-unbound",
+        "a-method-call-unbound",
     ],
 )
 def test_a_form_the_reader_does_not_read_is_refused_at_its_line(source: str, refused: str) -> None:
@@ -247,17 +259,25 @@ def test_a_call_returned_or_stopped_on_is_answered_with_the_assignment(
             "line 2: a value is a variable and the fields below it",
         ),
         (
+            "c1 = rows()\nreturn one(id='x')[0]\n",
+            (
+                "line 2: a field is read by its name, as `c1.items`, and an array's items by a "
+                "loop, `for item in c1.items:`"
+            ),
+        ),
+        (
             "async def plan():\n    await tools.one(id='x')\n    return 1\n",
             "line 2: a call's result is bound to a name: `c1 = one(...)`",
         ),
     ],
-    ids=["a-stop-returned", "a-method", "awaited-alone"],
+    ids=["a-stop-returned", "a-method", "an-index", "awaited-alone"],
 )
 def test_a_call_left_unbound_is_answered_only_with_an_assignment_the_reader_reads(
     source: str, said: str
 ) -> None:
     """`stop` ends a path and binds no result, and a method is no tool, so neither is named in an
-    assignment; an awaited call is one still."""
+    assignment, nor is a call read at an index, which is refused for the index; an awaited call
+    is one still."""
     with pytest.raises(ProgramError) as refused:
         read_program(source)
     assert str(refused.value) == said
@@ -421,6 +441,10 @@ _DIGITS = sys.get_int_max_str_digits()
             f"line 3: {_BOUND}: `c3 = one(...)`, then `return c3`",
         ),
         (
+            "c0 = rows()\nreturn one(id='x')\n",
+            f"line 2: {_BOUND}: `c1 = one(...)`, then `return c1`",
+        ),
+        (
             f"c{'9' * _DIGITS} = rows()\nreturn one(id='x')\n",
             f"line 2: {_BOUND}: `c1{'0' * _DIGITS} = one(...)`, then `return c1{'0' * _DIGITS}`",
         ),
@@ -434,6 +458,7 @@ _DIGITS = sys.get_int_max_str_digits()
         "after-a-later-call",
         "parameters",
         "padded",
+        "zero",
         "at-int-s-digits",
         "past-int-s-digits",
     ],
@@ -446,6 +471,11 @@ def test_a_call_left_unbound_is_named_past_every_call_the_program_names(
     with pytest.raises(ProgramError) as refused:
         read_program(source)
     assert str(refused.value) == said
+
+
+def test_a_name_given_outside_a_reading_is_the_first() -> None:
+    # No module is read, so no name is written that the hint's name must pass.
+    assert critic._fresh() == "c1"
 
 
 def test_a_retry_of_an_awaited_call_is_read_as_the_call_retried() -> None:
@@ -1018,6 +1048,21 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
         (
             "try:\n    c1 = f(x=1)\nexcept ToolError as e:\n    return e\nreturn c1.n\n",
             "line 3: e is a name the program reads, so Python binds the error to it and clears it",
+        ),
+        (
+            "try:\n    c1 = tools.f(x=1)\nexcept ToolError as tools:\n    return x\nreturn c1.n\n",
+            (
+                "line 3: tools is a name the program reads, so Python binds the error to it and"
+                " clears it"
+            ),
+        ),
+        (
+            # A key test of a field below a key's subscript reads no name off its holder.
+            (
+                'def plan(g):\n    c1 = g()\n    if "k" in c1["a b"].z:\n        return c1\n'
+                "    stop(c1)\n"
+            ),
+            "line 2: g is a name the program binds, so Python calls the value it holds",
         ),
         (
             (
@@ -1785,10 +1830,21 @@ def test_a_link_s_remedy_reads_no_contracts_where_none_are_given() -> None:
             "[1, {'a': 1e400}]",
             "a constant is a finite JSON number, and Python reads this one as inf",
         ),
+        (
+            "[1e400, [1]]",
+            "a constant is a finite JSON number, and Python reads this one as inf",
+        ),
         ("...", "a constant is a JSON value, and `...` is none"),
         ("[...]", "a constant is a JSON value, and `...` is none"),
     ],
-    ids=["infinite", "infinite-below", "infinite-inside", "an-ellipsis", "an-ellipsis-inside"],
+    ids=[
+        "infinite",
+        "infinite-below",
+        "infinite-inside",
+        "infinite-beside-an-array",
+        "an-ellipsis",
+        "an-ellipsis-inside",
+    ],
 )
 def test_a_constant_python_reads_as_no_json_value_is_refused_naming_it(
     argument: str, refused: str
@@ -1977,6 +2033,54 @@ def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
     ]
 
 
+#: A kind and a record's total, which a program tests one inside the other before a return.
+_KINDS = {
+    "type": "object",
+    "properties": {
+        "kind": {"enum": ["a", "b"]},
+        "at": {
+            "type": "object",
+            "properties": {"total": {"type": "integer"}},
+            "required": ["total"],
+        },
+    },
+    "required": ["kind", "at"],
+}
+_UNPROVEN = (
+    "valgebra does not prove a value meets the tests of {} on the way, so no execution is proven "
+    "to return there"
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "left", "why"),
+    [(("c1", None), "unreached", _LEFT), ((None, "c1"), "unproven", _UNPROVEN)],
+    ids=["unreached", "unproven"],
+)
+def test_a_return_left_is_noted_at_its_place_with_each_value_tested_on_the_way(
+    answer: tuple[str | None, str | None],
+    left: str,
+    why: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where valgebra proves no value meets the tests on the way, or proves neither that some
+    does nor that none does, the return is noted at its side, `top` at the top level, naming
+    each reference a test narrowed."""
+    monkeypatch.setattr(verifier._Walk, "reach", lambda *_: answer)
+    look = read_contract(
+        {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": _KINDS}
+    )
+    task = read_task("t", {}, True)
+    tested = (
+        'c1 = look()\nif c1.kind in ("a",):\n    if c1.at.total in (3,):\n        return c1\n'
+        "    stop(c1)\nstop(c1)\n"
+    )
+    notes = critique(tested, {"look": look}, task).notes
+    assert notes[-1] == f"{left}: return c1 (at then.then); {why.format('c1.at.total, c1.kind')}"
+    (top,) = critique("c1 = look()\nreturn c1\n", {"look": look}, task).notes
+    assert top.startswith(f"{left}: return c1 (at top); ")
+
+
 _TAGGED = {
     "type": "object",
     "properties": {
@@ -2111,6 +2215,16 @@ _TWO_PLACES = (
             ),
         ),
         (
+            "    c2 = one(id=r.a.b, limit=r.a.c)\n    return c2\n",
+            (
+                (
+                    "refuted: r.a.b and r.a.c are values the program holds (at for:r, line 3); "
+                    "{'id': ''} lies outside; test `if \"a\" in r:` and read `r.a.b` and `r.a.c` "
+                    "in that branch"
+                ),
+            ),
+        ),
+        (
             (
                 "    try:\n        c2 = one(id=r.tag)\n    except ToolError:\n        stop(r)\n"
                 "    return c2\n"
@@ -2124,13 +2238,20 @@ _TWO_PLACES = (
             ),
         ),
     ],
-    ids=["three-reads", "a-key-above", "two-places", "two-fields", "in-a-try"],
+    ids=[
+        "three-reads",
+        "a-key-above",
+        "two-places",
+        "two-fields",
+        "two-fields-one-line",
+        "in-a-try",
+    ],
 )
 def test_a_key_test_the_program_lacks_is_noted_once_a_place_with_each_line(
     body: str, notes: tuple[str, ...]
 ) -> None:
     """Each read of the field is a link, and one key test holds every read of it at one place:
-    the reads take one note, naming the lines reading them. Another place takes its own."""
+    the reads take one note, naming each line reading them once. Another place takes its own."""
     source = f"c1 = rows()\nfor r in c1.rows:\n{body}stop(c1)\n"
     found = critique(source, _LIMITED, read_task("t", {}, _ONE)).notes
     assert found == (*notes, "uncovered: c1 (at top)")
@@ -2147,6 +2268,10 @@ def test_a_link_and_a_statement_carry_the_line_the_text_writes_them_on() -> None
     assert program == read_program(indented.replace("    ", "", 1).replace("\n    ", "\n"))
     assert isinstance(program.end, For)
     assert (program.calls[0].line, program.end.line, program.end.body.calls[0].line) == (1, 2, 3)
+    returned, stopped = program.end.body.end, program.end.after.end
+    assert isinstance(returned, Return)
+    assert isinstance(stopped, Stop)
+    assert (returned.line, stopped.line) == (4, 5)
     checked = critique(indented, _LIMITED, read_task("t", {}, _ONE)).verification
     [read] = [link for link in checked.links if link.verdict != "proven"]
     assert (read.line, read) == (3, Link(read.where, read.claim, read.verdict, read.counterexample))
@@ -2176,6 +2301,21 @@ def test_no_hint_names_a_test_of_the_empty_key_which_the_reader_refuses() -> Non
     assert critic._keyed(link) is None
     with pytest.raises(ProgramError, match="an empty one is none"):
         read_program(f'c1 = f()\nif "" in c1.n:\n    return {subject}\nstop(c1)\n')
+
+
+def test_a_field_below_an_empty_key_a_record_may_lack_is_noted_with_no_key_test() -> None:
+    """The key `c1` may lack is the empty one, which no test the reader reads shows: the note
+    offers no test, where one of `x`, the key the read ends on, would leave the read refuted."""
+    under = {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"]}
+    tools = {
+        "look": read_contract(_spec("look", {}, {"type": "object", "properties": {"": under}})),
+        "send": read_contract(_spec("send", {"m": {"type": "string"}}, {"type": "object"})),
+    }
+    found = critique(
+        'c1 = look()\nc2 = send(m=c1[""].x)\nreturn c2\n', tools, read_task("t", {}, True)
+    )
+    assert found.verification.lacking == {0: ("",)}
+    assert found.notes == ('refuted: c1[""].x is a value the program holds; {} lies outside',)
 
 
 _BODY = (
@@ -2298,6 +2438,42 @@ def _lines(*lines: str) -> str:
         ),
         (
             _lines(
+                "c1 = g()",
+                "c2 = g()",
+                "for it in c1.items:",
+                "    c3 = u(k=c2.n)",
+                "    for x in it.xs:",
+                "        c2 = h(s=x)",
+                "return c1",
+            ),
+            (_BODY, 3, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "c2 = g()",
+                "for it in c1.items:",
+                "    c3 = u(k=c2.n)",
+                "    if it.n in (1,):",
+                "        c2 = h(s=it)",
+                "return c1",
+            ),
+            (_BODY, 3, "c2"),
+        ),
+        (
+            _lines(
+                "c1 = g()",
+                "for it in c1.items:",
+                "    if it.n in (1,):",
+                "        c2 = h(s=it)",
+                "    else:",
+                "        return c1",
+                "return it",
+            ),
+            (_ITEM, 2, "it"),
+        ),
+        (
+            _lines(
                 "c1 = scan(object_id=o)",
                 "c2 = scan(object_id=p)",
                 "for c1 in c2.items:",
@@ -2363,6 +2539,9 @@ def _lines(*lines: str) -> str:
         "read-in-a-handler-before-the-body-binds-it",
         "bound-where-the-test-s-other-side-runs-on",
         "read-in-an-inner-loop-before-the-body-binds-it",
+        "read-before-an-inner-loop-binds-it",
+        "read-before-a-test-binds-it",
+        "the-item-read-after-where-the-test-s-side-runs-on",
         "robot-skills-the-same-loop-its-item-named-as-a-call-s-result",
         "robot-skills-a-loop-rebinds-the-reading-the-grasp-after-it-reads",
         "read-after-its-binding",

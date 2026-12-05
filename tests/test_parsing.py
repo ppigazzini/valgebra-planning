@@ -77,6 +77,7 @@ def test_a_literal_python_does_not_evaluate_is_refused_at_its_line(
         ("c1 = f()\nreturn c1['\ud800']\n", 2),
         ("# \udc80\nc1 = f()\nreturn c1\n", 1),
         ("c1 = f()\nreturn c1\n# \ud83d", 3),
+        ("\nc1 = f()\nreturn c1['\ud800']\n", 3),
     ],
 )
 def test_a_text_holding_a_lone_surrogate_is_refused_at_its_line(source: str, line: int) -> None:
@@ -85,9 +86,16 @@ def test_a_text_holding_a_lone_surrogate_is_refused_at_its_line(source: str, lin
 
 
 @pytest.mark.parametrize(
-    ("source", "line"), [("c1 = f()\x00\nreturn c1\n", 1), ("c1 = f()\nreturn c1 \x00\n", 2)]
+    ("source", "line"),
+    [
+        ("c1 = f()\x00\nreturn c1\n", 1),
+        ("c1 = f()\nreturn c1 \x00\n", 2),
+        ("\nc1 = f()\x00\nreturn c1 \x00\n", 2),
+    ],
 )
 def test_a_text_holding_a_null_character_is_refused_at_its_line(source: str, line: int) -> None:
+    # The line is the first null character's, counted from the text's first line, an empty one
+    # among them.
     assert _refusal(source) == f"line {line}: source code string cannot contain null bytes"
 
 
@@ -396,8 +404,10 @@ def test_a_program_nesting_past_max_depth_is_refused_naming_the_count(
     # before the program is read. 2000 is past Python's recursion limit and inside what 3.11's
     # parser reads of an elif chain, 2500.
     for count in (MAX_DEPTH + 1, 400, 2000):
-        assert _refusal(written(count)).startswith(
+        assert _refusal(written(count)) == (
             f"the program takes {count} tests, loops and handlers on one path, past {MAX_DEPTH}: "
+            "each in a row holds what follows it; test a value against its listed constants in "
+            "one `in (...)`"
         )
 
 
@@ -409,6 +419,21 @@ def test_handlers_that_end_are_read_in_a_row() -> None:
     source = f"c1 = f()\n{tries}return c1\n"
     assert critic._depth(ast.parse(source).body) == 1
     read_program(source)
+
+
+@pytest.mark.parametrize(
+    ("source", "levels"),
+    [
+        ("for x in c1.xs:\n    if x in (1,):\n        stop(x)\n", 2),
+        ("try:\n    c2 = f()\nexcept ToolError:\n    if c1.x in (1,):\n        stop(c1)\n", 2),
+        ("try:\n    c2 = f()\nfinally:\n    stop(c1)\n", 1),
+    ],
+    ids=["a-loop", "a-handler", "a-try-of-no-handler"],
+)
+def test_a_loop_and_a_handler_each_add_a_level_past_their_body(source: str, levels: int) -> None:
+    # The count runs before the reader reads a statement: a `try` of no handler, which the reader
+    # refuses, counts as one.
+    assert critic._depth(ast.parse(source).body) == levels
 
 
 def test_a_program_wide_and_shallow_is_counted_by_its_longest_path() -> None:
@@ -505,6 +530,21 @@ def test_blocks_nested_to_max_blocks_are_read_and_python_compiles_them(
     )
 
 
+def test_blocks_nested_after_a_test_in_an_else_are_refused_past_max_blocks() -> None:
+    # The `else` holds a test and a loop after it: it is no `elif`, and the loops are walked.
+    lines = ["c1 = f()", "if c1.x in (0,):", "    stop(c1)", "else:"]
+    lines += ["    if c1.y in (1,):", "        stop(c1)"]
+    lines += [
+        "    " * (depth + 1) + f"for i{depth} in c1.items:" for depth in range(MAX_BLOCKS + 1)
+    ]
+    lines.append("    " * (MAX_BLOCKS + 2) + "stop(c1)")
+    assert _refusal(_lines(*lines)) == (
+        f"line {7 + MAX_BLOCKS}: a path nests at most {MAX_BLOCKS} loops and handlers one inside "
+        "another, below the limit past which Python's compiler refuses them as too many "
+        "statically nested blocks"
+    )
+
+
 @st.composite
 def _texts(draw: st.DrawFn) -> str:
     """Draw a program from the forms Python's compiler refuses beside what it accepts: an
@@ -583,6 +623,13 @@ def test_a_caller_raising_warnings_as_errors_reads_an_escape_python_warns_of() -
         read_program(_ESCAPED)
         with pytest.raises(SyntaxError):
             compile('x = "\\d"\n', "<other>", "exec")
+
+
+def test_an_expression_s_parse_drops_its_own_warnings_as_a_program_s_does() -> None:
+    # A remedy reads a claim's subject back as an expression.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert isinstance(critic._parse('c1["\\d"]', mode="eval").body, ast.Subscript)
 
 
 def test_a_second_parse_leaves_the_filters_as_they_stand(monkeypatch: pytest.MonkeyPatch) -> None:
