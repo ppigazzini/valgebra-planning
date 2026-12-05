@@ -1332,6 +1332,48 @@ def test_a_run_walks_its_program_for_the_exit_tests_only_under_an_implicit_rule(
     assert (ran.outcome, len(read)) == ("returned", walks)
 
 
+def test_a_run_holds_a_loop_to_the_exit_tests_the_verifier_reads_under_the_run_s_flows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tests what follows a loop runs under are those `verify` given the run's rules reads,
+    its flows among them: under a flow rule the walk reads a loop's body again under the tests
+    an earlier iteration ended under, so an inner loop's exits carry an outer loop's test."""
+    read: list[object] = []
+
+    def kept(*args: Any, **rules: Any) -> Any:
+        found = exit_tests(*args, **rules)
+        read.append(found)
+        return found
+
+    monkeypatch.setattr("valgebra_planning.run.exit_tests", kept)
+    program = read_program(
+        "c1 = web()\nc2 = web2()\nfor it in c2.items:\n    for j in c2.items:\n"
+        '        c5 = log(x=j)\n    c4 = send(msg="hi")\n    if c1.flag in ("on",):\n'
+        "        stop(c1)\nreturn c2\n"
+    )
+    flows = [
+        read_flow(
+            {
+                "name": "taint",
+                "sources": ["web"],
+                "sink": {"tool": "send", "argument": "msg"},
+                "implicit": True,
+            }
+        )
+    ]
+    tools = {
+        "web": lambda: {"items": [], "flag": "off"},
+        "web2": lambda: {"items": [{"k": "a"}], "flag": "off"},
+        "log": lambda **_: {},
+        "send": lambda **_: {"id": "s"},
+    }
+    run(program, DRAWN, DRAWN_TASK, {}, tools, flows=flows)
+    verifiers = exit_tests(program, DRAWN, DRAWN_TASK, flows=flows)
+    # The flows move what the walk reads here, so a run read without them is told apart.
+    assert verifiers != exit_tests(program, DRAWN, DRAWN_TASK)
+    assert read == [verifiers]
+
+
 #: A policy reading whether `web` answered "on", which splits a walk into a case for each answer.
 _ON_OR_OFF = read_policy(
     {
