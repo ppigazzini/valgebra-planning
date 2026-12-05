@@ -6,6 +6,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A call left unbound is answered with a name past every `c<n>` the program writes, also where
+  the largest number written has as many digits as Python converts to text, 4,300 under the
+  default: the answer is `c1` and a zero a digit, where the reader raised `ValueError` writing
+  the number after it, which takes one digit more.
+
 ## [0.0.15] - 2026-12-04
 
 A release of the verifier's proof that a return is reached, of a reader that refuses what Python

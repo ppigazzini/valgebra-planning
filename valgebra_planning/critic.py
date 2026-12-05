@@ -680,8 +680,9 @@ def _fresh() -> str:
     """Return a name for a call's result past every `c<n>` the module being read writes.
 
     A name the hint gives is then no name the program binds already, as `c1` inside a loop would
-    be where the loop runs over `c1`'s result. A number past the digits `int` reads, as Python
-    bounds them, is passed by one digit more.
+    be where the loop runs over `c1`'s result. A number of as many digits as `int` converts to
+    text, as Python bounds them, or more, is passed by one digit more: the number after it may
+    take a digit past the bound, as the one after 4300 nines does under the default.
     """
     module = _MODULE.get()
     written = (
@@ -698,7 +699,7 @@ def _fresh() -> str:
     ]
     largest = max(numbers, key=lambda number: (len(number), number), default="0")
     bound = sys.get_int_max_str_digits()
-    if bound and len(largest) > bound:
+    if bound and len(largest) >= bound:
         return f"c1{'0' * len(largest)}"
     return f"c{int(largest) + 1}"
 

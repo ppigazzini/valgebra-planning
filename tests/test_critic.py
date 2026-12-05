@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -392,6 +393,8 @@ def test_a_negated_test_renders_as_written_and_reads_back(test: str, written: st
 
 
 _BOUND = "a call's result is bound to a name"
+#: The most digits `int` converts to text: the number after this many nines takes one more.
+_DIGITS = sys.get_int_max_str_digits()
 
 
 @pytest.mark.parametrize(
@@ -418,11 +421,22 @@ _BOUND = "a call's result is bound to a name"
             f"line 3: {_BOUND}: `c3 = one(...)`, then `return c3`",
         ),
         (
+            f"c{'9' * _DIGITS} = rows()\nreturn one(id='x')\n",
+            f"line 2: {_BOUND}: `c1{'0' * _DIGITS} = one(...)`, then `return c1{'0' * _DIGITS}`",
+        ),
+        (
             f"c{'9' * 5000} = rows()\nreturn one(id='x')\n",
             f"line 2: {_BOUND}: `c1{'0' * 5000} = one(...)`, then `return c1{'0' * 5000}`",
         ),
     ],
-    ids=["in-a-loop", "after-a-later-call", "parameters", "padded", "past-int-s-digits"],
+    ids=[
+        "in-a-loop",
+        "after-a-later-call",
+        "parameters",
+        "padded",
+        "at-int-s-digits",
+        "past-int-s-digits",
+    ],
 )
 def test_a_call_left_unbound_is_named_past_every_call_the_program_names(
     source: str, said: str
