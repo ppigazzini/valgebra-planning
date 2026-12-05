@@ -48,6 +48,14 @@ for each test (`COVERAGE_CORE=ctrace`, `--cov-context=test`), and `tools/mutatio
 hands mutmut the tests that executed a line of a function the shard sweeps. A test that runs no
 line of a function calls no mutant of it, so it could not catch one.
 
+**Every test starts with the package's caches empty** (`tests/conftest.py`), as a run of that
+test alone does. mutmut forks each mutant's run from the process that ran the suite once already,
+so a cache filled there answers the mutant's run from the unmutated code, and a function only a
+cached one calls runs in none: its mutants survive every test. The context run credits such a
+function to the first test that asks alone, so a shard would hand mutmut that one test. A
+function run only at import, as `library._file` building each file's shape, runs in no mutant's
+run either: a test calls it.
+
 **A push sweeps what it changes.** `mutants plan` lists the functions the diff changes against
 the base `tools/change_base.py` names (`tools/code_changes.py`), and the four `mutants K` shards
 sweep them and gate `--new-only`: a survivor of a changed function outside the baseline fails the
