@@ -2881,6 +2881,152 @@ def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
     )
 
 
+def test_a_holder_templated_on_a_value_drawn_holds_an_item_no_value_made_shows() -> None:
+    """Under `it.k in ("zz",)` no value is made for the item, which valgebra proves held, and
+    `c1`'s belief holding such an item is one valgebra leaves open, as its `if` spells it. A
+    value drawn for `c1`, its `xs` any array of such items, is one valgebra proves inside, its
+    `mode` "q" among the fields kept: the return is reached (`_Walk.built`)."""
+    item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
+    zz = {"properties": {"k": {"const": "zz"}}}
+    held = {
+        "type": "object",
+        "properties": {"mode": {"enum": ["p", "q"]}, "xs": {"type": "array", "items": item}},
+        "required": ["mode", "xs"],
+        "if": {"properties": {"mode": {"const": "p"}}},
+        "then": {"properties": {"xs": {"not": {"contains": zz}}}},
+    }
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": held})
+    source = (
+        'c1 = get()\nfor it in c1.xs:\n    if it.k in ("zz",):\n        return c1\n    stop(c1)\n'
+    )
+    source += "stop(c1)\n"
+    task = read_task("t", {}, True, stops={"get": held})
+    checked = verify(read_program(source), {"get": get}, task)
+    assert (checked.returns, checked.unproven, checked.weak) == (("for:it.then",), (), True)
+    value = {"mode": "q", "xs": [{"k": "zz"}]}
+    ran = run(read_program(source), {"get": get}, task, {}, {"get": lambda: value})
+    assert ran.outcome == "returned"
+
+
+#: A result whose `mode` "strict" leaves each group's `xs` in "a", "b" and "c", which no
+#: item's own set reads: a question on an item of a group is asked of each holder in turn.
+_STRICT = {
+    "type": "object",
+    "properties": {
+        "mode": {"enum": ["strict", "loose"]},
+        "groups": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "flag": {"enum": ["on", "off"]},
+                    "xs": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["flag", "xs"],
+            },
+        },
+    },
+    "required": ["mode", "groups"],
+    "if": {"properties": {"mode": {"const": "strict"}}},
+    "then": {
+        "properties": {
+            "groups": {"items": {"properties": {"xs": {"items": {"enum": ["a", "b", "c"]}}}}}
+        }
+    },
+}
+
+
+def test_a_holder_is_asked_its_tested_fields_first_and_never_with_the_item_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`use(x=it)` is left open by the item's set, so it is asked of `c1`, then of `c0`. Each
+    holder is asked its tested fields first, without its items; its items only where that
+    leaves the question open, never the item asked for, so `c1` is read holding a "c" for `j`
+    alone; and nothing once valgebra answers "subset" (`_Walk.asked`, `_Walk.belief`)."""
+    asked, belief, inside = verifier._Walk.asked, verifier._Walk.belief, verifier.inside
+    frames: list[tuple[str, str | None, list[tuple[Any, ...]]]] = []
+    stack: list[tuple[str, str | None, list[tuple[Any, ...]]]] = []
+
+    def framed(
+        self: Any,
+        env: Any,
+        variable: str,
+        question: Any,
+        answer: Any,
+        now: Any = None,
+        skip: Any = None,
+    ) -> str:
+        stack.append((variable, skip, []))
+        frames.append(stack[-1])
+        try:
+            return asked(self, env, variable, question, answer, now, skip)
+        finally:
+            stack.pop()
+
+    def believed(self: Any, env: Any, variable: str, **read: Any) -> Any:
+        found = belief(self, env, variable, **read)
+        if stack and stack[-1][0] == variable:
+            # The walk reads `items` as a truth value, and so does the record.
+            stack[-1][2].append((bool(read.get("items", True)), read.get("skip"), found))
+        return found
+
+    def answered(values: Any, question: Any) -> str:
+        answer = inside(values, question)
+        if stack:
+            stack[-1][2].append((answer,))
+        return answer
+
+    monkeypatch.setattr(verifier._Walk, "asked", framed)
+    monkeypatch.setattr(verifier._Walk, "belief", believed)
+    monkeypatch.setattr(verifier, "inside", answered)
+    lines = [
+        "c0 = get()",
+        'if c0.mode in ("strict",):',
+        "    for g in c0.groups:",
+        "        for c1 in c0.groups:",
+        '            if c1.flag in ("on",):',
+        "                for j in c1.xs:",
+        '                    if j in ("c",):',
+        "                        for it in c1.xs:",
+        '                            if it in ("a", "zz"):',
+        "                                c2 = use(x=it)",
+        "stop(c0)",
+    ]
+    tools = {
+        "get": read_contract(
+            {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": _STRICT}
+        ),
+        "use": read_contract(
+            {
+                "name": "use",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"x": {"enum": ["a", "b", "c"]}},
+                    "required": ["x"],
+                },
+            }
+        ),
+    }
+    checked = verify(read_program("\n".join(lines) + "\n"), tools, read_task("t", {}, True))
+    assert [(link.claim, link.verdict) for link in checked.links] == [("it <= use.x", "proven")]
+    read = {(variable, skip): steps for variable, skip, steps in frames}
+    assert ("subset",) in read["c0", "c1"]
+    assert [(items, skip) for items, skip, _ in (s for s in read["c1", "it"] if len(s) == 3)] == [
+        (False, None),
+        (True, "it"),
+        (True, "it"),
+    ]
+    for variable, skip, steps in frames:
+        beliefs = [step for step in steps if len(step) == 3]
+        assert all(without == skip for items, without, _ in beliefs if items)
+        assert variable not in {"c0", "c1"} or beliefs[0][0] is False
+        assert ("subset",) not in steps or steps.index(("subset",)) == len(steps) - 1
+        for _, without, found in beliefs:
+            if without == "it":
+                one_c, one_b = {"flag": "on", "xs": ["c"]}, {"flag": "on", "xs": ["b"]}
+                assert (found.is_valid(one_c), found.is_valid(one_b)) == (True, False)
+
+
 def test_a_return_a_policy_s_silent_walk_reads_is_left_as_the_walk_leaves_it() -> None:
     """A policy walks a loop's body silently to a fixpoint before it is read aloud, under the
     beliefs the walk reads it under: the return is unreached there as the walk leaves it."""
@@ -2919,6 +3065,36 @@ def test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing(
     links = verify(read_program(source), _paired(), read_task("t", {}, True)).links
     assert [link.verdict for link in links if link.claim == F_RECORD] == ["proven"]
     assert len(asked) == len(set(asked)) == 4
+
+
+def test_a_value_given_whole_twice_is_tried_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`h(a=it, b=it)` refuses an item read twice, so the listing asks of records placing one
+    item whole twice: the value given whole is the one tried, once, and made once
+    (`_Walk.made`)."""
+    made = verifier._Walk.made
+    kept: list[tuple[Any, ...]] = []
+
+    def counted(
+        self: Any, variable: str, held: Any, belief: Any, given: Any, found: Any
+    ) -> tuple[Any, ...]:
+        values = made(self, variable, held, belief, given, found)
+        if any(not path for path, _ in given):
+            kept.append(values)
+        return values
+
+    monkeypatch.setattr(verifier._Walk, "made", counted)
+    apart = [
+        {"properties": {"a": {"const": one}, "b": {"const": other}}}
+        for one, other in (("a", "b"), ("b", "a"))
+    ]
+    both = {"type": "object", "properties": {"a": {"enum": ["a", "b"]}, "b": {"enum": ["a", "b"]}}}
+    h = read_contract({"name": "h", "inputSchema": both | {"required": ["a", "b"], "anyOf": apart}})
+    source = "c1 = get()\nfor it in c1.items:\n    u = h(a=it, b=it)\nstop(c1)"
+    links = verify(read_program(source), {**_paired(), "h": h}, read_task("t", {}, True)).links
+    claim = "the arguments of h <= its input schema"
+    assert [link.verdict for link in links if link.claim == claim] == ["refuted"]
+    assert kept
+    assert all(len(values) == 1 for values in kept)
 
 
 def test_a_record_of_an_item_and_its_holder_no_schema_lists_is_refuted_by_one_value() -> None:

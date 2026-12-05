@@ -824,6 +824,25 @@ def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
     assert replace(asked, unproven=()) == replace(shown, returns=kept, unproven=())
 
 
+def test_a_value_proven_empty_is_read_past_one_a_value_drawn_holds() -> None:
+    """Under the exclusive union valgebra leaves `c1`'s belief open, and a value drawn holds
+    it; no value meets `c2`'s total in (10,), so the return under both is unreached, the values
+    narrowed read in order past `c1` to `c2` (`_Walk.reach`)."""
+    one_of = [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]
+    tools = _looked({**_LOOKED, "oneOf": one_of})
+    source = (
+        "c1 = look()\nc2 = look()\n"
+        'if c1.status in ("open", "shipped"):\n'
+        "    if c2.at.total in (10,):\n"
+        "        return c1\n"
+        "    return c2\n"
+        "return c1\n"
+    )
+    checked = verify(read_program(source), tools, read_task("look", {}, True))
+    assert checked.unreached == (Unreached("then.then", "c1", ("c2.at.total",)),)
+    assert (checked.returns, checked.unproven) == (("then.else", "else"), ())
+
+
 def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
