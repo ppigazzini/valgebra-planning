@@ -689,6 +689,46 @@ def test_a_record_lacking_a_field_is_shrunk_before_it_is_shown() -> None:
     assert refuted.counterexample == ({"name": ""},)
 
 
+def test_a_record_lacking_a_field_is_sought_only_as_far_as_the_first_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The walk draws its values for the record at once, and asks each into the record's set
+    only as it reads it, so a read the first value drawn is found lacking reads none of the
+    rest."""
+    reader = read_contract(
+        {
+            "name": "read",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "maxLength": 4000}},
+                "required": ["name"],
+                "additionalProperties": False,
+            },
+        }
+    )
+    drawn: list[int] = []
+    read: list[Any] = []
+    draw = verifier._Walk.draw
+
+    def counted(self: Any, slot: Any) -> Any:
+        values = draw(self, slot)
+        drawn.append(len(values))
+
+        def each() -> Any:
+            for value in values:
+                read.append(value)
+                yield value
+
+        return each()
+
+    monkeypatch.setattr(verifier._Walk, "draw", counted)
+    program = read_program("c1 = read()\nreturn c1.other\n")
+    (refuted,) = verify(program, {"read": reader}, read_task("t", {}, True)).links
+    assert (refuted.verdict, refuted.counterexample) == ("refuted", ({"name": ""},))
+    assert (drawn, len(read)) == ([verifier.DRAWS], 1)
+
+
 @given(
     st.recursive(
         st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(),

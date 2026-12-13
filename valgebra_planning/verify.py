@@ -1748,7 +1748,7 @@ class _Walk:
             choices = [
                 [ref.value]
                 if isinstance(ref := refs[name], Const)
-                else self.candidates(ref, held)[:3]
+                else list(self.candidates(ref, held))[:3]
                 for name, held in bound.items()
             ]
             # The listing asks again the records the candidates did: each is asked once.
@@ -2360,15 +2360,17 @@ class _Walk:
             known = self.drawn[id(held)] = (held, [*given, *found])
         return known[1]
 
-    def candidates(self, ref: Ref, held: _Held) -> list[Any]:
+    def candidates(self, ref: Ref, held: _Held) -> Iterator[Any]:
         """Return values the reference may hold there, those given or shown first.
 
         The examples given come first, then the constants a test on the way narrowed it to, which
-        no draw from the field's schema may hold, then the draws.
+        no draw from the field's schema may hold, then the draws. The draw is made here, as the
+        walk's stream moves on whatever is read of it, and each value is asked into the set as
+        it is read, so a caller keeping the first it finds asks nothing of the rest.
         """
         shown = (*self.examples.get(str(ref), ()), *held.shown)
-        given = [v for v in shown if held.values.is_valid(v)]
-        return given + [v for v in self.draw(held.origin) if held.values.is_valid(v)]
+        drawn = self.draw(held.origin)
+        return (v for v in itertools.chain(shown, drawn) if held.values.is_valid(v))
 
     def draw(self, slot: Slot) -> Sequence[Any]:
         """Return the values drawn for ``slot`` next in the walk's stream, its first ones kept."""

@@ -174,6 +174,13 @@ unasked, and is named with the code that owns it.
   against 2 calls, sixty programs with mistakes take 0.88 of the instructions they took building
   each belief afresh, and 0.96 on a first call; over 5 against 15, verifying the robot's confirmed
   grasp 0.90, and every other verification and critique 0.99 to 1.00; a first call reads 1.00.
+- **A value drawn is asked into its set as it is read.** A read a record may lack is refuted by a
+  record drawn lacking the field, which the walk looks for among forty values drawn at once, as its
+  stream moves on, and `_Walk.candidates` in `valgebra_planning/verify.py` asks each into the
+  record's set only as `lacking` reads it, so a read the first value refutes asks nothing of the
+  other thirty-nine (`test_a_record_lacking_a_field_is_sought_only_as_far_as_the_first_found`).
+  Over 1 against 2 calls, sixty programs with mistakes take 0.96 of the instructions they took
+  asking each value first, and 0.99 on a first call; every other case reads 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave
