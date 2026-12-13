@@ -6,6 +6,26 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-13
+
+A release of a faster verification and one fix, tested on valgebra 0.0.39 and valgebra-jsonschema
+0.0.13. A verification keeps what it asks of valgebra by the sets the question is about, a value's
+belief, a field's slot, a belief's emptiness and the cases a policy's guards cut a result into,
+and keeps a walk's later draws the first time their path is met, so a program verified again, as a
+critic's repair round verifies it, asks and draws none of them again; a shrink and a read a record
+may lack do less work at each value they try. No answer moves. Counted by tools/perf.py against
+0.0.15 over repeated calls, verifying the robot's confirmed grasp takes 0.11 of the instructions,
+sixty programs with mistakes 0.30, the robot's plan 0.96, and every other case 0.98 to 1.00; a first
+call reads 0.87 on the mistakes, 0.96 on the robot's plan and 1.00 to 1.01 on every other case. The
+robot's first verification takes 0.4% more instructions than 0.0.15's, counted with both trees in
+one environment: valgebra hashing the sets the answers are kept by, and the collector walking the
+caches that keep them. Timed over repeated calls with the collector off and on, the robot's
+verification takes 121 µs where 0.0.15 took 1.23 to 1.24 ms, the mistakes 24.5 to 24.8 ms where
+71.8 ms and the robot's plan 591 to 606 ms where 623 to 639 ms, and a critique and the bookings
+verification take the time 0.0.15 took. Each time is a median of five rounds on CPython 3.15,
+against two environments of 0.0.15 that read within 1.4% of each other. A call left unbound is
+named past every `c<n>` a program writes, also where the largest number written has 4,300 digits.
+
 ### Changed
 
 - Whether a belief holds a value, at a return, a case a policy's guards cut and a value placed
@@ -2245,7 +2265,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...HEAD
+[0.0.16]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.12...v0.0.13
