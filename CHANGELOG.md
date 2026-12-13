@@ -40,6 +40,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   rest. No answer moves. Counted by tools/perf.py, sixty programs with mistakes take 0.96 of the
   instructions over repeated calls and 0.99 on a first call, and every other case reads 1.00.
 
+- A read a record may lack writes each record it tries as JSON text once, where it wrote it twice,
+  to tell it from those tried before. No answer moves. Counted by tools/perf.py, sixty programs
+  with mistakes take 0.96 of the instructions over repeated calls and 0.99 on a first call, and
+  every other case reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

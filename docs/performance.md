@@ -181,6 +181,12 @@ unasked, and is named with the code that owns it.
   other thirty-nine (`test_a_record_lacking_a_field_is_sought_only_as_far_as_the_first_found`).
   Over 1 against 2 calls, sixty programs with mistakes take 0.96 of the instructions they took
   asking each value first, and 0.99 on a first call; every other case reads 1.00.
+- **A record tried is written as text once.** `lacking` tells each record it tries from those tried
+  before by its JSON text, its keys sorted at every depth, and wrote the text twice for each record
+  not tried before, to look it up and to keep it: it is written once
+  (`test_a_record_lacking_a_field_is_sought_only_as_far_as_the_first_found`). Over 1 against 2
+  calls, sixty programs with mistakes take 0.96 of the instructions they took writing it twice, and
+  0.99 on a first call; every other case reads 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave

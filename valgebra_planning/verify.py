@@ -2117,9 +2117,9 @@ class _Walk:
             if not isinstance(value, dict):
                 continue
             bare = {name: item for name, item in value.items() if name != key}
-            if not read.record.values.is_valid(bare) or _text(bare) in seen:
+            if not read.record.values.is_valid(bare) or (text := _text(bare)) in seen:
                 continue
-            seen.append(_text(bare))
+            seen.append(text)
             if self.member(env, ref.variable, [(path, bare)]):
                 return (self.lacking_shrunk(env, ref.variable, path, read.record.values, bare),)
             if building and len(seen) == _BUILT:
