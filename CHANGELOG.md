@@ -16,6 +16,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   instructions, sixty programs with mistakes 0.71, and every other verification and critique
   0.99 to 1.00; a first call reads 1.00.
 
+- Whether the slot a field is read in holds every value of it its record carries is asked
+  through the answers a verification keeps, so a program verified again does not ask it of
+  valgebra again. No answer moves. Counted by tools/perf.py, sixty programs with mistakes take
+  0.94 of the instructions they took asking it each time over repeated calls, and 0.99 on a
+  first call.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

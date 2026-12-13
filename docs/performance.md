@@ -136,11 +136,15 @@ unasked, and is named with the code that owns it.
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_nothing`).
-- **A field read is asked once, by its sets.** Whether every value of a record holds a key, and
-  whether the belief a test leaves lies inside a question, are asked through `inside`, so a
-  program verified again, as a repair round verifies it, asks neither again (`resolve` and
+- **A field read is asked once, by its sets.** Whether every value of a record holds a key,
+  whether the slot read for the key holds every value of it the record carries, and whether the
+  belief a test leaves lies inside a question, are asked through `inside`, so a program verified
+  again, as a repair round verifies it, asks none of them again (`resolve`, `_Walk.field` and
   `asked` in `valgebra_planning/verify.py`,
-  `test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again`).
+  `test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again`,
+  `test_a_question_is_asked_of_each_set_in_turn_until_one_settles_it`). Over 1 against 2 calls,
+  sixty programs with mistakes take 0.94 of the instructions they took asking the slot's question
+  each time, and 0.99 on a first call.
 - **Whether a belief holds a value is asked once, by its set.** Whether a value a test narrowed
   may still hold one, whether a case a policy's guards cut holds one, and whether a value placed
   in a belief is one the program may hold are asked through `emptiness` in

@@ -1469,15 +1469,15 @@ def _all_of(schema: Any) -> Any:
             {"enum": ["open", "p", "q"]},
             3,
         ),
-        # The key test, `r` holding `at`, then `at` holding `total`, which settles it before
-        # the root; then the return.
-        (TOTAL_HELD, 'r = g()\nif "at" in r:\n    return r.at.total\nstop(r)\n', {}, 4),
-        # `at` holding `total`, which it leaves open, then the root, which settles it; then
-        # the return.
-        (TOTAL_REQUIRED, "r = g()\nreturn r.at.total\n", {}, 3),
-        # The array, `x` holding `k`, then `k`'s set, then `x`'s, which settles it before the
-        # array holding `x`.
-        (K_NARROWED, "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 4),
+        # The key test, `r` holding `at` and `at`'s slot holding each `at` it carries, then `at`
+        # holding `total`, which settles it before the root, and `total`'s slot; then the return.
+        (TOTAL_HELD, 'r = g()\nif "at" in r:\n    return r.at.total\nstop(r)\n', {}, 6),
+        # `at` holding `total`, which it leaves open, then the root, which settles it, and
+        # `total`'s slot holding each `total` `at` carries; then the return.
+        (TOTAL_REQUIRED, "r = g()\nreturn r.at.total\n", {}, 4),
+        # The array, `x` holding `k` and `k`'s slot holding each `k` it carries, then `k`'s set,
+        # then `x`'s, which settles it before the array holding `x`.
+        (K_NARROWED, "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 5),
         # Spelled with `allOf`, `status`'s own set settles it; then `kind`'s.
         (
             _all_of(STATUS_NARROWED),
@@ -1487,8 +1487,9 @@ def _all_of(schema: Any) -> Any:
         ),
         # `at`'s own set requires `total`, which settles it; nothing else is asked.
         (_all_of(TOTAL_REQUIRED), "r = g()\nreturn r.at.total\n", {}, 1),
-        # The array, `x` holding `k`, then `k`'s set, which settles it.
-        (_all_of(K_NARROWED), "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 3),
+        # The array, `x` holding `k` and `k`'s slot holding each `k` it carries, then `k`'s set,
+        # which settles it.
+        (_all_of(K_NARROWED), "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 4),
     ],
     ids=[
         "a field its root narrows",

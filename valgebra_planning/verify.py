@@ -1973,7 +1973,7 @@ class _Walk:
             slot = field_slot(held.origin, key)
         except Unsupported:
             return unread_below(held.origin, key)
-        if held.values.relation_to(within((key,), slot.values)) != "subset":
+        if inside(held.values, within((key,), slot.values)) != "subset":
             return unread(slot)
         return slot
 
