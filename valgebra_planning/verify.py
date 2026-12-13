@@ -2378,7 +2378,10 @@ class _Walk:
         if self.rng is None:
             rng = random.Random()
             rng.setstate(self.state)
-            self.rng = Stream(("after", self.state), rng)
+            # A draw past the slot's first values is one a link's refutation asks, met again only
+            # by a program verified again, as a critic's repair round verifies it, and reading the
+            # state to keep it costs little beside drawing its values again.
+            self.rng = Stream(("after", self.state), rng, keep_first=True)
         try:
             return self.rng.draw(slot.root, slot.schema, DRAWS)
         except (Unsupported, RecursionError):

@@ -124,14 +124,24 @@ unasked, and is named with the code that owns it.
   its seed, so a slot keeps them with the state they leave the stream in, and a walk's later draws
   go on from that state (`test_a_witness_is_the_one_a_walk_s_stream_draws`). A link's witness is
   copied, since a caller may write one.
-- **A draw is kept by the path that led to it.** A stream's state is its seed's and the draws
-  made from it since, so the cells' candidates, a walk's templates and later draws, a slot's first
+- **A draw is kept by the path that led to it.** A stream's state is its seed's and the draws made
+  from it since, so the cells' candidates, a walk's templates and later draws, a slot's first
   values and those `vacuities` reads are each kept by where their stream began and what it drew
   before them, met a second time, and read again after (`Stream` in
   `valgebra_planning/contracts.py`,
-  `test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it`). The state is read only
-  to keep a draw, so a first call reads none. A string bounded at 5,120 characters draws thousands
-  of characters, which each read drew again before.
+  `test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it`). The state is read only to
+  keep a draw, so a first call reads none but where a walk draws past a slot's first values. A
+  string bounded at 5,120 characters draws thousands of characters, which each read drew again
+  before.
+- **A walk's later draws are kept the first time.** A walk draws past a slot's first values only
+  where it searches a link's refutation, forty values a draw, and only a program verified again
+  meets the same path again, so the walk's stream keeps each draw the first time its path is met,
+  where reading the stream's state costs little beside the draw (`keep_first` of `Stream`,
+  `_Walk.draw` in `valgebra_planning/verify.py`,
+  `test_a_slot_keeps_the_values_a_seed_draws_first`). Over 1 against 2 calls, sixty programs with
+  mistakes take 0.62 of the instructions they took keeping each such draw at its second meeting,
+  and 0.95 on a first call, which meets some paths twice; no other case counted draws past a
+  slot's first values, and each reads 1.00.
 - **What a rule reads is built where it reads it.** The record of a call's arguments, what each
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking
@@ -368,6 +378,10 @@ and stays out.
   validator does not pickle, so a verification would not.
 - **A random stream for each predicate.** A pool's draws come off one stream in the order of the
   predicates' names, so another stream draws other candidates, and other cells and witnesses.
+- **Every draw kept the first time its path is met.** The cells' pool, a slot's first values and
+  the member a slot draws are drawn by most first calls, and each is small beside the stream's
+  state, which keeping it reads: kept at its first meeting, the smallest verifications and
+  critiques count 4% to 5% more instructions on a first call, and the bookings plan 2%.
 - **A key every record holds left out of a shrink's tries.** A refuted record lacking a field is
   shrunk a key at a time, and a key valgebra proves every record of its set holds is never
   dropped; leaving it untried counts 0.4% fewer instructions on sixty programs with mistakes,

@@ -421,9 +421,13 @@ class Stream:
     since, when nothing else draws from it, so the draw a path leads to is kept by the path
     (`Stream.draw`), and the stream's state is read only to keep one. Read again, a kept draw
     leaves the stream at the state its draw did, set before the stream is next drawn from.
+    ``keep_first`` keeps a draw the first time its path is met, not the second.
     """
 
-    def __init__(self, origin: tuple[Any, ...], rng: random.Random) -> None:
+    def __init__(
+        self, origin: tuple[Any, ...], rng: random.Random, *, keep_first: bool = False
+    ) -> None:
+        self.keep_first = keep_first
         self.path: tuple[Any, ...] = origin
         self.named: tuple[object, ...] = ()
         self._rng = rng
@@ -440,10 +444,11 @@ class Stream:
     def draw(self, root: object, schema: object, count: int) -> list[Any]:
         """Return ``count`` values drawn from ``schema``, as `Sampler` draws them here.
 
-        The path met a second time is kept, so a process asking a draw once keeps nothing and
-        reads no state, and the values a kept draw holds are copied, since a caller may write
-        one. `Unsupported` and `RecursionError` pass as `Sampler` raises them, and the path is
-        then no longer named, nothing drawn after it kept.
+        The path met a second time is kept, or the first time on a stream that keeps its first,
+        so a process asking a draw once keeps nothing and reads no state, and the values a kept
+        draw holds are copied, since a caller may write one. `Unsupported` and `RecursionError`
+        pass as `Sampler` raises them, and the path is then no longer named, nothing drawn after
+        it kept.
         """
         key = (self.path, id(root), id(schema), count)
         named = (*self.named, root, schema)
@@ -456,7 +461,7 @@ class Stream:
         except (Unsupported, RecursionError):
             self.path, self.named = ("broken", object()), ()
             raise
-        if key in _MET:
+        if self.keep_first or key in _MET:
             _keep(key, values, self._rng.getstate(), named)
         else:
             if len(_MET) >= _KEPT_DRAWS:

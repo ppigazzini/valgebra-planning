@@ -202,12 +202,14 @@ def test_a_tool_the_companion_refuses_is_refused() -> None:
         read_contract({"name": "scalar", "inputSchema": {"type": "string"}})
 
 
+@pytest.mark.parametrize(("keep_first", "drawn"), [(False, 4), (True, 2)])
 def test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, *, keep_first: bool, drawn: int
 ) -> None:
-    # A stream's state is its seed's and its draws', so a draw met a second time on one path is
-    # kept by the path: read again, the values and the state after them are the draw's, and a
-    # value a caller writes changes no later read.
+    # A stream's state is its seed's and its draws', so a draw met a second time on one path, or
+    # the first time on a stream that keeps its first, is kept by the path: read again, the
+    # values and the state after them are the draw's, and a value a caller writes changes no
+    # later read.
     monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
     monkeypatch.setattr("valgebra_planning.contracts._MET", set())
     text = {"type": "string", "maxLength": 5120}
@@ -224,12 +226,12 @@ def test_a_draw_kept_is_the_draw_and_leaves_the_stream_where_it_left_it(
 
     monkeypatch.setattr(Sampler, "draw", counted)
     for _ in range(3):
-        stream = Stream(("seed", 3), random.Random(3))
+        stream = Stream(("seed", 3), random.Random(3), keep_first=keep_first)
         values = [stream.draw(schema, schema, 4) for _ in range(2)]
         assert values == expected
         assert stream.rng.getstate() == after
         values[0][0]["s"] = "written"
-    assert len(calls) == 4
+    assert len(calls) == drawn
 
 
 def test_a_task_s_inputs_read_as_one_object_resolve_its_references() -> None:

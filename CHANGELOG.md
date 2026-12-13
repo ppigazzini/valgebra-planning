@@ -29,6 +29,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   0.90, and every other verification and critique 0.99 to 1.00; a first call reads 0.96 on the
   mistakes and 1.00 on the others.
 
+- A walk's draws past a slot's first values, made where a link's refutation is searched, are kept
+  the first time their path is met, where a draw was kept at its second meeting, so a program
+  verified again, as a critic's repair round verifies it, draws none of them again. No answer
+  moves. Counted by tools/perf.py, sixty programs with mistakes take 0.62 of the instructions
+  over repeated calls and 0.95 on a first call, and every other case reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

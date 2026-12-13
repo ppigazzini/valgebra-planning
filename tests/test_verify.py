@@ -1659,12 +1659,12 @@ def test_a_slot_keeps_the_values_a_seed_draws_first(monkeypatch: pytest.MonkeyPa
     once = verify(program, tools, task)
     assert [len(link.counterexample) for link in once.links] == [1, 1]
     assert len(draws) == 2
+    # The walk's draw past the slot's first values is kept the first time its path is met, so a
+    # second verification and a third read it again.
     assert verify(program, tools, task).links == once.links
-    assert len(draws) == 3
-    # Met a second time, the walk's draw past the slot's first values was kept, and a third
-    # verification reads it again.
+    assert len(draws) == 2
     assert verify(program, tools, task).links == once.links
-    assert len(draws) == 3
+    assert len(draws) == 2
     verify(program, tools, task, seed=7)
     assert verify(program, tools, task).links == once.links
     assert verify(program, _looked(_LOOKED), task).links == once.links
@@ -3065,7 +3065,8 @@ def test_a_walk_s_later_draws_are_kept_by_the_seed_they_follow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Every draw past a walk's first follows the state that first draw left: another seed draws
-    its later values anew, where a seed met again reads one of its two draws kept."""
+    its later values anew, where a seed met again reads them kept, and draws only its first
+    values again once the slot holds another seed's."""
     draws: list[Any] = []
     draw = Sampler.draw
 
@@ -3086,7 +3087,7 @@ def test_a_walk_s_later_draws_are_kept_by_the_seed_they_follow(
         draws.clear()
         verify(program, tools, task, seed=seed)
         counts.append(len(draws))
-    assert counts == [2, 1, 2, 1]
+    assert counts == [2, 0, 2, 1]
 
 
 def test_a_field_s_witness_is_shown_where_no_member_of_its_result_is_known() -> None:
