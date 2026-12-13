@@ -3032,7 +3032,8 @@ def _smaller(value: Any) -> Iterator[Any]:
     a key; a number goes to zero, then halves toward it, an infinity to zero alone; each item and
     field is shrunk in place.
     """
-    if isinstance(value, str | list):
+    # A tuple, as a union would be built again at each call, and a shrink asks each value it tries.
+    if isinstance(value, (str, list)):
         yield from _cut(value)
     elif isinstance(value, dict):
         yield from _fewer(value)
@@ -3074,9 +3075,15 @@ def _cut(value: str | list[Any]) -> Iterator[Any]:
 
 
 def _fewer(value: dict[str, Any]) -> Iterator[Any]:
-    """Yield a record with one key fewer, then one with one field shrunk."""
+    """Yield a record with one key fewer, then one with one field shrunk.
+
+    A record with a key fewer is the record copied and the key taken out, its other keys in their
+    order, as a shrink builds one at each step it tries.
+    """
     for key in value:
-        yield {k: v for k, v in value.items() if k != key}
+        fewer = value.copy()
+        del fewer[key]
+        yield fewer
     for key, item in value.items():
         for smaller in _smaller(item):
             yield {**value, key: smaller}

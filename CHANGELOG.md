@@ -50,6 +50,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   moves. Counted by tools/perf.py, sixty programs with mistakes take 0.96 of the instructions
   over repeated calls and 0.99 on a first call, and every other case reads 1.00.
 
+- A shrink builds a record with a key fewer by copying the record and taking the key out, and
+  tells a text or an array from other values without building a union of the two at each value
+  tried. No answer moves. Counted by tools/perf.py, sixty programs with mistakes take 0.94 of the
+  instructions over repeated calls and 0.99 on a first call, and every other case reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

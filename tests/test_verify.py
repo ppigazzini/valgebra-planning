@@ -785,6 +785,44 @@ def test_a_cut_s_lengths_are_read_once_for_each_length() -> None:
     assert after.hits + after.misses - before.hits - before.misses == 3
 
 
+def test_a_record_shrinks_with_its_items_read_once_and_no_union_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A shrink builds each value it tries: a key fewer is the record copied less the key, so its
+    # items are read once, for the fields shrunk in place, and each kind a value is told by is a
+    # class or a tuple of them, never a union built at the call.
+    class Counted(dict[str, Any]):
+        read = 0
+
+        def items(self) -> Any:
+            Counted.read += 1
+            return super().items()
+
+    kinds: list[Any] = []
+
+    def told(value: object, kind: Any) -> bool:
+        kinds.append(kind)
+        return isinstance(value, kind)
+
+    monkeypatch.setattr(verifier, "isinstance", told, raising=False)
+    shrunk = list(_smaller(Counted(a="xy", b=3, c=[1.5])))
+    monkeypatch.undo()
+    assert [list(record.items()) for record in shrunk] == [
+        [("b", 3), ("c", [1.5])],
+        [("a", "xy"), ("c", [1.5])],
+        [("a", "xy"), ("b", 3)],
+        [("a", ""), ("b", 3), ("c", [1.5])],
+        [("a", "x"), ("b", 3), ("c", [1.5])],
+        [("a", "xy"), ("b", 0), ("c", [1.5])],
+        [("a", "xy"), ("b", 1), ("c", [1.5])],
+        [("a", "xy"), ("b", 3), ("c", [])],
+        [("a", "xy"), ("b", 3), ("c", [0.0])],
+    ]
+    assert Counted.read == 1
+    assert kinds
+    assert not any(isinstance(kind, type(int | str)) for kind in kinds)
+
+
 def test_a_number_goes_to_zero_then_halves_toward_it() -> None:
     assert [list(_smaller(value)) for value in (8, -8, 1, 8.0, -9.0, 1.5)] == [
         [0, 4],

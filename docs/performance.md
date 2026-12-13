@@ -194,6 +194,12 @@ unasked, and is named with the code that owns it.
   with mistakes take 0.96 of the instructions they took listing them each time, and 0.99 on a
   first call; every other case reads 1.00. `_lengths`, as every function a cache wraps, is outside
   the mutation sweep, which mutates no decorated function, and its tests hold its lengths.
+- **A shrink builds each value it tries with less work.** A record with a key fewer is the record
+  copied and the key taken out, where a comprehension read every item for each key, and `_smaller`
+  tells a text or an array by a tuple of the two, where a union of them was built at each call
+  (`test_a_record_shrinks_with_its_items_read_once_and_no_union_built`). Over 1 against 2 calls,
+  sixty programs with mistakes take 0.94 of the instructions, and 0.99 on a first call; every
+  other case reads 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave
