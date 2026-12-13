@@ -1405,6 +1405,40 @@ def test_a_program_verified_again_asks_no_emptiness_and_no_inclusion_again(
     assert after[1].hits - before[1].hits >= walked["inside"]
 
 
+@pytest.mark.parametrize(
+    ("built", "asked"),
+    [
+        # A case at each of four branches, and the value a return is reached with.
+        (_split_by_two_guards, 5),
+        # The value a return is reached with, and the result stopped on.
+        (_stopped_or_returned, 2),
+    ],
+    ids=["cases a policy's guards split", "a return past a test"],
+)
+def test_a_belief_asked_again_is_the_one_built_before(
+    monkeypatch: pytest.MonkeyPatch, built: Any, asked: int
+) -> None:
+    """A value's belief, its set met with each field a test narrowed, is kept by those sets, so a
+    program verified again, as a repair round verifies it, builds none again: each belief it
+    asks is one kept."""
+    program, tools, task, rules = built()
+    callers: Counter[str] = Counter()
+    kept = verifier._met
+
+    def met(*sets: Any) -> Any:
+        callers[_caller()] += 1
+        return kept(*sets)
+
+    monkeypatch.setattr(verifier, "_met", met)
+    first = verify(program, tools, task, **rules)
+    assert callers == {"belief": asked}
+    before = kept.cache_info()
+    assert verify(program, tools, task, **rules) == first
+    after = kept.cache_info()
+    assert callers == {"belief": 2 * asked}
+    assert (after.misses - before.misses, after.hits - before.hits) == (0, asked)
+
+
 #: A record its root narrows `status` of, one holding `total` in `at` wherever `at` is, one whose
 #: root alone requires `at.total`, and one listing items their root narrows `k` of. Each root
 #: narrows through an `anyOf` of one branch, which the slot walk does not read, so its own set

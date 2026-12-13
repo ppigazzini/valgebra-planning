@@ -2061,8 +2061,9 @@ class _Walk:
         and so are those ``skip`` names.
         """
         meet = env[_ref(variable)].values
-        for path, values in _tested(env, variable):
-            meet = intersection(meet, selecting(path, values))
+        tested = _tested(env, variable)
+        if tested:
+            meet = _met(meet, tuple(tested))
         return self.carrying(env, variable, meet, skip) if items and self.items else meet
 
     def carrying(
@@ -2699,6 +2700,21 @@ def _tested(
         for ref, held in env.items()
         if ref.variable == variable and ref.path and held.values is not held.origin.values
     ]
+
+
+@lru_cache(maxsize=_REFS)
+def _met(
+    values: Validator[Any], tested: tuple[tuple[tuple[str, ...], Validator[Any]], ...]
+) -> Validator[Any]:
+    """Return ``values`` met with the values whose field at each path ``tested`` lies in its set.
+
+    A walk asks a value's belief at each question of it, a shrink at each value it tries, and a
+    program verified again builds equal ones, so the set is kept by the sets it is built of, as
+    `sides` keeps what a test leaves: equal validators denote one set.
+    """
+    for path, narrowed in tested:
+        values = intersection(values, selecting(path, narrowed))
+    return values
 
 
 def _cells(

@@ -156,6 +156,14 @@ unasked, and is named with the code that owns it.
   calls, verifying the robot's confirmed grasp takes 0.14 of the instructions it took asking
   valgebra each time, sixty programs with mistakes 0.71 over 1 against 2, and every other
   verification and critique 0.99 to 1.00; a first call reads 1.00.
+- **A belief is built once, by its sets.** A value's belief, its set met with each field a test
+  narrowed, is built for each question asked of it, a shrink asks it of each value it tries, and a
+  program verified again builds an equal one, so `_met` in `valgebra_planning/verify.py` keeps it
+  by the sets it is built of, as `sides` keeps what a test leaves, and a question kept by the
+  belief reads it as the same object (`test_a_belief_asked_again_is_the_one_built_before`). Over 1
+  against 2 calls, sixty programs with mistakes take 0.88 of the instructions they took building
+  each belief afresh, and 0.96 on a first call; over 5 against 15, verifying the robot's confirmed
+  grasp 0.90, and every other verification and critique 0.99 to 1.00; a first call reads 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave

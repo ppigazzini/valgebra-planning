@@ -22,6 +22,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   0.94 of the instructions they took asking it each time over repeated calls, and 0.99 on a
   first call.
 
+- A value's belief, its set met with each field a test narrowed, is kept by the sets it is built
+  of, so a question asked of it again, a shrink trying one value after another and a program
+  verified again build none again. No answer moves. Counted by tools/perf.py over repeated calls,
+  sixty programs with mistakes take 0.88 of the instructions, verifying the robot's confirmed grasp
+  0.90, and every other verification and critique 0.99 to 1.00; a first call reads 0.96 on the
+  mistakes and 1.00 on the others.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where
