@@ -59,15 +59,20 @@ def test_the_stubs_are_python_and_carry_each_tool_s_own_schemas() -> None:
         assert json.loads(written) == tool["inputSchema"]
 
 
-def _signature(schema: dict[str, Any]) -> str:
-    """The stub's signature line for a tool taking one argument `x` of `schema`."""
+def _stubs_of(schema: dict[str, Any]) -> str:
+    """The stubs of a tool `t` taking one argument `x` of `schema`."""
     tool = read_contract(
         {
             "name": "t",
             "inputSchema": {"type": "object", "properties": {"x": schema}, "required": ["x"]},
         }
     )
-    return stubs({"t": tool}).split("def t(*, ", 1)[1].split(")", 1)[0]
+    return stubs({"t": tool})
+
+
+def _signature(schema: dict[str, Any]) -> str:
+    """The stub's signature line for a tool taking one argument `x` of `schema`."""
+    return _stubs_of(schema).split("def t(*, ", 1)[1].split(")", 1)[0]
 
 
 @pytest.mark.parametrize(
@@ -150,20 +155,25 @@ def test_annex_b_s_view_argument_is_typed_as_its_two_literals() -> None:
     ast.parse(text)
 
 
-def test_a_literal_reads_back_through_pydantic_as_the_values_it_was_written_from() -> None:
-    # The MCP SDK writes a tool's inputSchema from its annotations with pydantic, so a server
-    # author's `Literal` is where an `enum` comes from; the stub writes it back the same way.
+def test_a_literal_reads_back_through_pydantic_as_the_values_it_was_written_from(
+    tmp_path: Path,
+) -> None:
+    # The MCP SDK writes a tool's inputSchema with pydantic from the annotations of its
+    # function's signature, so a server author's `Literal` is where an `enum` comes from; the
+    # stub's own signature, imported as a model's file is, writes it back the same way.
     pydantic = pytest.importorskip("pydantic")
-    for schema in (
-        {"type": "string", "enum": ["brief", "full"]},
-        {"const": "yes"},
-        {"enum": [1, "a", None]},
+    for index, schema in enumerate(
+        (
+            {"type": "string", "enum": ["brief", "full"]},
+            {"const": "yes"},
+            {"enum": [1, "a", None]},
+        )
     ):
-        annotation = ast.parse(_signature(schema).split(": ", 1)[1], mode="eval").body
-        assert isinstance(annotation, ast.Subscript)
-        members = ast.literal_eval(annotation.slice)
-        members = members if isinstance(members, tuple) else (members,)
-        read = pydantic.TypeAdapter(Literal.__getitem__(members)).json_schema()
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        tool = _loaded(_stubs_of(schema), folder).t
+        annotation = inspect.signature(tool, eval_str=True).parameters["x"].annotation
+        read = pydantic.TypeAdapter(annotation).json_schema()
         assert read.get("enum", [read.get("const")]) == list(
             schema.get("enum", [schema.get("const")])
         )

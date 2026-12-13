@@ -3,7 +3,7 @@
 A cached function answers a call it has seen from what an earlier test computed, so the
 function beneath it runs for the first test that asks and for no other. The coverage run
 then credits that function to the first test alone, and the mutation sweep, which runs a
-mutant against the tests credited with its function, runs none of the rest. mutmut 3.9.0
+mutant against the tests credited with its function, runs none of the rest. mutmut 3.10.0
 forks each mutant's run from the process that ran the suite once already, so a mutant of a
 function a cached one calls is never run: the cache answers from the unmutated code.
 """

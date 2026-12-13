@@ -56,7 +56,7 @@ from valgebra_planning.verify import Link, Tie, Unproven, Unreached, _smaller, v
 def _caller() -> str:
     """Return the name of the function that called the one calling this, as its source spells it.
 
-    mutmut 3.9.0 runs a function it sweeps as a copy named for its class and itself with a
+    mutmut 3.10.0 runs a function it sweeps as a copy named for its class and itself with a
     ``__mutmut_orig`` suffix, and a mutant with ``__mutmut_`` and its number: a test counting
     callers by name reads the name the source gives under a sweep as in a plain run.
     """
