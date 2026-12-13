@@ -55,6 +55,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tried. No answer moves. Counted by tools/perf.py, sixty programs with mistakes take 0.94 of the
   instructions over repeated calls and 0.99 on a first call, and every other case reads 1.00.
 
+- The cases a policy's guards cut a call's result into are kept by the result's set and the
+  guards, so a program verified again, as a critic's repair round verifies it, cuts none again.
+  No answer moves. Counted by tools/perf.py over repeated calls, verifying the robot's confirmed
+  grasp takes 0.90 of the instructions, and every other case reads 1.00; a first call reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

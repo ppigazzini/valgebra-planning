@@ -1248,7 +1248,7 @@ class _Walk:
             else defined.get(_ref(call.result))
         )
         guards = result_guards(self.policies, call.tool, contract.hints)
-        cells = [] if whole is None or not guards else _cells(whole.values, guards)
+        cells = () if whole is None or not guards else _cut_by(whole.values, tuple(guards))
         made = _Path(
             after,
             path.tested,
@@ -2724,7 +2724,7 @@ def _met(
 
 def _cells(
     values: Validator[Any], guards: Sequence[Validator[Any]]
-) -> list[tuple[Validator[Any], tuple[bool, ...]]]:
+) -> tuple[tuple[Validator[Any], tuple[bool, ...]], ...]:
     """Return ``values`` split by each guard and its complement, each part valgebra leaves open.
 
     Each part comes with whether it lies inside each guard, the cell a result lying in it is in
@@ -2746,7 +2746,14 @@ def _cells(
                 if not empty and emptiness(part) != "subset":
                     split.append((part, (*lying, kept)))
         cells = split
-    return cells
+    return tuple(cells)
+
+
+#: A call's cases, kept by its result's set and the guards that cut it: a program verified again,
+#: as a critic's repair round verifies it, cuts equal ones, so it builds none again and the
+#: beliefs built of them find the sets kept before. `_cells` is wrapped rather than decorated, so
+#: the mutation sweep, which mutates no decorated function, still mutates it.
+_cut_by = lru_cache(maxsize=_REFS)(_cells)
 
 
 def _canonical(ref: Ref | Const) -> Ref | Const:

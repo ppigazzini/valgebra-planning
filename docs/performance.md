@@ -200,6 +200,13 @@ unasked, and is named with the code that owns it.
   (`test_a_record_shrinks_with_its_items_read_once_and_no_union_built`). Over 1 against 2 calls,
   sixty programs with mistakes take 0.94 of the instructions, and 0.99 on a first call; every
   other case reads 1.00.
+- **A call's cases are cut once, by its set and its guards.** A policy's guards on a call's result
+  cut it into cases, each part asked of valgebra through `inside` and `emptiness`, and a program
+  verified again, as a repair round verifies it, cut equal ones afresh: `_cut_by` in
+  `valgebra_planning/verify.py` keeps the cases by the result's set and the guards, so it builds no
+  part again (`test_a_call_s_cases_are_cut_once_by_its_set_and_its_guards`). Over 5 against 15
+  calls, verifying the robot's confirmed grasp takes 0.90 of the instructions it took cutting each
+  call's cases afresh; every other case reads 1.00, and a first call 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave
@@ -421,6 +428,11 @@ and stays out.
   of them, and keeping them counts no fewer.
 - **The listed values of every field, found at the first reading.** Each is read off its schema by
   compiling it, and most fields are never asked.
+- **A case's parts asked of valgebra directly.** A part a guard cuts is a set built for the
+  question, and asked through `inside` and `emptiness` it is hashed for their keys, which reads
+  every node and constant of it: asked directly, the robot's confirmed grasp counts 0.07% fewer
+  instructions on a first call, and the cases are kept whole anyway. Through the kept answers,
+  each part asked is counted, and what a guard's inclusion spares is held by the count.
 
 ## Limits
 

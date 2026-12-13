@@ -1505,6 +1505,19 @@ def test_a_program_verified_again_asks_no_emptiness_and_no_inclusion_again(
     assert after[1].hits - before[1].hits >= walked["inside"]
 
 
+def test_a_call_s_cases_are_cut_once_by_its_set_and_its_guards() -> None:
+    """A call's cases are kept by its result's set and the guards that cut it, so a program
+    verified again, as a repair round verifies it, cuts none again: the cases it walks are the
+    ones cut before."""
+    program, tools, task, rules = _split_by_two_guards()
+    first = verify(program, tools, task, **rules)
+    cut = verifier._cut_by.cache_info()
+    assert (cut.hits, cut.misses, cut.currsize) == (0, 1, 1)
+    assert verify(program, tools, task, **rules) == first
+    again = verifier._cut_by.cache_info()
+    assert (again.hits, again.misses, again.currsize) == (1, 1, 1)
+
+
 @pytest.mark.parametrize(
     ("built", "asked"),
     [
