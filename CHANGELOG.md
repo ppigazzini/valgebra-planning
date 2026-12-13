@@ -6,6 +6,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Whether a belief holds a value, at a return, a case a policy's guards cut and a value placed
+  in a belief, and whether a case lies inside a guard or a stop inside the set a task tolerates,
+  are asked through the answers a verification keeps, so a program verified again, as a critic's
+  repair round verifies it, asks none of them of valgebra again. No answer moves. Counted by
+  tools/perf.py over repeated calls, verifying the robot's confirmed grasp takes 0.14 of the
+  instructions, sixty programs with mistakes 0.71, and every other verification and critique
+  0.99 to 1.00; a first call reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

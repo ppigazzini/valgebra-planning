@@ -52,6 +52,7 @@ from valgebra_planning.contracts import (
     Task,
     annotated,
     apart,
+    emptiness,
     field_slot,
     having,
     inside,
@@ -718,7 +719,7 @@ class _Walk:
         allowed = dict(self.task.stops).get(root.origin.tool)
         if allowed is None:
             return False
-        return self.belief(env, ref.variable).relation_to(allowed) == "subset"
+        return inside(self.belief(env, ref.variable), allowed) == "subset"
 
     def loop(self, end: For, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Walk a loop's body for an arbitrary item, the policies at a fixpoint; then what follows.
@@ -1088,7 +1089,7 @@ class _Walk:
             root = env.get(_ref(variable))
             if root is None or self.holds(env, variable):
                 continue
-            answer = self.belief(env, variable).relation_to(nothing)
+            answer = emptiness(self.belief(env, variable))
             if answer == "subset":
                 return variable, None
             if answer == "undecided" and self.holds(env, variable, drawn=True):
@@ -1163,7 +1164,7 @@ class _Walk:
         root = env.get(_ref(variable))
         if root is None or not root.case:
             return True
-        return self.belief(env, variable).relation_to(nothing) != "subset"
+        return emptiness(self.belief(env, variable)) != "subset"
 
     def call(
         self, call: Call, env: dict[Ref, _Held], where: str, path: _Path
@@ -2218,7 +2219,7 @@ class _Walk:
             return self.built(placed, env, env) == "not_subset"
         for path, value in given:
             belief = intersection(belief, selecting(path, listed([value])))
-        return belief.relation_to(nothing) == "not_subset"
+        return emptiness(belief) == "not_subset"
 
     def built(
         self,
@@ -2282,7 +2283,7 @@ class _Walk:
             ):
                 answer = "not_subset"
             else:
-                answer = found.relation_to(nothing)
+                answer = emptiness(found)
             if answer == "subset":
                 return answer
             if held.loop is not None:
@@ -2715,13 +2716,13 @@ def _cells(
         split = []
         for cell, lying in cells:
             # valgebra may decide a part's emptiness only as the inclusion it is the same as.
-            inside = cell.relation_to(guard)
-            outside = cell.relation_to(complement(guard))
+            within_guard = inside(cell, guard)
+            outside = inside(cell, complement(guard))
             for part, empty, kept in (
                 (intersection(cell, guard), outside == "subset", True),
-                (intersection(cell, complement(guard)), inside == "subset", False),
+                (intersection(cell, complement(guard)), within_guard == "subset", False),
             ):
-                if not empty and part.relation_to(nothing) != "subset":
+                if not empty and emptiness(part) != "subset":
                     split.append((part, (*lying, kept)))
         cells = split
     return cells

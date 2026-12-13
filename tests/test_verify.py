@@ -3,6 +3,9 @@ from __future__ import annotations
 import copy
 import math
 import random
+import re
+import sys
+from collections import Counter
 from dataclasses import replace
 from typing import Any
 
@@ -22,6 +25,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import (
     Contract,
+    emptiness,
     inside,
     listed,
     read_contract,
@@ -47,6 +51,18 @@ from valgebra_planning.program import (
 )
 from valgebra_planning.run import run
 from valgebra_planning.verify import Link, Tie, Unproven, Unreached, _smaller, verify
+
+
+def _caller() -> str:
+    """Return the name of the function that called the one calling this, as its source spells it.
+
+    mutmut 3.9.0 runs a function it sweeps as a copy named for its class and itself with a
+    ``__mutmut_orig`` suffix, and a mutant with ``__mutmut_`` and its number: a test counting
+    callers by name reads the name the source gives under a sweep as in a plain run.
+    """
+    name = sys._getframe(2).f_code.co_name
+    return re.sub(r"^x(?:\u01c1[^\u01c1]+\u01c1|_)(.+?)__mutmut_(?:orig|\d+)$", r"\1", name)
+
 
 ORDER_ID = {"type": "string", "pattern": "^ord_[0-9]+$"}
 SPECS: list[dict[str, object]] = [
@@ -1271,6 +1287,122 @@ def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
     again = inside.cache_info()
     assert again.misses == asked.misses
     assert again.hits - asked.hits == 3
+
+
+def _split_by_two_guards() -> tuple[Any, ...]:
+    """Return a program testing a result a policy's two guards split into cases."""
+    get = read_contract(
+        {
+            "name": "get",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"v": {"enum": ["a", "ab", "b", 1, None]}},
+                "required": ["v"],
+            },
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+    guarded = [
+        {"from": "s0", "tool": "get", "result": {"properties": {"v": guard}}, "to": to}
+        for guard, to in (({"type": "string", "maxLength": 2}, "short"), ({"type": "string"}, "s"))
+    ]
+    policy = read_policy({"name": "read", "initial": "s0", "bad": [], "transitions": guarded})
+    program = read_program('c1 = get()\nif c1.v in ("a",):\n    return c1.v\nreturn c1.v\n')
+    return program, {"get": get}, read_task("a value", {}, True), {"policies": [policy]}
+
+
+def _stopped_or_returned() -> tuple[Any, ...]:
+    """Return a program that returns past a test on a status, or stops where a task allows."""
+    say = read_contract(
+        {
+            "name": "say",
+            "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"status": {"enum": ["spoken", "queued"]}},
+                "required": ["status"],
+            },
+        }
+    )
+    task = read_task("say", {"t": {"type": "string"}}, {"type": "string"}, stops={"say": True})
+    program = read_program(
+        'c1 = say(text=t)\nif c1.status in ("lost",):\n    return c1.status\nstop(c1)\n'
+    )
+    return program, {"say": say}, task, {}
+
+
+def _tied_fields_passed_on() -> tuple[Any, ...]:
+    """Return a program passing on two fields its schema ties, and their items in a loop."""
+    pair = {"type": "object", "properties": {"a": {"enum": [1, 2]}, "b": {"enum": [1, 2]}}}
+    tied = {
+        **pair,
+        "required": ["a", "b"],
+        "oneOf": [{"properties": {"a": {"const": n}, "b": {"const": n}}} for n in (1, 2)],
+    }
+    pay = {
+        "name": "pay",
+        "inputSchema": {
+            **pair,
+            "required": ["a", "b"],
+            "not": {"properties": {"a": {"const": 1}, "b": {"const": 2}}, "required": ["a", "b"]},
+        },
+        "outputSchema": {"type": "object"},
+    }
+    many = {"type": "object", "properties": {"rs": {"type": "array", "items": tied}}}
+    tools = {**_looked(tied), **_reading({**many, "required": ["rs"]}), "pay": read_contract(pay)}
+    program = read_program(
+        "c1 = look()\nc2 = pay(a=c1.a, b=c1.b)\n"
+        "c3 = g()\nfor x in c3.rs:\n    c4 = pay(a=x.a, b=x.b)\nreturn c2\n"
+    )
+    return program, tools, read_task("pay", {}, True), {}
+
+
+@pytest.mark.parametrize(
+    ("built", "asking"),
+    [
+        # Three cells, two parts each, five not empty, and a case at each of four branches.
+        (
+            _split_by_two_guards,
+            {("_cells", "inside"): 6, ("_cells", "emptiness"): 5, ("reached", "emptiness"): 4},
+        ),
+        # The status the test leaves, and the result stopped on.
+        (_stopped_or_returned, {("reach", "emptiness"): 1, ("tolerated", "inside"): 1}),
+        # The record `pay` refuses, as the first result holds it, and as the items hold it.
+        (_tied_fields_passed_on, {("member", "emptiness"): 1, ("built", "emptiness"): 9}),
+    ],
+    ids=["cases a policy's guards split", "a return past a test, and a stop", "a value found"],
+)
+def test_a_program_verified_again_asks_no_emptiness_and_no_inclusion_again(
+    monkeypatch: pytest.MonkeyPatch, built: Any, asking: dict[tuple[str, str], int]
+) -> None:
+    """Whether a belief, a case or a value placed in one holds a value, and whether a case or a
+    stop lies inside a guard or a task's set, is asked through the answers a verification keeps,
+    so a program verified again, as a repair round verifies it, asks none of them again: each
+    question it asks is answered by one kept."""
+    program, tools, task, rules = built()
+    callers: Counter[tuple[str, str]] = Counter()
+    for name in ("emptiness", "inside"):
+        kept = getattr(verifier, name)
+
+        def asked(*sets: Any, kept: Any = kept, name: str = name) -> str:
+            callers[_caller(), name] += 1
+            return kept(*sets)
+
+        monkeypatch.setattr(verifier, name, asked)
+    first = verify(program, tools, task, **rules)
+    assert {key: callers[key] for key in asking} == asking
+    before = [emptiness.cache_info(), inside.cache_info()]
+    callers.clear()
+    assert verify(program, tools, task, **rules) == first
+    after = [emptiness.cache_info(), inside.cache_info()]
+    assert [now.misses - then.misses for now, then in zip(after, before, strict=True)] == [0, 0]
+    # A policy's step asks its guards through `inside` too, so the walk's are among its hits.
+    walked = dict.fromkeys(("emptiness", "inside"), 0)
+    for (_, kind), count in callers.items():
+        walked[kind] += count
+    assert after[0].hits - before[0].hits == walked["emptiness"]
+    assert after[1].hits - before[1].hits >= walked["inside"]
 
 
 #: A record its root narrows `status` of, one holding `total` in `at` wherever `at` is, one whose

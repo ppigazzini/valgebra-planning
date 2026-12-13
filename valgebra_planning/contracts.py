@@ -94,7 +94,8 @@ _ENDS = 2
 _UNKNOWN: Any = object()
 
 #: How many pairs of sets keep whether they share a value (`meet`) or one lies in the other
-#: (`inside`), and how many tests keep the sets they leave (`sides`), each entry holding its own.
+#: (`inside`), how many sets whether they hold one (`emptiness`), and how many tests keep the sets
+#: they leave (`sides`), each entry holding its own.
 _PAIRS = 1024
 _TESTS = 256
 
@@ -1262,6 +1263,17 @@ def meet(one: Validator[Any], other: Validator[Any]) -> str:
 def inside(values: Validator[Any], target: Validator[Any]) -> str:
     """Return valgebra's answer on whether ``values`` lie in ``target``, kept as `meet`'s is."""
     return values.relation_to(target)
+
+
+@functools.lru_cache(maxsize=_PAIRS)
+def emptiness(values: Validator[Any]) -> str:
+    """Return valgebra's answer on whether ``values`` hold no value, ``subset`` where proven.
+
+    A verification asks it of the beliefs a program's tests leave, and a program verified again,
+    as a critic's repair round verifies it, builds equal ones, so an answer is kept as `meet`'s
+    is, apart from the pairs a library's sets are asked in.
+    """
+    return values.relation_to(nothing)
 
 
 @functools.lru_cache(maxsize=_TESTS)

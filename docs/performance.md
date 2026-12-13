@@ -141,6 +141,17 @@ unasked, and is named with the code that owns it.
   program verified again, as a repair round verifies it, asks neither again (`resolve` and
   `asked` in `valgebra_planning/verify.py`,
   `test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again`).
+- **Whether a belief holds a value is asked once, by its set.** Whether a value a test narrowed
+  may still hold one, whether a case a policy's guards cut holds one, and whether a value placed
+  in a belief is one the program may hold are asked through `emptiness` in
+  `valgebra_planning/contracts.py`, kept as `meet`'s answers are, and whether a case lies inside
+  a guard, or a stop inside the set a task tolerates, through `inside`, so a program verified
+  again asks none of them again (`reach`, `reached`, `member`, `built`, `tolerated` and `_cells`
+  in `valgebra_planning/verify.py`,
+  `test_a_program_verified_again_asks_no_emptiness_and_no_inclusion_again`). Over 5 against 15
+  calls, verifying the robot's confirmed grasp takes 0.14 of the instructions it took asking
+  valgebra each time, sixty programs with mistakes 0.71 over 1 against 2, and every other
+  verification and critique 0.99 to 1.00; a first call reads 1.00.
 - **A field narrowed by its own set alone is asked of valgebra directly.** A value found carries
   each field a test narrowed inside its set, a member put in where it does not (`_meeting` in
   `valgebra_planning/verify.py`); where the field's own set is the only one, as most tests leave
