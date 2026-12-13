@@ -3047,18 +3047,26 @@ def _smaller(value: Any) -> Iterator[Any]:
             yield float(half)
 
 
+@lru_cache(maxsize=_REFS)
+def _lengths(whole: int) -> tuple[int, ...]:
+    """Return the lengths `_cut` cuts a text or an array of ``whole`` items to, in order.
+
+    They are the length's alone, and a shrink cuts each text and array of a value at each step
+    it tries, so they are kept by the length.
+    """
+    # The cuts halve: `whole >> k` is a half, a quarter and on to one item, for `k` from 1.
+    lengths = [0, 1, *(whole - (whole >> k) for k in range(1, whole.bit_length()))]
+    return tuple(length for length in dict.fromkeys(lengths) if length < whole)
+
+
 def _cut(value: str | list[Any]) -> Iterator[Any]:
     """Yield a text or an array cut shorter, then an array with one item shrunk.
 
     The lengths tried close in on a bound by halves: empty, one, then a half, a quarter and on
     to one item fewer, so a witness reaches the shortest that still refutes in few steps.
     """
-    whole = len(value)
-    # The cuts halve: `whole >> k` is a half, a quarter and on to one item, for `k` from 1.
-    lengths = [0, 1, *(whole - (whole >> k) for k in range(1, whole.bit_length()))]
-    for length in dict.fromkeys(lengths):
-        if length < len(value):
-            yield value[:length]
+    for length in _lengths(len(value)):
+        yield value[:length]
     if isinstance(value, list):
         for at, item in enumerate(value):
             for smaller in _smaller(item):

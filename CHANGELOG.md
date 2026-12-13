@@ -45,6 +45,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   with mistakes take 0.96 of the instructions over repeated calls and 0.99 on a first call, and
   every other case reads 1.00.
 
+- The lengths a shrink cuts a text or an array to, empty, one, then by halves, are kept by the
+  length, where they were listed again for each text and array at each value tried. No answer
+  moves. Counted by tools/perf.py, sixty programs with mistakes take 0.96 of the instructions
+  over repeated calls and 0.99 on a first call, and every other case reads 1.00.
+
 ### Fixed
 
 - A call left unbound is answered with a name past every `c<n>` the program writes, also where

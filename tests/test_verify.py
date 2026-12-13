@@ -771,6 +771,20 @@ def test_a_text_is_cut_to_empty_one_then_by_halves_and_an_array_shrinks_each_ite
     ]
 
 
+def test_a_cut_s_lengths_are_read_once_for_each_length() -> None:
+    # The lengths a cut tries are its length's alone, so a text and an array of one length, and
+    # the text cut again, read them once: the second and the third read the first's kept.
+    text, items = "abcdefghijk" * 29, list(range(319))
+    before = verifier._lengths.cache_info()
+    cuts = [len(cut) for cut in _smaller(text)]
+    assert cuts == [0, 1, 160, 240, 280, 300, 310, 315, 317, 318]
+    assert [len(cut) for cut in _smaller(items)][: len(cuts)] == cuts
+    assert [len(cut) for cut in _smaller(text)] == cuts
+    after = verifier._lengths.cache_info()
+    assert after.hits - before.hits >= 2
+    assert after.hits + after.misses - before.hits - before.misses == 3
+
+
 def test_a_number_goes_to_zero_then_halves_toward_it() -> None:
     assert [list(_smaller(value)) for value in (8, -8, 1, 8.0, -9.0, 1.5)] == [
         [0, 4],
