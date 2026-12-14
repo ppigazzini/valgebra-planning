@@ -35,6 +35,25 @@ from code_changes import PACKAGE, ROOT, functions
 FORMAT = 1
 #: The release the baseline is read against: another one numbers and writes its mutants apart.
 TOOL = "mutmut 3.10.0"
+#: The data, in bytes, a process of the sweep may hold, each mutant's run among them. A mutant
+#: that loops while it allocates, as `_Walk.tied`'s reading each field at the root, held 7 GB
+#: by pytest-timeout's minute, and four such runs at once swapped a 16 GB runner past mutmut's
+#: own bound, which names the mutant a timeout: no verdict. `PLUGIN` fails a test holding
+#: 2 GiB, this less its `HEADROOM`, which mutmut counts as killed. Four runs at the bound fit the
+#: runner, and a run that ends of itself holds under 1.31 GB of address space, its data a part of
+#: it, so the bound changes no other verdict.
+MEMORY = 5 << 29
+#: The pytest plugin every run of the sweep loads, `tools/sweep_plugin.py`: it stops a test short
+#: of `MEMORY`, so pytest has data left to read the test's output and report its failure.
+PLUGIN = "sweep_plugin"
+#: What holds the sweep to `MEMORY`, run before mutmut starts. The kernel refuses a process a
+#: mapping past its data limit, and a process inherits the limit of the one it forks from, as
+#: each mutant's run does mutmut's.
+_BOUND = f"""
+import resource
+
+resource.setrlimit(resource.RLIMIT_DATA, ({MEMORY}, {MEMORY}))
+"""
 #: What runs mutmut. A call of a mutated function passes through two frames of mutmut's
 #: trampoline, its wrapper and its dispatch, above the original's, so a recursion the suite
 #: runs within the interpreter's limit takes three times its frames in the sweep, and a test of
@@ -44,16 +63,24 @@ TOOL = "mutmut 3.10.0"
 #: imported, and mutmut swaps the streams as it collects and runs the suite: imported there,
 #: mcp held a stream closed by the time a test started a server, and every mutant was left
 #: unjudged. Imported first, it holds this process's stderr, as a command run by hand does.
-_SWEEP = """
+#: Every pytest run loads `PLUGIN`, found by this directory's absolute path, which holds once
+#: mutmut moves into its copy of the tree.
+_SWEEP = (
+    _BOUND
+    + f"""
 import os
 import sys
 
 sys.setrecursionlimit(3 * sys.getrecursionlimit())
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
 
 import mcp.client.stdio
 from mutmut import configuration
 from mutmut.__main__ import cli
 
+configuration.config().pytest_add_cli_args[:0] = ["-p", {PLUGIN!r}]
+"""
+    + """
 # The tests the shard's functions run, one node id a line, in place of every test.
 if os.environ.get("MUTATION_TESTS"):
     with open(os.environ["MUTATION_TESTS"], encoding="utf-8") as listed:
@@ -61,6 +88,7 @@ if os.environ.get("MUTATION_TESTS"):
     configuration.config().pytest_add_cli_args_test_selection[:] = chosen
 cli()
 """
+)
 #: What reads each mutant's status and a survivor's change, once mutmut has run.
 _READ = """
 import json, sys
