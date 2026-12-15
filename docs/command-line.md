@@ -228,5 +228,7 @@ answered 421, and one carrying an Origin no `--origin` lists 403.
 ## Limits
 
 - With `--server`, the tasks, policies, flow rules and observed calls are still the library's files,
-  and so are `trusted`, `assertFormat` and `closedResults`: the server's tools are read with them, and a
-  `tools.json` holding them alone needs no listing.
+  and so are `trusted`, `assertFormat` and `closedResults`: the server's tools are read with them.
+  For `plan` and `run`, a `tools.json` holding those alone needs no listing. `proxy` reads its
+  library before it starts the server, so its `tools.json` lists each tool a policy, a flow rule or
+  another key of the file names, and one that does not stops it at the start.
