@@ -71,7 +71,7 @@ PACKAGE = ROOT / "valgebra_planning"
 REFERENCES = "docs/references.md"
 THEORY = "docs/dev/theory.md"
 #: The text renderings of the paper shelf, which only the author's clone holds.
-SHELF = ROOT / "__DEV" / "papers" / "text"
+SHELF = ROOT / "__DEV" / "shelf" / "text"
 #: The shelf's index, beside it: a row a copy, its stem first and the key the tree cites it by
 #: second, empty for a copy the tree does not cite.
 SHELF_INDEX = ROOT / "__DEV" / "REFERENCES.md"
