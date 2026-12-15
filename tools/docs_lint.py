@@ -38,8 +38,8 @@ The rules, and what each costs a reader when it breaks:
   text cites. A key of two surnames, or of one with `et al.`, is read; a key of one
   surname is not.
 * **A citation in the package or on the theory page with no place,** the section or the
-  numbered statement after the key, and, where the paper shelf is at hand, a place its copy
-  does not print.
+  numbered statement after the key, and, where the working area is at hand, a place its
+  shelf's copy does not print, or no shelf there to read it in.
 * **The theory page and the package apart:** an `IMPLEMENTED-BY:` entry naming no item of
   the package, or an item citing none of the works its claim cites; an item citing a work
   that no claim naming it cites; a claim with no `IMPLEMENTED-BY:` or `HELD-BY:` line; and a
@@ -694,10 +694,14 @@ def check_places(
 ) -> list[str]:
     """Refuse a place the copy of its work the shelf's index names does not print.
 
-    Nothing is read where there is no shelf, as on a runner, which holds none.
+    Nothing is read in a clone, which holds no working area, as on a runner. Where the area
+    is at hand and the shelf is not, the shelf was moved or renamed, and the check would pass
+    there as in a clone, so its absence is a problem.
     """
-    if not shelf.is_dir():
+    if not index.parent.is_dir():
         return []
+    if not shelf.is_dir():
+        return [f"{shelf.parent.name}/{shelf.name}: missing, so no cited place is read"]
     if not index.is_file():
         return [f"{index.name}: missing beside the shelf, so no citation finds its copy"]
     named = shelved(index.read_text("utf-8"))

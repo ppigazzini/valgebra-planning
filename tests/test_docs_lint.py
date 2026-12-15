@@ -155,9 +155,20 @@ def test_a_place_is_read_in_the_copy_the_shelf_s_index_names(tmp_path: Path) -> 
         f"{where}(Cimatti et al. 2003, Def. 2.1) is a place no copy of the work prints",
         f"{where}'Guo et al. 2022' has no copy the shelf's index names to read it in",
     ]
-    assert docs_lint.check_places(texts, tmp_path / "absent", index) == []
     assert docs_lint.check_places(texts, shelf, tmp_path / "absent.md") == [
         "absent.md: missing beside the shelf, so no citation finds its copy"
+    ]
+
+
+def test_a_shelf_is_missed_where_the_working_area_is_and_not_in_a_clone(tmp_path: Path) -> None:
+    area = tmp_path / "area"
+    shelf, index = area / "shelf" / "text", area / "REFERENCES.md"
+    texts = {docs_lint.THEORY: "(Cimatti et al. 2003, Def. 2.11)"}
+    assert docs_lint.check_places(texts, shelf, index) == []
+    area.mkdir()
+    index.write_text("| `PLN_Cimatti2003_Plans` | Cimatti et al. 2003 |\n", encoding="utf-8")
+    assert docs_lint.check_places(texts, shelf, index) == [
+        "shelf/text: missing, so no cited place is read"
     ]
 
 

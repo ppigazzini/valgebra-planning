@@ -242,8 +242,9 @@ no item, or an item citing none of the works its claim cites; an item citing a w
 claim naming it cites, or citing a work its claim cites at a place the claim does not; and a
 `HELD-BY:` name that is no test. Where the papers are at hand, only in the author's clone, it
 refuses a place the copy of its paper does not print, the copy the shelf's index names for the
-key, never one found by a surname and a year. A place the copy prints may still not say the
-sentence: what it says is read, by the author, before the citation goes in.
+key, never one found by a surname and a year; and there it refuses a missing shelf, which would
+otherwise pass as a clone does. A place the copy prints may still not say the sentence: what it
+says is read, by the author, before the citation goes in.
 
 ## Commit messages
 
