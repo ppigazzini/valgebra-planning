@@ -12,7 +12,7 @@ from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.mining import mine
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import read_policy
+from valgebra_planning.policy import Policy, read_policy
 from valgebra_planning.program import render
 
 STARTS_A = {"type": "string", "pattern": "^a"}
@@ -57,12 +57,19 @@ def _making(
     name: str, takes: dict[str, Any], gives: dict[str, Any], *, reads: bool = False
 ) -> Contract:
     """Return a tool taking each of ``takes`` and returning ``r``, in ``gives``."""
+    return _giving(name, takes, {"r": gives}, reads=reads)
+
+
+def _giving(
+    name: str, takes: dict[str, Any], gives: dict[str, Any], *, reads: bool = False
+) -> Contract:
+    """Return a tool taking each of ``takes`` and returning each of ``gives``."""
     return read_contract(
         {
             "name": name,
             "annotations": {"readOnlyHint": reads},
             "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
-            "outputSchema": {"type": "object", "properties": {"r": gives}, "required": ["r"]},
+            "outputSchema": {"type": "object", "properties": gives, "required": [*gives]},
         }
     )
 
@@ -244,23 +251,113 @@ def _bindings_left(search: Any, state: Any, depth: int) -> dict[Any, int]:
     """Return the bindings of each class of call a policy reads that ``state``'s values allow,
     less those made and at most ``depth``: every value a binding of each argument its cells
     meet, enumerated one by one."""
-    made = state.calls_made(search.reads_calls())
+    kinds = state.kinds()
+    made = state.calls_made(search.reads_calls(), kinds)
     left = {}
     for name, slots in search.recalled_slots():
         choices = [
-            [state.cells(constant)]
+            [kinds[constant]]
             if constant is not None
-            else [cells for _, cells in search.held(state) if cells & taken]
+            else [kinds[ref] for ref, cells in search.held(state) if cells & taken]
             for _, constant, taken in slots
         ]
         args = [arg for arg, _, _ in slots]
         bindings = Counter(
             tuple(zip(args, picked, strict=True)) for picked in itertools.product(*choices)
         )
-        for cells, many in bindings.items():
-            if many > made[name, cells]:
-                left[name, cells] = min(many - made[name, cells], depth)
+        for given, many in bindings.items():
+            if many > made[name, given]:
+                left[name, given] = min(many - made[name, given], depth)
     return left
+
+
+def test_a_call_on_a_value_told_apart_is_like_no_call_on_another() -> None:
+    """Told apart by the object, `use` follows `lift` on an object `lift` or `pull` took first. With
+    two steps left, a state where `lift` took the first of three objects may lift the other two,
+    and one where `pull` took it may lift it too: as many calls on the one set the three lie in,
+    and only the second lifts the object a call has taken. The failure of the first is no failure
+    of the second, whose program is found."""
+    tools = {
+        name: _making(name, {"x": STARTS_A}, gives)
+        for name, gives in (("lift", {"type": "null"}), ("pull", {"type": "null"}), ("use", GOAL))
+    }
+    twice = {
+        "name": "lifted last",
+        "initial": "s",
+        "bad": ["bad"],
+        "per": "x",
+        "transitions": [
+            {"from": "s", "tool": "lift", "to": "taken"},
+            {"from": "s", "tool": "pull", "to": "taken"},
+            {"from": "taken", "tool": "lift", "to": "up"},
+            {"from": "s", "tool": "use", "to": "bad"},
+            {"from": "taken", "tool": "use", "to": "bad"},
+        ],
+    }
+    task = read_task("one used", {"p": STARTS_A, "q": STARTS_A, "r": STARTS_A}, GOAL)
+    found = plan(tools, task, depth=3, policies=[read_policy(twice)])
+    assert found.program is not None
+    assert render(found.program) == "c1 = pull(x=p)\nc2 = lift(x=p)\nc3 = use(x=p)\nreturn c3.r"
+    assert found.strong
+
+
+def _counting(tool: str, before: str) -> Policy:
+    """Return a policy under which ``before`` is called once ``tool`` was called twice."""
+    counts = [{"from": f"s{at}", "tool": tool, "to": f"s{at + 1}"} for at in range(2)]
+    early = [{"from": f"s{at}", "tool": before, "to": "bad"} for at in range(2)]
+    spec = {"name": "two first", "initial": "s0", "bad": ["bad"], "transitions": counts + early}
+    return read_policy(spec)
+
+
+def test_a_value_more_than_a_failure_held_is_one_more_to_call_on() -> None:
+    """`use` follows two calls of `lift`, and each read gives the key both take; `get` returns an
+    object too. The search below `about` lifts the one object it holds, told apart from then on,
+    and has no other: that failure is no failure of the state `get` leaves, which lifts two."""
+    nothing, key = {"type": "null"}, {"type": "string", "pattern": "^k_"}
+    tools = {
+        "about": _giving("about", {}, {"k": key}),
+        "drop": _making("drop", {"x": STARTS_A}, nothing),
+        "get": _giving("get", {}, {"k": key, "o": STARTS_A}),
+        "lift": _making("lift", {"x": STARTS_A, "k": key}, nothing),
+        "use": _making("use", {"k": key}, GOAL),
+    }
+    dropped = {
+        "name": "a lifted object is not dropped",
+        "initial": "down",
+        "bad": ["bad"],
+        "per": "x",
+        "transitions": [
+            {"from": "down", "tool": "lift", "to": "up"},
+            {"from": "up", "tool": "drop", "to": "bad"},
+        ],
+    }
+    policies = [_counting("lift", "use"), read_policy(dropped)]
+    found = plan(tools, read_task("two lifted", {"p": STARTS_A}, GOAL), depth=4, policies=policies)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = get()\nc2 = lift(x=p, k=c1.k)\nc3 = lift(x=c1.o, k=c1.k)\nc4 = use(k=c1.k)\n"
+        "return c4.r"
+    )
+    assert found.strong
+
+
+def test_a_value_a_test_narrowed_is_no_other_value_of_the_set_it_left() -> None:
+    """`use` follows two calls of `lift`, which takes an `a` value; `about` returns one value that
+    may be one, and `get` two. The search below `about` tests its value and lifts it, and holds
+    no other: that failure is no failure of the state `get` leaves, which tests and lifts two."""
+    either = {"type": "string", "pattern": "^[ab]_"}
+    tools = {
+        "about": _giving("about", {}, {"m": either}),
+        "get": _giving("get", {}, {"m": either, "o": either}),
+        "lift": _making("lift", {"x": STARTS_A}, {"type": "null"}),
+        "other": _making("other", {"y": STARTS_B}, GOAL),
+        "use": _making("use", {"y": either}, GOAL),
+    }
+    policies = [_counting("lift", "use")]
+    found = plan(tools, read_task("two lifted", {}, GOAL), depth=6, policies=policies)
+    assert found.program is not None
+    assert "if c1.m in lift.x:\n    if c1.o in lift.x:\n" in render(found.program)
+    assert found.strong
 
 
 def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made() -> (
@@ -269,7 +366,9 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
     """`pair` takes any string and an `a` value, and the policy takes it four times: each count
     the memo compares holds, for each class of call, the bindings the state's values allow less
     those made, as an enumeration of every pair of values does. A `b` value fills no `v`, a class
-    every binding of which was made is no call left, and two `a` values make four bindings."""
+    every binding of which was made is no call left, and two `a` values make four bindings. With
+    `u` fixed to an `a` value, `u` takes that one alone and `v` never takes it, and a call made on
+    it is counted as one on it where a policy tells the values of `u` apart."""
     pair = read_contract(
         {
             "name": "pair",
@@ -309,12 +408,32 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
         seen.append((found, _bindings_left(search, state, depth)))
         return found
 
-    task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL)
-    with mock.patch.object(planner._Search, "available", counted):
-        plan({"pair": pair, "w": reader}, task, depth=4, policies=[four], weak=False)
-    assert seen
-    assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]
-    assert any(many > 1 for found, _ in seen for many in found.values())
+    apart = read_policy(
+        {
+            "name": "no read once a value is paired",
+            "initial": "s",
+            "bad": ["bad"],
+            "per": "u",
+            "transitions": [
+                {"from": "s", "tool": "pair", "to": "t"},
+                {"from": "t", "tool": "w", "to": "bad"},
+            ],
+        }
+    )
+    one = {"pair": {"u": "a_one"}}
+    for fixed, policies in (
+        (None, [four]),
+        (one, [four]),
+        (None, [four, apart]),
+        (one, [four, apart]),
+    ):
+        seen.clear()
+        task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL, constants=fixed)
+        with mock.patch.object(planner._Search, "available", counted):
+            plan({"pair": pair, "w": reader}, task, depth=4, policies=policies, weak=False)
+        assert seen
+        assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]
+        assert any(many > 1 for found, _ in seen for many in found.values())
 
 
 def test_a_mining_typing_no_value_keys_each_failure_as_no_mining_does() -> None:

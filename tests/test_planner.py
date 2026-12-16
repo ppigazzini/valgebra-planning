@@ -4456,8 +4456,9 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
             frozenset(),
             frozenset({one}),
         )
-    assert state.calls_made(frozenset()) == Counter()
-    assert state.calls_made(frozenset({"tag"})) == Counter({("tag", (("a", one),)): 1})
+    kinds = state.kinds()
+    assert state.calls_made(frozenset(), kinds) == Counter()
+    assert state.calls_made(frozenset({"tag"}), kinds) == {("tag", (("a", (one, None)),)): 1}
 
 
 #: A policy pending until `tag` is called twice, the second time on an `a` value.
@@ -4976,7 +4977,7 @@ def test_a_test_of_the_answer_takes_a_step_of_the_bound_as_each_call_does() -> N
         "else:\n"
         "    stop(c2.confirmed)"
     )
-    assert (found.strong, found.expanded) == (False, 31)
+    assert (found.strong, found.expanded) == (False, 32)
 
 
 def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the_bound() -> None:
@@ -5007,7 +5008,7 @@ def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the
         "    c1 = say(text=name)\n"
         "    return c1.utterance_id"
     )
-    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 53)
+    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 54)
 
 
 def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
@@ -5130,9 +5131,9 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
     [
         ("move a joint", False, 95),
         ("say", False, 91),
-        ("pick, never grasping", False, 48),
-        ("grasp the object confirmed", False, 2250),
-        ("grasp the object confirmed", True, 561),
+        ("pick, never grasping", False, 75),
+        ("grasp the object confirmed", False, 3437),
+        ("grasp the object confirmed", True, 777),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(

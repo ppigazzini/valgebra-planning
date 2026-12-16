@@ -230,6 +230,8 @@ class Plan:
 
 #: The references a program holds values by, each with the cells its value may lie in.
 _Held = tuple[tuple[Ref, frozenset[int]], ...]
+#: What a call reads of a value (`_State.kinds`).
+_Kind = tuple[frozenset[int], Ref | None]
 
 
 class _State(NamedTuple):
@@ -308,15 +310,27 @@ class _State(NamedTuple):
         ones = tuple([None if i is None else (i.base, i.held, i.weak) for i in self.instances])
         return every, self.policed, ones, self.tested, new, listed, self.read, fed
 
-    def calls_made(self, tools: frozenset[str]) -> Counter[tuple[str, tuple[Any, ...]]]:
-        """Return each call made to one of ``tools``, by its tool and each value's cells.
+    def kinds(self) -> dict[Ref, _Kind]:
+        """Return what a call reads of each value held: its cells, and which it is where that tells.
+
+        A call carrying the argument a policy names in ``per`` steps the instance of that value,
+        so a value an instance is told apart by is a kind of its own, and any two others of one
+        set of cells are one kind, a call on either stepping alike.
+        """
+        told = {key for ones in self.instances if ones is not None for key in ones.resolved}
+        return {ref: (cells, ref if ref in told else None) for ref, cells in self.refs}
+
+    def calls_made(
+        self, tools: frozenset[str], kinds: Mapping[Ref, _Kind]
+    ) -> Counter[tuple[str, tuple[tuple[str, _Kind], ...]]]:
+        """Return each call made to one of ``tools``, by its tool and each value's kind (`kinds`).
 
         A call made is not made again (`_Search.direct`), so the calls a state may still make
         (`_Search.available`) are the bindings its values allow less those made, each by its
-        tool and its values' cells, as many times as each was made.
+        tool and its values' kinds, as many times as each was made.
         """
         return Counter(
-            (tool, tuple((name, self.cells(ref)) for name, ref in given))
+            (tool, tuple((name, kinds[ref]) for name, ref in given))
             for tool, given in self.made
             if tool in tools
         )
@@ -355,8 +369,7 @@ class _Search:
     flows: tuple[Flow, ...] = ()
     types: Types | None = None
     #: Each failure under its key: the calls of each tool a policy reads its state could still
-    #: make, read at its first comparison, the classes of call the search below it ran out of,
-    #: and the state.
+    #: make, read at its first comparison, and the state.
     failed: dict[tuple[object, object, int, bool], list[list[Any]]] = field(default_factory=dict)
     expanded: int = 0
     #: How many paths the depth bound cut in the search last run, short of the goal.
@@ -417,8 +430,6 @@ class _Search:
     refs_made: dict[tuple[str, tuple[str, ...]], Ref] = field(default_factory=dict)
     #: The last state `keyed` was asked of, and its keys' cells.
     last_keyed: tuple[Any, frozenset[Any]] = (None, frozenset())
-    #: The classes of calls a search below the expansion in progress found every binding of made.
-    exhausted: set[Any] = field(default_factory=set)
     #: Each tool a policy reads, with the arguments a call of it fills (`recalled_slots`).
     slots_read: list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]] | None = None
     #: The cells each of those arguments takes, in their order, and the ones each set of cells
@@ -605,70 +616,64 @@ class _Search:
         left: dict[Any, int] | None = None
         # A failure answers a state under its key that can make no call it could not. Beside the
         # key, that is read off the calls of each tool a policy reads the two may still make, by
-        # cells (`available`), a call made being made no more: the state may make no class of
-        # call the failure could not, and no more of a class the search below the failure made
-        # every binding of (`direct`); of another class a value more is one more binding alike,
-        # which the failed search had the like of to try. A search no policy reads keeps none.
+        # kind (`available`), a call made being made no more: the state may make no more of any
+        # class of call than the failure could. A search no policy reads keeps none.
         if (failures := self.failed.get(key)) is not None:
             if not tools:
                 return None
             left = self.available(state, depth)
             for failure in failures:
-                had, ran_out, failed = failure
+                had, failed = failure
                 if had is None:
                     # A failure's calls left are read at its first comparison: most are never
                     # compared.
                     had = failure[0] = self.available(failed, depth)
-                if all(c in had and (c not in ran_out or n <= had[c]) for c, n in left.items()):
-                    self.exhausted |= ran_out
+                if all(many <= had.get(call, 0) for call, many in left.items()):
                     return None
         if depth == 0:
             self.cut += 1
             return None
         self.expanded += 1
-        outer, self.exhausted = self.exhausted, set()
         for contract in self.calling(state, goal, depth):
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
-                self.exhausted = outer
                 return found
-        ran_out = frozenset(self.exhausted)
-        self.failed.setdefault(key, []).append([left, ran_out, state])
-        outer |= ran_out
-        self.exhausted = outer
+        self.failed.setdefault(key, []).append([left, state])
         return None
 
     def available(self, state: _State, depth: int) -> dict[Any, int]:
-        """Return how many calls of each tool a policy reads the state may still make, by cells."""
-        made = state.calls_made(self.reads_calls())
+        """Return how many calls of each tool a policy reads the state may still make, by kind."""
+        kinds = state.kinds()
+        made = state.calls_made(self.reads_calls(), kinds)
         recalled = self.recalled_slots()
         # Which slots a value's cells meet is read once a search for each set of cells.
-        counts: list[dict[frozenset[int], int]] = [{} for _ in self.flat_slots]
-        for cells, many in Counter([cells for _, cells in self.held(state)]).items():
+        counts: list[dict[_Kind, int]] = [{} for _ in self.flat_slots]
+        for kind, many in Counter([kinds[ref] for ref, _ in self.held(state)]).items():
+            cells = kind[0]
             if cells not in self.fits:
                 self.fits[cells] = tuple(
                     at for at, taken in enumerate(self.flat_slots) if cells & taken
                 )
             for at in self.fits[cells]:
-                counts[at][cells] = many
+                counts[at][kind] = many
         left: dict[Any, int] = {}
         at = 0
         for name, slots in recalled:
             choices = []
             for arg, constant, _ in slots:
                 if constant is not None:
-                    choices.append([(arg, state.cells(constant), 1)])
+                    choices.append([(arg, kinds[constant], 1)])
                 else:
-                    choices.append([(arg, cells, many) for cells, many in counts[at].items()])
+                    choices.append([(arg, kind, many) for kind, many in counts[at].items()])
                 at += 1
             for picked in itertools.product(*choices):
-                cells = tuple((arg, one) for arg, one, _ in picked)
+                given = tuple((arg, kind) for arg, kind, _ in picked)
                 count = 1
                 for _, _, many in picked:
                     count *= many
-                count -= made.get((name, cells), 0)
+                count -= made.get((name, given), 0)
                 if count > 0:
-                    left[name, cells] = min(count, depth)
+                    left[name, given] = min(count, depth)
         return left
 
     def recalled_slots(self) -> list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]]:
@@ -817,15 +822,9 @@ class _Search:
         weak: bool,
     ) -> Block | None:
         names = list(choices)
-        tried: list[tuple[tuple[tuple[str, Ref], ...], bool]] | None = (
-            [] if contract.name in self.reads_calls() else None
-        )
         for picked in itertools.islice(itertools.product(*choices.values()), MAX_BINDINGS):
             bindings = tuple(zip(names, picked, strict=True))
-            made = (contract.name, bindings) in state.made
-            if tried is not None:
-                tried.append((bindings, made))
-            if made:
+            if (contract.name, bindings) in state.made:
                 continue
             if self.repeats(state, contract, bindings) or not self.record(
                 state, contract, bindings
@@ -842,8 +841,6 @@ class _Search:
             rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
-        if tried and any(made for _, made in tried):
-            self.exhausted |= _ran_out(state, contract, tried)
         return None
 
     def rest(
@@ -1925,21 +1922,6 @@ def _unasked(found: Iterable[Validator[Any]], asked: set[Validator[Any]]) -> lis
     fresh = [values for values in dict.fromkeys(found) if values not in asked]
     asked.update(fresh)
     return fresh
-
-
-def _ran_out(
-    state: _State, contract: Contract, tried: list[tuple[tuple[tuple[str, Ref], ...], bool]]
-) -> set[Any]:
-    """Return each class of a call's bindings by cells every binding tried of which was made.
-
-    The classes are read where a binding was made, as a search below another state may then
-    have made every one of a class.
-    """
-    every: dict[Any, bool] = {}
-    for bindings, made in tried:
-        cells = (contract.name, tuple((name, state.cells(ref)) for name, ref in bindings))
-        every[cells] = (every[cells] and made) if cells in every else made
-    return {cells for cells, made in every.items() if made}
 
 
 def _keyed(state: _State) -> frozenset[Any]:

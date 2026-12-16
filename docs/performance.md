@@ -365,15 +365,10 @@ unasked, and is named with the code that owns it.
 - **The calls a failure could still make are read where it is compared.** A failure under a
   policy answers a later state by the calls of each tool the policy reads both may still make;
   most failures are never compared, so each reads its own at its first comparison. A state's
-  values are counted once for each set of cells they hold, which arguments a set of cells meets
-  is read once a search, and the counts are plain maps a lookup reads with its default
+  values are counted once for each kind a call reads (`_State.kinds`), which arguments a set of
+  cells meets is read once a search, and the counts are plain maps a lookup reads with its default
   (`_Search.available`,
   `test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made`).
-- **A class of call is read as run out only where one was made.** A failure records the classes
-  of call its search made every binding of, which `direct` reads off the bindings it tried; the
-  cells of each binding are read only where one of them was made, since a call that refuses none
-  ran out of no class (`_ran_out` in `valgebra_planning/planner.py`,
-  `test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again`).
 - **A result's fields are read where the call left them.** A guard's test and a test into the goal
   read a field of the result of the call just made, so `cuts` and `observed` read it from the
   references and cells `after` gave that result (`_Search.fields`), where a map of every value
@@ -476,7 +471,7 @@ and stays out.
 - **How many values hold each set of cells, in the failure memo's key.** Counted into the key,
   each count apart, for the values an argument of a tool a policy reads takes, the memo answers
   a failed state only where the counts agree, even capped at the depth left: the robot's
-  confirmed grasp expands 13% more states than with the calls each state may still make read
+  confirmed grasp expands 22% more states than with the calls each state may still make read
   beside the key, a failure answering every state that can make no call it could not.
 - **A failure searched to a depth answering a shallower one.** A state with no program within
   some steps has none within fewer, so a failure could answer it at any smaller depth, as a

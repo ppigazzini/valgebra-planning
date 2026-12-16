@@ -218,10 +218,11 @@ slot's type or, where no observation typed it, whether it is a task input or a r
 where a fresh argument or a fresh flow rule reads it, the cells of the values no call that may act
 has left stale, so a failure through one origin is never taken for a state another origin reaches.
 Under a policy, a failure answers a state alike only where that state can make no call it could
-not, as a call made is not made again: the calls of each tool the policy reads it may still make,
-counted by the cells of the values they take, are no more of any class than the failure's, or than
-it had of a class it had more of where its search never ran out of one, a value more of such a
-class being one more alike to try. A state that has tagged one value is not taken for one that
+not, as a call made is not made again: of each class of call to a tool the policy reads, it may
+still make no more than the failure's state could, up to the steps left. A class is the tool and
+what it reads of each value, the value's cells, and which value it is where a policy with `per`
+holds an instance for it, since a call on that value steps that instance and a call on another
+value of its cells steps another. A state that has tagged one value is not taken for one that
 tagged another and may still make the call the policy needs, nor one holding two values of a set,
 one tagged, for one holding one, tagged. Where none exists, one search at the full
 bound lets a branch stop once its sibling returns, and each stop names the values it leaves

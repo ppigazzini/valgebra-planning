@@ -32,6 +32,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   constant's cells. The search read that value as one it held already, since the constant's cells
   were, and called a program that exists weak or found none, saying no deeper search finds one. No
   program it returned was wrong.
+- A plan under a policy finds three kinds of program its search gave up for a failure elsewhere: one
+  whose later call is on a value an earlier one took, under a policy with `per`; one that calls a
+  tool on more values than another path held, where a test narrowed the one that path had; and, with
+  `per`, one where every value that path held was called on. A failed path now answers for another
+  only where the other has no call left the failed one had not, so a plan under a policy may expand
+  more states: the robot's confirmed grasp, planned as before, 3,437 where 2,250. No program it
+  returned was wrong.
 
 ### Security
 
