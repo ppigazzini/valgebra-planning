@@ -697,15 +697,22 @@ class Monitor:
         """Hold beside these states every one ``snapshot`` holds, every instance's among them.
 
         Two orders the same calls may have taken are two executions the run may be on, so the
-        belief holds the states each leaves (Bertoli et al. 2006, §3).
+        belief holds the states each leaves (Bertoli et al. 2006, §3). A value only one of the two
+        holds an instance for is, in the other, where the calls carrying no value left the policy,
+        as an instance starts there (`stepping`).
         """
-        self.add(snapshot.also | {snapshot.state}, snapshot.entered)
+        own, entered = self.also | {self.state}, self.entered
+        other = snapshot.also | {snapshot.state}
+        self.add(other, snapshot.entered)
+        for key, instance in self.instances.items():
+            if key not in snapshot.instances:
+                instance.add(other, snapshot.entered)
         for key, held in snapshot.instances.items():
-            instance = self.instances.get(key)
-            if instance is None:
-                self.instances[key] = Monitor.at(self.policy, held, self.clock)
+            if key in self.instances:
+                self.instances[key].join(held)
             else:
-                instance.join(held)
+                self.instances[key] = Monitor.at(self.policy, held, self.clock)
+                self.instances[key].add(own, entered)
 
     def restore(self, snapshot: Snapshot) -> None:
         """Return to the states `snapshot` holds, every instance's among them."""

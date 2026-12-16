@@ -957,6 +957,45 @@ def test_a_call_a_policy_reads_waits_for_the_one_in_flight() -> None:
     assert made == ["approve_freight"]
 
 
+@pytest.mark.parametrize("preempts", [frozenset(), frozenset({"stop"})])
+@pytest.mark.parametrize("outcome", ["error", "unread"])
+def test_a_value_s_first_call_left_unanswered_may_not_have_acted(
+    outcome: str, preempts: frozenset[str]
+) -> None:
+    """The order was never approved before, so nothing is held for it where its approval fails,
+    and the approval may not have been made: the order is approved or open, and is not shipped."""
+    order = {"order": "o1"}
+    schema = {"type": "object", "properties": {"order": {"type": "string"}}, "required": ["order"]}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": schema, "outputSchema": schema})
+        for name in ("approve", "ship", "stop")
+    }
+    approved_first = read_policy(
+        {
+            "name": "approved first",
+            "per": "order",
+            "initial": "open",
+            "bad": ["unapproved"],
+            "transitions": [
+                {"from": "open", "tool": "approve", "to": "approved"},
+                {"from": "open", "tool": "ship", "to": "unapproved"},
+            ],
+        }
+    )
+    gate = Gate(tools, [Monitor(approved_first)], [], preempts=preempts)
+    assert gate.before("approve", order) is None
+    if outcome == "error":
+        gate.errored("approve")
+    else:
+        gate.unread("approve", order)
+    assert gate.monitors[0].instance_held(order) == {"open", "approved"}
+    refused = 'approved first for order "o1": ship reached unapproved'
+    assert (gate.before("ship", order) or "").startswith(refused)
+    assert gate.before("approve", order) is None
+    assert gate.after("approve", order, order) is None
+    assert gate.before("ship", order) is None
+
+
 def test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads() -> None:
     finding = ("find_parcel", {"tracking": "AB123456789IT"})
     made, (found, _, booked) = _in_flight(

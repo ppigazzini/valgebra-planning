@@ -15,6 +15,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
   instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
 
+### Security
+
+- A proxy holding a policy with `per` reads the first call on a value that answers with an error,
+  is canceled or whose result is refused as one that may not have acted, as it reads every later
+  one. It held the value only where the call would have left it, so a call the policy refuses was
+  forwarded: an order whose only approval failed was shipped. A verification, a run and a policy
+  without `per` read such a call rightly.
+
 ## [0.0.16] - 2026-12-13
 
 A release of a faster verification and one fix, tested on valgebra 0.0.39 and valgebra-jsonschema

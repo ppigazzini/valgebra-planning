@@ -1930,7 +1930,8 @@ def test_a_call_no_record_lies_in_takes_no_transition() -> None:
 
 def test_a_join_holds_each_instance_s_states_of_either_order() -> None:
     # The cup is asked in one order and held in the other, and only the other order asked the mug:
-    # the join holds both of the cup's states, and the mug's instance where this one had none.
+    # the join holds both of the cup's states, and the mug asked and unasked, whichever of the two
+    # holds no instance for it.
     yes = {"status": "yes"}
     mug, cup = {"object_id": "mug"}, {"object_id": "cup"}
     one, other = Monitor(HELD_APART), Monitor(HELD_APART)
@@ -1939,11 +1940,69 @@ def test_a_join_holds_each_instance_s_states_of_either_order() -> None:
             monitor.observe("confirm", asked)
             monitor.returned("confirm", asked, yes)
     other.observe("grasp", cup)
+    alone = one.snapshot()
     one.join(other.snapshot())
-    assert one.instance_held(cup) == {"asked", "held"}
-    assert one.instance_held(mug) == {"asked"}
-    assert one.instance_held({"object_id": "pen"}) == {"unasked"}
-    assert one.observe("walk", cup)
+    other.join(alone)
+    for joined in (one, other):
+        assert joined.instance_held(cup) == {"asked", "held"}
+        assert joined.instance_held(mug) == {"asked", "unasked"}
+        assert joined.instance_held({"object_id": "pen"}) == {"unasked"}
+        assert joined.observe("walk", cup)
+
+
+def test_a_join_holds_an_instance_in_every_state_the_other_order_may_start_it_in() -> None:
+    # One order's asking answered with an error, so a cup it never saw is asked or not.
+    asking = {
+        "name": "asked",
+        "per": "object_id",
+        "initial": "unasked",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "unasked", "tool": "ask", "to": "asked"},
+            {"from": "asked", "tool": "hold", "to": "held"},
+        ],
+    }
+    cup = {"object_id": "cup"}
+    unsure, holding = Monitor(read_policy(asking)), Monitor(read_policy(asking))
+    for order in (unsure, holding):
+        order.observe("ask", {})
+    unsure.errored()
+    holding.observe("hold", cup)
+    alone = unsure.snapshot()
+    unsure.join(holding.snapshot())
+    holding.join(alone)
+    for joined in (unsure, holding):
+        assert joined.instance_held(cup) == {"asked", "held", "unasked"}
+
+
+def test_a_join_holds_when_each_state_an_instance_starts_in_was_entered() -> None:
+    # Neither order asked the same cup, and each was asked for all at a time of its own: a value
+    # only one of them holds is in either's state, and it lapses with each.
+    clock = _Clock()
+    lapsing = {
+        "name": "asked of late",
+        "per": "object_id",
+        "initial": "unasked",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "unasked", "tool": "ask", "to": "asked"},
+            {"from": "asked", "tool": "hold", "to": "held"},
+            {"from": "asked", "after_s": 10, "to": "unasked"},
+        ],
+    }
+    cup = {"object_id": "cup"}
+    for holder in (0, 1):
+        orders = [Monitor(read_policy(lapsing), clock=clock) for _ in range(2)]
+        for at, order in enumerate(orders):
+            clock.now = 4 * at
+            order.observe("ask", {})
+        orders[holder].observe("hold", cup)
+        orders[0].join(orders[1].snapshot())
+        other = 4 * (1 - holder)
+        clock.now = other + 9
+        assert orders[0].instance_held(cup) == {"asked", "held"}
+        clock.now = other + 10
+        assert orders[0].instance_held(cup) == {"unasked", "held"}
 
 
 def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
