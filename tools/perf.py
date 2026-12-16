@@ -11,7 +11,7 @@ difference of two runs of the case, so start-up and the reading of the library c
 instructions of one call among many on one library, or, with ``--first``, of the first call on
 contracts just read. The hash seed is fixed, so a count is the machine's and the interpreter's, and
 load does not move it: ``--jobs`` runs are made at once, by default half the processors. It sees no
-cache and no branch, so a time is read beside it.
+cache and no branch, so a claim about time is read as a time.
 
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
 refuted: what a critic reads most. Needs valgrind, and an interpreter built for no newer processor

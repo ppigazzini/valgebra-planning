@@ -23,7 +23,7 @@ uv run --no-sync python tools/perf.py --against /tmp/last1
 loaded machine reads the same count as an idle one. A case names a function, an example and one
 of its tasks: `verify:parcels:1` verifies the program the planner finds for the second task of
 `examples/parcels`. `--against` counts the same case in an environment holding a release, made as
-[the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#before-the-bump)
+[the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#the-order)
 makes one, and each count is then read against the first environment named.
 
 Three readings tell different things:

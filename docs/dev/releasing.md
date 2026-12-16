@@ -115,13 +115,14 @@ bump holds the version and the changelog alone. `LAST` is the version PyPI serve
 window is `git log --oneline "v$LAST"..HEAD`.
 
 **A push, a dispatch, a tag and an advisory each wait for the maintainer's word.** A word given
-for one is not given for the next, and a request to run the tests is none for `main`: a push
-there deploys the site and puts the changelog's `Security` entries in public. A push to
-`github_ci` runs the same jobs on a branch, and a dispatch of `ci.yml` runs them with the
-night's mutation sweep in place of the push's, or with none where `nightly` is cleared.
+for one is not given for the next, and a request to run the tests is a word for `github_ci`,
+never for `main`: a push to `main` deploys the site and puts the changelog's `Security` entries in
+public. A push to `github_ci` runs the same jobs on a branch, and a dispatch of `ci.yml` runs them
+with the night's mutation sweep in place of the push's, or with none where `nightly` is cleared.
 
 **Dependencies, tools and actions**, in one `build` commit. Each moves to its latest tagged
-release; the commit names each one held back, and why.
+release; the commit names each one held back, and why, and each one younger than the week
+Dependabot waits.
 
 | What moves | By | Read after |
 |---|---|---|
@@ -130,31 +131,35 @@ release; the commit names each one held back, and why.
 | a tool a job runs: uv, zizmor, pip-audit, griffe, twine | its pin in `.github/workflows/` | that job's own command |
 | the pre-commit hooks | `uv run --no-sync pre-commit autoupdate` | `uv run --no-sync pre-commit run --all-files` |
 
+A dependency bump is tested at the call sites it changes, and by the lanes.
+
+**A floor the release needs**, in a commit of its own. A release that needs what an upstream
+release adds moves that floor in `pyproject.toml` to it, once PyPI serves it, with the lock and
+every study, and [the gate](../../AGENTS.md#the-gate) passes. `constraints.txt` moves with the
+lock, exported again by the command its header names, and `test_the_tested_set_is_the_lock_s`
+holds its pins to the lock's: at a release's tag it is the set the release was tested with, which
+the README tells a deployment to pin.
+
 **Performance, of the code that changed and of no other.** The window's diff names it:
 
 ```bash
 git diff --stat "v$LAST" -- valgebra_planning
 ```
 
-Where the diff moves no code nothing is counted and nothing timed, and the bump's message says
-so. Elsewhere each function it changes is counted on the input the change is about, then timed, in
-environments of the last release and in the tree, on one interpreter and with every dependency at
-one version:
+**Every figure of a release is read before its bump, and none after it**: nothing is counted or
+timed once the index serves the wheel, which holds the tree's Python files and nothing compiled.
+Where the diff moves no code, step 1 is skipped and the bump's message says so. Elsewhere, name
+the functions the diff changes, then the cases of `tools/perf.py` that reach them, and read those;
+a case the window's change is about joins `CASES` there, in the change. A rise against the last
+release is restored, the repair folded into the commit of the window that made it. One that stays
+is named in the version's section with what it buys. A figure a page states is taken again where
+the code behind it changed, by the command its section names. The counts of a study are the
+gate's, whose `--check` holds each, and one that moves is regenerated in the commit that moves it.
 
-```bash
-uv sync --locked
-for env in /tmp/last1 /tmp/last2; do
-  uv venv --python .venv/bin/python "$env"
-  VIRTUAL_ENV="$env" uv pip install "valgebra-planning[mcp]==$LAST" -c constraints.txt
-done
-uv run --no-sync python tools/perf.py --against /tmp/last1
-uv run --no-sync python tools/perf.py --against /tmp/last1 --first
-```
-
-`tools/perf.py` counts the instructions of a call among many on one library, and with `--first`
-of the first on contracts just read, under cachegrind. A count is the same on a loaded box, so
-it says which function moved and by how much; it reads no cache and no branch, so a time is read
-beside it. A case the window's change is about joins `CASES` there, in the change.
+**A time is read with no other work of yours running; a count needs no such care.**
+`tools/perf.py` counts under cachegrind, which load does not move, and which reads no cache and no
+branch. So where a page or a section states a time, the time is read as well, in two environments
+of the last release, each made as [step 1](#the-order) makes one, and in the tree:
 
 ```bash
 tree="$PWD"; cd /
@@ -168,27 +173,18 @@ cd "$tree"
 
 The three run from `/`, since `python -m` puts the working directory first on the path. A figure
 is the median of its rounds, and the last release's second environment is the control: a
-difference inside the spread of the two is none.
+difference inside the spread of the two is none. No build, suite, sweep or second reading runs
+beside it. Start it as soon as those end, and wait for no load average, which stays high for
+minutes on an idle machine. `taskset` keeps each run on one core, and the environments take turns,
+so a drift of the machine falls on each alike. A driver written for a reading runs in a shell that
+bounds it, `ulimit -u` the processes and `ulimit -v` the memory of each, and its file takes no
+standard library module's name: `python bisect.py` puts its folder first on the path, where
+`random` imports it as `bisect`.
 
-**A time is read with no other work of yours running.** No build, suite, sweep or second
-reading runs beside it. Start it as soon as those end, and wait for no load average, which
-stays high for minutes on an idle machine. `taskset` keeps each run on one core, and the
-environments take turns, so a drift of the machine falls on each alike. A driver written for a
-reading runs in a shell that bounds it, `ulimit -u` the processes and `ulimit -v` the memory of
-each, and its file takes no standard library module's name: `python bisect.py` puts its folder
-first on the path, where `random` imports it as `bisect`.
-
-A rise is restored in the commit of the window that made it, or is named in the version's
-section with what it buys; one read after the tag is named in the published version's section,
-and is restored, or kept for what it buys, in a commit of the next window. The wheel holds the
-tree's Python files and nothing compiled, so the reading before the bump is of what the index
-serves, and none follows the upload. A count is no time, and reads the same on any box: the
-gate's `--check` holds each study's, and one that moves is regenerated in the commit that moves
-it.
-
-**Documentation.** Each page that states what the diff changes states the tree as it stands: the
-guide, the README, `SECURITY.md`, `llms.txt`'s sections, the docstrings. `tools/docs_lint.py`
-passes, and so does the site's strict build, `uv run --no-sync zensical build --strict` after
+**Documentation.** Each page that states what the diff changes states the tree as it stands, by
+the table in [the agent instructions](../../AGENTS.md#read-first): the developer page, the guide,
+the README, `SECURITY.md`, `llms.txt`'s sections, the docstrings. `tools/docs_lint.py` passes, and
+so does the site's strict build, `uv run --no-sync zensical build --strict` after
 `uv sync --locked --group docs`.
 A commit that changes what a call costs states its technique, its owner and its reading on
 [the performance page](../performance.md), and what it measured and did not take.
@@ -196,8 +192,13 @@ A commit that changes what a call costs states its technique, its owner and its 
 **Papers and theorems.** Every item the diff adds or changes that implements a numbered result
 cites it by key and place, and [the theory page](theory.md) names the item under the claim, as
 [citing a paper](writing.md#citing-a-paper) says. No check sees a citation that is missing, so
-the diff is read for one. `tools/docs_lint.py` holds the citations to the page, and reads each
-place in its paper where the papers are at hand, which is on no runner.
+the diff is read for one. `tools/docs_lint.py` holds the citations to the page, and is run where
+the papers are at hand, which is on no runner, since it reads each place in its paper there:
+
+```bash
+git diff "v$LAST" -- valgebra_planning
+uv run --no-sync python tools/docs_lint.py
+```
 
 **Security.** Each defect of `LAST` that is one
 [the security policy](../../SECURITY.md#what-is-a-security-issue) names stands under `Security`
@@ -208,22 +209,39 @@ name removed or changed is one under Changed or Removed: `tools/api_changes.py` 
 
 ## The order
 
-1. **Move the floors where the release needs them**, each to a release on PyPI: the floors in
-   `pyproject.toml`, the lock and every study move in a commit of their own, with [the gate](../../AGENTS.md#the-gate)
-   green, before the bump. `constraints.txt` moves with the lock, exported again by the command
-   its header names, and `test_the_tested_set_is_the_lock_s` holds its pins to the lock's: at a
-   release's tag it is the set the release was tested with, which the README tells a deployment
-   to pin.
+1. **Read the changed code against the last release**, on the CPython release `.venv` holds and
+   on no other: the tree, and an environment holding the version PyPI serves with every
+   dependency at the lock's version, so the two differ in this package's sources alone.
+   [Before the bump](#before-the-bump) says which cases, `CASES` their names, and when none is
+   read:
+
+   ```bash
+   uv sync --locked
+   uv venv --python .venv/bin/python /tmp/last1
+   VIRTUAL_ENV=/tmp/last1 uv pip install "valgebra-planning[mcp]==$LAST" -c constraints.txt
+   uv run --no-sync python tools/perf.py --against /tmp/last1 $CASES
+   uv run --no-sync python tools/perf.py --against /tmp/last1 --first $CASES
+   uv run --no-sync python tools/regressions.py --against /tmp/last1
+   ```
+
+   `tools/perf.py` counts the instructions of a call among many on one library, and with
+   `--first` of the first on contracts just read. `tools/regressions.py` plans, verifies and runs
+   the corpus in both, and exits 1 on a task losing its program, a proven link or a world it
+   returned on. A case that reads dearer is fixed before the bump, or named in the version's
+   section with what it buys, and a task the tree reads worse stops the bump.
 2. **Bump, in one commit, the tip of the window.** `version` in `pyproject.toml`, `uv lock`, the
    README's install pin, and the changelog: the `Unreleased` entries roll into a section for the
    version, dated the day of the commit and opened by a paragraph saying what a user gets, with
    its compare and tag links. The message says which checks ran, what they read, and what was not
-   measured. A job a commit of the window broke is repaired by amending that commit, and the bump
-   stays the tip. It lands on `main`, and the push runs `ci.yml` on the tree about to
-   be published; the dispatches wait until it passes. The run's `checks` job lists each public name
-   removed or changed since the last tag and fails on one no entry under Changed or Removed
-   names, so the bump commit records each before any dispatch:
-   `uv run --no-sync python tools/api_changes.py` runs it locally.
+   measured. Push it to `main`, on the maintainer's word: the `ci.yml` run of that push gates the
+   tree that is about to be published, and is the one the publish job asks for. A job a commit of
+   the window broke is repaired by amending that commit, and the bump stays the tip, so the repair
+   is a push that replaces unreleased commits and waits for a word of its own.
+
+   The dispatches wait until that run passes. Its `checks` job lists each public name removed or
+   changed since the last tag and fails on one no entry under Changed or Removed names, so the
+   bump commit records each before any dispatch: `uv run --no-sync python tools/api_changes.py`
+   runs it locally.
 3. **Dispatch to TestPyPI**, with the version confirmed:
 
    ```bash
@@ -240,6 +258,9 @@ name removed or changed is one under Changed or Removed: `tools/api_changes.py` 
    git tag -a vX.Y.Z -m "valgebra-planning X.Y.Z" <commit>
    git push origin vX.Y.Z
    ```
+
+   `tools/api_changes.py` reads the public names against the last tag, so until this one lands a
+   name the release adds and a later commit removes is listed nowhere. The tag closes the release.
 
 ## Checking an index
 
@@ -370,8 +391,12 @@ names no person and no address.
 - **valgebra's other wheels.** Linux on aarch64 and musl, macOS on x86_64 and Windows on arm64
   run no leg here: valgebra's own release smoke installs each of those wheels on its platform and
   runs valgebra's suite on it.
+- **A call the window's diff does not reach.** Step 1 reads the changed code alone, on one
+  CPython release and with each dependency at one version, so a call no change reaches, or one a
+  dependency's own release moves, can read otherwise than in the last release with no reading
+  here to name it.
 - **The floors between releases.** The smoke's floor legs install them when a release is
   dispatched; the push lanes run the lock's versions, which a lock update can move past them.
 - **A published version that is wrong.** It cannot be replaced, only yanked, and the workflow
   refuses a version the index serves. The remedy is the next version, which is why step 4 comes
-  before step 5.
+  before step 5, and step 1 before the bump.
