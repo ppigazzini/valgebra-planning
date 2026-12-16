@@ -608,7 +608,9 @@ class Gate:
         A preempting call overtaking the call in flight is also read where it acts before that
         call (`Gate.ahead`).
         """
-        before = [(monitor, monitor.snapshot()) for monitor in self.watching()]
+        # Keep every instance's states where a call may overtake this one: it may step any.
+        moving = None if self.preempts else arguments
+        before = [(monitor, monitor.snapshot(moving)) for monitor in self.watching()]
         # With no call in flight `Gate.ahead` reads none, and a preempting call steps as any.
         overtaking = tool in self.preempts
         orders: list[tuple[Monitor, Snapshot]] = []
@@ -619,7 +621,7 @@ class Gate:
                 orders += [] if order is None else [(monitor, order)]
             if refused:
                 for kept, snapshot in before:
-                    kept.restore(snapshot)
+                    kept.undo(moving, snapshot)
                 # Name the calls that move the policy on from where the refusal leaves it, so an
                 # agent reads what admits the call, not the state alone.
                 ways = monitor.ways_out(tool, hints, arguments)
@@ -640,8 +642,11 @@ class Gate:
 
         A call held in order opens the window, its monitors' states before it kept; a
         preempting call overtaking it is one of its events, the states after the call in flight
-        kept at the first.
+        kept at the first. Where no tool preempts, no call overtakes one, and none is kept: each
+        monitor holds the states before the call it read last (`Monitor.errored`).
         """
+        if not self.preempts:
+            return
         if tool not in self.preempts:
             pre = {id(m): s for m, s in before}
             self._window = _Window(tool, arguments, hints, pre, self.now())
@@ -755,8 +760,10 @@ class Gate:
             # No policy reads the tool, so its result steps none. Step them here, and a lapse into
             # a bad state would refuse the stop's result and not that of the call it overtook.
             return None
-        held = [(monitor, monitor.held()) for monitor in self.watching()]
-        stepped_bad = next((m for m, _ in held if m.returned(tool, arguments, value, hints)), None)
+        monitors = self.watching()
+        # Only a call in a window is read in another order than the one it is stepped in here.
+        held = [(m, m.held()) for m in monitors] if self._window is not None else []
+        stepped_bad = next((m for m in monitors if m.returned(tool, arguments, value, hints)), None)
         closed = self.overtaken(tool, "result", arguments, value)
         if stepped_bad is not None:
             return stepped_bad.violations[-1]

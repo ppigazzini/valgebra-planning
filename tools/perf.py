@@ -14,8 +14,10 @@ load does not move it: ``--jobs`` runs are made at once, by default half the pro
 cache and no branch, so a claim about time is read as a time.
 
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
-refuted: what a critic reads most. Needs valgrind, and an interpreter built for no newer processor
-than it simulates, as uv's are. Exits 2 where a count cannot be taken.
+refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
+the proxy does, in a session that named ``NAMED`` objects before it. Needs valgrind, and an
+interpreter built for no newer processor than it simulates, as uv's are. Exits 2 where a count
+cannot be taken.
 """
 
 from __future__ import annotations
@@ -28,16 +30,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from valgebra_planning.codemode import stubs
+from valgebra_planning.contracts import Contract
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.library import read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
+from valgebra_planning.policy import Monitor, Policy
 from valgebra_planning.program import Block, render
 from valgebra_planning.verify import verify
 
@@ -60,9 +64,12 @@ CASES = (
     "verify:robot-skills:9",
     "findings:parcels:0",
     "findings:bookings:0",
+    "gate:robot-skills:9",
 )
 #: How many programs with lines edited `mistakes` verifies.
 MISTAKES = 60
+#: How many objects the session `gate` calls in asked about before.
+NAMED = 1000
 #: The two call counts a count is the difference of, by the function.
 CALLS = {"plan": (1, 3), "findings": (2, 6), "mistakes": (1, 2), "render": (20, 60)}
 IREFS = re.compile(r"I\s+refs:\s+([\d,]+)")
@@ -82,6 +89,23 @@ def edited(source: str, count: int) -> list[str]:
         edit[at] = re.sub(r" in \w+\.\w+:", f" in ({rng.randrange(400)}, 'lost'):", edit[at])
         found.append("\n".join(edit))
     return found
+
+
+def gated(tools: Mapping[str, Contract], policies: Sequence[Policy]) -> Callable[[], object]:
+    """Return one call held to the policies with its result, in a session of ``NAMED`` others."""
+    # The proxy's module reads the `mcp` extra, which no other case needs.
+    from valgebra_planning.proxy import Gate  # noqa: PLC0415 - as the line above says
+
+    gate = Gate(tools, [Monitor(policy) for policy in policies], [])
+
+    def asked(which: int) -> list[str | None]:
+        call = {"object_id": f"obj_{which}", "action": "grasp"}
+        refused = gate.before("confirm_with_user", call)
+        return [refused, gate.after("confirm_with_user", {"confirmed": True}, call)]
+
+    for which in range(NAMED):
+        asked(which)
+    return lambda: asked(0)
 
 
 def workload(case: str, source: str | None) -> Callable[[], object]:
@@ -121,6 +145,8 @@ def workload(case: str, source: str | None) -> Callable[[], object]:
         "program": lambda: plan(library.tools, problem.task, **depth, **rules).program,
         "findings": lambda: findings(library),
     }
+    if function == "gate":
+        return gated(library.tools, problem.policies)
     return calls[function]
 
 

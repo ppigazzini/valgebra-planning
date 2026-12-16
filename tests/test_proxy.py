@@ -33,6 +33,7 @@ from valgebra_planning import proxy as proxy_module
 from valgebra_planning._valgebra import Unsupported, compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import Flow, read_flow
+from valgebra_planning.library import read_library
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import (
     Gate,
@@ -996,6 +997,167 @@ def test_a_value_s_first_call_left_unanswered_may_not_have_acted(
     assert gate.before("ship", order) is None
 
 
+def test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call the policy admits, one it refuses, one that errors and one left unread each copy the
+    instance of the value they carry, in a session that named three values and in one of forty."""
+    robot = read_library(EXAMPLE.parent / "robot-skills")
+    never, confirmed = robot.policies["never grasp"], robot.policies["a grasp needs its own yes"]
+    copied = []
+    snapshot = Monitor.snapshot
+
+    def counted(monitor: Monitor, *arguments: Any) -> Any:
+        copied.append(monitor.value)
+        return snapshot(monitor, *arguments)
+
+    monkeypatch.setattr(Monitor, "snapshot", counted)
+    counts = []
+    for named in (3, 40):
+        # The second policy refuses a grasp before the third reads it.
+        third = dataclasses.replace(confirmed, name="again")
+        gate = Gate(robot.tools, [Monitor(confirmed), Monitor(never), Monitor(third)], [])
+        for at in range(named):
+            asked = {"object_id": f"obj_{at}"}
+            assert gate.before("confirm_with_user", asked) is None
+            assert gate.after("confirm_with_user", {"confirmed": at != 1}, asked) is None
+        before = [monitor.held() for monitor in gate.monitors]
+        copied.clear()
+        for which in ("obj_0", "obj_1", "unnamed"):
+            refused = gate.before("grasp", {"object_id": which, "distance_m": 0.1})
+            assert "reached violated" in (refused or "")
+        assert [monitor.held() for monitor in gate.monitors] == before
+        assert "unnamed" not in str([list(monitor.instances) for monitor in gate.monitors])
+        for outcome in (gate.errored, partial(gate.unread, arguments={"object_id": "obj_2"})):
+            assert gate.before("confirm_with_user", {"object_id": "obj_2"}) is None
+            outcome("confirm_with_user")
+        counts.append(len(copied))
+    assert counts[0] == counts[1]
+
+
+_STATES = ("s", "t", "u", "bad")
+_ORDERS = {
+    name: read_contract(
+        {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {"order": {"enum": ["x", "y"]}}},
+            "outputSchema": {"enum": ["yes", "no"]},
+        }
+    )
+    for name in ("a", "b", "stop")
+}
+
+
+@st.composite
+def _sessions(draw: st.DrawFn) -> tuple[dict[str, Any], list[tuple[str, str | None, str]]]:
+    """Draw a policy told apart by the order or not, and the calls of a session with their ends."""
+    transitions = draw(
+        st.lists(
+            st.fixed_dictionaries(
+                {
+                    "from": st.sampled_from(_STATES[:3]),
+                    "tool": st.sampled_from(["a", "b"]),
+                    "to": st.sampled_from(_STATES),
+                },
+                optional={"result": st.sampled_from([{"const": "yes"}, {"const": "no"}])},
+            ),
+            min_size=1,
+            max_size=8,
+            # Of two transitions reading one call alike, the second is never taken.
+            unique_by=lambda drawn: json.dumps({**drawn, "to": None}, sort_keys=True),
+        )
+    )
+    spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": transitions}
+    if draw(st.booleans()):
+        spec["per"] = "order"
+    ends = st.sampled_from(["yes", "no", "error", "unread"])
+    orders = st.sampled_from(["x", "y", None])
+    calls = st.tuples(st.sampled_from(["a", "b"]), orders, ends)
+    return spec, draw(st.lists(calls, min_size=1, max_size=10))
+
+
+class _Executions:
+    """The states the executions of a session's calls leave a policy in, for each order.
+
+    A call acts, taking the transition that reads it, and returns, taking the one that reads its
+    result; one that errors may not have acted, and one left unread may not have, or may have
+    returned either answer.
+    """
+
+    def __init__(self, spec: dict[str, Any]) -> None:
+        self.taken = {
+            (t["from"], t["tool"], t.get("result", {}).get("const")): t["to"]
+            for t in spec["transitions"]
+        }
+        self.per = "per" in spec
+        #: Each order's, and under None those of every order no call has named.
+        self.states: dict[str | None, set[str]] = {None: {"s"}}
+
+    def of(self, order: str | None) -> set[str]:
+        return self.states.get(order, self.states[None])
+
+    def after(self, tool: str, order: str | None, end: str) -> dict[str | None, set[str]]:
+        """Return every order's states once a call ended as ``end`` says, ``sent`` for not yet."""
+        stepped = [order] if self.per and order is not None else list(self.states)
+        left = dict(self.states)
+        for key in stepped:
+            before = self.of(key)
+            called = {self.taken.get((state, tool, None), state) for state in before}
+            said = {
+                answer: {self.taken.get((state, tool, answer), state) for state in called}
+                for answer in ("yes", "no")
+            }
+            left[key] = {
+                "sent": called,
+                "error": before | called,
+                "unread": before | called | said["yes"] | said["no"],
+                **said,
+            }[end]
+        return left
+
+
+@pytest.mark.parametrize("preempts", [frozenset(), frozenset({"stop"})])
+@given(drawn=_sessions())
+@settings(max_examples=400, deadline=None)
+def test_a_gate_holds_the_states_the_executions_of_its_calls_leave(
+    preempts: frozenset[str], drawn: tuple[dict[str, Any], list[tuple[str, str | None, str]]]
+) -> None:
+    """A gate where a call may overtake another holds them too, and may hold another beside them."""
+    spec, calls = drawn
+    gate = Gate(_ORDERS, [Monitor(read_policy(spec))], [], preempts=preempts)
+    monitor, executions = gate.monitors[0], _Executions(spec)
+
+    def held(states: frozenset[str], left: set[str]) -> bool:
+        return states >= left if preempts else states == left
+
+    for tool, order, end in calls:
+        arguments = {} if order is None else {"order": order}
+        refused = gate.before(tool, arguments)
+        reached = set().union(*executions.after(tool, order, "sent").values())
+        assert refused is not None or "bad" not in reached
+        assert refused is None or "bad" in reached or preempts
+        if refused is None:
+            if end == "error":
+                # The proxy reads no error of a call no policy reads.
+                if gate.policed(tool):
+                    gate.errored(tool)
+            elif end == "unread":
+                gate.unread(tool, arguments)
+            else:
+                gate.after(tool, end, arguments)
+            executions.states = executions.after(tool, order, end)
+        ended = "bad" in set().union(*executions.states.values())
+        if "bad" in monitor.held():
+            # No call follows one that may have reached a bad state.
+            assert ended or preempts
+            assert all(gate.before(name, {}) is not None for name in _ORDERS)
+            return
+        assert not ended
+        assert held(monitor.also | {monitor.state}, executions.of(None))
+        for key in ("x", "y"):
+            assert held(monitor.instance_held({"order": key}), executions.of(key))
+
+
 def test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads() -> None:
     finding = ("find_parcel", {"tracking": "AB123456789IT"})
     made, (found, _, booked) = _in_flight(
@@ -1601,6 +1763,19 @@ def test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_a
     stale = _measured([*walked, ("grasp", {"object_id": "obj_1", "distance_m": 0.4})], endorsed)
     assert not short[-1].is_error
     assert _refused(stale[-1]).endswith("since the last call that may act")
+
+
+def test_a_fresh_rule_with_no_key_reads_no_argument_of_its_sink() -> None:
+    """A rule with no key takes any value its sources returned, whatever the sink's call holds,
+    an argument whose name is the empty text among them."""
+    spec = {"name": "reach", "sources": ["estimate_pose"], "only": True, "fresh": True}
+    sink = {"tool": "grasp", "argument": "distance_m"}
+    gate = Gate(MEASURING_TOOLS, [], [read_flow(spec | {"sink": sink})])
+    assert gate.before(*POSE_1) is None
+    assert gate.after("estimate_pose", {"distance_m": 0.4}, POSE_1[1]) is None
+    reached = {"object_id": "obj_1", "distance_m": 0.4, "": "left"}
+    assert gate.before("grasp", reached) is None
+    assert gate.before("grasp", reached | {"distance_m": 0.5}) is not None
 
 
 def _yes_robot(made: list[str]) -> Server[Any]:

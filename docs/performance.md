@@ -26,7 +26,7 @@ of its tasks: `verify:parcels:1` verifies the program the planner finds for the 
 [the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#the-order)
 makes one, and each count is then read against the first environment named.
 
-Three readings tell different things:
+Four readings tell different things:
 
 - **A call among many** on one library, the default: what an agent's loop or a critic in its
   repair rounds spends on each program.
@@ -35,6 +35,8 @@ Three readings tell different things:
 - **Programs with mistakes**, the case `mistakes`: the planned program with a line's fields and a
   line's test edited, most of them refuted. A proof asks one inclusion a link, and a refutation
   looks for a value besides, so a library whose programs verify cheaply may refute dearly.
+- **A call held to its policies**, the case `gate`: what the proxy checks of a call and its result
+  once a session named a thousand objects, so a check that reads each of them shows.
 
 A count reads no cache and no branch. Where a time is the claim, it is read in environments
 taking turns, as the releasing page says.
@@ -430,6 +432,21 @@ unasked, and is named with the code that owns it.
   tests take 1.003 (`_docstring` in `valgebra_planning/codemode.py`,
   `test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring`).
 
+### Holding a call
+
+- **A call copies the one instance it moves.** A policy with `per` holds an instance for each value
+  a session named, and a call carrying one steps that value's alone, so what a refusal takes back is
+  that instance, where no lapse moves the others with the time and no preempting call may step them.
+  In a session that named a thousand objects, copying every instance takes about 30 times the
+  instructions of `gate:robot-skills:9` (`Monitor.snapshot`, `Monitor.undo` and `Monitor.alone` in
+  `valgebra_planning/policy.py`,
+  `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
+- **A window is opened only where a call may overtake another.** It keeps the states before and
+  after the call in flight, every instance's, for the order a preempting call takes. With no tool
+  that preempts, each policy already holds what an error or an unread outcome reads (`Gate.opened`
+  in `valgebra_planning/proxy.py`,
+  `test_a_gate_holds_the_states_the_executions_of_its_calls_leave`).
+
 ## Measured and not taken
 
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,
@@ -528,5 +545,9 @@ and stays out.
   answers in place of up to 2ⁿ cells, and drops what the predicates say together: a value two
   tests narrowed lies in the meet of their sets, and an argument holding that meet and neither
   set alone takes it only by the cells.
-- **A run's and a proxy's calls are not counted here**: what one checks is a membership of its
-  arguments, of each rule's guards and of its result.
+- **A session that names many values costs its proxy more a call.** Whether a policy holds a bad
+  state is read of each instance before a call, one state a value. A policy with `per` and a lapse,
+  and one in a proxy with a tool of `"preempts"` or `"afterViolation"`, copies every instance
+  besides.
+- **A run's calls are not counted here**: what one checks is a membership of its arguments, of each
+  rule's guards and of its result.

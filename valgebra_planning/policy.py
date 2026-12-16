@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import json
 import math
+import operator
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -102,6 +103,9 @@ class Snapshot(NamedTuple):
 
 #: What `Monitor.stepped` is given in place of a result for a call made and not yet returned.
 _UNRETURNED: Any = object()
+
+#: The state of a monitor, read of each instance.
+_STATE = operator.attrgetter("state")
 
 
 @dataclass(frozen=True, slots=True)
@@ -598,8 +602,10 @@ class Monitor:
 
     def holding(self) -> frozenset[str]:
         """Return every state held, in any instance, as of the last time read."""
-        held = self.also | {self.state}
-        return held.union(*(instance.holding() for instance in self.instances.values()))
+        instances = self.instances.values()
+        return self.also.union(
+            [self.state], map(_STATE, instances), *{each.also for each in instances if each.also}
+        )
 
     def elapse(self, at: Span) -> bool:
         """Move each state held past its lapse, as of ``at``; return whether one reaches a bad.
@@ -647,6 +653,8 @@ class Monitor:
 
     def settle(self, at: Span) -> None:
         """Read every state held as entered by ``at``: no call that may enter one is in flight."""
+        if not self.policy.lapses:
+            return
         for instance in [self, *self.instances.values()]:
             instance.entered = {
                 state: frozenset((low, min(high, at[1])) for low, high in spans)
@@ -673,14 +681,23 @@ class Monitor:
             held.setdefault(state, set()).update(entered.get(state, ()))
         self.hold(self.state, held)
 
-    def snapshot(self) -> Snapshot:
-        """Return what a refused call restores: every instance's states and their times."""
+    def snapshot(self, arguments: Mapping[str, Any] | None = None) -> Snapshot:
+        """Return what a refused call restores: every instance's states and their times.
+
+        With a call's ``arguments``, the instances are those the call may move, which `undo`
+        takes back: its value's alone (`alone`), so a call costs the same however many values
+        came before it.
+        """
+        key = self.alone(arguments)
+        instances = self.instances
+        if key is not None:
+            instances = {key: instances[key]} if key in instances else {}
         return Snapshot(
             self.state,
             self.also,
             self.before,
             self.value,
-            {key: instance.snapshot() for key, instance in self.instances.items()},
+            {key: instance.snapshot() for key, instance in instances.items()},
             # Neither map is changed in place: each step holds a new one.
             self.entered,
             self.earlier,
@@ -734,6 +751,28 @@ class Monitor:
             key: Monitor.at(self.policy, held, self.clock)
             for key, held in snapshot.instances.items()
         }
+
+    def undo(self, arguments: Mapping[str, Any] | None, snapshot: Snapshot) -> None:
+        """Return to the states held before a call with ``arguments``, as `snapshot` read them."""
+        key = self.alone(arguments)
+        if key is None:
+            self.restore(snapshot)
+        elif key in snapshot.instances:
+            # A policy whose calls move one instance alone has no lapse, and reads no clock.
+            self.instances[key] = Monitor.at(self.policy, snapshot.instances[key])
+        else:
+            self.instances.pop(key, None)
+
+    def alone(self, arguments: Mapping[str, Any] | None) -> object:
+        """Return the value whose instance is all a call with ``arguments`` may move, or None.
+
+        A call carrying the ``per`` argument steps its value's instance (`stepping`). Under a
+        lapse each call also moves every instance by the time that passed.
+        """
+        per = self.policy.per
+        if not per or self.policy.lapses or arguments is None or per not in arguments:
+            return None
+        return json_key(arguments[per])
 
     def stepped(
         self,

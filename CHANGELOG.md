@@ -14,6 +14,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
   asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
   instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
+- A proxy holding a policy with `per` copies the one instance a call moves, where it copied every
+  value's. In a session that named a thousand objects, a call and its result take 0.03 of the
+  instructions, counted by `tools/perf.py gate:robot-skills:9`. A policy with a lapse and a proxy
+  with a tool that may overtake a call copy every instance, as they did.
+- A proxy with no tool that may overtake a call holds an outcome it did not read in the states the
+  call alone leaves, as a run does. It held besides the states a result would reach from before
+  the call, so a call refused after a canceled one may now be forwarded.
 
 ### Security
 

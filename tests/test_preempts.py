@@ -423,6 +423,26 @@ def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule:
         assert gate.after("walk_to", {"arrived": True}, {}) == lapsed
 
 
+def test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was() -> None:
+    policy = {
+        "name": "p",
+        "initial": "idle",
+        "bad": ["violated"],
+        "per": "distance",
+        "transitions": [{"from": "idle", "tool": "grasp", "to": "held"}, STOPPED],
+    }
+    monitor = Monitor(read_policy(policy))
+    gate = Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"}))
+    near, far = {"distance": 1}, {"distance": 2}
+    assert gate.before("grasp", near) is None
+    assert gate.after("grasp", {"status": "grasped"}, near) is None
+    assert gate.before("grasp", far) is None
+    assert gate.before("stop", {}) is None
+    gate.errored("grasp")
+    assert monitor.instance_held(near) == {"held"}
+    assert monitor.instance_held(far) == {"idle", "held"}
+
+
 def test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it() -> None:
     # The walk's answer, had it come first, came between the walk and the stop: arrived was
     # entered in those four seconds, so it may have lapsed by the stop and may not.

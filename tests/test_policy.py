@@ -1946,6 +1946,47 @@ def test_a_call_no_record_lies_in_takes_no_transition() -> None:
         assert [link.verdict for link in links if link.claim == "policy no act holds"] == [verdict]
 
 
+def test_a_refused_call_on_a_value_takes_back_its_value_s_instance_alone() -> None:
+    monitor = Monitor(HELD_APART)
+    for name in ("cup", "mug", "pen"):
+        asked = {"object_id": name}
+        monitor.observe("confirm", asked)
+        monitor.returned("confirm", asked, {"status": "yes"})
+    held, whole = dict(monitor.instances), monitor.snapshot()
+    # A value called on before and one not, then a call carrying none, which steps every instance.
+    for tool, arguments, moved in (
+        ("grasp", {"object_id": "cup"}, 1),
+        ("grasp", {"object_id": "jar"}, 0),
+        ("grasp", {}, 3),
+    ):
+        kept = monitor.snapshot(arguments)
+        assert len(kept.instances) == moved
+        monitor.observe(tool, arguments)
+        assert monitor.snapshot() != whole
+        monitor.undo(arguments, kept)
+        assert monitor.snapshot() == whole
+        rebuilt = [name for name in held if monitor.instances[name] is not held[name]]
+        assert len(rebuilt) == moved
+        held = dict(monitor.instances)
+    # A call never observed, as one another policy refused first, has nothing to take back.
+    monitor.undo({"object_id": "jar"}, monitor.snapshot({"object_id": "jar"}))
+    assert monitor.snapshot() == whole
+
+
+def test_a_refused_call_under_a_lapse_takes_back_every_instance() -> None:
+    # Time moves an instance the call does not step, so each is taken back with when it began.
+    clock = _Clock()
+    monitor = _consented(clock, CONSENT | {"per": "object_id"}, object_id="cup")
+    mug = {"object_id": "mug"}
+    kept = monitor.snapshot(mug)
+    assert kept == monitor.snapshot()
+    clock.now = 120
+    assert monitor.observe("walk", mug)
+    assert monitor.instance_held({"object_id": "cup"}) == {"unasked"}
+    monitor.undo(mug, kept)
+    assert monitor.snapshot() == kept
+
+
 def test_a_join_holds_each_instance_s_states_of_either_order() -> None:
     # The cup is asked in one order and held in the other, and only the other order asked the mug:
     # the join holds both of the cup's states, and the mug asked and unasked, whichever of the two
