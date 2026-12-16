@@ -18,6 +18,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   once it knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer
   paths. Counted by tools/perf.py, the robot's confirmed grasp takes 0.40 of the instructions, its
   scanned pick, which no program answers, 0.29, and its pick under tools that may fail 0.77.
+- A plan asks which cells a test of a result's field lies over once for each tool and field, of the
+  cells that field holds, where it asked every cell of the plan at every test into the goal. No
+  program, gap or reason moves. Counted by tools/perf.py, the robot's `say` task takes 0.36 of the
+  instructions.
 - A proxy holding a policy with `per` copies the one instance a call moves, where it copied every
   value's. In a session that named a thousand objects, a call and its result take 0.03 of the
   instructions, counted by `tools/perf.py gate:robot-skills:9`. A policy with a lapse and a proxy

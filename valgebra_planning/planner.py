@@ -436,9 +436,9 @@ class _Search:
     #: meets, read once a search (`available`).
     flat_slots: list[frozenset[int]] = field(default_factory=list)
     fits: dict[frozenset[int], tuple[int, ...]] = field(default_factory=dict)
-    #: The cells inside each guard a policy reads off a tool's result, by the tool and the guard's
-    #: place among its guards (`inside_of`).
-    insides: dict[tuple[str, int], frozenset[int]] = field(default_factory=dict)
+    #: The cells of each field of a tool's result inside the members a test of it names, by the
+    #: tool and the guard's place among its guards, or the field's path (`inside_of`).
+    insides: dict[tuple[str, int | tuple[str, ...]], frozenset[int]] = field(default_factory=dict)
     #: The optional arguments an input was written into among others its set lies in alike, by
     #: the tool and the input: the one written first, then the others (`reading`).
     alike: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
@@ -970,18 +970,24 @@ class _Search:
             ref = self.ref(result, guard.path)
             if ref in held:
                 cells = held[ref]
-                yield guard, ref, cells, cells & self.inside_of(contract.name, at, guard)
+                yield guard, ref, cells, self.inside_of((contract.name, at), cells, guard.values)
 
-    def inside_of(self, tool: str, at: int, guard: _Guard) -> frozenset[int]:
-        """Return the cells valgebra proves inside a guard's members, asked once a search.
+    def inside_of(
+        self,
+        test: tuple[str, int | tuple[str, ...]],
+        cells: frozenset[int],
+        values: tuple[Any, ...],
+    ) -> frozenset[int]:
+        """Return the ``cells`` valgebra proves inside the members ``test`` names, asked once.
 
-        A guard is the policy's own, so which cells lie inside it holds for every split on it.
+        ``test`` is a tool with the place of a policy's guard on its result, or with the path of a
+        field tested into the goal. A tool's field holds the same cells after every call to it,
+        so which of them lie inside holds for every test of it a search writes, and no other cell
+        is asked.
         """
-        key = (tool, at)
-        if key not in self.insides:
-            cells = range(len(self.abstraction.cells))
-            self.insides[key] = frozenset(i for i in cells if self._inside(i, guard.values))
-        return self.insides[key]
+        if test not in self.insides:
+            self.insides[test] = frozenset(i for i in cells if self._inside(i, values))
+        return self.insides[test]
 
     def observed(
         self, after: _State, contract: Contract, result: str, depth: int, *, weak: bool
@@ -1012,7 +1018,7 @@ class _Search:
                 continue
             values = tuple(v for v in members if self.goal_values.is_valid(v))
             cells = held[ref]
-            tested = frozenset(i for i in cells if values and self._inside(i, values))
+            tested = self.inside_of((contract.name, slot.path), cells, values) if values else None
             if not tested or self.parts(cells, values):
                 continue
             then = self.solve(after.narrowed(ref, tested), depth - 2, weak=weak)

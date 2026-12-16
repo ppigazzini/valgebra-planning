@@ -343,11 +343,14 @@ unasked, and is named with the code that owns it.
   `test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule`). On a listing
   whose every call may act, a search reads 593 states, where a key that always holds the stale
   values reads 1,148.
-- **A guard's cells are asked once a search.** Which cells of a field lie inside a guard is the
-  tool's and the field's alone, so `_Search.inside_of` keeps it, and a guard that needs a test is
-  passed over before it is asked where the depth left holds none
-  (`test_a_guard_every_result_meets_is_taken_surely_with_no_test`). A plan of the robot's tasks
-  asks 498 of them, where asking first at every shallow depth asks 7,256.
+- **A test asks the cells of its own field, once a search.** A tool's field holds the same cells
+  after every call, so which of them lie inside the members a test names, a policy's guard or the
+  goal, is the tool's and the field's alone: `_Search.inside_of` asks of those cells and keeps the
+  answer (`test_a_search_asks_the_cells_of_a_tested_field_alone_and_each_once`). A guard that needs
+  a test is passed over unasked where the depth left holds none
+  (`test_a_guard_every_result_meets_is_taken_surely_with_no_test`). The plans of the robot's tasks
+  ask 4 cells, where asking every cell of the plan asks 148, and counted by `tools/perf.py
+  plan:robot-skills:6`, the plan with the most tests takes 0.36 of the instructions.
 - **A reference is made once a search.** A search names a call's result by its place on a
   path, so it reads one field of one name in many states: `_Search.ref` and the references
   `_Search.after` gives a result are made once, and each later state shares them

@@ -3510,6 +3510,54 @@ def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
     assert plan(tools, task, policies=[answered], depth=1).program is None
 
 
+def test_a_search_asks_the_cells_of_a_tested_field_alone_and_each_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which cells of a field lie inside the members a test names is the tool's and the field's
+    alone, whether a policy's guard names them or the goal does: the search asks of the cells the
+    field holds, and of each once, however many programs it tries the test in."""
+    asked: list[tuple[int, tuple[Any, ...]]] = []
+    inside = planner._Search._inside
+
+    def asking(self: Any, cell: int, values: tuple[Any, ...]) -> bool:
+        asked.append((cell, values))
+        return inside(self, cell, values)
+
+    monkeypatch.setattr(planner._Search, "_inside", asking)
+    tools = {
+        "say": _closed("say", {"text": TEXT}, {"status": SAYING}),
+        "look": _closed("look", {"name": SIGNER}, {"seen": {"enum": ["cup", "box"]}}),
+        "sign": _closed("sign", {"name": SIGNER}, {"signed": {"type": "boolean"}}),
+    }
+    heard = read_policy(
+        {
+            "name": "nothing is signed after an interrupted sentence",
+            "initial": "quiet",
+            "bad": ["bad"],
+            "transitions": [
+                {
+                    "from": "quiet",
+                    "tool": "say",
+                    "result": {"properties": {"status": {"const": "interrupted"}}},
+                    "to": "cut",
+                },
+                {"from": "cut", "tool": "sign", "to": "bad"},
+            ],
+        }
+    )
+    task = read_task("say", {"text": TEXT, "name": SIGNER}, {"const": "spoken"})
+    found = plan(tools, task, depth=6, policies=[heard])
+    assert found.program is not None
+    assert not found.strong
+    cells = found.abstraction.cells
+    held = [i for i, cell in enumerate(cells) if cell.values.is_valid("spoken")]
+    cut = [i for i, cell in enumerate(cells) if cell.values.is_valid("interrupted")]
+    assert len(held + cut) == 2 < len(cells)
+    assert sorted(asked) == sorted(
+        [(i, (value,)) for i in held + cut for value in ("spoken", "interrupted")]
+    )
+
+
 LAUNCHER = {"type": "string", "pattern": "^nm_"}
 LAUNCHED = {"type": "string", "pattern": "^ln_"}
 
