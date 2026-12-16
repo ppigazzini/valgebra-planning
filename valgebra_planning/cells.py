@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import itertools
 import random
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal
 
 from valgebra_planning._valgebra import (
@@ -40,9 +41,8 @@ from valgebra_planning._valgebra import (
     finite,
     intersection,
     length,
-    nothing,
 )
-from valgebra_planning.contracts import EDGES, Stream, apart, listed
+from valgebra_planning.contracts import EDGES, Stream, apart, emptiness, listed
 
 __all__ = ["Abstraction", "Cell", "Predicate", "Status", "abstract", "gather"]
 
@@ -61,11 +61,8 @@ KINDS: dict[str, Validator[Any]] = {
 #: How many values are drawn from each predicate's schema.
 DRAWS = 24
 
-#: How many objects of each schema's draws are merged with every other schema's.
+#: How many records of each schema's draws are merged with the other schemas' (`_Relations.built`).
 MERGED = 2
-
-#: How many seeded merges of a random subset of the object schemas are tried.
-SUBSETS = 64
 
 Status = Literal["inhabited", "undecided"]
 
@@ -179,11 +176,19 @@ class _Relations:
     """Relations between two predicates, each read at most once: ``asked`` counts them.
 
     A candidate member of the pool refutes one, and valgebra is asked where none does.
+    ``records`` holds the first records each predicate's schema draws, by its place and by the
+    kind holding them: an object is one, and an array holds one at its head.
     """
 
-    def __init__(self, predicates: Sequence[Predicate], pool: Sequence[Any]) -> None:
+    def __init__(
+        self,
+        predicates: Sequence[Predicate],
+        pool: Iterable[Any],
+        records: Mapping[tuple[int, str], Sequence[dict[str, Any]]] = MappingProxyType({}),
+    ) -> None:
         self.predicates = predicates
-        self.pool = pool
+        self.pool = list(pool)
+        self.records = records
         self.below: dict[tuple[int, int], bool] = {}
         self.apart: dict[tuple[int, int], bool] = {}
         self.held: dict[int, int] = {}
@@ -214,27 +219,51 @@ class _Relations:
             )
         return self.apart[key]
 
+    def built(self, kind: str, inside: Iterable[int], values: Validator[Any]) -> int:
+        """Return the bit of a member of ``values`` built from what ``inside`` draws, or 0.
+
+        An open record meets another wherever a value carries both their keys, which no draw from
+        one schema does, so a value inside each of some predicates is built of a record of each,
+        merged: the first draws and then the second, each in the predicates' order and in the
+        reverse, since the last record merged gives a key two of them hold. An array is built of
+        one such item. Membership alone judges each, and a member joins the candidates.
+        """
+        held = [found for i in sorted(inside) if (found := self.records.get((i, kind)))]
+        for at, order in itertools.product(range(MERGED), (held, held[::-1])):
+            merged = {
+                key: value for found in order for key, value in found[at % len(found)].items()
+            }
+            candidate = merged if kind == "object" else [merged]
+            if values.is_valid(candidate):
+                place = 1 << len(self.pool)
+                self.pool.append(candidate)
+                for i, members in self.held.items():
+                    if self.predicates[i].values.is_valid(candidate):
+                        self.held[i] = members | place
+                return place
+        return 0
+
 
 def _bits(values: Validator[Any], pool: Sequence[Any]) -> int:
     """Return which of ``pool`` lie in ``values``, a bit each by its place."""
     return sum(1 << place for place, value in enumerate(pool) if values.is_valid(value))
 
 
-def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
-    """Return candidate members: the edges, every listed value, and draws from each schema.
+def _pool(
+    predicates: Sequence[Predicate], rng: random.Random
+) -> tuple[list[Any], dict[tuple[int, str], list[dict[str, Any]]]]:
+    """Return candidate members, and the records each schema draws (`_Relations`).
 
-    An open record meets another wherever a value carries both their keys, which no draw from
-    one schema does, so the objects drawn are also merged: every pair, and seeded subsets of
-    up to every one. A string one character past each bound a schema sets on a string's length
-    lies where no draw from that schema goes, the strings longer than every bound the
-    predicates name, which a predicate with no bound holds. Membership alone judges each
-    candidate.
+    The candidates are the edges, every listed value, and draws from each schema. A string one
+    character past each bound a schema sets on a string's length lies where no draw from that
+    schema goes, the strings longer than every bound the predicates name, which a predicate with
+    no bound holds. Membership alone judges each candidate.
     """
     pool = list(EDGES)
-    objects: list[list[dict[str, Any]]] = []
+    records: dict[tuple[int, str], list[dict[str, Any]]] = {}
     # The stream begins where the seed set it, so the draws its path leads to are kept by it.
     stream = Stream(("pool", rng.getstate()), rng)
-    for predicate in predicates:
+    for i, predicate in enumerate(predicates):
         listed = finite(predicate.schema, predicate.root)
         if listed:
             pool.extend(listed)
@@ -246,20 +275,10 @@ def _pool(predicates: Sequence[Predicate], rng: random.Random) -> list[Any]:
         except (Unsupported, RecursionError):
             continue
         pool.extend(found)
-        records = [value for value in found if isinstance(value, dict)][:MERGED]
-        if records:
-            objects.append(records)
-    for first, second in itertools.combinations(objects, 2):
-        pool.extend({**a, **b} for a in first for b in second)
-    rng = stream.rng
-    for _ in range(SUBSETS):
-        chosen = rng.sample(objects, rng.randint(2, len(objects))) if len(objects) > 1 else []
-        merged: dict[str, Any] = {}
-        for records in chosen:
-            merged.update(rng.choice(records))
-        if merged:
-            pool.append(merged)
-    return pool
+        heads = [value[0] for value in found if isinstance(value, list) and value]
+        for kind, drawn in (("object", found), ("array", heads)):
+            records[i, kind] = [value for value in drawn if isinstance(value, dict)][:MERGED]
+    return pool, records
 
 
 def _first(witnesses: int, pool: Sequence[Any]) -> tuple[Any, ...]:
@@ -268,7 +287,7 @@ def _first(witnesses: int, pool: Sequence[Any]) -> tuple[Any, ...]:
 
 
 def _emptiness(values: Validator[Any]) -> Literal["empty", "inhabited", "undecided"]:
-    answer = values.relation_to(nothing)
+    answer = emptiness(values)
     if answer == "subset":
         return "empty"
     return "inhabited" if answer == "not_subset" else "undecided"
@@ -293,6 +312,8 @@ def _cut(split: _Split, i: int, predicate: Predicate, relations: _Relations) -> 
         )
         members = relations.members(i)
         witnesses = split.witnesses & (members if inside else ~members)
+        if not witnesses:
+            witnesses = relations.built(split.kind, held, values)
         proven = bool(witnesses)
         if not witnesses:
             emptiness = _emptiness(values)
@@ -334,11 +355,10 @@ def _meet(kind: str, inside: set[int], outside: set[int], relations: _Relations)
 def abstract(predicates: Sequence[Predicate], *, seed: int = 0) -> Abstraction:
     """Cut the JSON values into the cells of ``predicates``."""
     rng = random.Random(seed)
-    pool = _pool(predicates, rng)
-    relations = _Relations(predicates, pool)
+    relations = _Relations(predicates, *_pool(predicates, rng))
     cells: list[Cell] = []
     for kind, kind_values in KINDS.items():
-        members = _bits(kind_values, pool)
+        members = _bits(kind_values, relations.pool)
         meets = [
             i
             for i, predicate in enumerate(predicates)
@@ -353,7 +373,7 @@ def abstract(predicates: Sequence[Predicate], *, seed: int = 0) -> Abstraction:
                 inside=frozenset(split.inside),
                 values=split.values,
                 status="inhabited" if split.proven else "undecided",
-                witness=_first(split.witnesses, pool),
+                witness=_first(split.witnesses, relations.pool),
             )
             for split in splits
         )

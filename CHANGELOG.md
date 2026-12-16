@@ -18,6 +18,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   once it knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer
   paths. Counted by tools/perf.py, the robot's confirmed grasp takes 0.40 of the instructions, its
   scanned pick, which no program answers, 0.29, and its pick under tools that may fail 0.77.
+- A plan builds a member of each cell several open records meet in, or several arrays of them,
+  where it asked valgebra whether the cell is empty, and keeps the answer to each such question it
+  still asks for the next plan. No program moves, and a cell that was undecided for want of a
+  member is inhabited. The cut of twelve tools each returning an array of an open record of its
+  own asks no such question, where it asked 8,100 and left 4,082 of its 4,102 cells undecided.
 - A plan asks which cells a test of a result's field lies over once for each tool and field, of the
   cells that field holds, where it asked every cell of the plan at every test into the goal. No
   program, gap or reason moves. Counted by tools/perf.py, the robot's `say` task takes 0.36 of the

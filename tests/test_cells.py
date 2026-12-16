@@ -13,7 +13,6 @@ from valgebra_planning._valgebra import Validator, compile_schema, complement, i
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
-    SUBSETS,
     Abstraction,
     Predicate,
     _pool,
@@ -21,7 +20,7 @@ from valgebra_planning.cells import (
     abstract,
     gather,
 )
-from valgebra_planning.contracts import read_contract
+from valgebra_planning.contracts import emptiness, read_contract
 
 SCHEMAS: dict[str, object] = {
     "order_id": {"type": "string", "pattern": "^ord_[0-9]+$"},
@@ -153,7 +152,7 @@ def test_one_schema_named_twice_is_one_predicate() -> None:
 def test_a_relation_read_off_the_candidates_is_the_one_valgebra_answers() -> None:
     """A candidate refutes, and valgebra proves: the two readings of a pair are one."""
     predicates = _predicates()
-    read = _Relations(predicates, _pool(predicates, random.Random(0)))
+    read = _Relations(predicates, *_pool(predicates, random.Random(0)))
     asked = _Relations(predicates, [])
     pairs = [(i, j) for i in range(len(predicates)) for j in range(len(predicates))]
     for i, j in pairs:
@@ -231,10 +230,12 @@ def test_a_string_past_every_length_bound_is_a_candidate() -> None:
 
 
 def test_a_cell_s_witness_is_the_first_candidate_in_it() -> None:
-    pool = _pool(_predicates(), random.Random(0))
+    # A cell no candidate lies in holds the member built for it, or none is known.
+    pool, _ = _pool(_predicates(), random.Random(0))
     for cell in _abstraction().cells:
         inside = [v for v in pool if cell.values.is_valid(v)]
-        assert cell.witness == tuple(inside[:1])
+        assert cell.witness[: len(inside)] == tuple(inside[:1])
+        assert all(cell.values.is_valid(value) for value in cell.witness)
 
 
 def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> None:
@@ -248,7 +249,7 @@ def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> No
             ("order_id", compile_schema(order_id), order_id, order_id),
         ]
     )
-    pool = _pool(predicates, random.Random(0))
+    pool, _ = _pool(predicates, random.Random(0))
     assert any(isinstance(value, str) and value.startswith("ord_") for value in pool)
     cut = abstract(predicates)
     assert cut.undecided(range(len(cut.cells))) == 0
@@ -405,50 +406,102 @@ def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
     assert unseeded != members(_read(_EMPTY, pattern, seed=1))
 
 
-def test_the_pool_holds_the_edges_a_string_past_each_bound_each_listed_value_and_merges() -> None:
-    """Past the edges: a string one character past `maxLength`, each listed value beside the
-    draws that also hold it, each pair of drawn records merged, and the seeded subsets of all."""
+def test_the_pool_holds_the_edges_a_string_past_each_bound_and_each_listed_value() -> None:
+    """Past the edges: a string one character past `maxLength`, and each listed value beside the
+    draws that also hold it. The records drawn are kept apart, two a schema, an object itself
+    and an array's first item, each under the kind holding it."""
+    record = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
     schemas = [
         {"type": "string", "maxLength": 3},
         {"enum": ["x", "y"]},
-        *(
-            {"type": "object", "properties": {key: {"const": at}}, "required": [key]}
-            for at, key in enumerate("abc", start=1)
-        ),
+        record,
+        {"type": "array", "items": {**record, "additionalProperties": False}, "minItems": 1},
+        {"type": "array", "items": {"const": 1}},
     ]
     predicates = [Predicate((str(at),), compile_schema(s), s, s) for at, s in enumerate(schemas)]
-    pool = _pool(predicates, random.Random(0))
+    pool, records = _pool(predicates, random.Random(0))
     assert pool[: len(EDGES)] == list(EDGES)
     assert pool[len(EDGES)] == "aaaa"
     assert (pool.count("x"), pool.count("y")) == (2, 2)
-    pairs = [{"a": 1, "b": 2}, {"a": 1, "c": 3}, {"b": 2, "c": 3}]
-    merged = len(pool) - SUBSETS
-    assert pool[merged - 3 : merged] == pairs
-    # Each key holds one value, so a merged record is named by its keys.
-    assert ["".join(sorted(record)) for record in pool[merged:]] == _SUBSETS_SEEDED_ZERO.split()
+    drawn = {key: found for key, found in records.items() if found}
+    assert {key: len(found) for key, found in drawn.items()} == {(2, "object"): 2, (3, "array"): 2}
+    assert all(isinstance(record["a"], int) for found in drawn.values() for record in found)
+    heads = [value[0] for value in pool if isinstance(value, list) and value]
+    assert drawn[3, "array"] == [head for head in heads if isinstance(head, dict)][:2]
 
 
-#: The keys of the 64 records the seeded subsets merge, in order, from seed zero.
-_SUBSETS_SEEDED_ZERO = """
-abc ac abc ac abc ac ac abc ab abc ac abc abc abc bc bc ac ab bc abc bc ab bc ac ac ab bc bc abc
-abc ab ab abc ab ab ab abc abc abc ac ab abc ab abc abc ab ab abc ab ac abc ac bc abc bc ac abc abc
-abc ac bc ab ac abc
-"""
+def _open(*keys: str) -> dict[str, object]:
+    """Return the schema of an open record holding a string at each of ``keys``."""
+    text = {"type": "string"}
+    return {"type": "object", "properties": dict.fromkeys(keys, text), "required": [*keys]}
 
 
-@pytest.mark.parametrize(("records", "merged"), [(1, 0), (2, SUBSETS)])
-def test_seeded_subsets_merge_two_drawn_records_or_more_and_one_alone_merges_none(
-    records: int, merged: int
+@pytest.mark.parametrize("held", ["object", "array"])
+def test_every_way_of_lying_in_open_records_has_a_member_built_and_asks_nothing(
+    held: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    schemas = [
-        {"type": "object", "properties": {key: {"const": at}}, "required": [key]}
-        for at, key in enumerate("ab"[:records], start=1)
-    ]
-    predicates = [Predicate((str(at),), compile_schema(s), s, s) for at, s in enumerate(schemas)]
-    pool = _pool(predicates, random.Random(0))
-    assert sum(len(value) == records for value in pool if isinstance(value, dict)) >= merged
-    if records == 1:
-        assert pool.count({"a": 1}) == 1
+    """Eight open records meet in every combination, which no draw from one of them reaches: each
+    of the 256 cells holds a member, a record of each merged, or an array of one, and valgebra is
+    asked whether none is empty."""
+    asked: list[object] = []
+    emptiness = cells._emptiness
+
+    def asking(values: Validator[Any]) -> str:
+        asked.append(values)
+        return emptiness(values)
+
+    monkeypatch.setattr(cells, "_emptiness", asking)
+    records = [_open(key) for key in "abcdefgh"]
+    schemas = (
+        records
+        if held == "object"
+        else [{"type": "array", "items": record, "minItems": 1} for record in records]
+    )
+    cut = abstract(gather((at, compile_schema(s), s, s) for at, s in enumerate(schemas)))
+    found = [cell for cell in cut.cells if cell.kind == held]
+    assert len({cell.inside for cell in found}) == len(found) == 2 ** len(records)
+    assert all(cell.values.is_valid(value) for cell in found for value in cell.witness)
+    assert [cell.inside for cell in found if not cell.witness] == []
+    assert asked == []
+
+
+def test_a_member_is_built_of_either_draw_merged_in_either_order() -> None:
+    """Two records hold one key, so the one merged last gives it: a member is found in either
+    order, and in the second draws where the first hold none. A value the part's set refuses is
+    no member, and a part inside no predicate that draws a record is given none."""
+    exact: dict[str, Any] = _open("a") | {"properties": {"k": {"const": 1}}, "required": ["k", "a"]}
+    loose: dict[str, Any] = {"properties": {"k": {"type": "integer"}}, "required": ["k", "b"]}
+    predicates = [Predicate((at,), compile_schema(s), s, s) for at, s in enumerate((exact, loose))]
+    both = intersection(*(p.values for p in predicates), cells.OBJECT)
+    drawn = [{"k": 1, "a": 0}], [{"k": 2, "b": 0}]
+    for first, second in (drawn, drawn[::-1]):
+        read = _Relations(predicates, ["x"], {(0, "object"): first, (1, "object"): second})
+        read.members(0)
+        assert read.built("object", {0, 1}, both) == 1 << 1
+        assert read.pool == ["x", {"k": 1, "a": 0, "b": 0}]
+        # The member joins the candidates each predicate is read against, read before it or after.
+        assert (read.members(0), read.members(1)) == (
+            predicates[0].values.is_valid("x") | 1 << 1,
+            predicates[1].values.is_valid("x") | 1 << 1,
+        )
+        assert read.built("array", {0, 1}, both) == 0
+        assert read.built("object", (), both) == 0
+    later = {(0, "object"): [{"k": 2, "a": 0}, {"k": 1, "a": 0}]}
+    read = _Relations(predicates[:1], [], later)
+    assert read.built("object", {0}, intersection(predicates[0].values, cells.OBJECT)) == 1
+    assert read.pool == [{"k": 1, "a": 0}]
+    assert read.built("object", {0}, cells.ARRAY) == 0
+
+
+def test_an_abstraction_read_again_asks_valgebra_no_emptiness() -> None:
+    """Whether a cell is empty is kept by its set, so the next plan over a library asks none."""
+    predicates = _predicates()
+    abstract(predicates)
+    before = emptiness.cache_info()
+    abstract(predicates)
+    after = emptiness.cache_info()
+    assert after.misses == before.misses
+    assert after.hits > before.hits
 
 
 def test_a_slot_s_cell_lists_what_its_root_s_definitions_leave_under_either_name() -> None:
@@ -479,7 +532,7 @@ def test_the_pool_lists_what_a_slot_s_schema_names_read_under_its_root() -> None
     }
     spec = {"name": "t", "inputSchema": {"type": "object"}, "outputSchema": output}
     k = read_contract(spec).result("k")
-    pool = _pool([Predicate(("k",), k.values, k.schema, k.root)], random.Random(0))
+    pool, _ = _pool([Predicate(("k",), k.values, k.schema, k.root)], random.Random(0))
     assert (pool.count("p"), pool.count("q")) == (2, 0)
 
 

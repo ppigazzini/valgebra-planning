@@ -175,11 +175,13 @@ outside by a relation. Schemas valgebra compiles to one validator, a description
 apart, are one predicate, since equal validators denote one set. Relations between two
 predicates settle most cuts, each read once: a candidate value refutes one, and valgebra is
 asked where none does. The concrete values are the edges of common bounds, every listed value, a
-string one character past each bound a schema sets on a string's length, draws from each schema
-and objects merged from those draws, since an open record meets another where a value carries
-both their keys. The long string lies where no draw goes: a name of any length meets a subject
-of at most 200 characters, and the names longer than every subject and no email are a cell
-valgebra leaves undecided where no value shows it inhabited. The predicates are cut in the order
+string one character past each bound a schema sets on a string's length, and draws from each
+schema. The long string lies where no draw goes: a name of any length meets a subject of at most
+200 characters, and the names longer than every subject and no email are a cell valgebra leaves
+undecided where no value shows it inhabited. An open record meets another where a value carries
+both their keys, which no draw from one schema does, so a part that holds none of these values is
+given one: a record drawn from each predicate it lies inside, all merged, or an array of one such
+record, where the part holds it. The predicates are cut in the order
 of their names: which meets valgebra leaves undecided depends on the order the cut splits by and
 draws in, so a fixed order makes a library's cells the same however it lists its tools.
 

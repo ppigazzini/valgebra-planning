@@ -283,6 +283,17 @@ unasked, and is named with the code that owns it.
   (`test_a_cell_of_many_overlapping_ranges_is_decided`). The same servers' cut keeps 64 cells,
   where the first spelling alone keeps 127, and each part kept would be cut again by every later
   predicate.
+- **A member is built before an emptiness is asked.** Open records meet in every combination, so
+  tools each returning one cut a cell for every set of them, and a value in such a cell is a
+  record of each, merged: `_Relations.built` merges one, or puts it in an array, and one
+  membership test settles the cell
+  (`test_every_way_of_lying_in_open_records_has_a_member_built_and_asks_nothing`). Twelve open
+  records cut 4,102 cells and ask valgebra whether none is empty, where drawn records merged in
+  pairs and in 64 random subsets leave it 7,509 questions. Of arrays of them, they leave 8,100
+  questions and 4,082 cells undecided, where a member built leaves no question and no such cell.
+- **An emptiness is kept between plans.** Whether a cell is empty is its set's alone, so the cut
+  asks through `emptiness` in `valgebra_planning/contracts.py`, as a verification does
+  (`test_an_abstraction_read_again_asks_valgebra_no_emptiness`).
 - **A candidate refutes a relation first.** The cells ask whether one predicate lies in another,
   or apart from it, for every pair. `_Relations` in `valgebra_planning/cells.py` reads each
   predicate's members of the candidate pool once, a bit each, and a candidate in one and not the
