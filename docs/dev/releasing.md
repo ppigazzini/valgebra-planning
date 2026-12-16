@@ -75,9 +75,10 @@ Six conditions stand between a dispatch and an upload, each a job, a step or a j
 - **`confirm_version` equals the built version**, and an empty input aborts.
 - **The ref is `main`**, and each environment admits `main` alone
   ([below](#what-the-repository-and-the-indexes-hold)).
-- **`ci.yml` passed on the commit.** A push run of it on `main`, at this very commit,
-  concluded in success; a failed, canceled or unfinished run, none at all, or an API that does
-  not answer refuses.
+- **`ci.yml` passed on the commit.** A push run of it at this very commit concluded in success; a
+  failed, canceled or unfinished run, none at all, or an API that does not answer refuses. A run
+  on `github_ci` counts, since the commit, and the copy of `ci.yml` its run read, is the same. So
+  step 3 waits for the push of step 2 to go green.
 - **The version is absent from the index.** Only a definitive 404 for it proceeds: a 200 is a
   re-publish, and any other answer leaves the question open. A version the index names as its
   latest is refused as well.
