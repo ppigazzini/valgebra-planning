@@ -157,7 +157,6 @@ it says which function moved and by how much; it reads no cache and no branch, s
 beside it. A case the window's change is about joins `CASES` there, in the change.
 
 ```bash
-uptime
 tree="$PWD"; cd /
 for round in 1 2 3 4 5; do
   for env in /tmp/last1 /tmp/last2 "$tree/.venv"; do
@@ -171,13 +170,13 @@ The three run from `/`, since `python -m` puts the working directory first on th
 is the median of its rounds, and the last release's second environment is the control: a
 difference inside the spread of the two is none.
 
-**A time is read on a quiet box.** No build, suite, sweep or second reading runs beside it, no
-one else uses the machine, and `uptime` reads a one-minute load under 0.5 before the first
-round. `taskset` keeps each run on one core, and the environments take turns, so a drift of the
-machine falls on each alike. A driver written for a reading runs in a shell that bounds it,
-`ulimit -u` the processes and `ulimit -v` the memory of each, and its file takes no standard
-library module's name: `python bisect.py` puts its folder first on the path, where `random`
-imports it as `bisect`.
+**A time is read with no other work of yours running.** No build, suite, sweep or second
+reading runs beside it. Start it as soon as those end, and wait for no load average, which
+stays high for minutes on an idle machine. `taskset` keeps each run on one core, and the
+environments take turns, so a drift of the machine falls on each alike. A driver written for a
+reading runs in a shell that bounds it, `ulimit -u` the processes and `ulimit -v` the memory of
+each, and its file takes no standard library module's name: `python bisect.py` puts its folder
+first on the path, where `random` imports it as `bisect`.
 
 A rise is restored in the commit of the window that made it, or is named in the version's
 section with what it buys; one read after the tag is named in the published version's section,
