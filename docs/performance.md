@@ -259,6 +259,17 @@ unasked, and is named with the code that owns it.
   argument of a kept tool; one a policy reads is kept wherever it can be called (`_reachable` in
   `valgebra_planning/planner.py`, `test_the_cells_stay_fixed_as_distractors_are_added`). The cells
   of a planted chain of four stay at 12 as the library around it grows from 8 tools to 256.
+- **A reach is read from the goal back first, each pair of sets asked once.** Most sets of a large
+  library share no value, and valgebra proves that a pair at a time. `_feeding` in
+  `valgebra_planning/planner.py` finds the tools that feed the goal, and `_callable` asks only
+  those which a program may call, so no argument of another tool is asked of the values held. Each
+  pass asks the sets the pass before found (`_unasked`), and `_meets` keeps each answer for the
+  next plan over the library
+  (`test_a_library_s_reach_asks_each_pair_of_sets_once_and_none_the_goal_is_not_fed_by`,
+  `test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again`). A plan of the planted chain
+  among 256 tools asks 2,594 pairs and the plan after it none, where asking every tool of every
+  value held, pass after pass, asks 137,657 and 137,647. On a first call, the plan of the parcels'
+  third task takes 0.77 of the instructions, and on a repeated one 0.92.
 - **Schemas that compile to one validator are one predicate.** `gather` in
   `valgebra_planning/cells.py` merges the named sets by their validators, where two texts may
   differ by a title alone (`test_two_spellings_of_one_set_are_one_predicate`). The MCP
@@ -424,6 +435,10 @@ unasked, and is named with the code that owns it.
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,
 and stays out.
 
+- **One question for many sets.** Whether a set shares a value with any of many is one question of
+  valgebra's, the set against their union. Over 512 sets, each a `pattern` of its own, the union
+  takes 16 times as long as a question for each set, with valgebra 0.0.39 on CPython 3.15, and is
+  left undecided, where each question alone proves its set apart.
 - **A field-by-field proof that a return is reached.** The record of the fields' sets inside the
   result, each field not empty, proves what one value shows. The emptiness of a `pattern` builds
   its automaton, so the first call costs more, where the value costs a draw.
@@ -489,7 +504,8 @@ and stays out.
   the sets valgebra builds, an automaton for each `pattern` among them. A process that answers
   once pays it once.
 - **The kept answers are bounded**: a library with more pairs of sets than `_PAIRS` in
-  `valgebra_planning/contracts.py` asks some of them again, and reads no different answer.
+  `valgebra_planning/contracts.py`, or a reach with more than `_MEETING` in
+  `valgebra_planning/planner.py`, asks some of them again, and reads no different answer.
 - **The cells are minterms**, so predicates that overlap one another cut more of them, and no kept
   answer changes how many ([the method](method.md#the-cells)).
 - **Predicates that cross one another double the cells.** n predicates of one kind cut at most

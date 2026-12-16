@@ -29,7 +29,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import lru_cache, partial
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
@@ -157,6 +157,9 @@ RANKING = 2_000
 
 #: A guarded call takes a test and a call on its path.
 _GUARD = 2
+
+#: How many pairs of a library's sets keep whether they may share a value (`_meets`).
+_MEETING = 16_384
 
 #: The types of the JSON values a key of `_Search.parted` holds: each is hashable, and its type
 #: tells `True` from `1`, which Python holds equal.
@@ -1558,8 +1561,13 @@ class _Search:
         return True
 
 
+@lru_cache(maxsize=_MEETING)
 def _meets(one: Validator[Any], other: Validator[Any]) -> bool:
-    """Return whether two sets may share a value: not proven disjoint."""
+    """Return whether two sets may share a value: not proven disjoint.
+
+    It is asked of the sets a library's slots hold and a task's, by every plan over the library,
+    so an answer is kept apart from those `meet` keeps of the sets a program's tests leave.
+    """
     return not apart(one, other)
 
 
@@ -1670,10 +1678,10 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
     record is no such field; one below a guaranteed field is, the test of its key on a field
     being one the search does not write.
     """
-    found = []
-    for contract in _reachable(listed, task, frozenset(listed)).values():
+    found: dict[str, list[str]] = {}
+    for name, contract in listed.items():
         guaranteed = {slot.path for slot in contract.results}
-        found += [
+        fields = [
             place(field.tool, field.path)
             for slot in contract.results
             if slot.path
@@ -1681,7 +1689,10 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
             if (*slot.path, key) not in guaranteed
             and _meets((field := slot.below(key)).values, task.goal)
         ]
-    return sorted(found)
+        if fields:
+            found[name] = fields
+    callable_ = _callable(listed, task, frozenset(found))
+    return sorted(field for name, fields in found.items() if name in callable_ for field in fields)
 
 
 def _needed(contracts: Mapping[str, Contract], task: Task) -> frozenset[str]:
@@ -1787,50 +1798,98 @@ def _sourceless(
 
 def _reachable(
     contracts: Mapping[str, Contract], task: Task, kept: frozenset[str]
-) -> dict[str, Contract]:
-    """Return the tools a program for ``task`` may call to some end, and those in ``kept``.
+) -> tuple[dict[str, Contract], frozenset[str]]:
+    """Return the tools a program for ``task`` may call to some end and those in ``kept``.
 
-    Forward, a tool can be called once every required argument meets a value the agent may
-    hold: the task's inputs, then the results of each tool found callable. Backward, a tool
-    matters once one of its results meets the goal or an argument of a tool that matters.
-    A tool failing either is never part of a program, so its slots are never cut into cells:
-    the graph-reachability pruning of component synthesis, which SyPet takes backward from
-    the goal alone (Feng et al. 2017, §6.3), with valgebra deciding each overlap.
+    The first are named beside them. A tool is called to some end where it can be called and
+    feeds the goal through tools that can be (`_callable`, `_feeding`). One failing either is
+    never part of a program, so its slots are never cut into cells: the graph-reachability
+    pruning of component synthesis, which SyPet takes backward from the goal alone (Feng et al.
+    2017, §6.3), with valgebra deciding each overlap.
     """
+    callable_ = _callable(contracts, task, _feeding(contracts, task, [task.goal]) | kept)
+    held = {name: contract for name, contract in contracts.items() if name in callable_}
+    mattering = _feeding(held, task, [task.goal])
+    return {
+        name: contract for name, contract in held.items() if name in mattering or name in kept
+    }, mattering
+
+
+def _feeding(
+    contracts: Mapping[str, Contract], task: Task, wanted: Iterable[Validator[Any]]
+) -> frozenset[str]:
+    """Return the tools a result of which meets a set of ``wanted`` or an argument of one of them.
+
+    A field a key test opens is a result too, where it meets the goal.
+    """
+    given = {
+        name: [
+            *(slot.values for slot in contract.results),
+            *(s.values for s in _optional_fields(contract) if _meets(s.values, task.goal)),
+        ]
+        for name, contract in contracts.items()
+    }
+    feeding: set[str] = set()
+    asked: set[Validator[Any]] = set()
+    while fresh := _unasked(wanted, asked):
+        found = [
+            name
+            for name, results in given.items()
+            if name not in feeding and any(_meets(one, want) for one in results for want in fresh)
+        ]
+        feeding.update(found)
+        wanted = [slot.values for name in found for slot in contracts[name].arguments]
+    return frozenset(feeding)
+
+
+def _callable(
+    contracts: Mapping[str, Contract], task: Task, among: frozenset[str]
+) -> frozenset[str]:
+    """Return the tools of ``among``, and of those feeding them, a program for ``task`` may call.
+
+    A tool can be called once every required argument meets a value the agent may hold: the
+    task's inputs, then the results of each tool found callable. A tool that feeds none of
+    ``among`` returns nothing a tool asked of takes, so it is left out: most sets of a large
+    library share no value, and valgebra proves each pair of them apart.
+    """
+    wanted = [
+        slot.values
+        for name, contract in contracts.items()
+        if name in among
+        for slot in contract.arguments
+    ]
+    near = among | _feeding(contracts, task, wanted)
+    unmet = {
+        name: [slot.values for slot in contract.arguments if slot.required]
+        for name, contract in contracts.items()
+        if name in near
+    }
     held = [slot.values for slots in task.held.values() for slot in slots]
     held += [listed([value]) for _, _, value in task.constants]
-    callable_: dict[str, Contract] = {}
-    grown = True
-    while grown:
-        grown = False
-        for name, contract in contracts.items():
-            if name in callable_:
-                continue
-            required = [slot for slot in contract.arguments if slot.required]
-            if all(any(_meets(slot.values, value) for value in held) for slot in required):
-                callable_[name] = contract
-                held += [slot.values for slot in contract.results]
-                grown = True
-    needed = [task.goal]
-    mattering: dict[str, Contract] = {}
-    grown = True
-    while grown:
-        grown = False
-        for name, contract in callable_.items():
-            if name in mattering:
-                continue
-            # A field a key test opens is a result too, where it meets the goal.
-            opened = [s for s in _optional_fields(contract) if _meets(s.values, task.goal)]
-            results = (*contract.results, *opened)
-            if any(_meets(slot.values, want) for slot in results for want in needed):
-                mattering[name] = contract
-                needed += [slot.values for slot in contract.arguments]
-                grown = True
-    return {
-        name: contract
-        for name, contract in contracts.items()
-        if name in mattering or (name in kept and name in callable_)
-    }
+    callable_: set[str] = set()
+    asked: set[Validator[Any]] = set()
+    while True:
+        fresh = _unasked(held, asked)
+        unmet = {
+            name: [values for values in left if not any(_meets(one, values) for one in fresh)]
+            for name, left in unmet.items()
+        }
+        found = [name for name, left in unmet.items() if not left and name not in callable_]
+        if not found:
+            return frozenset(callable_)
+        callable_.update(found)
+        held = [slot.values for name in found for slot in contracts[name].results]
+
+
+def _unasked(found: Iterable[Validator[Any]], asked: set[Validator[Any]]) -> list[Validator[Any]]:
+    """Return each set of ``found`` equal to none of ``asked``, once, and hold it there.
+
+    A reach is read in passes, each asking the sets found by the one before, so a set found again
+    is asked of no argument and no result a second time.
+    """
+    fresh = [values for values in dict.fromkeys(found) if values not in asked]
+    asked.update(fresh)
+    return fresh
 
 
 def _ran_out(
@@ -2612,10 +2671,9 @@ def plan(
         if any(policy.hints() & contract.hints for policy in policies)
     )
     kept |= frozenset(post.read for post in postconditions if _checked_key(post) is not None)
-    mattering = frozenset(_reachable(contracts, task, frozenset()))
     # The reason names an argument of a tool the goal needs even where nothing can call it.
     listed = contracts
-    contracts = _reachable(contracts, task, kept)
+    contracts, mattering = _reachable(contracts, task, kept)
     guards = _guards(policies)
     abstraction = abstract(predicates(contracts, task, policies, postconditions), seed=seed)
     # A task naming goals in an order gets a search toward each, the first's stops filled from

@@ -6,6 +6,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A plan reads which tools can reach the goal from the goal back first, asks valgebra each pair of
+  sets once, and keeps the answers for the next plan over the library, where it asked every tool of
+  every value the agent may hold, pass after pass. No answer moves. A plan of a four-call chain
+  among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
+  asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
+  instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
+
 ## [0.0.16] - 2026-12-13
 
 A release of a faster verification and one fix, tested on valgebra 0.0.39 and valgebra-jsonschema

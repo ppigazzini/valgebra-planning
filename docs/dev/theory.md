@@ -259,7 +259,7 @@ results meets the goal or an argument of a tool kept, valgebra deciding each mee
 
 IMPLEMENTED-BY: planner.py::_reachable
 
-HELD-BY: test_a_tool_no_held_value_can_call_and_one_reaching_nothing_are_dropped, test_a_tool_a_policy_reads_is_kept_when_it_can_be_called, test_the_cells_stay_fixed_as_distractors_are_added
+HELD-BY: test_a_tool_no_held_value_can_call_and_one_reaching_nothing_are_dropped, test_a_tool_feeding_the_goal_through_one_nothing_can_call_is_dropped, test_a_tool_a_policy_reads_is_kept_when_it_can_be_called, test_the_cells_stay_fixed_as_distractors_are_added
 
 ## Policies
 
