@@ -36,8 +36,8 @@ Three readings tell different things:
   line's test edited, most of them refuted. A proof asks one inclusion a link, and a refutation
   looks for a value besides, so a library whose programs verify cheaply may refute dearly.
 
-A count reads no cache and no branch. Where a time is the claim, it is read on a quiet machine,
-in environments taking turns, as the releasing page says.
+A count reads no cache and no branch. Where a time is the claim, it is read in environments
+taking turns, as the releasing page says.
 
 ## What a call spends
 
@@ -224,13 +224,13 @@ unasked, and is named with the code that owns it.
 - **What a remedy needs is kept by the link's place.** The path to the first key a record may
   lack, and a binding no test could narrow in, concern few links, so a verification holds them
   beside its links, by place (`Verification.lacking` and `Verification.apart` in
-  `valgebra_planning/verify.py`). Two fields on every link took 1.04 to 1.06 of a verification's
-  instructions, and kept by place it takes 1.00.
+  `valgebra_planning/verify.py`). Two fields on every link take 1.04 to 1.06 of the
+  instructions a verification keeping them by place does.
 - **A name is known bound by its root.** A name is bound at its root before a field of it is
   held, so `_unbound` in `valgebra_planning/verify.py` looks the root up, and reads every
   reference held only where the name is bound again
-  (`test_a_name_is_held_at_its_root_wherever_a_field_of_it_is`). 4,000 calls of a read-only tool
-  are critiqued in 0.14 s where reading them all took 0.53.
+  (`test_a_name_is_held_at_its_root_wherever_a_field_of_it_is`). 4,000 calls of a read-only
+  tool are critiqued in 0.14 s, where reading them all takes 0.53.
 - **A link is built once.** `_Walk.add` builds each link from its parts with the line of the
   statement the walk reads, where a link built and then copied to carry the line cost as much
   again. Over 5 against 15 calls of `verify:parcels:0`, the copy took 1.38 of the instructions
@@ -261,9 +261,9 @@ unasked, and is named with the code that owns it.
   of a planted chain of four stay at 12 as the library around it grows from 8 tools to 256.
 - **Schemas that compile to one validator are one predicate.** `gather` in
   `valgebra_planning/cells.py` merges the named sets by their validators, where two texts may
-  differ by a title alone (`test_two_spellings_of_one_set_are_one_predicate`). The MCP reference
-  servers' 106 predicates are 37 sets, and their cut asks valgebra 507 relations where it asked
-  3,044.
+  differ by a title alone (`test_two_spellings_of_one_set_are_one_predicate`). The MCP
+  reference servers' 106 predicates are 37 sets, and their cut asks valgebra 507 relations,
+  where a predicate for each text asks 3,044.
 - **A part is asked in the spelling most often decided, then in the other.** `_cut` asks first
   the meet a cell holds with the new predicate or its complement, and the meet of every predicate
   only where that is undecided, so a part either proves empty is dropped when it is cut
@@ -319,8 +319,9 @@ unasked, and is named with the code that owns it.
   only under a rule that asks for fresh ones, which `_Search.reads_staleness` answers once a
   search, and the calls made are read only where the memo holds a failure under the key
   (`_State.signature` in `valgebra_planning/planner.py`,
-  `test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule`). On a listing whose
-  every call may act, a search reads 593 states where it read 1,148.
+  `test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule`). On a listing
+  whose every call may act, a search reads 593 states, where a key that always holds the stale
+  values reads 1,148.
 - **A guard's cells are asked once a search.** Which cells of a field lie inside a guard is the
   tool's and the field's alone, so `_Search.inside_of` keeps it, and a guard that needs a test is
   passed over before it is asked where the depth left holds none
