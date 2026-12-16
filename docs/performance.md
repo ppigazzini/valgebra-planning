@@ -103,6 +103,13 @@ unasked, and is named with the code that owns it.
   their JSON text, in which `1`, `1.0` and `true` are three texts, where Python finds one equal to
   another (`test_a_listed_set_is_the_enum_s_whether_its_text_was_read_or_not`).
 
+- **A refusal reads three failures.** A refusal's text writes the first three, so `failures` in
+  `valgebra_planning/contracts.py` asks valgebra for no more, and a value that fails everywhere
+  is not walked to its end to count the rest
+  (`test_a_refusal_lists_the_first_three_failures_the_full_report_holds`). On a filter of 1,800
+  rows that each lie outside a bound, a refusal costs 0.0081 ms where the whole report costs
+  2.7151.
+
 ### Verifying a program
 
 - **One value shows a path reached.** A return past tests on several fields is reached where the
@@ -214,6 +221,16 @@ unasked, and is named with the code that owns it.
   against 15 calls of `verify:parcels:0`, a frame for each member took 1.08 of the instructions
   before it, and the set asked directly takes 1.02
   (`test_a_value_found_carries_a_field_tested_inside_a_tested_record`).
+- **What a remedy needs is kept by the link's place.** The path to the first key a record may
+  lack, and a binding no test could narrow in, concern few links, so a verification holds them
+  beside its links, by place (`Verification.lacking` and `Verification.apart` in
+  `valgebra_planning/verify.py`). Two fields on every link took 1.04 to 1.06 of a verification's
+  instructions, and kept by place it takes 1.00.
+- **A name is known bound by its root.** A name is bound at its root before a field of it is
+  held, so `_unbound` in `valgebra_planning/verify.py` looks the root up, and reads every
+  reference held only where the name is bound again
+  (`test_a_name_is_held_at_its_root_wherever_a_field_of_it_is`). 4,000 calls of a read-only tool
+  are critiqued in 0.14 s where reading them all took 0.53.
 - **A link is built once.** `_Walk.add` builds each link from its parts with the line of the
   statement the walk reads, where a link built and then copied to carry the line cost as much
   again. Over 5 against 15 calls of `verify:parcels:0`, the copy took 1.38 of the instructions
@@ -237,6 +254,22 @@ unasked, and is named with the code that owns it.
 
 ### Planning
 
+- **Cells are cut only for tools a program can use.** A tool is kept where every required
+  argument meets a value the agent may hold, and where a result of it meets the goal or an
+  argument of a kept tool; one a policy reads is kept wherever it can be called (`_reachable` in
+  `valgebra_planning/planner.py`, `test_the_cells_stay_fixed_as_distractors_are_added`). The cells
+  of a planted chain of four stay at 12 as the library around it grows from 8 tools to 256.
+- **Schemas that compile to one validator are one predicate.** `gather` in
+  `valgebra_planning/cells.py` merges the named sets by their validators, where two texts may
+  differ by a title alone (`test_two_spellings_of_one_set_are_one_predicate`). The MCP reference
+  servers' 106 predicates are 37 sets, and their cut asks valgebra 507 relations where it asked
+  3,044.
+- **A part is asked in the spelling most often decided, then in the other.** `_cut` asks first
+  the meet a cell holds with the new predicate or its complement, and the meet of every predicate
+  only where that is undecided, so a part either proves empty is dropped when it is cut
+  (`test_a_cell_of_many_overlapping_ranges_is_decided`). The same servers' cut keeps 64 cells,
+  where the first spelling alone keeps 127, and each part kept would be cut again by every later
+  predicate.
 - **A candidate refutes a relation first.** The cells ask whether one predicate lies in another,
   or apart from it, for every pair. `_Relations` in `valgebra_planning/cells.py` reads each
   predicate's members of the candidate pool once, a bit each, and a candidate in one and not the
@@ -282,6 +315,17 @@ unasked, and is named with the code that owns it.
   `test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it`). Each copy is an
   object the interpreter's garbage collector walks: kept apart, the copies the robot's confirmed
   grasp makes grow the heap until the collector walks all of it, once a plan.
+- **The failure memo keys a state by what a rule reads.** Which values are stale is in the key
+  only under a rule that asks for fresh ones, which `_Search.reads_staleness` answers once a
+  search, and the calls made are read only where the memo holds a failure under the key
+  (`_State.signature` in `valgebra_planning/planner.py`,
+  `test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule`). On a listing whose
+  every call may act, a search reads 593 states where it read 1,148.
+- **A guard's cells are asked once a search.** Which cells of a field lie inside a guard is the
+  tool's and the field's alone, so `_Search.inside_of` keeps it, and a guard that needs a test is
+  passed over before it is asked where the depth left holds none
+  (`test_a_guard_every_result_meets_is_taken_surely_with_no_test`). A plan of the robot's tasks
+  asks 498 of them, where asking first at every shallow depth asks 7,256.
 - **A reference is made once a search.** A search names a call's result by its place on a
   path, so it reads one field of one name in many states: `_Search.ref` and the references
   `_Search.after` gives a result are made once, and each later state shares them
@@ -409,6 +453,10 @@ and stays out.
   and no test can read it.
 - **`Verification.returns` built when it is read.** It would hold validators until then, and a
   validator does not pickle, so a verification would not.
+- **Python's own compiler asked whether a program is well formed.** Compiling a program costs
+  half a reading again, and 12% to 19% of a small critique, so the reader refuses what the
+  compiler refuses where it reads each node, and a test compiles every text it draws to hold the
+  two to one answer.
 - **A random stream for each predicate.** A pool's draws come off one stream in the order of the
   predicates' names, so another stream draws other candidates, and other cells and witnesses.
 - **Every draw kept the first time its path is met.** The cells' pool, a slot's first values and

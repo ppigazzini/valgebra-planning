@@ -191,6 +191,8 @@ it.
 guide, the README, `SECURITY.md`, `llms.txt`'s sections, the docstrings. `tools/docs_lint.py`
 passes, and so does the site's strict build, `uv run --no-sync zensical build --strict` after
 `uv sync --locked --group docs`.
+A commit that changes what a call costs states its technique, its owner and its reading on
+[the performance page](../performance.md), and what it measured and did not take.
 
 **Papers and theorems.** Every item the diff adds or changes that implements a numbered result
 cites it by key and place, and [the theory page](theory.md) names the item under the claim, as
