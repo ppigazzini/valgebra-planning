@@ -222,8 +222,9 @@ class Plan:
     #: first, in their names' order: the program returned is the earliest by name of them all.
     ties: tuple[str, ...] = ()
     #: Where no program was found, the paths the depth bound cut short of the goal, none where no
-    #: path reached it. The count follows what the search's memo keys on, so it moves with the
-    #: search's speed and never with the verdict: the reason says whether the bound cut a path.
+    #: path reached it. The count follows the calls the search tries and what its memo keys on, so
+    #: it moves with the search's speed and never with the verdict: the reason says whether the
+    #: bound cut a path.
     cut: int = 0
 
 
@@ -388,6 +389,8 @@ class _Search:
     gives: dict[str, tuple[tuple[tuple[str, ...], frozenset[int]], ...]] = field(
         default_factory=dict
     )
+    #: The tools a path's last call may be to (`ending`), once read.
+    last: list[Contract] | None = None
     #: Whether the search reads staleness (`reads_staleness`), once it is asked.
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
@@ -489,6 +492,32 @@ class _Search:
             return False
         return True
 
+    def calling(self, state: _State, goal: Ref | None, depth: int) -> Iterable[Contract]:
+        """Return the tools a search tries from ``state``, which holds ``goal`` to return or None.
+
+        Past the goal a path goes on only to settle an obligation, so the calls that may settle
+        one are tried first, and no call another branch needed pads this one. Short of it, with
+        one step left, the path returns what its last call does, and a call to any other tool
+        says only that the bound cut a path, which is known once one was cut.
+        """
+        if goal is not None:
+            return self.settling(state)
+        return self.ending() if depth == 1 and self.cut else self.contracts.values()
+
+    def ending(self) -> list[Contract]:
+        """Return the tools a return may follow at once, a field of their result in the goal.
+
+        Read once a search. A field that only meets the goal is returned past a test of it, a step
+        more (`observed`, `present`).
+        """
+        if self.last is None:
+            self.last = [
+                contract
+                for contract in self.contracts.values()
+                if any(cells and cells <= self.goal for _, cells in self.given(contract))
+            ]
+        return self.last
+
     def values(self, cells: frozenset[int]) -> Validator[Any]:
         return union(*(self.abstraction.cells[i].values for i in sorted(cells)))
 
@@ -588,9 +617,7 @@ class _Search:
             return None
         self.expanded += 1
         outer, self.exhausted = self.exhausted, set()
-        # Past the goal a path goes on only to settle an obligation, so the calls that may
-        # settle one are tried first, and no call another branch needed pads this one.
-        for contract in self.contracts.values() if goal is None else self.settling(state):
+        for contract in self.calling(state, goal, depth):
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
                 self.exhausted = outer

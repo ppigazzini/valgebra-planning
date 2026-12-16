@@ -14,6 +14,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
   asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
   instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
+- With one step left, a plan's search calls only the tools whose result the program could return,
+  once it knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer
+  paths. Counted by tools/perf.py, the robot's confirmed grasp takes 0.40 of the instructions, its
+  scanned pick, which no program answers, 0.29, and its pick under tools that may fail 0.77.
 - A proxy holding a policy with `per` copies the one instance a call moves, where it copied every
   value's. In a session that named a thousand objects, a call and its result take 0.03 of the
   instructions, counted by `tools/perf.py gate:robot-skills:9`. A policy with a lapse and a proxy

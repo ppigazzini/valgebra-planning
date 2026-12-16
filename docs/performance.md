@@ -294,6 +294,14 @@ unasked, and is named with the code that owns it.
   `test_a_constant_the_task_fixes_fills_no_other_argument`). A search under no withdrawing rule,
   or with no failed call, reads neither.
 
+- **With one step left, a search calls only a tool whose result it returns.** A path holding
+  nothing to return then returns what its last call does, so a call to a tool with no field inside
+  the goal says only that the bound cut a path, and once one was cut no search asks it again.
+  Calling every tool at the last step takes 2.5 times the instructions of `plan:robot-skills:9`,
+  the robot's confirmed grasp, and 3.4 times those of `plan:robot-skills:2`, which no program of
+  four calls answers (`_Search.calling` and `_Search.ending` in `valgebra_planning/planner.py`,
+  `test_with_one_step_left_a_search_calls_only_a_tool_whose_result_it_returns`,
+  `test_a_last_step_tried_on_every_tool_finds_no_other_program`).
 - **A policy's step asks each guard once, by its sets.** A call steps a policy from each state
   it may be in, and each asks the call's record of the same guards, so `_taken` in
   `valgebra_planning/policy.py` asks them through `inside` and `meet`
@@ -474,6 +482,9 @@ and stays out.
   some steps has none within fewer, so a failure could answer it at any smaller depth, as a
   transposition table's entry does; the robot's tasks expand no fewer states, and each answer
   would count a cut a search at the smaller depth might not make.
+- **The last step searched without the failure memo.** With one step left few tools are called, so
+  a state could be searched again in place of being looked up: the robot's confirmed grasp counts
+  4% more instructions, and its pick under tools that may fail half as many again.
 - **One kept step for a policy's call.** The step of a whole call, kept by the states, instances,
   call and keys it read, is asked again less often than the step of one instance, kept by its
   states and the call alone: without the second, the robot's confirmed grasp counts 21% more

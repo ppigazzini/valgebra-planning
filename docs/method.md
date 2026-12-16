@@ -783,8 +783,8 @@ ones.
   `plan`'s may be 0, which plans a return of a value the task holds or no program. A plan
   with no program says why in `Plan.reason`: the bound cut a path short of the goal, and whether
   a deeper search finds one is not known, or no path reached it, so none does from the bindings
-  the search tries. `Plan.cut` counts the paths cut, which follows what the search's memo keys on
-  and so moves with its speed; the reason's words do not. It also names each argument of a tool the goal needs that no tool's result
+  the search tries. `Plan.cut` counts the paths cut, which follows the calls the search tries and
+  what its memo keys on, and so moves with its speed; the reason's words do not. It also names each argument of a tool the goal needs that no tool's result
   guarantees a value for, which a task input fills only under a test, as a free-text name tested
   into `left|right`, or which no value the task holds meets, naming apart the two: the planner
   writes no constant, so such an argument wants a task input of its own. The goal needs a tool

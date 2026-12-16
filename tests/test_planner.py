@@ -360,7 +360,8 @@ def test_a_guard_test_whose_yes_side_cannot_return_steps_no_policy_at_the_bound(
 
 def test_each_guard_test_the_bound_cuts_is_counted() -> None:
     # `ask` and `check` each answer what lets `act` run: each of their guards' tests is cut at
-    # the bound of 2, and each count adds to the others.
+    # the bound of 2, beside the path through both, which the search reads in one order: each
+    # count adds to the others.
     nothing = {"type": "object", "properties": {}}
     answered = _record_of("answer", {"enum": ["yes", "no"]})
     tools = _library(
@@ -382,7 +383,75 @@ def test_each_guard_test_the_bound_cuts_is_counted() -> None:
         }
     )
     found = plan(tools, read_task("act", {}, NAMED), policies=[either], depth=2)
-    assert (found.program, found.cut) == (None, 4)
+    assert (found.program, found.cut) == (None, 3)
+
+
+def test_with_one_step_left_a_search_calls_only_a_tool_whose_result_it_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `join` alone returns a goal, from what three tools each return: four calls.
+    parts = {name: {"type": "string", "pattern": f"^{name}"} for name in "abc"}
+    start = {"type": "string", "pattern": "^x"}
+    tools = _library(
+        *(_passing(name, start, part) for name, part in parts.items()),
+        {
+            "name": "join",
+            "inputSchema": {"type": "object", "properties": parts, "required": [*parts]},
+            "outputSchema": _record_of("done", NAMED),
+        },
+    )
+    task = read_task("joined", {"x": start}, NAMED)
+    last: list[tuple[object, str]] = []
+    call = planner._Search.call
+
+    def called(self: Any, state: Any, contract: Contract, depth: int, *, weak: bool) -> Any:
+        if depth == 1:
+            last.append((state, contract.name))
+        return call(self, state, contract, depth, weak=weak)
+
+    monkeypatch.setattr(planner._Search, "call", called)
+    found = plan(tools, task, depth=3, weak=False)
+    assert (found.program, bool(found.cut)) == (None, True)
+    # Each bound cuts its first path at the first state a step short of it, whichever tool is
+    # called there, and every other state is left `join`.
+    tried = {id(state): [name for at, name in last if at is state] for state, _ in last}
+    assert Counter(map(tuple, tried.values())) == {tuple(tools): 3, ("join",): 4}
+    found = plan(tools, task, depth=4)
+    assert found.program is not None
+    assert [made.tool for made in found.program.calls] == ["a", "b", "c", "join"]
+
+
+def test_a_last_step_tried_on_every_tool_finds_no_other_program(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drawn libraries of tools passing one of four names along or a test of two, under a policy
+    and an answer of an error or none: the search's program, what it leaves uncovered and why it
+    finds none are those of a search calling every tool at the last step."""
+    names = {key: {"type": "string", "pattern": f"^{key}_"} for key in "abc"} | {"g": NAMED}
+    either = {"type": "string", "pattern": "^(a|b)_"}
+    drawn = random.Random(0)
+    kinds = [*names.values(), either]
+    verdicts = Counter()
+    for _ in range(80):
+        tools = _library(
+            *(_passing(f"t{at}", drawn.choice(kinds), drawn.choice(kinds)) for at in range(4))
+        )
+        moves = [
+            {"from": drawn.choice("st"), "tool": drawn.choice([*tools]), "to": to}
+            for to in ("t", "bad")
+        ]
+        spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": moves}
+        spec["pending"] = ["t"] if drawn.random() < 0.3 else []
+        task = read_task("g", {"x": names["a"], "y": drawn.choice(kinds)}, NAMED)
+        depth, errors = drawn.randint(1, 3), drawn.random() < 0.5
+        found = plan(tools, task, depth=depth, policies=[read_policy(spec)], errors=errors)
+        with monkeypatch.context() as every:
+            every.setattr(planner._Search, "ending", lambda self: [*self.contracts.values()])
+            whole = plan(tools, task, depth=depth, policies=[read_policy(spec)], errors=errors)
+        for said in ("program", "strong", "uncovered", "reason", "ties"):
+            assert getattr(found, said) == getattr(whole, said)
+        verdicts["strong" if found.strong else "weak" if found.program else bool(found.cut)] += 1
+    assert verdicts.keys() == {"strong", "weak", True, False}
 
 
 def test_a_call_under_a_test_of_its_argument_is_cut_by_the_bound_and_said_so() -> None:
@@ -1041,7 +1110,7 @@ def test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals()
     unsaid = {name: tool for name, tool in tools.items() if name != "say"}
     assert not plan(unsaid, ordered, depth=8).strong
     refused = plan(unsaid, ordered, depth=8, weak=False)
-    assert (refused.program, refused.cut) == (None, 8)
+    assert (refused.program, refused.cut) == (None, 6)
     assert refused.reason is not None
     assert refused.reason.startswith("no program within the bound of 8 calls and tests")
 
@@ -1836,7 +1905,7 @@ def test_one_state_a_guard_and_a_field_test_leave_outside_is_expanded_once() -> 
     }
     found = plan(tools, SPOKEN, depth=3, weak=False)
     assert found.program is None
-    assert (found.expanded, found.cut) == (9, 6)
+    assert (found.expanded, found.cut) == (9, 4)
 
 
 SEARCH = read_contract(
@@ -4907,7 +4976,7 @@ def test_a_test_of_the_answer_takes_a_step_of_the_bound_as_each_call_does() -> N
         "else:\n"
         "    stop(c2.confirmed)"
     )
-    assert (found.strong, found.expanded) == (False, 32)
+    assert (found.strong, found.expanded) == (False, 31)
 
 
 def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the_bound() -> None:
@@ -4938,7 +5007,7 @@ def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the
         "    c1 = say(text=name)\n"
         "    return c1.utterance_id"
     )
-    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 54)
+    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 53)
 
 
 def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
@@ -5062,8 +5131,8 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("move a joint", False, 95),
         ("say", False, 91),
         ("pick, never grasping", False, 48),
-        ("grasp the object confirmed", False, 2525),
-        ("grasp the object confirmed", True, 589),
+        ("grasp the object confirmed", False, 2250),
+        ("grasp the object confirmed", True, 561),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
