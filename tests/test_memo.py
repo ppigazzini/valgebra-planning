@@ -9,6 +9,7 @@ from unittest import mock
 
 from valgebra_planning import planner
 from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.flows import read_flow
 from valgebra_planning.mining import mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
@@ -46,10 +47,90 @@ def _transitions() -> list[dict[str, Any]]:
     return found
 
 
-def _forgetting(_: object, *, stale: bool) -> object:
+def _forgetting(*_: object, stale: bool) -> object:
     """Return a key no other state has, whatever ``stale`` says: no failure is read again."""
     del stale
     return object()
+
+
+def _making(
+    name: str, takes: dict[str, Any], gives: dict[str, Any], *, reads: bool = False
+) -> Contract:
+    """Return a tool taking each of ``takes`` and returning ``r``, in ``gives``."""
+    return read_contract(
+        {
+            "name": name,
+            "annotations": {"readOnlyHint": reads},
+            "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
+            "outputSchema": {"type": "object", "properties": {"r": gives}, "required": ["r"]},
+        }
+    )
+
+
+def test_a_value_in_a_constant_s_cells_is_read_beside_it() -> None:
+    """The task fixes what `make` takes, a constant no other argument takes. `make` returns a
+    value of its set, which `use` takes: the state holding it is not the one before the call,
+    where the search a step short of it failed."""
+    made = {"type": "string", "pattern": "^b_"}
+    tools = {"make": _making("make", {"y": made}, made), "use": _making("use", {"x": made}, GOAL)}
+    task = read_task("made, then used", {}, GOAL, constants={"make": {"y": "b_2"}})
+    found = plan(tools, task, depth=2)
+    assert found.program is not None
+    assert render(found.program) == "c1 = make(y='b_2')\nc2 = use(x=c1.r)\nreturn c2.r"
+    assert (found.strong, found.reason) == (True, None)
+
+
+def test_a_constant_is_no_fresh_value() -> None:
+    """`use` takes a value `look` returned after `move`, which a policy has before it. The search
+    tries `look` first: its value is stale past `move`, and the constant `move` takes fills
+    nothing else, so that state holds no fresh value and the one `look` leaves after `move`
+    holds one."""
+    of = {"type": "string", "pattern": "^c_"}
+    tools = {
+        "look": _making("look", {}, of, reads=True),
+        "move": _making("move", {"y": of}, {"type": "null"}),
+        "use": _making("use", {"x": of}, GOAL),
+    }
+    moved = {
+        "name": "move before use",
+        "initial": "idle",
+        "bad": ["bad"],
+        "transitions": [
+            {"from": "idle", "tool": "move", "to": "moved"},
+            {"from": "idle", "tool": "use", "to": "bad"},
+        ],
+    }
+    task = read_task("fresh", {}, GOAL, constants={"move": {"y": "c_1"}}, fresh={"use": ["x"]})
+    found = plan(tools, task, depth=3, policies=[read_policy(moved)])
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = move(y='c_1')\nc2 = look()\nc3 = use(x=c2.r)\nreturn c3.r"
+    )
+    assert found.strong
+
+
+def test_the_rules_read_no_origin_of_a_constant() -> None:
+    """`use` takes one value `get` returned and one it did not. A constant comes from no tool, as
+    `other`'s result comes from none of the rules' sources: the state holding that result beside
+    `get`'s is not the one holding `get`'s alone, where the search a step short of it failed."""
+    of = {"type": "string", "pattern": "^c_"}
+    tools = {
+        "get": _making("get", {}, of),
+        "other": _making("other", {"y": of}, of),
+        "use": _making("use", {"x": of, "z": of}, GOAL),
+    }
+    x, z = {"tool": "use", "argument": "x"}, {"tool": "use", "argument": "z"}
+    flows = [
+        read_flow({"name": "not from get", "sources": ["get"], "sink": x}),
+        read_flow({"name": "from get", "sources": ["get"], "only": True, "sink": z}),
+    ]
+    task = read_task("one of each", {}, GOAL, constants={"other": {"y": "c_1"}})
+    found = plan(tools, task, depth=3, flows=flows)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = get()\nc2 = other(y='c_1')\nc3 = use(x=c2.r, z=c1.r)\nreturn c3.r"
+    )
+    assert found.strong
 
 
 def test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does() -> None:

@@ -4420,9 +4420,9 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
         origins=(("v", "s"),),
         given=(("v", (("id", Ref("k")),)),),
     )
-    assert planner._Search(tools, abstraction, frozenset()).read(state) is None
+    assert planner._Search(tools, abstraction, frozenset()).read(state, state.refs) is None
     ruled = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
-    assert ruled.read(state) == {(frozenset({1}), (False,), None, (Ref("k"),), None)}
+    assert ruled.read(state, state.refs) == {(frozenset({1}), (False,), None, (Ref("k"),), None)}
 
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
@@ -4449,7 +4449,7 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
         frozenset(),
     )
     for stale, old in ((True, frozenset({two})), (False, frozenset())):
-        assert state.signature(stale=stale) == (
+        assert state.signature(state.refs, stale=stale) == (
             *common,
             old,
             (frozenset({two}),),

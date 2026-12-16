@@ -228,8 +228,13 @@ class Plan:
     cut: int = 0
 
 
+#: The references a program holds values by, each with the cells its value may lie in.
+_Held = tuple[tuple[Ref, frozenset[int]], ...]
+
+
 class _State(NamedTuple):
-    refs: tuple[tuple[Ref, frozenset[int]], ...]
+    #: The constants the task fixes first, then every value held (`_Search.held`).
+    refs: _Held
     made: frozenset[tuple[str, tuple[tuple[str, Ref], ...]]]
     fresh: int
     #: The states each policy may be in, one set per policy.
@@ -274,9 +279,12 @@ class _State(NamedTuple):
         read = self.read | ({ref.variable} & self.reading)
         return self._replace(refs=refs, tested=self.tested | {self.origin(ref)}, read=read)
 
-    def signature(self, *, stale: bool) -> object:
+    def signature(self, held: _Held, *, stale: bool) -> object:
         """Return what the failure memo keys this state on: every value a reader tells apart.
 
+        ``held`` is the values the program holds (`_Search.held`), the constants the task fixes
+        left out: only its own argument takes a constant, so a value returned in a constant's cells
+        fills what the constant does not, and a state holding it is another state.
         The cells of the values not stale are a component only where ``stale`` says the search
         reads staleness, through a fresh argument or a fresh flow rule naming no call that
         withdraws it (`_Search.reads_staleness`): those values alone fill a fresh argument, and
@@ -285,20 +293,20 @@ class _State(NamedTuple):
         failure of one is a failure of the other.
         """
         new = (
-            frozenset(cells for ref, cells in self.refs if ref.variable not in self.stale)
+            frozenset(cells for ref, cells in held if ref.variable not in self.stale)
             if stale
             else frozenset()
         )
         listed = tuple(
-            frozenset(cells for ref, cells in self.refs if ref.variable in names)
+            frozenset(cells for ref, cells in held if ref.variable in names)
             for _, names in self.withdrawn
         )
-        held = fed = frozenset([cells for _, cells in self.refs])
+        every = fed = frozenset([cells for _, cells in held])
         if self.reading:
-            fed = frozenset(cells for ref, cells in self.refs if self.fed(ref.variable))
+            fed = frozenset(cells for ref, cells in held if self.fed(ref.variable))
         # The keys a call carried are read by a refutation alone, which the search makes none of.
         ones = tuple([None if i is None else (i.base, i.held, i.weak) for i in self.instances])
-        return held, self.policed, ones, self.tested, new, listed, self.read, fed
+        return every, self.policed, ones, self.tested, new, listed, self.read, fed
 
     def calls_made(self, tools: frozenset[str]) -> Counter[tuple[str, tuple[Any, ...]]]:
         """Return each call made to one of ``tools``, by its tool and each value's cells.
@@ -541,8 +549,8 @@ class _Search:
             key=lambda contract: not any(t.reads(contract.name, contract.hints) for t in leaving),
         )
 
-    def read(self, state: _State) -> object:
-        """Return what the rules read of each held value beside its cells, for the failure memo.
+    def read(self, state: _State, held: _Held) -> object:
+        """Return what the rules read of each value ``held`` beside its cells, for the failure memo.
 
         A flow rule admits a binding by the value's origin, and with a ``key`` by the argument
         its source call took there, and a mined type by the slot `agree` reads, its type or,
@@ -567,7 +575,7 @@ class _Search:
                 ),
                 state.reading & state.lineage(ref.variable) if state.reading else None,
             )
-            for ref, cells in state.refs
+            for ref, cells in held
         )
 
     def returnable(self, state: _State) -> Ref | None:
@@ -580,8 +588,8 @@ class _Search:
         return next(
             (
                 r
-                for r, cells in state.refs
-                if cells and cells <= self.goal and r not in self.literals and state.fed(r.variable)
+                for r, cells in self.held(state)
+                if cells and cells <= self.goal and state.fed(r.variable)
             ),
             None,
         )
@@ -590,7 +598,9 @@ class _Search:
         goal = self.returnable(state)
         if goal is not None and (not self.policies or self.settled(state)):
             return Block((), Return(goal))
-        key = (state.signature(stale=self.reads_staleness()), self.read(state), depth, weak)
+        held = self.held(state)
+        signed = state.signature(held, stale=self.reads_staleness())
+        key = (signed, self.read(state, held), depth, weak)
         tools = self.reads_calls()
         left: dict[Any, int] | None = None
         # A failure answers a state under its key that can make no call it could not. Beside the
@@ -753,11 +763,9 @@ class _Search:
             if self.agree(state, ref, slot) and not (fresh and ref.variable in state.stale)
         ]
 
-    def held(self, state: _State) -> Sequence[tuple[Ref, frozenset[int]]]:
+    def held(self, state: _State) -> _Held:
         """Return each value the program holds, the constants the task fixes left out."""
-        if not self.literals:
-            return state.refs
-        return [(ref, cells) for ref, cells in state.refs if ref not in self.literals]
+        return state.refs[len(self.literals) :]
 
     def reading(self, state: _State, contract: Contract, unread: frozenset[str]) -> set[str]:
         """Return the optional arguments a call writes an input the task requires into.
@@ -2736,14 +2744,14 @@ def plan(
     search = searches[0]
     start = _State(
         tuple(
+            (ref, frozenset(i for i, c in enumerate(abstraction.cells) if c.values.is_valid(value)))
+            for ref, value in literals.items()
+        )
+        + tuple(
             (Ref(var, slot.path), search.cells_of(_held_name(slot)))
             for var, slots in task.held.items()
             for slot in slots
             if search.holds(_held_name(slot))
-        )
-        + tuple(
-            (ref, frozenset(i for i, c in enumerate(abstraction.cells) if c.values.is_valid(value)))
-            for ref, value in literals.items()
         ),
         frozenset(),
         first,

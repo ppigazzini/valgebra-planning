@@ -26,6 +26,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   call alone leaves, as a run does. It held besides the states a result would reach from before
   the call, so a call refused after a canceled one may now be forwarded.
 
+### Fixed
+
+- A plan for a task that fixes a constant finds a program through a value some tool returns in the
+  constant's cells. The search read that value as one it held already, since the constant's cells
+  were, and called a program that exists weak or found none, saying no deeper search finds one. No
+  program it returned was wrong.
+
 ### Security
 
 - A proxy holding a policy with `per` reads the first call on a value that answers with an error,
