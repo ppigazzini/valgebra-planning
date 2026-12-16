@@ -2414,28 +2414,35 @@ def _preferred(program: Block, contracts: Mapping[str, Contract], task: Task) ->
     )
 
 
-def _stopped(
-    block: Block, stops: dict[int, frozenset[int]], *, erring: bool = False
-) -> tuple[int, int]:
-    """Return the cells the stops of ``block`` leave: on paths no error took, in error blocks.
+def _stopped(block: Block, stops: dict[int, frozenset[int]]) -> tuple[int, ...]:
+    """Return the cells the stops of ``block`` leave, by how many errors lead to each: none first.
 
     A value no predicate reads is held under no cells: no predicate splits its set, so it is one
     cell, the whole set, and a stop on it leaves that one uncovered. Counted as none, a stop on a
     result read for a key it may lack would rank as covering every input.
     """
-    plain, failed = 0, 0
-    for call in block.calls:
-        if call.on_error is not None:
-            failed += sum(_stopped(call.on_error, stops, erring=True))
-    end = block.end
-    if isinstance(end, Stop):
-        left = len(stops.get(id(end), frozenset())) or 1
-        failed, plain = (failed + left, plain) if erring else (failed, plain + left)
-    elif isinstance(end, Branch):
-        for side in (end.then, end.otherwise):
-            side_plain, side_failed = _stopped(side, stops, erring=erring)
-            plain, failed = plain + side_plain, failed + side_failed
-    return plain, failed
+    left = [0]
+
+    def count(block: Block, errors: int) -> None:
+        for call in block.calls:
+            if call.on_error is not None:
+                count(call.on_error, errors + 1)
+        end = block.end
+        if isinstance(end, Stop):
+            left.extend([0] * (errors + 1 - len(left)))
+            left[errors] += len(stops.get(id(end), frozenset())) or 1
+        elif isinstance(end, Branch):
+            count(end.then, errors)
+            count(end.otherwise, errors)
+
+    count(block, 0)
+    return tuple(left)
+
+
+def _called(block: Block) -> int:
+    """Return the most calls a path of ``block`` makes where no tool errs."""
+    sides = (block.end.then, block.end.otherwise) if isinstance(block.end, Branch) else ()
+    return len(block.calls) + max(map(_called, sides), default=0)
 
 
 def _ranked(
@@ -2451,8 +2458,11 @@ def _ranked(
     first: a program stopping only in error blocks reaches the goal on every outcome of the calls
     that answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), where one
     stopping on a path no error took leaves inputs uncovered whatever the tools do, as a read of
-    a booking that may not exist does in place of the booking. A tie goes to the earlier tool by
-    name.
+    a booking that may not exist does in place of the booking. Of two leaving as much there, the
+    one making fewer calls where no tool errs ranks first: a run makes them whether or not one
+    errs, so none is made for a second value to try again with. Then a stop one error leads to
+    is counted before one two lead to, and so on: a program that calls another tool where the
+    first errs stops only where both do. A tie goes to the earlier tool by name.
     """
     if not depth:
         # A call takes a step of the bound, so none is made at the bound of none: the start, where
@@ -2460,7 +2470,7 @@ def _ranked(
         search.cut = 1
         return None
     search.expanded += 1
-    ranked: list[tuple[int, int, int, Block]] = []
+    ranked: list[tuple[tuple[object, ...], Block]] = []
     budget: int | None = None
     for order, contract in enumerate(search.contracts.values()):
         if budget is not None and search.expanded >= budget:
@@ -2469,10 +2479,11 @@ def _ranked(
         if found is None:
             continue
         program = tidied(found)
-        ranked.append((*_stopped(program, search.stops), order, program))
+        left = _stopped(program, search.stops)
+        ranked.append(((left[0], _called(program), left[1:], order), program))
         if budget is None:
             budget = search.expanded + RANKING
-    return min(ranked, key=lambda row: row[:3])[3] if ranked else None
+    return min(ranked, key=lambda row: row[0])[1] if ranked else None
 
 
 def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[str, ...]:

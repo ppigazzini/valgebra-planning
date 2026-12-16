@@ -32,6 +32,7 @@ from valgebra_planning.planner import (
     Uncovered,
     _alike,
     _assumed,
+    _called,
     _carry,
     _changed,
     _guards,
@@ -3883,19 +3884,36 @@ def test_each_binding_and_retry_a_program_rests_on_is_named_wherever_it_stands()
     ]
 
 
-def test_the_stops_a_program_leaves_are_counted_apart_on_paths_an_error_took() -> None:
-    """A stop counts the cells it leaves, one where it names none; in an error block, a test's
-    sides inside it among them, it counts as a path an error took."""
+def test_the_stops_a_program_leaves_are_counted_by_the_errors_that_lead_to_them() -> None:
+    """A stop counts the cells it leaves, one where it names none, beside the others as many
+    errors lead to: none, one in an error block, a test's sides inside it among them, and two in
+    an error block's own. A program with no stop leaves none."""
     then = Stop(Ref("p"))
     sided = Branch(Ref("x"), "", "", Block((), Stop(Ref("a"))), Block((), Stop(Ref("b"))))
+    deep = Stop(Ref("y"))
+    erring = Call("t", (), "c3", on_error=Block((), deep))
     program = Block(
         (
             Call("t", (), "c1", on_error=Block((), sided)),
-            Call("t", (), "c2", on_error=Block((), Stop(Ref("z")))),
+            Call("t", (), "c2", on_error=Block((erring,), Stop(Ref("z")))),
         ),
         Branch(Ref("x"), "", "", Block((), then), Block((), Stop(Ref("w"))), values=("v",)),
     )
-    assert _stopped(program, {id(then): frozenset({1, 2, 3})}) == (4, 3)
+    left = {id(then): frozenset({1, 2, 3}), id(deep): frozenset({1, 2})}
+    assert _stopped(program, left) == (4, 3, 2)
+    assert _stopped(Block((erring,), Return(Ref("c3"))), left) == (0, 2)
+    assert _stopped(Block((), Return(Ref("x"))), left) == (0,)
+
+
+def test_the_calls_a_program_makes_are_those_of_its_longest_path_no_error_takes() -> None:
+    """A call in an error block is on no such path, and of a test's sides the one calling more is
+    read."""
+    made = Call("t", (), "c1")
+    erring = Call("t", (), "c2", on_error=Block((made, made, made), Return(Ref("c1"))))
+    sides = Block((made,), Return(Ref("c1"))), Block((made, made), Return(Ref("c1")))
+    assert _called(Block((), Stop(Ref("x")))) == 0
+    assert _called(Block((erring,), Branch(Ref("x"), "", "", *sides, values=("v",)))) == 3
+    assert _called(Block((erring,), Branch(Ref("x"), "", "", *sides[::-1], values=("v",)))) == 3
 
 
 def test_a_stop_holding_no_cells_hands_none_to_the_stop_beside_it() -> None:
@@ -5328,14 +5346,87 @@ def _shipping() -> tuple[dict[str, Contract], list[Postcondition], Task]:
     return tools, posts, task
 
 
+def test_a_stop_two_errors_lead_to_is_counted_after_one_a_single_error_leads_to() -> None:
+    """`bsend` is not called after `asend`, so a program calling `asend` first stops where it
+    errs, and one calling `bsend` first calls `asend` where that errs. Each stops on the same
+    value: the one stopping past two errors is returned, though `asend` is the earlier name."""
+    tools = {name: _closed(name, {"to": EMAIL}, {"sent": GREETING}) for name in ("asend", "bsend")}
+    once = read_policy(
+        {
+            "name": "no bsend after an asend",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "tool": "asend", "to": "t"},
+                {"from": "t", "tool": "bsend", "to": "bad"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("send", {"to": EMAIL}, GREETING), errors=True, policies=[once])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = bsend(to=to)\nexcept ToolError:\n"
+        "    try:\n        c1 = asend(to=to)\n    except ToolError:\n        stop(to)\n"
+        "    return c1.sent\nreturn c1.sent"
+    )
+
+
+@pytest.mark.parametrize(
+    ("held", "depth", "erring"),
+    [
+        (
+            "^a_",
+            3,
+            (
+                "    try:\n        c1 = alter(to=to)\n    except ToolError:\n        stop(to)\n"
+                "    try:\n        c2 = send(to=c1.to)\n    except ToolError:\n"
+                "        stop(c1.to)\n    return c2.sent\n"
+            ),
+        ),
+        ("^(a|b)_", 4, "    stop(to)\n"),
+    ],
+)
+def test_no_call_is_made_where_no_tool_errs_for_a_value_to_try_again_with(
+    held: str, depth: int, erring: str
+) -> None:
+    """`alter` gives a second value `send` takes, from one it may have to test. A program calling
+    it first stops past two errors, on as much as the one calling it where `send` errs or on less
+    past one than the one stopping there, and calls a tool more where none errs: neither is
+    returned."""
+    tools = {
+        "alter": _closed("alter", {"to": _starting("^a_")}, {"to": _starting("^b_")}),
+        "send": _closed("send", {"to": _starting("^(a|b)_")}, {"sent": GREETING}),
+    }
+    found = plan(
+        tools, read_task("send", {"to": _starting(held)}, GREETING), errors=True, depth=depth
+    )
+    assert found.program is not None
+    assert render(found.program) == (
+        f"try:\n    c1 = send(to=to)\nexcept ToolError:\n{erring}return c1.sent"
+    )
+
+
+def _starting(pattern: str) -> dict[str, Any]:
+    return {"type": "string", "pattern": pattern}
+
+
 def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> None:
     """The return is shipped on the label, and `find_ship` may lack the shipment: after a
     booking made again, the rest reads the shipment under a key test whose other side stops,
-    a weak program, as the read-back block's first side does."""
+    a weak program, as the read-back block's first side does. With `ship` to call, the program
+    ships on the label there, and stops only where shipping errs too."""
     tools, posts, task = _shipping()
+    shipping = plan(tools, task, errors=True, postconditions=posts, depth=7)
+    assert [gap.where for gap in shipping.uncovered] == [
+        "error:book.then.error:ship",
+        "error:book.else.error:book",
+        "error:book.else.error:ship",
+        "else",
+    ]
+    del tools["ship"]
     # The booking, its read, the read's test, the booking made again and the shipment's read
     # and test: six calls and tests, and the search writes its blocks within seven.
-    found = plan(tools, task, errors=True, postconditions=posts, depth=7)
+    found = plan(tools, task, errors=True, postconditions=posts[:1], depth=7)
     assert found.program is not None
     assert render(found.program) == (
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n"

@@ -79,7 +79,10 @@ field, and the other takes a strong program or, in a weak search, stops (Cimatti
 Def. 2.10). A stop on a value no predicate splits leaves its one cell uncovered, and of two weak
 programs the one whose stops all lie in error blocks ranks first: it reaches the goal on every
 outcome of the calls that answer, strong over the domain with no error (Cimatti et al. 2003,
-Def. 2.1), as a booking does where a read of one that may not exist does not. A field below a
+Def. 2.1), as a booking does where a read of one that may not exist does not. Of two
+leaving as much there, the one making fewer calls where no tool errs ranks first, and then the one
+whose stops lie past more errors: it calls another tool where the first errs, and stops only
+where both do. A field below a
 guaranteed one is tested by no search; where none finds a program and such a field meets the
 goal, the reason names it. A strong program found, each other tool a strong
 program within the same bound calls first is named beside it (Cimatti et al. 2003, Def. 2.10):

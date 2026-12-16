@@ -25,6 +25,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A proxy with no tool that may overtake a call holds an outcome it did not read in the states the
   call alone leaves, as a run does. It held besides the states a result would reach from before
   the call, so a call refused after a canceled one may now be forwarded.
+- Of two weak programs that stop on as much where no tool errs, a plan returns the one that makes
+  fewer calls there, and of those the one that stops past more errors. It read no count of calls,
+  so a program could call a tool whose result covers no input, and it counted every stop in an
+  error block alike, so one that calls a second tool where the first errs could lose to one that
+  stops there.
 
 ### Fixed
 

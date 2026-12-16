@@ -229,8 +229,9 @@ bound lets a branch stop once its sibling returns, and each stop names the value
 uncovered. The tools are tried in their names' order, so a server listing them in another order
 gets the same program; a weak program is searched for each tool the start may call first, until
 `RANKING` (`valgebra_planning/planner.py`) expansions past the first found, and of the first
-program each reaches, the one whose stops leave the fewest cells uncovered is returned, a tie
-going to the earlier name. A strong program is the first the names' order reaches, and the plan
+program each reaches, the one whose stops leave the fewest cells uncovered is returned: the stops
+no error leads to are counted first, then the calls made where no tool errs, then the stops one error
+leads to, those two lead to, and so on, and a tie goes to the earlier name. A strong program is the first the names' order reaches, and the plan
 names in `ties` each other tool a strong program within the same bound calls first, the first
 call read below the tests a program opens with, tried until
 `RANKING` expansions are spent, so a caller sees the choice the order made. A return is the first
