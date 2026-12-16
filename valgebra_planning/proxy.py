@@ -751,6 +751,10 @@ class Gate:
         it came first is held too (`Gate.overtaken`), and a bad state only that order reaches
         refuses the result as one the result steps into does.
         """
+        if tool in self.after_violation:
+            # No policy reads the tool, so its result steps none. Step them here, and a lapse into
+            # a bad state would refuse the stop's result and not that of the call it overtook.
+            return None
         held = [(monitor, monitor.held()) for monitor in self.watching()]
         stepped_bad = next((m for m, _ in held if m.returned(tool, arguments, value, hints)), None)
         closed = self.overtaken(tool, "result", arguments, value)

@@ -1303,6 +1303,24 @@ def test_the_run_s_end_reads_the_clock() -> None:
     assert not monitor.ended()
 
 
+@pytest.mark.parametrize("of", [{}, {"object_id": "cup"}])
+def test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it(
+    of: dict[str, str],
+) -> None:
+    due = _lapsing({"from": "yes", "after_s": 30, "to": "violated"})
+    clock = _Clock()
+    monitor = _consented(clock, due | ({"per": "object_id"} if of else {}), **of)
+    kept = monitor.snapshot()
+    clock.now = 30
+    assert monitor.held() == {"violated"} | ({"unasked"} if of else set())
+    assert monitor.instance_held(of) == {"violated"}
+    assert monitor.instance_held({"object_id": "mug"}) == ({"unasked"} if of else {"violated"})
+    assert (monitor.snapshot(), monitor.violations) == (kept, [])
+    assert monitor.returned("look", of, "seen")
+    named = 'consent for object_id "cup"' if of else "consent"
+    assert monitor.violations == [f"{named}: a state lapsed into violated"]
+
+
 def test_a_lapse_into_a_bad_state_refuses_the_call_that_finds_it() -> None:
     due = _lapsing({"from": "yes", "after_s": 30, "to": "violated"})
     clock = _Clock()
@@ -2091,6 +2109,28 @@ def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
     program = read_program("c1 = measure()\nreturn c1\n")
     checked = verify(program, {"measure": measure}, read_task("t", {}, True), policies=policies)
     assert sorted({link.where for link in checked.links}) == ["case:c1:0", "case:c1:1"]
+
+
+def test_a_monitor_built_at_a_snapshot_reads_no_clock() -> None:
+    """The snapshot holds when each state held was entered, so a monitor built at one asks no
+    time, though the policy's first state, which the run has left, has a lapse."""
+    spec = {
+        "name": "started in time",
+        "initial": "waiting",
+        "bad": ["late"],
+        "transitions": [
+            {"from": "waiting", "tool": "start", "to": "started"},
+            {"from": "waiting", "after_s": 5, "to": "late"},
+        ],
+    }
+    policy = read_policy(spec)
+    monitor = Monitor(policy, clock=lambda: 1.0)
+    monitor.observe("start", {}, frozenset())
+
+    def unread() -> float:
+        raise AssertionError
+
+    assert Monitor.at(policy, monitor.snapshot(), unread).state == "started"
 
 
 def test_a_wait_on_a_result_is_read_from_the_state_a_call_s_hint_sends_it_to() -> None:

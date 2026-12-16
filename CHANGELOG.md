@@ -22,6 +22,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   one. It held the value only where the call would have left it, so a call the policy refuses was
   forwarded: an order whose only approval failed was shipped. A verification, a run and a policy
   without `per` read such a call rightly.
+- A proxy holding a policy with `after_s` refuses the result of a call that was out when a state
+  lapsed into a bad one, as a run does. It answered the agent with the result, and refused the
+  calls after it. The result of a tool of `"afterViolation"`, as a robot's stop, passes.
 
 ## [0.0.16] - 2026-12-13
 

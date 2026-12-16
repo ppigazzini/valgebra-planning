@@ -584,7 +584,9 @@ none. A call to a tool of `"preempts"` or `"afterViolation"`, as a robot's stop,
 past that order, since it must act while the call it ends is in flight, and each policy holds
 every order the two may take: the stop acting before the call's effect, from the states before
 the call, the order the gate took, and the call answering before the stop acts. A refusal in any
-of them refuses the stop, and a bad state only one reaches refuses the call's result. A call that
+of them refuses the stop, and a bad state only one reaches refuses the call's result. A state that
+lapses into a bad one while a call is out refuses the call's result, as a run refuses it, and not that
+of a tool of `"afterViolation"`, which no policy reads. A call that
 may act and waited in that order while a preempting call was made is refused, not made: it was
 sent before the stop, which is the later word on it, as a robot's action server cancels every goal
 accepted at or before a cancel's stamp

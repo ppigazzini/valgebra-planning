@@ -400,6 +400,29 @@ def test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answe
     assert gate.before(*GRASP) is None
 
 
+@pytest.mark.parametrize("rule", ["", "preempts", "after_violation"])
+def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule: str) -> None:
+    """A walk is to end within its ten seconds. Its answer past them is refused whatever was asked
+    while it was out: a pose, refused since no call follows a bad state, and a stop, whose own
+    answer passes where the stop may follow one."""
+    late = [WALK_MOVES, {"from": "moving", "after_s": 10, "to": "violated"}]
+    policy = {"name": "p", "initial": "idle", "bad": ["violated"], "transitions": late}
+    for seconds, refused in ((9, False), (10, True)):
+        clock = _Clock()
+        monitor = Monitor(read_policy(policy), clock=clock)
+        stop: dict[str, Any] = {rule: frozenset({"stop"})} if rule else {}
+        gate = Gate(CONTRACTS, [monitor], [], **stop)
+        assert gate.before("walk_to", {}) is None
+        clock.now = seconds
+        none_follows = "p holds violated: no call is made after it" if refused else None
+        assert gate.before("pose", {}) == none_follows
+        assert gate.before("stop", {}) == (None if rule == "after_violation" else none_follows)
+        if rule == "after_violation" or not refused:
+            assert gate.after("stop", {"stopped": True}, {}) is None
+        lapsed = "p: a state lapsed into violated" if refused else None
+        assert gate.after("walk_to", {"arrived": True}, {}) == lapsed
+
+
 def test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it() -> None:
     # The walk's answer, had it come first, came between the walk and the stop: arrived was
     # entered in those four seconds, so it may have lapsed by the stop and may not.

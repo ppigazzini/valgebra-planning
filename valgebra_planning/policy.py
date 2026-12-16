@@ -583,10 +583,18 @@ class Monitor:
         return (read, read)
 
     def held(self) -> frozenset[str]:
-        """Return every state the run may be in, in any instance, as of now."""
-        if self.policy.lapses:
-            self.elapse(self.now())
-        return self.holding()
+        """Return every state the run may be in, in any instance, as of now.
+
+        A state past its lapse is read where it lapsed to and left unmoved: the step that moves
+        it reports the bad state it reaches (`elapse`), and a reading moving it first would leave
+        that step nothing to report, the call's result then passed on.
+        """
+        if not self.policy.lapses:
+            return self.holding()
+        now = self.now()
+        return frozenset().union(
+            *(each.lapsed(now)[1] for each in [self, *self.instances.values()])
+        )
 
     def holding(self) -> frozenset[str]:
         """Return every state held, in any instance, as of the last time read."""
@@ -604,14 +612,18 @@ class Monitor:
             return False
         for instance in [self, *self.instances.values()]:
             before = instance.also | {instance.state}
-            moved = instance.lapsed(at)
-            if bad := sorted((moved - before) & self.policy.bad):
+            first, moved = instance.lapsed(at)
+            instance.hold(first, moved)
+            if bad := sorted((moved.keys() - before) & self.policy.bad):
                 self.violations.append(f"{self.named(instance)}: a state lapsed into {bad[0]}")
                 return True
         return False
 
-    def lapsed(self, at: Span) -> frozenset[str]:
-        """Move this instance's own states past their lapses, as of ``at``; return those held."""
+    def lapsed(self, at: Span) -> tuple[str, dict[str, set[Span]]]:
+        """Return this instance's own states past their lapses, as of ``at``, each with its entry.
+
+        The first state's own comes beside them, as `hold` takes the two.
+        """
         soonest, latest = at
         kept: dict[str, set[Span]] = {
             state: set() for state in self.also | {self.state} if self.policy.lapse(state) is None
@@ -631,8 +643,7 @@ class Monitor:
                 kept.setdefault(state, set()).add((max(low, soonest - lapse.seconds), high))
         while first not in kept and (lapse := self.policy.lapse(first)) is not None:
             first = lapse.target
-        self.hold(first, kept)
-        return frozenset(kept)
+        return first, kept
 
     def settle(self, at: Span) -> None:
         """Read every state held as entered by ``at``: no call that may enter one is in flight."""
@@ -930,12 +941,11 @@ class Monitor:
         A call carrying the ``per`` argument steps its value's instance, which starts where the
         calls carrying none left the policy (`stepping`); this reads it and makes none.
         """
-        every = self.held()
         per = self.policy.per
         if not per or arguments is None or per not in arguments:
-            return every
-        instance = self.instances.get(json_key(arguments[per]))
-        return instance.holding() if instance is not None else self.also | {self.state}
+            return self.held()
+        instance = self.instances.get(json_key(arguments[per]), self)
+        return frozenset(instance.lapsed(self.now())[1])
 
     def admits(self, state: str, tool: str, hints: frozenset[str]) -> bool:
         """Return whether no transition reading a call to ``tool`` takes ``state`` to a bad one."""
