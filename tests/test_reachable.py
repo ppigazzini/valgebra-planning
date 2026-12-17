@@ -150,7 +150,7 @@ def test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again(
     tools = {contract.name: contract for contract in map(read_contract, specs)}
     backward = True
     goals = [TASK.goal, TASK.goal]
-    assert planner._feeding(tools, TASK, goals) == {"end", "turn", "open"}
+    assert planner._feeding(tools, goals) == {"end", "turn", "open"}
     assert len(asked) == len(set(asked))
     # A tool found feeding is asked no more: five of the goal, four of `k1`, two of `k0`.
     assert len(asked) == 5 + 4 + 2

@@ -54,6 +54,14 @@ def _rendered(found: Plan) -> str:
     return render(found.program)
 
 
+def _kind(letter: str) -> dict[str, Any]:
+    """Return the names a letter begins, apart from every other letter's."""
+    return {"type": "string", "pattern": f"^{letter}[0-9]+$"}
+
+
+DONE = _record({"done": OPEN}, "done")
+
+
 def _tested(tests: list[tuple[str, str]], returned: str) -> str:
     """Return the program testing each key of a record in turn, a stop on the record each lacks."""
     written = f"return {returned}"
@@ -91,16 +99,23 @@ def test_a_field_is_read_under_a_test_of_each_key_on_the_way_a_record_may_lack(
     found = _planned([_tool("f", output)], COUNT, depth=1 + len(tests))
     assert _rendered(found) == _tested(tests, returned)
     assert not found.strong
-    # The call and each test are a step, and a bound of one fewer cuts the path.
+    # The call and each test are a step, and a bound of one fewer cuts the path, once.
     short = _planned([_tool("f", output)], COUNT, depth=len(tests))
     assert short.program is None
-    assert short.cut
+    assert short.cut == 1
     assert [(gap.ref, gap.lacks) for gap in found.uncovered] == [
         (record, key) for key, record in reversed(tests)
     ]
     for gap in found.uncovered:
         assert gap.examples
         assert all(gap.lacks not in shown for shown in gap.examples)
+
+
+def test_each_pass_of_a_weak_search_counts_the_paths_its_bound_cuts() -> None:
+    """With the call the one step, the pass writing one test cuts the path past the call, and the
+    pass writing as many as it needs cuts the two it needs, then the path past the call."""
+    found = _planned([_tool("f", _record({"r": _record({"a": COUNT})}))], COUNT, depth=1)
+    assert (found.program, found.cut) == (None, 3)
 
 
 def test_a_field_a_key_test_shows_is_tested_on_its_members() -> None:
@@ -211,7 +226,7 @@ def test_a_stop_on_a_record_shows_one_its_schema_admits_without_the_key() -> Non
 
 
 def test_a_key_no_value_carries_is_tested_on_no_path() -> None:
-    """Past the test no value is held, so no return there is reached."""
+    """Past the test no value is held, so no return is reached, toward the goal or past a call."""
     lacking = {"not": {"required": ["n"]}}
     assert _planned([_tool("f", _record({"n": OPEN}) | lacking)], OPEN).program is None
     output = _record({"v": OPEN, "w": OPEN}) | {"not": {"required": ["v"]}}
@@ -221,6 +236,8 @@ def test_a_key_no_value_carries_is_tested_on_no_path() -> None:
     output = _record({"r": _record({"a": OPEN, "b": OPEN})}) | never
     found = _planned([_tool("f", output)], OPEN)
     assert _rendered(found) == _tested([("r", "c1"), ("b", "c1.r")], "c1.r.b")
+    output = _record({"n": COUNT}) | lacking
+    assert _planned([_tool("f", output), _tool("h", DONE, n=COUNT)], OPEN).program is None
 
 
 def test_a_key_on_a_value_shown_that_may_be_no_object_is_not_tested() -> None:
@@ -401,3 +418,116 @@ def test_every_drawn_field_a_search_reads_is_planned_and_proven() -> None:
 def _members(field: dict[str, Any]) -> set[str]:
     """Return the members a leaf lists."""
     return {*field.get("enum", ())} | ({field["const"]} if "const" in field else set())
+
+
+@pytest.mark.parametrize(
+    ("output", "read"),
+    [(_record({"n": COUNT}), "c1.n"), (_record({"r": _record({"n": COUNT}, "n")}), "c1.r.n")],
+    ids=["n?", "r?.n"],
+)
+def test_a_field_a_key_test_opens_fills_an_argument(output: dict[str, Any], read: str) -> None:
+    key = read.split(".")[1]
+    found = _planned([_tool("f", output), _tool("h", DONE, n=COUNT)], OPEN)
+    assert _rendered(found) == (
+        f'c1 = f()\nif "{key}" in c1:\n    c2 = h(n={read})\n    return c2.done\n'
+        "else:\n    stop(c1)"
+    )
+    # The call, the test and `h` are three steps; the reason names no argument the field fills.
+    short = _planned([_tool("f", output), _tool("h", DONE, n=COUNT)], OPEN, depth=2)
+    assert short.program is None
+    assert "h.n" not in str(short.reason)
+
+
+@pytest.mark.parametrize("keys", ["ab", "abc"])
+def test_a_call_is_fed_by_each_key_its_record_may_lack(keys: str) -> None:
+    takes = {key: _kind(key) for key in keys}
+    found = _planned([_tool("f", _record(takes)), _tool("use", DONE, **takes)], OPEN, depth=8)
+    called = ", ".join(f"{key}=c1.{key}" for key in keys)
+    expected = _tested([(key, "c1") for key in keys], "c2.done").replace(
+        "return c2.done", f"c2 = use({called})\n" + "    " * len(keys) + "return c2.done"
+    )
+    assert _rendered(found) == expected
+
+
+def test_a_key_beside_one_already_opened_feeds_the_call_with_what_lies_below_it() -> None:
+    output = _record({"r": _record({"b": _kind("b")}), "c": _kind("c")})
+    found = _planned([_tool("f", output), _tool("use", DONE, b=_kind("b"), c=_kind("c"))], OPEN)
+    assert "c2 = use(b=c1.r.b, c=c1.c)" in _rendered(found)
+    assert [gap.ref for gap in found.uncovered] == ["c1.r", "c1", "c1"]
+
+
+def test_a_key_that_leads_nowhere_leaves_the_next_to_be_tested() -> None:
+    dead = _tool("dead", _record({"x": _kind("x")}, "x"), a=_kind("a"))
+    use = _tool("use", DONE, b=_kind("b"))
+    found = _planned([_tool("f", _record({"a": _kind("a"), "b": _kind("b")})), dead, use], OPEN)
+    assert _rendered(found) == _tested([("b", "c1")], "c2.done").replace(
+        "return c2.done", "c2 = use(b=c1.b)\n    return c2.done"
+    )
+
+
+@pytest.mark.parametrize("other", ["a", "b"])
+def test_keys_no_value_carries_at_once_are_tested_on_no_path(other: str) -> None:
+    """Each value holds `a` or `b` and not both: past a test of both no value is held, so a call
+    taking both is made on no path, and one taking either beside `c` is."""
+    either = {"oneOf": [{"required": ["a"]}, {"required": ["b"]}]}
+    output = _record({key: _kind(key) for key in "abc"}) | either
+    both = _tool("both", DONE, a=_kind("a"), b=_kind("b"))
+    assert _planned([_tool("f", output), both], OPEN, depth=8).program is None
+    beside = _tool("pair", DONE, **{other: _kind(other), "c": _kind("c")})
+    found = _planned([_tool("f", output), both, beside], OPEN, depth=8)
+    assert f"pair({other}=c1.{other}, c=c1.c)" in _rendered(found)
+
+
+def test_a_key_left_out_leaves_out_each_below_it() -> None:
+    """Past a test of `a`, `b` and `a.s` no value is held; `a.s` is read only under `a`."""
+    either = {"oneOf": [{"required": ["a"]}, {"required": ["b"]}]}
+    output = _record({"a": _record({"s": _kind("s")}), "b": _kind("b"), "c": _kind("c")}) | either
+    tools = [
+        _tool("f", output),
+        _tool("both", DONE, b=_kind("b"), s=_kind("s")),
+        _tool("pair", DONE, c=_kind("c"), s=_kind("s")),
+    ]
+    found = _planned(tools, OPEN, depth=8)
+    assert "c2 = pair(c=c1.c, s=c1.a.s)" in _rendered(found)
+
+
+def test_a_program_under_fewer_tests_is_found_where_the_first_needs_more_than_the_bound_holds() -> (
+    None
+):
+    """A call of `f` on `v.x.z` meets the goal on the side the test of `u.x.z` leaves, under two
+    tests more than the bound of five holds; the stop there fits it."""
+    ab, bc = {"enum": ["a", "b"]}, {"enum": ["b", "c"]}
+    inner = {
+        "u": _record({"x": _record({"z": ab})}),
+        "v": _record({"x": _record({"z": _kind("r")})}),
+    }
+    tools = [
+        _tool("g", _record(inner, "u", "v")),
+        _tool("f", _record({"y": bc}, "y"), q=_kind("r")),
+    ]
+    found = _planned(tools, bc, depth=5)
+    assert "if c1.u.x.z in ('b',):" in _rendered(found)
+    assert "f(" not in _rendered(found)
+
+
+def test_the_first_pass_reads_a_key_test_into_the_goal_alone() -> None:
+    """A test of `v` opens `v.z`, which meets the goal, and `v.x.z`, which `f` takes: a program
+    calling `f` on it stops on as much and makes a call more, so the first pass shows `v.z`
+    alone, and a later one both."""
+    every = {"enum": ["a", "b", "c"]}
+    inner = _record({"x": _record({"z": _kind("r")}, "z"), "z": every}, "x", "z")
+    f = _tool("f", _record({"v": {"enum": ["a", "b"]}}, "v"), p=_kind("r"))
+    found = _planned([f, _tool("g", _record({"v": inner}))], {"enum": ["a"]})
+    assert _rendered(found) == (
+        "c1 = g()\nif \"v\" in c1:\n    if c1.v.z in ('a',):\n        return c1.v.z\n"
+        "    else:\n        stop(c1.v.z)\nelse:\n    stop(c1)"
+    )
+
+
+def test_a_task_the_first_pass_plans_is_searched_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A field inside the goal is read under one test, so no search shows the field `h` takes."""
+    shown = []
+    monkeypatch.setattr(_Search, "shown", lambda *_: shown.append(1))
+    tools = [_tool("f", _record({"a": OPEN, "n": COUNT})), _tool("h", DONE, n=COUNT)]
+    assert _rendered(_planned(tools, OPEN)) == _tested([("a", "c1")], "c1.a")
+    assert not shown

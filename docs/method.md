@@ -215,10 +215,14 @@ searching past the call. It reads a field a record may lack under a test of its 
 or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
 every parcel carries, and reads another a parcel may lack under a second test. The other side takes
 a strong program from there or stops on the record, and the plan names the key it lacks. A key
-valgebra proves no value carries, as one a `not` requires, is tested on no path. The planner writes no test into the goal of a task input, a constant or a
-field no members tell the goal's values of, since a free-text value equal to the goal's member is no
-outcome a tool reported, and a plan with no program names each such field that meets the goal. Where
-a test of an input for a tool's argument leaves it inside the goal, a program may return the input.
+valgebra proves no value carries, as one a `not` requires, is tested on no path. A field a test
+opens fills an argument as one guaranteed does, `c2 = approve_freight(parcel_id=c1.parcel.id)`,
+searched for where no program reads one into the goal, and where valgebra proves that no value
+carries two keys at once, as a `oneOf` requiring one or the other, no path tests both. The planner
+writes no test into the goal of a task input, a constant or a field no members tell the goal's
+values of, since a free-text value equal to the goal's member is no outcome a tool reported, and a
+plan with no program names each such field that meets the goal. Where a test of an input for a
+tool's argument leaves it inside the goal, a program may return the input.
 A program is strong when every path returns a value whose cells lie inside the goal's: strong
 planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being an observation
 (Bertoli et al. 2006). The search deepens on the calls and tests along a path, so the first strong
@@ -711,7 +715,8 @@ ones.
   companion's reader of the whole schema closes; a field whose record's `properties` do not declare it, which takes any JSON
   value, as one an `anyOf` alone declares; and a program the planner writes holds no
   constant but those its task fixes, reads a result to three levels, tests a key only toward a
-  field that meets the goal, loops over no array, and writes an optional argument only where its
+  field that meets the goal or an argument, on the side lacking a key tests no other key of its
+  record, loops over no array, and writes an optional argument only where its
   task fixes it or an input the task requires read fills it. A program written elsewhere may do all
   five, and each is checked like any value. Where the search finds no program and a field past those
   levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an

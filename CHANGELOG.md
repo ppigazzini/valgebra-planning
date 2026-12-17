@@ -16,6 +16,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
   guaranteed is. Over 6,000 drawn tasks whose results hold records at three levels, 844 gain a
   program, none loses one, and each program is proven. The reason of a plan that finds none names a
   field past the three levels a search reads.
+- A field a test of a key opens fills an argument as a field a result guarantees does: over
+  `{"n": ...}` with `n` optional, a plan writes `if "n" in c1:` and calls `look(n=c1.n)` past it,
+  where it found no program. Such a program is searched for where none reads a field into the goal,
+  so a task with no program pays a second search: the robot's scanned pick, which has none within
+  its bound, takes 1.61 times the instructions, counted by `tools/perf.py plan:robot-skills:2`.
+  Where valgebra proves that no value carries every key a program reads, as two a `oneOf` keeps
+  apart, no path tests them all, and the program is searched for with one left out. Over 7,000
+  drawn tasks whose results hold records at three levels, 44 gain a program and none loses one; of
+  those planned before, 8 stop on less and 3 on more; each program is proven.
 
 ### Changed
 

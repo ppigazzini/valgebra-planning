@@ -1276,10 +1276,11 @@ class _Search:
         """
         if depth < _GUARD:
             return None
+        # A field that meets no goal is read into an argument only by `shown`, in a later pass.
         meeting = [
-            test
+            test._replace(fields=toward)
             for test in self.openings(contract)
-            if not test.after and any(cells & self.goal for _, cells in test.fields)
+            if not test.after and (toward := [one for one in test.fields if one[1] & self.goal])
         ]
         # A path returns a value inside the goal there, and takes a step more past any other.
         meeting.sort(key=lambda test: not any(cells <= self.goal for _, cells in test.fields))
@@ -1306,17 +1307,16 @@ class _Search:
         What a path knows stays known (Bonet and Geffner 2011, Prop. 3), so a program past some
         tests of a result is one past all of them: one search with the fields of every test shown
         answers for each choice among them, and the keys tested are those of the fields its program
-        reads. A field under fewer tests is read first. Each test is a step, so a program needing
-        more than were counted is searched for again with the steps they leave. A program needing
-        a key no value carries is searched for again without it and each test below it. ``tests``
-        are those shown, each of the result's where None is given.
+        reads. A field under fewer tests is read first. Each test is a step, so where a program
+        needs more than were counted, one more is, and a program is searched for again with the
+        steps left. ``tests`` are those shown, each of the result's where None is given.
         """
         tests = self.openings(contract) if tests is None else tests
         fields = [one for test in tests for one in test.fields]
         if not fields:
             return None
-        after = self.testing(after, contract.name)
-        past, many = self.opened_by(tests, after, result), 1
+        marked = self.testing(after, contract.name)
+        past, many = self.opened_by(tests, marked, result), 1
         while many < depth:
             found = None
             if self.returnable(past) is None:
@@ -1328,18 +1328,35 @@ class _Search:
             needed = [
                 test for test in tests if any(path[: len(test.path)] == test.path for path in read)
             ]
-            if lacked := [test for test in needed if self.clashing(contract, [test])]:
-                kept = [
-                    test
-                    for test in tests
-                    if not any(test.path[: len(one.path)] == one.path for one in lacked)
-                ]
-                return self.shown(after, contract, result, depth, kept)
+            if self.clashing(contract, needed):
+                return self.without(needed, after, contract, result, depth, tests)
             if len(needed) <= many:
-                return self.under(needed, found, after, result, depth)
-            many = len(needed)
+                return self.under(needed, found, marked, result, depth)
+            # A search with fewer steps left may find one under fewer tests.
+            many += 1
         # A deeper bound holds the tests that this one cut.
         self.cut += 1
+        return None
+
+    def without(
+        self,
+        needed: Sequence[_KeyTest],
+        after: _State,
+        contract: Contract,
+        result: str,
+        depth: int,
+        tests: Sequence[_KeyTest],
+    ) -> Block | None:
+        """Return the program `shown` finds with one of ``needed`` left out, the first in turn.
+
+        A test past one left out is left out with it: a field below a key is held only on the side
+        of a test showing the key (Bertoli et al. 2006, Def. 3.4).
+        """
+        for left in needed:
+            kept = [test for test in tests if test.path[: len(left.path)] != left.path]
+            found = self.shown(after, contract, result, depth, kept)
+            if found is not None:
+                return found
         return None
 
     def opened_by(self, tests: Iterable[_KeyTest], state: _State, result: str) -> _State:
@@ -1390,8 +1407,9 @@ class _Search:
 
         A sensing action is applicable only where what it senses is not known (Muise et al.
         2014, Def. 2), and a value of a result may be known to lack a key its record declares, as
-        under a `not` requiring it: past a test of it no value is held, and no program the path
-        leads to runs. It is asked only of a test a program is about to be written under.
+        under a `not` requiring it, or to lack one where it carries another: past the tests no
+        value is held, and no program the path leads to runs. It is asked only of tests a program
+        is about to be written under.
         """
         return not contract.carries(tuple(test.path for test in tests))
 
@@ -1700,10 +1718,18 @@ class _Search:
 
         Each test parts the outcomes that came to it, and a search returns the first program it
         finds, so one under two tests of a result would stand before one that calls on and stops on
-        fewer: it is searched for where there is no other.
+        fewer: it is searched for where there is no other, as is one reading a field a test opens
+        into an argument, or one past a test of its members.
         """
+        taken = frozenset[int]().union(
+            *(
+                self.taken(contract, slot)
+                for contract in self.contracts.values()
+                for slot in contract.arguments
+            )
+        )
         further = any(
-            test.after or self.narrows(contract, slot, cells)
+            test.after or cells & taken or self.narrows(contract, slot, cells)
             for contract in self.contracts.values()
             for test in self.openings(contract)
             for slot, cells in test.fields
@@ -2252,11 +2278,15 @@ def _sourceless(
     testing a task input into it: a free-text name tested into `left|right`, which names a
     constant the task does not give. Each is returned with whether a value the task holds meets
     it, so a test can narrow one into it; where none does, nothing the task holds fills it. A
-    field a result declares and does not guarantee is no value a program holds
-    (`valgebra_planning.contracts.read_contract`).
+    field a result declares and does not guarantee is a value a program holds under a test of
+    its key (`_Search.shown`).
     """
     held = [slot.values for slots in task.held.values() for slot in slots]
-    results = [slot.values for contract in contracts.values() for slot in contract.results]
+    results = [
+        slot.values
+        for contract in contracts.values()
+        for slot in (*contract.results, *_opening(contract))
+    ]
     fixed = {(tool, (argument,)) for tool, argument, _ in task.constants}
     return sorted(
         (place(slot.tool, slot.path), any(_meets(value, slot.values) for value in held))
@@ -2281,25 +2311,23 @@ def _reachable(
     pruning of component synthesis, which SyPet takes backward from the goal alone (Feng et al.
     2017, §6.3), with valgebra deciding each overlap.
     """
-    callable_ = _callable(contracts, task, _feeding(contracts, task, [task.goal]) | kept)
+    callable_ = _callable(contracts, task, _feeding(contracts, [task.goal]) | kept)
     held = {name: contract for name, contract in contracts.items() if name in callable_}
-    mattering = _feeding(held, task, [task.goal])
+    mattering = _feeding(held, [task.goal])
     return {
         name: contract for name, contract in held.items() if name in mattering or name in kept
     }, mattering
 
 
-def _feeding(
-    contracts: Mapping[str, Contract], task: Task, wanted: Iterable[Validator[Any]]
-) -> frozenset[str]:
+def _feeding(contracts: Mapping[str, Contract], wanted: Iterable[Validator[Any]]) -> frozenset[str]:
     """Return the tools a result of which meets a set of ``wanted`` or an argument of one of them.
 
-    A field a key test opens is a result too, where it meets the goal.
+    A field a key test opens is a result too.
     """
     given = {
         name: [
             *(slot.values for slot in contract.results),
-            *(slot.values for slot in _opening(contract, task)),
+            *(slot.values for slot in _opening(contract)),
         ]
         for name, contract in contracts.items()
     }
@@ -2332,7 +2360,7 @@ def _callable(
         if name in among
         for slot in contract.arguments
     ]
-    near = among | _feeding(contracts, task, wanted)
+    near = among | _feeding(contracts, wanted)
     unmet = {
         name: [slot.values for slot in contract.arguments if slot.required]
         for name, contract in contracts.items()
@@ -2352,7 +2380,11 @@ def _callable(
         if not found:
             return frozenset(callable_)
         callable_.update(found)
-        held = [slot.values for name in found for slot in contracts[name].results]
+        held = [
+            slot.values
+            for name in found
+            for slot in (*contracts[name].results, *_opening(contracts[name]))
+        ]
 
 
 def _unasked(found: Iterable[Validator[Any]], asked: set[Validator[Any]]) -> list[Validator[Any]]:
@@ -2663,7 +2695,7 @@ def predicates(
         for slot in (
             *contract.results,
             *_opened({contract.name: contract}, postconditions),
-            *_opening(contract, task),
+            *_opening(contract),
         )
         if _readable(slot.values, consumers)
     ]
@@ -3465,14 +3497,9 @@ class _KeyTest(NamedTuple):
     after: int
 
 
-def _opening(contract: Contract, task: Task) -> list[Slot]:
-    """Return each field a test of a key of a tool's result opens that meets the goal."""
-    return [
-        slot
-        for _, opened in contract.optional()
-        for slot in opened
-        if _meets(slot.values, task.goal)
-    ]
+def _opening(contract: Contract) -> list[Slot]:
+    """Return each field a test of a key of a tool's result opens."""
+    return [slot for _, opened in contract.optional() for slot in opened]
 
 
 def _opened(

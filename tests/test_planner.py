@@ -6642,7 +6642,7 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
     [
         ("move a joint", False, 77),
         ("say", False, 85),
-        ("pick, never grasping", False, 26),
+        ("pick, never grasping", False, 32),
         ("grasp the object confirmed", False, 1426),
         ("grasp the object confirmed", True, 536),
     ],
