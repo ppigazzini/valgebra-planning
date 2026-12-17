@@ -138,6 +138,10 @@ directions.
   [arXiv:2603.19328v1](https://arxiv.org/abs/2603.19328v1). Integrity leaks, identifiers made up
   to pass authentication, and deterministic grounding gates against them: a flow rule with
   `only` over a program, and the proxy's check at run time.
+- **Lilienthal and Hong 2025.** D. Lilienthal, S. Hong. Mind the gap: time-of-check to
+  time-of-use vulnerabilities in LLM-enabled agents.
+  [arXiv:2508.17155v1](https://arxiv.org/abs/2508.17155v1), 2025. An agent assumes its
+  environment unchanged between two of its calls, and another process may change it (§3.1).
 - **Beurer-Kellner et al. 2025.** L. Beurer-Kellner, B. Buesser, A.-M. Creţu, E. Debenedetti,
   D. Dobos, D. Fabian, M. Fischer, D. Froelicher, K. Grosse, D. Naeff, E. Ozoani, A. Paverd,
   F. Tramèr, V. Volhejn. Design patterns for securing LLM agents against prompt injections.

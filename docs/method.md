@@ -399,7 +399,10 @@ verifier, which adds a link for it.
   estimates the pose after the walk. A loop whose body may act runs after its own action from
   its second item on, so each value held before the loop, the item among them, is held before
   such a call in the body and after the loop. The annotations are the server's word, so a link
-  proven over them lists that assumption unless every server is trusted.
+  proven over them lists that assumption unless every server is trusted. Only the program's own
+  calls are read: what another process changes between a reading and the call relying on it
+  (Lilienthal and Hong 2025, §3.1) is ruled out by no link and listed by none. A tool that checks
+  and acts in one call leaves no such gap.
 - **Postconditions** (`postconditions` in `tools.json`). What a call leaves a later read
   showing is no contract's and none implies it (Mansoor et al. 2026), so a library declares it:
   `{"after": "walk_to", "when": {...}, "read": "estimate_pose", "with": {"object_id":

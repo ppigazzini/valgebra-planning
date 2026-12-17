@@ -628,7 +628,9 @@ and lets a read-only call made before an action be made again after it. A loop w
 act runs after its own action from the second item on, so every value held before it, the item
 among them, is read before such a call in the body and after the loop. Which calls may act is
 read off their annotations, so a link proven over them lists that assumption unless every
-server is trusted. **[LOAD-BEARING: fresh-reads]**
+server is trusted. The claim is of the program's own calls: another process may change what was
+read before the call relying on it is made (Lilienthal and Hong 2025, §3.1), which no link rules
+out and none lists. **[LOAD-BEARING: fresh-reads]**
 
 IMPLEMENTED-BY: verify.py::_Walk.read_fresh, verify.py::_Walk.loop, planner.py::_Search.after
 
