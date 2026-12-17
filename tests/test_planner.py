@@ -2956,6 +2956,27 @@ def test_a_field_tested_into_the_goal_is_returned_only_where_its_call_read_the_i
     ]
 
 
+def test_a_goal_is_planned_toward_where_no_program_reaches_one_before_it() -> None:
+    # A path returns in the first of the task's goals it can reach, whichever one that is: from the
+    # start, and where a program toward an earlier one would stop.
+    count, word, never = {"type": "integer"}, {"const": "word"}, {"const": "never"}
+    tools = {
+        "count": _closed("count", {}, {"n": count}),
+        "find": _reading("find", {"type": "object", "properties": {"w": word}}),
+    }
+    for goals in ([never, count], [never, never, count], [never, never, never, count]):
+        found = plan(tools, read_task("t", {}, goals[0], fallbacks=goals[1:]))
+        assert found.program is not None
+        assert render(found.program) == "c1 = count()\nreturn c1.n"
+        assert found.strong
+    found = plan(tools, read_task("t", {}, word, fallbacks=[never, count]))
+    assert found.program is not None
+    assert render(found.program) == (
+        'c1 = find()\nif "w" in c1:\n    return c1.w\nelse:\n    c2 = count()\n    return c2.n'
+    )
+    assert found.strong
+
+
 def test_a_key_test_is_written_toward_the_goal_its_field_meets() -> None:
     # The count `f` may lack meets the goal after the first and not the first, an utterance: no
     # key test is written toward the utterance, and the plan returns the count in the next goal.

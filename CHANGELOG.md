@@ -21,6 +21,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `plan` ends with a reason where a result holds a field valgebra-jsonschema refuses to compile apart
   from its record, as one whose reference another resource of the schema resolves. It ended with
   `Unsupported` where the field lay below one the result guarantees.
+- `plan` reaches for each of a task's goals in turn. With three or more it tried the second where no
+  program reached the first, and no goal after that: it found no program, or left a stop, where a
+  later goal had one.
 
 ## [0.0.17] - 2026-12-17
 

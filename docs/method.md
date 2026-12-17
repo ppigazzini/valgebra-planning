@@ -263,9 +263,10 @@ ties=True)` names in `Verification.tied` each other value held there that valgeb
 goal, a field counted only where it is shown present, and the command line's `plan` prints each such
 tie. A task may name its `goals` in the order it prefers them, as "grasp, else say why not": its
 goal is their union, which every return is verified in, and the planner searches a strong program
-for the first, else a weak one whose stops a program toward the next fills, so "grasp or say" grasps
-where the object is in reach and says where it would have stopped, where a search toward the union
-returns the shallowest, `say` alone. A program that search leaves no stop in is strong for the
+for the first, else a weak one whose stops a program toward the next fills, and where a goal has
+neither the one after it takes its place. So "grasp or say" grasps where the object is in reach and
+says where it would have stopped, where a search toward the union returns the shallowest, `say`
+alone. A program that search leaves no stop in is strong for the
 union, and `plan(..., weak=False)` returns it too. Where a policy lets no `say` follow a grasp that
 failed, trying the first goal rules the second out: `plan` returns the grasp and its stop, and
 `plan(..., weak=False)` the `say`, strong for the union. `Plan.preferred` names where each return

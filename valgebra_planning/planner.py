@@ -1561,8 +1561,14 @@ class _Search:
         return Block((), stop)
 
     def toward(self, state: _State, depth: int) -> Block | None:
-        """Return a program from ``state`` toward this search's goal: strong, else weak."""
-        return self.solve(state, depth, weak=False) or self.solve(state, depth, weak=True)
+        """Return a program from ``state`` toward this search's goal: strong, else weak.
+
+        Where there is neither, the one returned is toward the goal after it.
+        """
+        found = self.solve(state, depth, weak=False) or self.solve(state, depth, weak=True)
+        if found is None and self.fallback is not None:
+            return self.fallback.toward(state, depth)
+        return found
 
     def guarded(
         self,
