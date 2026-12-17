@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import re
 from collections import Counter
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache, partial
@@ -234,6 +235,9 @@ class Plan:
 _Held = tuple[tuple[Ref, frozenset[int]], ...]
 #: What a call reads of a value (`_State.kinds`).
 _Kind = tuple[frozenset[int], Ref | None]
+#: A tool a policy reads, the place of its first argument in `_Search.flat_slots`, and each argument
+#: a call of it fills: its name, the constant the task fixes it at, and the cells it takes.
+_Slots = tuple[str, int, list[tuple[str, Ref | None, frozenset[int]]]]
 
 
 class _State(NamedTuple):
@@ -409,6 +413,8 @@ class _Search:
     )
     #: The fewest steps to a return from what a state holds (`reaching`), once asked.
     distance: Distances | None = None
+    #: The same over every path the search may take from a state (`leading`), once asked.
+    loosely: Distances | None = None
     #: Whether the search reads staleness (`reads_staleness`), once it is asked.
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
@@ -428,9 +434,9 @@ class _Search:
     #: The last state `keyed` was asked of, and its keys' cells.
     last_keyed: tuple[Any, frozenset[Any]] = (None, frozenset())
     #: Each tool a policy reads, with the arguments a call of it fills (`recalled_slots`).
-    slots_read: list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]] | None = None
+    slots_read: list[_Slots] | None = None
     #: The cells each of those arguments takes, in their order, and the ones each set of cells
-    #: meets, read once a search (`available`).
+    #: meets, read once a search (`fitting`).
     flat_slots: list[frozenset[int]] = field(default_factory=list)
     fits: dict[frozenset[int], tuple[int, ...]] = field(default_factory=dict)
     #: The cells of each field of a tool's result inside the members a test of it names, by the
@@ -526,10 +532,27 @@ class _Search:
     def reaching(self, state: _State, depth: int) -> frozenset[str]:
         """Return the tools past whose call from ``state`` a path may return within ``depth``."""
         if self.distance is None:
-            tools = {name: self.tool(contract) for name, contract in self.contracts.items()}
-            self.distance = Distances(self.goal, tools, self.policies)
-        values = [(cells, state.fed(ref.variable)) for ref, cells in self.held(state)]
-        return self.distance.tools(self.distance.held(values, state.policed), depth)
+            self.distance = Distances(self.goal, self.tools(), self.policies)
+        return self.distance.tools(self.distance.held(self.fed(state), state.policed), depth)
+
+    def leading(self, state: _State, depth: int) -> Collection[str]:
+        """Return the tools a program from ``state`` may call on a path of at most ``depth`` steps.
+
+        Every tool until the bound cut a path, which a call to any other then says again.
+        """
+        if not self.cut:
+            return self.contracts.keys()
+        if self.loosely is None:
+            self.loosely = Distances(self.goal, self.tools(), self.policies, loose=True)
+        return self.loosely.along(self.loosely.held(self.fed(state), state.policed), depth)
+
+    def fed(self, state: _State) -> list[tuple[frozenset[int], bool]]:
+        """Return the cells of each value held, and whether it was read from each input required."""
+        return [(cells, state.fed(ref.variable)) for ref, cells in self.held(state)]
+
+    def tools(self) -> dict[str, Tool]:
+        """Return the cells of every tool, by its name (`tool`)."""
+        return {name: self.tool(contract) for name, contract in self.contracts.items()}
 
     def tool(self, contract: Contract) -> Tool:
         """Return the cells of a tool's arguments and fields, with the fields a search tests."""
@@ -633,24 +656,9 @@ class _Search:
         held = self.held(state)
         signed = state.signature(held, stale=self.reads_staleness())
         key = (signed, self.read(state, held), depth, weak)
-        tools = self.reads_calls()
-        left: dict[Any, int] | None = None
-        # A failure answers a state under its key that can make no call it could not. Beside the
-        # key, that is read off the calls of each tool a policy reads the two may still make, by
-        # kind (`available`), a call made being made no more: the state may make no more of any
-        # class of call than the failure could. A search no policy reads keeps none.
-        if (failures := self.failed.get(key)) is not None:
-            if not tools:
-                return None
-            left = self.available(state, depth)
-            for failure in failures:
-                had, failed = failure
-                if had is None:
-                    # A failure's calls left are read at its first comparison: most are never
-                    # compared.
-                    had = failure[0] = self.available(failed, depth)
-                if all(many <= had.get(call, 0) for call, many in left.items()):
-                    return None
+        failed, left = self.answered(key, state, depth)
+        if failed:
+            return None
         if depth == 0:
             self.cut += 1
             return None
@@ -662,42 +670,75 @@ class _Search:
         self.failed.setdefault(key, []).append([left, state])
         return None
 
-    def available(self, state: _State, depth: int) -> dict[Any, int]:
-        """Return how many calls of each tool a policy reads the state may still make, by kind."""
+    def answered(
+        self, key: tuple[object, object, int, bool], state: _State, depth: int
+    ) -> tuple[bool, dict[Any, int] | None]:
+        """Return whether a failure under ``key`` answers ``state``, and its calls left where read.
+
+        It does where the state can make no call the failed one could not. Beside the key, that is
+        read off the calls of each tool a policy reads the two may still make, by kind
+        (`available`), a call made being made no more: the state may make no more of any class of
+        call than the failure could. A search no policy reads keeps none.
+        """
+        left: dict[Any, int] | None = None
+        failures = self.failed.get(key, ())
+        if not failures or not self.reads_calls():
+            return bool(failures), None
+        leading = self.leading(state, depth)
+        for failure in failures:
+            had, failed = failure
+            if left is None:
+                left = self.available(state, depth, leading)
+            if had is None:
+                # A failure's calls left are read at its first comparison: most are never
+                # compared.
+                had = failure[0] = self.available(failed, depth, leading)
+            if left.keys() <= had.keys() and all(many <= had[call] for call, many in left.items()):
+                return True, left
+        return False, left
+
+    def available(self, state: _State, depth: int, leading: Collection[str]) -> dict[Any, int]:
+        """Return how many calls of each tool a policy reads the state may still make, by kind.
+
+        Each tool is one of ``leading``, the tools a program from here may call, and each count is
+        one of calls on at most ``depth`` steps.
+        """
         kinds = state.kinds()
         made = state.calls_made(self.reads_calls(), kinds)
         recalled = self.recalled_slots()
-        # Which slots a value's cells meet is read once a search for each set of cells.
+        counts = self.fitting(state, kinds)
+        left: dict[Any, int] = {}
+        for name, first, slots in recalled:
+            if name not in leading:
+                continue
+            choices = [
+                [(arg, kinds[constant], 1)]
+                if constant is not None
+                else [(arg, kind, many) for kind, many in counts[at].items()]
+                for at, (arg, constant, _) in enumerate(slots, first)
+            ]
+            for picked in itertools.product(*choices):
+                given = tuple((arg, kind) for arg, kind, _ in picked)
+                count = math.prod(many for _, _, many in picked) - made.get((name, given), 0)
+                if count > 0:
+                    left[name, given] = min(count, depth)
+        return left
+
+    def fitting(self, state: _State, kinds: Mapping[Ref, _Kind]) -> list[dict[_Kind, int]]:
+        """Return how many values of each kind meet each argument of `recalled_slots`, in turn."""
         counts: list[dict[_Kind, int]] = [{} for _ in self.flat_slots]
         for kind, many in Counter([kinds[ref] for ref, _ in self.held(state)]).items():
             cells = kind[0]
+            # Which slots a value's cells meet is read once a search for each set of cells.
             if cells not in self.fits:
                 self.fits[cells] = tuple(
                     at for at, taken in enumerate(self.flat_slots) if cells & taken
                 )
             for at in self.fits[cells]:
                 counts[at][kind] = many
-        left: dict[Any, int] = {}
-        at = 0
-        for name, slots in recalled:
-            choices = []
-            for arg, constant, _ in slots:
-                if constant is not None:
-                    choices.append([(arg, kinds[constant], 1)])
-                else:
-                    choices.append([(arg, kind, many) for kind, many in counts[at].items()])
-                at += 1
-            for picked in itertools.product(*choices):
-                given = tuple((arg, kind) for arg, kind, _ in picked)
-                count = 1
-                for _, _, many in picked:
-                    count *= many
-                count -= made.get((name, given), 0)
-                if count > 0:
-                    left[name, given] = min(count, depth)
-        return left
+        return counts
 
-    def recalled_slots(self) -> list[tuple[str, list[tuple[str, Ref | None, frozenset[int]]]]]:
+    def recalled_slots(self) -> list[_Slots]:
         """Return each tool a policy reads with the arguments a call of it fills, read once."""
         if self.slots_read is None:
             self.slots_read = []
@@ -708,8 +749,8 @@ class _Search:
                     constant = self.fixed.get((name, slot.path[0]))
                     if constant is not None or slot.required:
                         slots.append((slot.path[0], constant, self.taken(contract, slot)))
-                self.slots_read.append((name, slots))
-            self.flat_slots = [taken for _, slots in self.slots_read for _, _, taken in slots]
+                self.slots_read.append((name, len(self.flat_slots), slots))
+                self.flat_slots += [taken for _, _, taken in slots]
         return self.slots_read
 
     def call(self, state: _State, contract: Contract, depth: int, *, weak: bool) -> Block | None:

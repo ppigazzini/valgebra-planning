@@ -247,14 +247,16 @@ def test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again(
     assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"
 
 
-def _bindings_left(search: Any, state: Any, depth: int) -> dict[Any, int]:
+def _bindings_left(search: Any, state: Any, depth: int, leading: Any) -> dict[Any, int]:
     """Return the bindings of each class of call a policy reads that ``state``'s values allow,
     less those made and at most ``depth``: every value a binding of each argument its cells
-    meet, enumerated one by one."""
+    meet, enumerated one by one, of the tools in ``leading``."""
     kinds = state.kinds()
     made = state.calls_made(search.reads_calls(), kinds)
     left = {}
-    for name, slots in search.recalled_slots():
+    for name, _, slots in search.recalled_slots():
+        if name not in leading:
+            continue
         choices = [
             [kinds[constant]]
             if constant is not None
@@ -403,9 +405,9 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
     available = planner._Search.available
     seen: list[tuple[dict[Any, int], dict[Any, int]]] = []
 
-    def counted(search: Any, state: Any, depth: int) -> dict[Any, int]:
-        found = available(search, state, depth)
-        seen.append((found, _bindings_left(search, state, depth)))
+    def counted(search: Any, state: Any, depth: int, leading: Any) -> dict[Any, int]:
+        found = available(search, state, depth, leading)
+        seen.append((found, _bindings_left(search, state, depth, leading)))
         return found
 
     apart = read_policy(

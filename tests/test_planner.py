@@ -5527,8 +5527,8 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("move a joint", False, 83),
         ("say", False, 85),
         ("pick, never grasping", False, 26),
-        ("grasp the object confirmed", False, 1830),
-        ("grasp the object confirmed", True, 631),
+        ("grasp the object confirmed", False, 1558),
+        ("grasp the object confirmed", True, 498),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(

@@ -115,13 +115,16 @@ value it reads may be narrowed into, a step later; and the bindings, the flow ru
 made already, each of which only refuses a call, are not read. So each path of the search is one
 here of as many steps, and the fewest of these is admissible. The bound reads the path on which
 each call returns and each test holds, the one that ends in a return in any program the search
-writes; the sides a test refuses and the blocks an error runs are searched as they come. It is
-asked only once a path was cut, so that a search no path of which the bound cuts still says no
-deeper one finds a program. **[LOAD-BEARING: admissible-bound]**
+writes; the sides a test refuses and the blocks an error runs are searched as they come. A failure
+under a policy is compared with a state by the calls any path of a program may make, those sides
+and blocks among them, so there a value may come to lie outside an argument as well as inside, and
+a policy to stand in each state a result may lead to once the call is made. Each is asked only once
+a path was cut, so that a search no path of which the bound cuts still says no deeper one finds a
+program. **[LOAD-BEARING: admissible-bound]**
 
 IMPLEMENTED-BY: _distance.py, _distance.py::Distances
 
-HELD-BY: test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does, test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follow_within_it, test_the_steps_left_are_the_calls_and_tests_of_the_shortest_path, test_a_call_needs_a_value_for_every_argument_it_must_be_given, test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there, test_a_value_no_path_returns_fills_arguments_alone, test_a_field_a_key_test_opens_is_held_a_step_after_its_call, test_no_call_is_made_that_takes_a_policy_to_a_bad_state, test_a_policy_s_own_instance_is_stepped_by_the_call_on_its_value, test_each_policy_is_left_in_a_state_it_may_end_in, test_a_path_ends_in_no_pending_state, test_a_state_a_result_decides_is_held_a_test_of_the_result_later
+HELD-BY: test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does, test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follow_within_it, test_the_steps_left_are_the_calls_and_tests_of_the_shortest_path, test_a_call_needs_a_value_for_every_argument_it_must_be_given, test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there, test_a_value_no_path_returns_fills_arguments_alone, test_a_field_a_key_test_opens_is_held_a_step_after_its_call, test_no_call_is_made_that_takes_a_policy_to_a_bad_state, test_a_policy_s_own_instance_is_stepped_by_the_call_on_its_value, test_each_policy_is_left_in_a_state_it_may_end_in, test_a_path_ends_in_no_pending_state, test_a_state_a_result_decides_is_held_a_test_of_the_result_later, test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps, test_a_loose_reading_reads_a_value_past_a_test_s_other_side, test_a_loose_reading_holds_a_state_a_result_decides_at_once
 
 **A path that does not return stops on a value the program holds.** A weak plan need only
 reach the goal on some execution from each initial state, and may leave a state where no action

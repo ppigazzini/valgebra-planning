@@ -14,6 +14,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
   asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
   instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
+- A plan under a policy reads a failed path as answering for another wherever the two differ only in
+  calls to tools no path within the steps left returns past. No program, gap or reason moves. The
+  robot's confirmed grasp expands 1,558 states where 1,830.
 - A plan's search leaves out each call past which no path returns within the steps left, once it
   knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer paths.
   Against a search that tries every tool at every step, the robot's confirmed grasp expands 1,830
@@ -54,7 +57,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   is tested once for both, where a test for each took a step more and could pass the bound, and one
   that fails the test for a tool goes to another tool, where the program stopped on it. Such a
   search may expand more states, within the same budget: the robot's scanned pick, which no program
-  answers, 925 where 765, and its confirmed grasp, one call shorter, 1,830 where 1,716. A plan a
+  answers, 925 where 765, and its confirmed grasp, one call shorter, 1,558 where 1,464. A plan a
   program answers on every path expands what it did.
 - A plan for a task that requires its inputs read keeps with each result which of them it was read
   from, where it walked the calls made again for each value of each state. No program, gap or

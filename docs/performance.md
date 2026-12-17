@@ -317,6 +317,14 @@ unasked, and is named with the code that owns it.
   of the instructions, and `plan:robot-skills:2`, which no program of four calls answers, 0.23. A
   plan whose search cuts few paths pays for the bound and saves little: `plan:parcels:3` takes
   0.99.
+- **A failure is compared by the calls that may lead to a return.** Under a policy a failure
+  answers a state only where the state can make no call the failure could not. A call past which no
+  return fits the bound is one neither makes, so once a path was cut the two are compared by the
+  calls to the tools some path of the steps left makes (`_Search.leading` and `_Search.answered`
+  in `valgebra_planning/planner.py`,
+  `test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps`). `plan:robot-skills:9`
+  expands 1,558 states where a comparison of every call expands 1,830, in 0.94 of the
+  instructions.
 - **A policy's step asks each guard once, by its sets.** A call steps a policy from each state
   it may be in, and each asks the call's record of the same guards, so `_taken` in
   `valgebra_planning/policy.py` asks them through `inside` and `meet`

@@ -63,14 +63,25 @@ class Distances:
 
     An abstraction whose steps simulate every step of the search at no greater cost, so its count
     is admissible (Canonaco et al. 2026, §5.4).
+
+    ``loose`` counts the steps of every path a search may take, those past a test's other side and
+    an error among them: what a test or a result may leave is held at once, and a value meeting the
+    goal may come to lie in it.
     """
 
     def __init__(
-        self, goal: Cells, tools: Mapping[str, Tool], policies: Sequence[Policy] = ()
+        self,
+        goal: Cells,
+        tools: Mapping[str, Tool],
+        policies: Sequence[Policy] = (),
+        *,
+        loose: bool = False,
     ) -> None:
         self.goal = goal
+        self.loose = loose
         self.policies = policies
-        self.takes = frozenset(cells for tool in tools.values() for cells in tool.takes)
+        self.takes = {*(cells for tool in tools.values() for cells in tool.takes)}
+        self.taking: dict[int, int] = {}
         needs = dict.fromkeys(cells for tool in tools.values() for cells in tool.needs)
         states = [(at, one) for at, policy in enumerate(policies) for one in _states(policy)]
         self.needs = {cells: _GOAL << at for at, cells in enumerate(needs, start=1)}
@@ -87,14 +98,15 @@ class Distances:
         self.values: dict[Cells, Held] = {}
         self.fewest: dict[Held, int] = {}
         self.allowed: dict[tuple[Held, int], frozenset[str]] = {}
+        self.called: dict[tuple[Held, int], frozenset[str]] = {}
         self.moves = {name: self._move(tool) for name, tool in tools.items()}
 
     def value(self, cells: Cells) -> Held:
         """Return what a value in ``cells`` holds: the sets it lies in, and those it only meets.
 
         A test for an argument narrows a value to the cells the argument takes, and no other test
-        narrows one held before it, so a value only meeting the goal comes to lie in it where the
-        arguments taking one of its cells leave it none outside.
+        narrows one held before it, so a value only meeting the goal comes to lie in it where such
+        tests leave it there (`narrows`).
         """
         if cells not in self.values:
             now = later = 0
@@ -103,13 +115,29 @@ class Distances:
                     now, later = (now | bit, later) if cells <= taken else (now, later | bit)
             if cells and cells <= self.goal:
                 now |= _GOAL
-            elif any(
-                cells.intersection(*(taken for taken in self.takes if cell in taken)) <= self.goal
-                for cell in cells
-            ):
+            elif self.narrows(cells):
                 later |= _GOAL
             self.values[cells] = now, later
         return self.values[cells]
+
+    def narrows(self, cells: Cells) -> bool:
+        """Return whether tests for arguments may leave a value in ``cells`` in the goal alone.
+
+        Tests every one of which holds leave a cell with each other cell every argument taking it
+        takes too. One that fails leaves the cells outside its argument, so past the other side of
+        some, which ``loose`` reads, a cell is left with those the same arguments take.
+        """
+        inside = {self.takers(cell) for cell in cells & self.goal}
+        outside = {self.takers(cell) for cell in cells - self.goal}
+        if self.loose:
+            return not inside <= outside
+        return any(all(one & ~other for other in outside) for one in inside)
+
+    def takers(self, cell: int) -> int:
+        """Return the arguments' sets taking ``cell``, a bit each."""
+        if cell not in self.taking:
+            self.taking[cell] = sum(1 << at for at, one in enumerate(self.takes) if cell in one)
+        return self.taking[cell]
 
     def held(
         self, values: Iterable[tuple[Cells, bool]], policed: Iterable[Iterable[str]] = ()
@@ -144,26 +172,41 @@ class Distances:
             )
         return self.allowed[key]
 
-    def least(self, held: Held) -> int:
-        """Return the fewest steps to a return from ``held``, or `NEVER`.
+    def along(self, held: Held, steps: int) -> frozenset[str]:
+        """Return the tools some path from ``held`` to a return calls, in ``steps`` in all."""
+        key = held, steps
+        if key not in self.called:
+            found = frozenset[str]()
+            for left in range(steps, 0, -1):
+                found |= self.tools(held, left)
+                held = self.stepped(held)
+            self.called[key] = found
+        return self.called[key]
 
-        Each step takes every test and every call what is held allows, so no path of as many
-        steps holds more.
-        """
+    def least(self, held: Held) -> int:
+        """Return the fewest steps to a return from ``held``, or `NEVER`."""
         if held not in self.fewest:
-            (now, later), steps = held, 0
-            while not (now & _GOAL and all(now & end for end in self.ends)):
+            at, steps = held, 0
+            while not (at[0] & _GOAL and all(at[0] & end for end in self.ends)):
+                at, before = self.stepped(at), at
                 steps += 1
-                then, after = now | later, later
-                for move in self.moves.values():
-                    if not move.needs & ~now and (called := _called((now, later), move)):
-                        then, after = then | called[0], after | called[1]
-                if (then, after) == (now, later):
+                if at == before:
                     steps = NEVER
                     break
-                now, later = then, after
             self.fewest[held] = steps
         return self.fewest[held]
+
+    def stepped(self, held: Held) -> Held:
+        """Return what a path may hold a step past ``held``, every call and test taken at once.
+
+        So no path of as many steps holds more.
+        """
+        now, later = held
+        then, after = now | later, later
+        for move in self.moves.values():
+            if not move.needs & ~now and (called := _called(held, move)):
+                then, after = then | called[0], after | called[1]
+        return then, after
 
     def _move(self, tool: Tool) -> _Move:
         """Return what a call of a tool needs held and leaves held."""
@@ -197,7 +240,7 @@ class Distances:
             # A policy with ``per`` steps the instance of the value the call carries, its own event.
             held = frozenset({state})
             every = policy.step(held, *called, instance=True)
-            sent = every if tool.sure else policy.sent(held, *called)
+            sent = every if tool.sure or self.loose else policy.sent(held, *called)
             now, later = (
                 sum(self.states[at, to] for to in states - policy.bad) for states in (sent, every)
             )

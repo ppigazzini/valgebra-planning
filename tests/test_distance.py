@@ -182,6 +182,10 @@ def test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there()
         (_read("a", "g", tested="g"), 1),
     ):
         assert _least(Distances(_cells("g"), {"t": given}), "a") == left
+    # The field beside it, which may fill an argument, still does.
+    beside = {"t": _read("a", "bz", "gz", tested="gz"), "u": _read("b", "z", name="u")}
+    distances = Distances(_cells("g"), beside)
+    assert distances.along(distances.held([(_cells("a"), True)]), 3) == {"t", "u"}
     narrowing = {"t": _read("a", "gz"), "u": _read("ga", "b", name="u")}
     assert _least(Distances(_cells("g"), narrowing), "a") == 2
     assert _least(Distances(_cells("g"), narrowing), "gz") == 1
@@ -281,3 +285,57 @@ def test_a_state_a_result_decides_is_held_a_test_of_the_result_later() -> None:
     for tool, left in ((ask, 3), (ask._replace(sure=True), 2)):
         distances = Distances(_cells("g"), {"ask": tool, "act": act}, [policy])
         assert _least(distances, policed=("s",)) == left
+
+
+def test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps() -> None:
+    """`first` takes an a to a b, and `last` a b to the goal: the path from an a calls both, and
+    from a b `last` alone. `aside` is on no path to the goal."""
+    tools = {
+        "aside": _read("a", "z", name="aside"),
+        "first": _read("a", "b", name="first"),
+        "last": _read("b", "g", name="last"),
+    }
+    distances = Distances(_cells("g"), tools, loose=True)
+    held = {word: distances.held([(_cells(word), True)]) for word in "ab"}
+    assert distances.along(held["a"], 2) == {"first", "last"}
+    assert distances.along(held["a"], 1) == set()
+    assert distances.along(held["b"], 1) == {"last"}
+    assert distances.along(held["b"], 3) == {"last"}
+
+
+def test_a_loose_reading_reads_a_value_past_a_test_s_other_side() -> None:
+    """A value in a or the goal comes to lie in the goal where a test for `t`, taking an a, fails,
+    and one in z or the goal does not, no tool taking either."""
+    tools = {"t": _read("a", "b"), "u": _read("ga", "b", name="u")}
+    for loose, left in ((True, 1), (False, NEVER)):
+        distances = Distances(_cells("g"), tools, loose=loose)
+        assert [_least(distances, held) for held in ("ga", "gaz")] == [left, left]
+        assert _least(distances, "gz") == 1
+        assert _least(distances, "az") == NEVER
+    unread = Distances(_cells("g"), {"t": _read("a", "b")}, loose=True)
+    assert _least(unread, "gz") == NEVER
+
+
+def test_a_loose_reading_holds_a_state_a_result_decides_at_once() -> None:
+    """An error may come once the result was decided, so the block it runs starts from the state
+    any result leads to, and calls `act` there with one step left past `ask`."""
+    answered = _tool("ask", {}, {"said": {"enum": ["yes", "no"]}})
+    ask = Tool(answered, takes=(), needs=(), fields=[(_cells("z"), True)])
+    yes = {"properties": {"said": {"const": "yes"}}, "required": ["said"]}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "tool": "act", "to": "bad"},
+                {"from": "s", "tool": "ask", "to": "yes", "result": yes},
+            ],
+        }
+    )
+    tools = {"ask": ask, "act": _read("", "g", name="act")}
+    for loose, left in ((True, 2), (False, 3)):
+        distances = Distances(_cells("g"), tools, [policy], loose=loose)
+        assert _least(distances, policed=("s",)) == left
+        assert distances.along(distances.held([], [{"s"}]), left) == {"ask", "act"}
+        assert distances.along(distances.held([], [{"s"}]), left - 1) == set()
