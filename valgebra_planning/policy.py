@@ -57,13 +57,18 @@ from valgebra_planning._valgebra import (
     ANNOTATIONS,
     Validator,
     compile_schema,
-    complement,
-    intersection,
     json_key,
     nothing,
-    union,
 )
-from valgebra_planning.contracts import MCP_HINTS, Contract, inside, keys_read, meet, scope_of
+from valgebra_planning.contracts import (
+    MCP_HINTS,
+    Contract,
+    inside,
+    keys_read,
+    left_by,
+    meet,
+    scope_of,
+)
 
 __all__ = [
     "Lapse",
@@ -343,17 +348,9 @@ def _both(one: Reach, other: Reach) -> Reach:
 def _taken_after(
     values: Validator[Any], earlier: list[Validator[Any]], guard: Validator[Any]
 ) -> Reach:
-    """Return whether ``guard`` is met by what the ``earlier`` guards leave of ``values``.
-
-    Where the earlier guards take every value, valgebra is asked the inclusion, which it decides
-    where it may leave the emptiness of the difference open, as of a fixpoint's complement.
-    """
-    if earlier:
-        taken = union(*earlier)
-        if values.relation_to(taken) == "subset":
-            return "never"
-        values = intersection(values, complement(taken))
-    return _taken(values, guard)
+    """Return whether ``guard`` is met by what the ``earlier`` guards leave of ``values``."""
+    left = left_by(tuple(earlier), values) if earlier else values
+    return "never" if left is None else _taken(left, guard)
 
 
 def _taken(record: Validator[Any], guard: Validator[Any]) -> Reach:

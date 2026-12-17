@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 
 from valgebra_planning import policy as policy_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
-from valgebra_planning.contracts import inside, meet, read_contract, read_task
+from valgebra_planning.contracts import inside, left_by, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, Policy, check_policy, read_policy
@@ -2114,10 +2114,15 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
         {"type": "object", "properties": {"by": {"type": "string"}}, "required": ["by"]}
     )
     first = checks.step(frozenset({"unchecked"}), "check", record)
-    misses, hits = inside.cache_info().misses + meet.cache_info().misses, inside.cache_info().hits
+    kept = (inside, meet, left_by)
+    misses = [answers.cache_info().misses for answers in kept]
+    hits = [answers.cache_info().hits for answers in (inside, left_by)]
     assert checks.step(frozenset({"unchecked"}), "check", record) == first
-    assert inside.cache_info().misses + meet.cache_info().misses == misses
-    assert inside.cache_info().hits > hits
+    assert [answers.cache_info().misses for answers in kept] == misses
+    assert all(
+        answers.cache_info().hits > before
+        for answers, before in zip((inside, left_by), hits, strict=True)
+    )
 
 
 def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
