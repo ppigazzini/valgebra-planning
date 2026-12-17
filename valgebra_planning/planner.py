@@ -405,6 +405,8 @@ class _Search:
     #: index, the tool, each binding's cells or constant and the state: the call's record is
     #: theirs alone, so the search asks valgebra its guards once for each (`_Search.policed`).
     instance_steps: dict[tuple[Any, ...], frozenset[str]] = field(default_factory=dict)
+    #: Whether each flow rule holds a value to it, by the value's origin (`_Search.ruled`).
+    rulings: dict[str, tuple[bool, ...]] = field(default_factory=dict)
     #: Whether Python's equality and a run's may part on a test of some cells against listed
     #: scalars, by the cells, the values and each value's type, since Python holds `True` equal
     #: to `1` and a key of the values alone would read a test of one as a test of the other
@@ -552,6 +554,8 @@ class _Search:
 
     def fed(self, state: _State) -> list[tuple[frozenset[int], bool]]:
         """Return the cells of each value held, and whether it was read from each input required."""
+        if not state.reading:
+            return [(cells, True) for _, cells in self.held(state)]
         return [(cells, state.fed(ref.variable)) for ref, cells in self.held(state)]
 
     def tools(self) -> dict[str, Tool]:
@@ -621,21 +625,33 @@ class _Search:
         """
         if not self.flows and self.types is None and not state.reading:
             return None
-        given = dict(state.given)
-        return frozenset(
-            (
-                cells,
-                tuple(flow.holds(state.origin(ref)) for flow in self.flows),
-                None if self.types is None else _mined(self.types, state, ref),
-                tuple(
-                    dict(given.get(ref.variable, ())).get(flow.key)
-                    for flow in self.flows
-                    if flow.key
-                ),
-                state.lineage(ref.variable) if state.reading else None,
+        # Every value of one result has one origin, read once for them all.
+        origins, given, mined = dict(state.origins), dict(state.given), self.types
+        read = {
+            variable: (
+                self.ruled(origins.get(variable, variable)),
+                self.keys(given.get(variable, ())),
+                state.lineage(variable) if state.reading else None,
             )
-            for ref, cells in held
+            for variable in {ref.variable for ref, _ in held}
+        }
+        return frozenset(
+            [
+                (cells, read[ref.variable], None if mined is None else _mined(mined, state, ref))
+                for ref, cells in held
+            ]
         )
+
+    def ruled(self, origin: str) -> tuple[bool, ...]:
+        """Return whether each flow rule holds a value from ``origin`` to it, kept by the origin."""
+        if origin not in self.rulings:
+            self.rulings[origin] = tuple([flow.holds(origin) for flow in self.flows])
+        return self.rulings[origin]
+
+    def keys(self, given: Iterable[tuple[str, Ref]]) -> tuple[Ref | None, ...]:
+        """Return what a call was given at each key a flow rule names, or None where nothing."""
+        taken = dict(given)
+        return tuple([taken.get(flow.key) for flow in self.flows if flow.key])
 
     def returnable(self, state: _State) -> Ref | None:
         """Return the first value ``state`` holds that a return may name inside the goal, or None.

@@ -354,6 +354,12 @@ unasked, and is named with the code that owns it.
   (`test_a_program_is_tidied_again_only_after_a_change`). Verifying and tidying at each change takes
   1.21 times the instructions of `plan:bookings:0`, and 1.03 to 1.05 times those of the parcels'
   plans.
+- **A flow rule reads an origin once a search.** Under a flow rule the memo's key
+  holds, of each value, whether each rule holds its origin to it, and every field of one result has
+  one origin: the key sets it beside the cells of each field, and each rule reads an origin once a
+  search (`_Search.ruled` in `valgebra_planning/planner.py`,
+  `test_a_flow_rule_reads_each_origin_once_a_search`). Read again for each field of each state, they
+  take `plan:robot-skills:2` 1.20 times the instructions, over tools returning two fields at most.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block

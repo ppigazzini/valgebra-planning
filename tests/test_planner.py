@@ -27,7 +27,7 @@ from valgebra_planning.contracts import (
     read_task,
 )
 from valgebra_planning.critic import critique, read_program
-from valgebra_planning.flows import read_flow
+from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import (
@@ -4836,7 +4836,32 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
     )
     assert planner._Search(tools, abstraction, frozenset()).read(state, state.refs) is None
     ruled = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
-    assert ruled.read(state, state.refs) == {(frozenset({1}), (False,), None, (Ref("k"),), None)}
+    assert ruled.read(state, state.refs) == {(frozenset({1}), ((False,), (Ref("k"),), None), None)}
+
+
+def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two fields of one result have one origin, an input its own, and a state read later holds
+    values of the same ones."""
+    tools = {"s": _reading("s", {"type": "object", "properties": {"a": NAMED}})}
+    abstraction = abstract(predicates(tools, read_task("n", {}, NAMED)))
+    rule = read_flow({"name": "r", "sources": ["s"], "sink": {"tool": "s", "argument": "a"}})
+    one, two = frozenset({1}), frozenset({2})
+    refs = ((Ref("c1", ("v",)), one), (Ref("c1", ("w",)), two), (Ref("x"), one))
+    state = planner._State(refs, frozenset(), 2, origins=(("c1", "s"),))
+    asked: list[str | None] = []
+    holds = Flow.holds
+
+    def counted(self: Flow, origin: str | None) -> bool:
+        asked.append(origin)
+        return holds(self, origin)
+
+    monkeypatch.setattr(Flow, "holds", counted)
+    search = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    tainted, own = ((True,), (), None), ((False,), (), None)
+    for held in (refs, refs[:2]):
+        kept = {(one, tainted, None), (two, tainted, None), (one, own, None)}
+        assert search.read(state, held) == (kept if held is refs else kept - {(one, own, None)})
+    assert sorted(map(str, asked)) == ["s", "x"]
 
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
