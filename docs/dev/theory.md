@@ -81,31 +81,33 @@ splitting the belief (Bertoli et al. 2006, Def. 3.6): one side returns, the othe
 program or stops, as a weak plan may (Cimatti et al. 2003, Def. 2.10). Where it lists some members
 beside a set the goal holds, as a `null` beside an identifier, the test names those the goal does
 not hold, the same observation with its sides the other way round. The members are the tool's own,
-so the test narrows what a call returned; a task input or a free-text field is never tested into the
-goal, since a value equal to the goal's member is then no outcome any call reported. A field its
-record declares and does not require is held only on the side of a key test, the same observation on
-whether the key is present, which the search writes on a call's result where the field meets the
-goal: the `then` side holds the field, and the other takes a strong program or, in a weak search,
-stops (Cimatti et al. 2003, Def. 2.10). A stop on a value no predicate splits leaves its one cell
-uncovered, and of two weak programs the one whose stops all lie in error blocks ranks first: it
-reaches the goal on every outcome of the calls that answer, strong over the domain with no error
-(Cimatti et al. 2003, Def. 2.1), as a booking does where a read of one that may not exist does not.
-Of two leaving as much there, the one making fewer calls where no tool errs ranks first, and then
-the one whose stops lie past more errors: it calls another tool where the first errs, and stops only
-where both do. A field below a guaranteed one is tested by no search; where none finds a program and
-such a field meets the goal, the reason names it. A strong program found, each other tool a strong
-program within the same bound calls first is named beside it (Cimatti et al. 2003, Def. 2.10): the
-names' order broke the tie, and the plan says which tools it broke it among. A program is strong of
-the transitions its domain holds (Cimatti et al. 2003, Def. 2.1), so a tool whose contract `refuses`
-some arguments it admits, an outcome no schema states, has its error read as one whatever the errors
-flag says, and is never retried. An input the task requires read is written into an optional
-argument whose set it lies inside before one it only meets, the narrowest first: a value of a set is
-a value of each set holding it (Castagna and Frisch 2005, §2.5), and the narrowest is the argument a
-value of the input's set was meant for most nearly, where the order of an object's members means
-nothing. Two arguments its set lies in alike are a choice no set makes, and the plan names it. So is
-a return, the first value held inside the goal by the order the values were read: each other value
-the walk shows held there and inside the goal lies in it as the one returned does, and a
-verification asked for ties names it. **[LOAD-BEARING: strong-programs]**
+so the test narrows what a call returned; the planner writes no such test of a task input or a
+free-text field, since a value equal to the goal's member is then no outcome any call reported. A
+test of an input for a tool's argument may still leave it inside the goal, where that argument's set
+lies there, and a program may then return the input. A field its record declares and does not
+require is held only on the side of a key test, the same observation on whether the key is present,
+which the search writes on a call's result where the field meets the goal: the `then` side holds the
+field, and the other takes a strong program or, in a weak search, stops (Cimatti et al. 2003, Def.
+2.10). A stop on a value no predicate splits leaves its one cell uncovered, and of two weak programs
+the one whose stops all lie in error blocks ranks first: it reaches the goal on every outcome of the
+calls that answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), as a
+booking does where a read of one that may not exist does not. Of two leaving as much there, the one
+making fewer calls where no tool errs ranks first, and then the one whose stops lie past more
+errors: it calls another tool where the first errs, and stops only where both do. A field below a
+guaranteed one is tested by no search; where none finds a program and such a field meets the goal,
+the reason names it. A strong program found, each other tool a strong program within the same bound
+calls first is named beside it (Cimatti et al. 2003, Def. 2.10): the names' order broke the tie, and
+the plan says which tools it broke it among. A program is strong of the transitions its domain holds
+(Cimatti et al. 2003, Def. 2.1), so a tool whose contract `refuses` some arguments it admits, an
+outcome no schema states, has its error read as one whatever the errors flag says, and is never
+retried. An input the task requires read is written into an optional argument whose set it lies
+inside before one it only meets, the narrowest first: a value of a set is a value of each set
+holding it (Castagna and Frisch 2005, §2.5), and the narrowest is the argument a value of the
+input's set was meant for most nearly, where the order of an object's members means nothing. Two
+arguments its set lies in alike are a choice no set makes, and the plan names it. So is a return,
+the first value held inside the goal by the order the values were read: each other value the walk
+shows held there and inside the goal lies in it as the one returned does, and a verification asked
+for ties names it. **[LOAD-BEARING: strong-programs]**
 
 IMPLEMENTED-BY: planner.py, planner.py::plan, planner.py::_ranked, planner.py::_left, planner.py::_unrepeated, planner.py::_untested, planner.py::_Search.opened, planner.py::_Search.reading, planner.py::_Search.stopping, planner.py::_test_first, planner.py::_Search.observed, planner.py::_ties, planner.py::_Search.failure, planner.py::_unguaranteed, planner.py::_Search.present, verify.py::_Walk.tied
 
