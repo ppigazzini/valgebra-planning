@@ -70,6 +70,7 @@ from valgebra_planning.program import (
     Return,
     Stop,
     render,
+    renumber,
     steps,
 )
 from valgebra_planning.run import run
@@ -2030,6 +2031,202 @@ def test_a_test_into_the_goal_names_members_where_they_tell_its_values_apart() -
     assert told({"type": ["string", "null"]}) is None
     assert told({"enum": ["none", "ord_1", "ord_2"]}) == (("ord_1", "ord_2"), False)
     assert told({"anyOf": [ORDER, {"enum": ["none", "ord_1"]}]}) == (("none",), True)
+
+
+def _ordering() -> dict[str, Contract]:
+    """Return `find`, a read that may find no order, `open`, which reads one, and `halt`, which
+    acts and returns nothing a task needs."""
+    text = {"type": "string"}
+    nothing = {"type": "object", "properties": {}}
+    status = {"order": {"anyOf": [ORDER, {"type": "null"}]}, "seen": {"enum": ["yes", "no"]}}
+    found = {"type": "object", "properties": status | {"note": text}, "required": [*status]}
+    return _library(
+        {
+            "name": "find",
+            "inputSchema": _record_of("label", text),
+            "outputSchema": found,
+            "annotations": {"readOnlyHint": True},
+        },
+        {
+            "name": "halt",
+            "inputSchema": nothing,
+            "outputSchema": _record_of("done", {"const": True}),
+        },
+        {
+            "name": "open",
+            "inputSchema": _record_of("order", ORDER),
+            "outputSchema": _record_of("id", {"type": "integer"}),
+            "annotations": {"readOnlyHint": True},
+        },
+    )
+
+
+def test_a_call_nothing_reads_goes_with_the_stop_of_its_error() -> None:
+    """Left out, it errs no more, so the program stops on less; a call a link needs is kept."""
+    program = read_program(
+        "try:\n    c1 = halt()\nexcept ToolError:\n    stop(label)\n"
+        "c2 = find(label=label)\nreturn c2.order"
+    )
+    smaller = "c1 = find(label=label)\nreturn c1.order"
+
+    def reading(needed: str) -> Any:
+        return lambda block: (
+            [] if needed in render(block) else [("a", "refuted")],
+            [*map(str, planner._endings(block))],
+        )
+
+    assert render(renumber(planner._unpadded(program, reading("find")))) == smaller
+    assert planner._unpadded(program, reading("halt")) is program
+
+
+@pytest.mark.parametrize("errors", [False, True])
+def test_a_plan_reads_again_only_past_a_call_that_may_act(*, errors: bool) -> None:
+    """The search reads `find` again past a `halt` a policy names, which the program then does
+    without: the second read is the first one's, and the plan stops where it found none."""
+    halting = read_policy(
+        {
+            "name": "a halt is named",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [{"from": "s", "tool": "halt", "to": "s"}],
+        }
+    )
+    record = _record_of("order", {"anyOf": [ORDER, {"type": "null"}]})
+    takes, reads = _record_of("label", {"type": "string"}), {"readOnlyHint": True}
+    find = {"name": "find", "inputSchema": takes, "outputSchema": record, "annotations": reads}
+    tools = _ordering() | {"find": read_contract(find)}
+    label = {"type": "string", "maxLength": 3}
+    task = read_task("open", {"label": label}, {"type": "integer"})
+    for depth in (6, 7):
+        found = plan(tools, task, depth=depth, policies=[halting], errors=errors)
+        assert found.program is not None
+        text = render(found.program)
+        assert (text.count("find("), text.count("halt("), text.count("stop(")) == (1, 0, 1)
+        assert [gap.examples for gap in found.uncovered] == [(None,)]
+
+
+@pytest.mark.parametrize(
+    ("body", "once"),
+    [
+        (
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n"
+                "    c2 = open(order=c1.order)\n    return c2.id\nelse:\n"
+                "    if c1.order in find.label:\n        c2 = open(order=c1.order)\n"
+                "        return c2.id\n    else:\n        stop(c1.order)"
+            ),
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n"
+                "    c2 = open(order=c1.order)\n    return c2.id\nelse:\n    stop(c1.order)"
+            ),
+        ),
+        (
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n"
+                "    c2 = open(order=c1.order)\n    return c2.id\nelse:\n"
+                "    c2 = find(label=label)\n"
+                "    if c2.order in open.order:\n        c3 = open(order=c2.order)\n"
+                "        return c3.id\n    else:\n        stop(c2.order)"
+            ),
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n"
+                "    c2 = open(order=c1.order)\n    return c2.id\nelse:\n    stop(c1.order)"
+            ),
+        ),
+        (
+            (
+                "c1 = find(label=label)\nif c1.seen in ('yes',):\n    c2 = find(label=label)\n"
+                "    if c2.seen in ('yes',):\n        if c2.seen in ('no',):\n"
+                "            stop(c2.seen)\n        else:\n            return c2.order\n"
+                "    else:\n        stop(c2.seen)\nelse:\n    stop(c1.seen)"
+            ),
+            (
+                "c1 = find(label=label)\nif c1.seen in ('yes',):\n    if c1.seen in ('no',):\n"
+                "        stop(c1.seen)\n    else:\n        return c1.order\nelse:\n"
+                "    stop(c1.seen)"
+            ),
+        ),
+        (
+            (
+                'c1 = find(label=label)\nif "note" in c1:\n    c2 = find(label=label)\n'
+                '    if "note" in c2:\n        return c2.note\n    else:\n        stop(c2)\n'
+                "else:\n    stop(c1)"
+            ),
+            'c1 = find(label=label)\nif "note" in c1:\n    return c1.note\nelse:\n    stop(c1)',
+        ),
+        (
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n    try:\n"
+                "        c2 = open(order=c1.order)\n    except ToolError:\n"
+                "        c2 = find(label=label)\n        stop(c2.seen)\n    return c2.id\nelse:\n"
+                "    stop(c1.order)"
+            ),
+            (
+                "c1 = find(label=label)\nif c1.order in open.order:\n    try:\n"
+                "        c2 = open(order=c1.order)\n    except ToolError:\n        stop(c1.seen)\n"
+                "    return c2.id\nelse:\n    stop(c1.order)"
+            ),
+        ),
+        ("c1 = find(label=label)\nc2 = halt()\nc3 = find(label=label)\nreturn c3.order", None),
+        (
+            (
+                "c1 = find(label=label)\ntry:\n    c2 = halt()\nexcept ToolError:\n"
+                "    c2 = find(label=label)\n    stop(c2.order)\nreturn c1.order"
+            ),
+            None,
+        ),
+        ("c1 = find(label=label)\nc2 = find(label=c1.seen)\nreturn c2.order", None),
+        ("c1 = halt()\nc2 = halt()\nreturn c2.done", None),
+        (
+            (
+                "c1 = find(label=label)\nc2 = find(label=label)\nc3 = open(order=c2.order)\n"
+                "return c3.id"
+            ),
+            "c1 = find(label=label)\nc2 = open(order=c1.order)\nreturn c2.id",
+        ),
+        (
+            "c1 = find(label=label)\nfor e in c1.note:\n    c2 = open(order=e)\nreturn c1.order",
+            None,
+        ),
+    ],
+    ids=[
+        "a-test-its-cells-tell",
+        "a-test-of-an-argument",
+        "a-test-of-members",
+        "a-test-of-a-key",
+        "in-an-error-block",
+        "past-an-act",
+        "past-an-act-that-errs",
+        "of-another-value",
+        "an-act-again",
+        "read-by-a-call-past-it",
+        "before-a-loop",
+    ],
+)
+def test_a_read_made_again_is_the_first_where_nothing_acted_between(
+    body: str, once: str | None
+) -> None:
+    """Its result stands for both, and a test the path took already has one side."""
+    tools = _ordering()
+    task = read_task("open", {"label": {"type": "string"}}, {"type": "integer"})
+    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    label = search.cells_of(("held", "label"))
+    start = planner._State(((Ref("label"), label),), frozenset(), 1)
+    program = read_program(body)
+    ends = [end for end in planner._endings(program) if isinstance(end, Stop)]
+    cells = {id(end): frozenset({at}) for at, end in enumerate(ends)}
+    search.stops |= cells
+    kept = planner._read_once(program, planner._Known({Ref("label"): label}, {}, {}, {}), search)
+    assert render(renumber(kept)) == (body if once is None else once)
+    # Each stop left keeps the cells it was found with, and no other ending holds one.
+    for end in planner._endings(kept):
+        held = search.stops.get(id(end), frozenset())
+        assert held in cells.values() if isinstance(end, Stop) else held == frozenset()
+    # It is kept where no link reads otherwise, and the program is the one given where it is not.
+    read = planner._unrepeated(program, lambda _: ([], []), search, start)
+    assert (read is program) == (once is None)
+    links = iter([([("a", "refuted")], []), ([], [])])
+    assert planner._unrepeated(program, lambda _: next(links), search, start) is program
 
 
 def test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal() -> None:

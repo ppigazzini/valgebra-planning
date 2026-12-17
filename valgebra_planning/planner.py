@@ -2717,22 +2717,107 @@ def _reading(checked: Verification) -> _Read:
     return unproven, sorted({gap.ref for gap in checked.gaps})
 
 
-def _unpadded(program: Block, reading: Callable[[Block], object]) -> Block:
-    """Leave out each call nothing reads wherever the program reads the same without it.
+def _unpadded(program: Block, reading: Callable[[Block], _Read]) -> Block:
+    """Leave out each call nothing reads wherever the program's links read the same without it.
 
     A call a policy names is kept by the search even where nothing reads its result, since it
     may move the policy, and the search holds no policy state to tell. The verifier does: a
     call the program needs leaves a policy's link refuted, undecided or pending without it, and
-    one it does not need leaves every link and every stop as they were.
+    one it does not need leaves every link as it was. Its error block goes with it, so a program
+    stops where it did, and no more on an error of a call it does not need.
     """
     while True:
         for at in _unread(program):
             smaller = _without(program, at)
-            if reading(smaller) == reading(program):
+            if reading(smaller)[0] == reading(program)[0]:
                 program = smaller
                 break
         else:
             return program
+
+
+class _Known(NamedTuple):
+    """What a path of a program knows: what it read, and what each value may still hold."""
+
+    #: The cells each value lies in past the tests on the path.
+    held: Mapping[Ref, frozenset[int]]
+    #: The result of each read-only call no call that may act came after, by the call.
+    read: Mapping[tuple[str, tuple[tuple[str, Ref | Const], ...]], str]
+    #: The side taken by each test its value's cells do not tell, as one of a key, by the test.
+    told: Mapping[tuple[object, ...], bool]
+    #: The result that stands for each read left out.
+    same: Mapping[str, str]
+
+    def ref(self, given: Ref) -> Ref:
+        """Return a reference to a read left out as one to the read it repeats."""
+        return Ref(self.same.get(given.variable, given.variable), given.path)
+
+
+def _unrepeated(
+    program: Block, reading: Callable[[Block], _Read], search: _Search, start: _State
+) -> Block:
+    """Leave out each read made again where no call that may act stands between the two.
+
+    The search makes a read again past a call that may act, which may change what it reads (Mansoor
+    et al. 2026, §4.1), and where the program then needs no such call (`_unpadded`) the second read
+    is the first one's: its result stands for both, and a test the path decided already has one
+    side. So a program that looks an order up, finds none and looks it up again stops where it
+    found none. The change is kept where each link not proven is as it was.
+    """
+    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}), search)
+    if once == program or reading(once)[0] != reading(program)[0]:
+        return program
+    return once
+
+
+def _read_once(block: Block, known: _Known, search: _Search) -> Block:
+    """Return ``block`` with each read ``known`` holds left out, each stop's cells kept."""
+    calls: list[Call] = []
+    for call in block.calls:
+        bindings = tuple(
+            (name, given if isinstance(given, Const) else known.ref(given))
+            for name, given in call.bindings
+        )
+        asked, contract = (call.tool, bindings), search.contracts[call.tool]
+        if asked in known.read:
+            known = known._replace(same={**known.same, call.result: known.read[asked]})
+            continue
+        acts = "readOnlyHint" not in contract.hints
+        known = known._replace(read={}) if acts else known
+        failed = call.on_error and _read_once(call.on_error, known, search)
+        calls.append(replace(call, bindings=bindings, on_error=failed))
+        fields = {Ref(call.result, path): cells for path, cells in search.given(contract)}
+        read = known.read if acts else {**known.read, asked: call.result}
+        known = known._replace(held={**known.held, **fields}, read=read)
+    end = block.end
+    if not isinstance(end, Branch):
+        ended = end if isinstance(end, For | Next) else type(end)(known.ref(end.ref))
+        search.stops[id(ended)] = search.stops.get(id(end), frozenset())
+        return Block((*calls,), ended)
+    sides = [_read_once(side, past, search) for side, past in _sides(end, known, search)]
+    if len(sides) == 1:
+        return Block((*calls, *sides[0].calls), sides[0].end)
+    return Block((*calls,), sided(end, *sides, known.ref(end.ref)))
+
+
+def _sides(end: Branch, known: _Known, search: _Search) -> list[tuple[Block, _Known]]:
+    """Return each side of a test a path may take, with what it knows there."""
+    ref = known.ref(end.ref)
+    cells = known.held.get(ref)
+    if not end.tool or not cells:
+        test = ref, end.tool, end.argument, json.dumps(end.values), end.key
+        return [
+            (side, known._replace(told={**known.told, test: holds}))
+            for side, holds in ((end.then, True), (end.otherwise, False))
+            if known.told.get(test, holds) == holds
+        ]
+    contract = search.contracts[end.tool]
+    taken = search.taken(contract, contract.argument(end.argument))
+    return [
+        (side, known._replace(held={**known.held, ref: left}))
+        for side, left in ((end.then, cells & taken), (end.otherwise, cells - taken))
+        if left
+    ]
 
 
 def _carry(old: Block, new: Block, stops: dict[int, frozenset[int]]) -> None:
@@ -3183,6 +3268,7 @@ def plan(
     left = partial(_left, search, start)
     changes = (
         _unpadded,
+        partial(_unrepeated, search=search, start=start),
         partial(_untested, left=left, preferring=bool(task.preferred)),
         _test_first,
     )

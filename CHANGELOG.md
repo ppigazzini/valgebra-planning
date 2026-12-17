@@ -55,6 +55,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   schema itself was an `enum` or a `const`, so it found a program only where another tool's argument
   happened to part the two. It reads as well the members an `enum` behind a `$ref` lists, as a
   class of them is written, those of an `anyOf`, and a `boolean`'s.
+- A plan makes a read once where no call that may act stands between the two. The search reads
+  again past such a call, as a stop a policy names, which the program then left out, so a plan that
+  looked an order up and found none looked it up again, and counted the second as covering more. A
+  call nothing reads goes with its error block too, where a stop there kept it.
 - Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
   outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
   each stop names, so a program that looked a value up where another stopped on it read as stopping

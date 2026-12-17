@@ -264,7 +264,9 @@ program that search leaves no stop in is strong for the union, and `plan(..., we
 it too. `Plan.preferred` names where each return inside the first goal lies.
 
 A call whose result no later step reads is dropped, since a call can act on the world, and a branch
-whose two sides then read the same is collapsed. A test one side of which does for both is left out,
+whose two sides then read the same is collapsed. A read made again where no call left between the
+two may act is the first one's: its result stands for both, and a test the path took already has one
+side, so a program that looks an order up and finds none stops there. A test one side of which does for both is left out,
 where that side alone proves as many links, stops on no larger a share of the outcomes and makes no
 more calls than a side that returns: a program good wherever the value lies needs no test of it.
 Where a task names `goals` in an order, no side that returns is left out. A test written for a call
