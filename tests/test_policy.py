@@ -2127,8 +2127,8 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
 
 def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
     """Two policies guard a result by one set, whose emptiness valgebra leaves open for a
-    number's halves: the second guard splits neither case again, each lying inside it or
-    outside it, which valgebra decides."""
+    number's multiples of 0.7: the second guard splits neither case again, each lying inside it
+    or outside it, which valgebra decides."""
     measure = read_contract(
         {
             "name": "measure",
@@ -2140,14 +2140,14 @@ def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
             },
         }
     )
-    halves = {"properties": {"x": {"multipleOf": 0.5}}}
+    multiples = {"properties": {"x": {"multipleOf": 0.7}}}
     policies = [
         read_policy(
             {
-                "name": f"halves {n}",
+                "name": f"multiples {n}",
                 "initial": "s",
                 "bad": [],
-                "transitions": [{"from": "s", "tool": "measure", "result": halves, "to": "s"}],
+                "transitions": [{"from": "s", "tool": "measure", "result": multiples, "to": "s"}],
             }
         )
         for n in (1, 2)
@@ -2628,7 +2628,7 @@ def test_an_unread_result_steps_the_instance_of_the_value_its_call_carries(readi
     )
     monitor = Monitor(policy)
     assert not getattr(monitor, reading)("t", {"x": 1}, frozenset())
-    assert (monitor.held(), list(monitor.instances)) == ({"s", "r"}, [("number", 1)])
+    assert (monitor.held(), list(monitor.instances)) == ({"s", "r"}, [json_key(1)])
 
 
 def test_a_lapse_beside_a_bad_state_held_already_flags_nothing_new() -> None:

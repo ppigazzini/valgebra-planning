@@ -739,7 +739,8 @@ def _result_slots(
             compiled(compiler, schema),
             required=True,
             root=compiler.root,
-            asserted=compiler.assert_format,
+            # Every compiler here asserts each `format` or none, and never some by name.
+            asserted=bool(compiler.assert_format),
         )
     ]
     if len(path) >= RESULT_DEPTH:

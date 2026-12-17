@@ -861,6 +861,67 @@ def test_a_format_is_read_as_an_assertion_in_every_set_a_contract_holds_where_as
     ).values.is_valid("the red cup please")
 
 
+def test_a_refusal_under_a_dynamic_reference_names_where_the_value_fails() -> None:
+    """A list whose items the dynamic scope resolves to texts, and a tree each of whose children is
+    the strict one, refuse an integer at its index: by the keyword that refuses it where one is
+    found, and by valgebra's code where none is."""
+    texts = {
+        "$id": "https://example.com/texts",
+        "$ref": "list",
+        "$defs": {
+            "list": {
+                "$id": "list",
+                "type": "array",
+                "items": {"$dynamicRef": "#item"},
+                "$defs": {"any": {"$dynamicAnchor": "item"}},
+            },
+            "text": {"$dynamicAnchor": "item", "type": "string"},
+        },
+    }
+    tree = {
+        "$id": "https://example.com/strict",
+        "$dynamicAnchor": "node",
+        "$ref": "tree",
+        "$defs": {
+            "tree": {
+                "$id": "tree",
+                "$dynamicAnchor": "node",
+                "type": "object",
+                "properties": {"children": {"items": {"$dynamicRef": "#node"}}},
+            }
+        },
+    }
+    names = frozenset({"children"})
+    assert failures(compile_schema(texts), ["a", 1], names, texts) == "[1]: string_type"
+    assert failures(compile_schema(tree), {"children": [{}, 1]}, names, tree) == (
+        "children[1]: $dynamicRef"
+    )
+
+
+@pytest.mark.parametrize("asserted", [True, False])
+def test_a_listed_name_is_held_to_the_format_beside_the_list_where_asserted(
+    *, asserted: bool
+) -> None:
+    """`use` takes records whose names are a listed address, "x" being none: a record carrying "x"
+    is inside its argument's set only where `format` annotates."""
+    names = {"type": "object", "propertyNames": {"enum": ["a@b.c", "x"], "format": "email"}}
+    given = {"type": "object", "properties": {"x": True}, "additionalProperties": False}
+
+    def taking(schema: dict[str, Any]) -> dict[str, Any]:
+        return {"type": "object", "properties": {"m": schema}, "required": ["m"]}
+
+    tools: list[dict[str, Any]] = [
+        {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": taking(given)},
+        {"name": "use", "inputSchema": taking(names), "outputSchema": {"type": "object"}},
+    ]
+    read = {tool["name"]: read_contract(tool, assert_format=asserted) for tool in tools}
+    assert read["use"].accepts.is_valid({"m": {"x": 1}}) is not asserted
+    task = read_task("t", {}, {"type": "object"}, assert_format=asserted)
+    program = read_program("c1 = look()\nc2 = use(m=c1.m)\nreturn c2")
+    (link,) = [one for one in verify(program, read, task).links if one.claim == "c1.m <= use.m"]
+    assert link.verdict == ("refuted" if asserted else "proven")
+
+
 def test_a_library_asserting_format_tests_free_text_before_it_fills_an_id(tmp_path: Path) -> None:
     (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [HEARD]}), encoding="utf-8")
     (tmp_path / "tools.json").write_text(json.dumps({"tools": [GRASP_BY_ID]}), encoding="utf-8")

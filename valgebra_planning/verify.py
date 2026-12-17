@@ -2598,7 +2598,7 @@ def _lacking(path: tuple[str, ...], items: Validator[Any]) -> Validator[Any]:
 
     It is spelled as every item outside ``items``, wherever each key on the way is, so that
     its complement, the values holding such an array, holds no complement inside a field:
-    valgebra 0.0.39 leaves a record meet with "an array holding" spelled as one undecided, and
+    valgebra 0.0.41 leaves a record meet with "an array holding" spelled as one undecided, and
     decides this.
     """
     values = union(complement(ARRAY), Validator([complement(items)]))

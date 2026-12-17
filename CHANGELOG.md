@@ -8,6 +8,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- valgebra's floor is 0.0.41 and valgebra-jsonschema's 0.0.16, which holds each name a
+  `propertyNames` lists to an asserted `format` beside the list. In a library with
+  `"assertFormat": true` an older one proved a call carrying a name its tool's schema refuses. More
+  links are proven: one on an item whose result an `if` ties to another field read undecided. With
+  valgebra-jsonschema 0.0.15, whose `Compiler.located` raises there, arguments refused under a
+  schema whose `$dynamicRef` the dynamic scope resolves are answered by the proxy as an internal
+  error, the call not made, where the refusal names the path.
 - A plan reads which tools can reach the goal from the goal back first, asks valgebra each pair of
   sets once, and keeps the answers for the next plan over the library, where it asked every tool of
   every value the agent may hold, pass after pass. No answer moves. A plan of a four-call chain
