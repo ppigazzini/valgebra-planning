@@ -40,6 +40,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
 
+- Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
+  outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
+  each stop names, so a program that looked a value up where another stopped on it read as stopping
+  twice, and the other was returned: one that takes a customer's country, and stops on an address,
+  in place of one that also looks the address up and takes its country.
 - A plan no program answers on every path is searched for a program opening with each test of a value
   the task holds, after the one each tool's call opens. A value lying in the sets of two arguments
   is tested once for both, where a test for each took a step more and could pass the bound, and one

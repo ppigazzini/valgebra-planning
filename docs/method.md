@@ -234,20 +234,23 @@ where nothing reaches the goal from it, stops (Bertoli et al. 2006, Def. 3.6), u
 (`valgebra_planning/planner.py`) expansions past the first found. A value of a set no one argument
 names is tested so, as one lying in the sets of two arguments at once, and a value that fails one
 tool's test goes to another. No program a test opens returns a value the task gave. Of the first
-program each reaches, the one whose stops leave the fewest cells uncovered is returned: the stops no
-error leads to are counted first, then the calls made where no tool errs, then the stops one error
-leads to, those two lead to, and so on, and a tie goes to the earlier name. A strong program is the
-first the names' order reaches, and the plan names in `ties` each other tool a strong program within
-the same bound calls first, the first call read below the tests a program opens with, tried until
-`RANKING` expansions are spent, so a caller sees the choice the order made. A return is the first
-value held inside the goal, by the order the values were read, so `verify(..., ties=True)` names in
-`Verification.tied` each other value held there that valgebra proves inside the goal, a field
-counted only where it is shown present, and the command line's `plan` prints each such tie. A task
-may name its `goals` in the order it prefers them, as "grasp, else say why not": its goal is their
-union, which every return is verified in, and the planner searches a strong program for the first,
-else a weak one whose stops a program toward the next fills, so "grasp or say" grasps where the
-object is in reach and says where it would have stopped, where a search toward the union returns the
-shallowest, `say` alone. A program that search leaves no stop in is strong for the union, and
+program each reaches, the one stopping on the smallest share of its outcomes is returned. A test for
+an argument parts a value's cells, and its sides take the outcomes in the shares of the cells each
+holds; a test of a result's key or members parts them in half. So a program that looks a value up
+where another stops on it leaves less than the other, whatever its own second stop names. The share
+no error leads to is compared first, then the calls made where no tool errs, then the share one
+error leads to, the one two lead to, and so on, and a tie goes to the earlier name. A strong program
+is the first the names' order reaches, and the plan names in `ties` each other tool a strong program
+within the same bound calls first, the first call read below the tests a program opens with, tried
+until `RANKING` expansions are spent, so a caller sees the choice the order made. A return is the
+first value held inside the goal, by the order the values were read, so `verify(..., ties=True)`
+names in `Verification.tied` each other value held there that valgebra proves inside the goal, a
+field counted only where it is shown present, and the command line's `plan` prints each such tie. A
+task may name its `goals` in the order it prefers them, as "grasp, else say why not": its goal is
+their union, which every return is verified in, and the planner searches a strong program for the
+first, else a weak one whose stops a program toward the next fills, so "grasp or say" grasps where
+the object is in reach and says where it would have stopped, where a search toward the union returns
+the shallowest, `say` alone. A program that search leaves no stop in is strong for the union, and
 `plan(..., weak=False)` returns it too. `Plan.preferred` names where each return inside the first
 goal lies.
 

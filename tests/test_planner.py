@@ -5,6 +5,7 @@ import json
 import random
 from collections import Counter
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -36,13 +37,13 @@ from valgebra_planning.planner import (
     _carry,
     _changed,
     _guards,
+    _left,
     _literal,
     _needed,
     _pair_stops,
     _prune,
     _returned,
     _sinkable,
-    _stopped,
     _sunk,
     _unread,
     _without,
@@ -1172,7 +1173,8 @@ def test_a_call_every_path_needs_stays_before_the_test() -> None:
     found = plan(_confirming(), PICK, depth=7, policies=rules)
     assert found.program is not None
     text = render(found.program)
-    assert text.index("confirm_with_user(") < text.index("if ")
+    assert text.index("confirm_with_user(") < text.index("if c1.confidence in grasp.distance_m:")
+    assert _called(found.program) == 3
     checked = verify(found.program, _confirming(), PICK, policies=rules)
     assert all(link.verdict == "proven" for link in checked.links)
 
@@ -2447,6 +2449,32 @@ def test_where_the_bound_leaves_no_step_past_a_stop_the_next_goal_does_not_fill_
     assert render(deeper.program) == tested + "    c2 = say()\n    return c2.utterance_id"
     assert deeper.strong
     assert deeper.uncovered == ()
+
+
+def test_a_result_lacking_a_key_is_returned_whole_where_the_next_goal_takes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`f` returns an object that may hold `a`: the side of the key's test that lacks it holds the
+    object still, once and under the cells the search read it with, so the next goal returns
+    it."""
+    ended: list[list[str]] = []
+    stopping = planner._Search.stopping
+
+    def kept(self: Any, state: Any, ref: Ref, depth: int) -> Block:
+        ended.append([str(held) for held, _ in state.refs])
+        return stopping(self, state, ref, depth)
+
+    monkeypatch.setattr(planner._Search, "stopping", kept)
+    count = {"type": "integer"}
+    f = _reading("f", {"type": "object", "properties": {"a": count}})
+    task = read_task("an a, else its record", {}, count, fallbacks=[{"type": "object"}])
+    found = plan({"f": f}, task)
+    assert found.program is not None
+    assert render(found.program) == (
+        'c1 = f()\nif "a" in c1:\n    return c1.a\nelse:\n    return c1'
+    )
+    assert ended
+    assert all(held == ["c1"] for held in ended)
 
 
 RECEIPT = {"type": "string", "pattern": "^rct_[0-9]+$"}
@@ -3933,25 +3961,89 @@ def test_each_binding_and_retry_a_program_rests_on_is_named_wherever_it_stands()
     ]
 
 
-def test_the_stops_a_program_leaves_are_counted_by_the_errors_that_lead_to_them() -> None:
-    """A stop counts the cells it leaves, one where it names none, beside the others as many
-    errors lead to: none, one in an error block, a test's sides inside it among them, and two in
-    an error block's own. A program with no stop leaves none."""
-    then = Stop(Ref("p"))
-    sided = Branch(Ref("x"), "", "", Block((), Stop(Ref("a"))), Block((), Stop(Ref("b"))))
-    deep = Stop(Ref("y"))
-    erring = Call("t", (), "c3", on_error=Block((), deep))
-    program = Block(
-        (
-            Call("t", (), "c1", on_error=Block((), sided)),
-            Call("t", (), "c2", on_error=Block((erring,), Stop(Ref("z")))),
-        ),
-        Branch(Ref("x"), "", "", Block((), then), Block((), Stop(Ref("w"))), values=("v",)),
+def _searched(tools: dict[str, Any], task: Task) -> tuple[Any, Any]:
+    """Return the search of a task no program answers on every path, and its start."""
+    found = []
+
+    def read(search: Any, start: Any, *_: object) -> None:
+        found.append((search, start))
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(planner, "_ranked", read)
+        plan(tools, task)
+    return found[0]
+
+
+def test_a_program_leaves_the_share_of_the_outcomes_its_stops_end() -> None:
+    """A text is in one of four cells, starting with a, b, g or none of them. Each test parts those
+    its value still may lie in, one of a key or of members parts the outcomes in half, and a stop
+    counts beside the others as many errors lead to."""
+    tools = {
+        "bare": _closed("bare", {"on": _starting("^b")}, {"o": _starting("^b")}),
+        "send": _closed("send", {"to": _starting("^[ab]")}, {"sent": _starting("^[ag]")}),
+    }
+    task = read_task("t", {"text": {"type": "string"}}, _starting("^g"))
+    search, start = _searched(tools, task)
+    text, sent = Ref("text"), Ref("c1", ("sent",))
+    stop, done = Block((), Stop(text)), Block((), Return(sent))
+
+    def left(program: Block) -> list[str]:
+        return [str(share) for share in _left(search, start, program)]
+
+    def tested(ref: Ref, tool: str, argument: str, then: Block, otherwise: Block) -> Block:
+        return Block((), Branch(ref, tool, argument, then, otherwise))
+
+    assert len(dict(start.refs)[text]) == 4
+    assert left(done) == ["0"]
+    assert left(stop) == ["1"]
+    assert left(tested(text, "send", "to", done, stop)) == ["1/2"]
+    assert left(tested(text, "bare", "on", done, stop)) == ["3/4"]
+    # Past the first test the value lies in the cells of the side: b in one of a and b, then in
+    # none of those left, where no outcome ends.
+    inner = tested(text, "bare", "on", done, stop)
+    assert left(tested(text, "send", "to", inner, done)) == ["1/4"]
+    assert left(tested(text, "send", "to", done, inner)) == ["1/2"]
+    # `sent` is in one of two cells, one of them in `send`'s own argument.
+    call = Call("send", (("to", text),), "c1")
+    again = Block((call,), Branch(sent, "send", "to", done, stop))
+    assert left(again) == ["1/2"]
+    # None of them is in `bare`'s.
+    assert left(Block((call,), Branch(sent, "bare", "on", done, stop))) == ["1"]
+    for half in (Branch(sent, "", "", done, stop, values=("g",)), Branch(sent, "", "", done, stop)):
+        assert left(Block((call,), half)) == ["1/2"]
+    # An error block's stops are counted by the errors that lead to each.
+    twice = Block((replace(call, on_error=stop),), Stop(text))
+    erring = replace(call, on_error=Block(twice.calls, Branch(text, "send", "to", done, stop)))
+    assert left(Block((erring,), Return(sent))) == ["0", "1/2", "1"]
+    assert left(Block((erring,), Stop(text))) == ["1", "1/2", "1"]
+
+
+def test_a_program_stopping_on_part_of_what_another_stops_on_is_returned() -> None:
+    """`rate` takes a ref starting with c, and `find` one starting with e, for what `rate` may
+    take. The program looking the ref up stops on every ref the one testing it for `rate` alone
+    does, but those looked up well: its second stop, on what `find` returned, is no more left."""
+    tools = {
+        "find": _closed("find", {"by": _starting("^e")}, {"at": _starting("^[cx]")}),
+        "rate": _closed("rate", {"of": _starting("^c")}, {"rated": GREETING}),
+    }
+    task = read_task("rate", {"ref": {"type": "string"}}, GREETING)
+    found = plan(tools, task, depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if ref in find.by:\n"
+        "    c1 = find(by=ref)\n"
+        "    if c1.at in rate.of:\n"
+        "        c2 = rate(of=c1.at)\n"
+        "        return c2.rated\n"
+        "    else:\n"
+        "        stop(c1.at)\n"
+        "else:\n"
+        "    if ref in rate.of:\n"
+        "        c1 = rate(of=ref)\n"
+        "        return c1.rated\n"
+        "    else:\n"
+        "        stop(ref)"
     )
-    left = {id(then): frozenset({1, 2, 3}), id(deep): frozenset({1, 2})}
-    assert _stopped(program, left) == (4, 3, 2)
-    assert _stopped(Block((erring,), Return(Ref("c3"))), left) == (0, 2)
-    assert _stopped(Block((), Return(Ref("x"))), left) == (0,)
 
 
 def test_the_calls_a_program_makes_are_those_of_its_longest_path_no_error_takes() -> None:
@@ -5542,16 +5634,16 @@ def test_a_program_returns_the_variables_its_error_blocks_and_its_sides_return()
 def test_the_programs_a_test_opens_leave_no_plan_covering_less(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """They are tried after each tool's own program, so a plan is one of those or one that leaves
-    fewer cells uncovered where no tool errs, and a task a program answers keeps one."""
+    """They are tried after each tool's own program, so a plan is one of those or one that stops on
+    a smaller share of the outcomes where no tool errs, and a task a program answers keeps one."""
     draw = random.Random(0)
     sets = ["^a", "^b", "^[ab]", "^[bc]", "^[ag]", ""]
-    left: list[int | None] = []
+    left: list[Fraction | None] = []
     ranked, splits = planner._ranked, planner._Search.splits
 
     def read(search: Any, start: Any, depth: int, tidied: Any) -> Block | None:
         program = ranked(search, start, depth, tidied)
-        left.append(None if program is None else _stopped(program, search.stops)[0])
+        left.append(None if program is None else _left(search, start, program)[0])
         return program
 
     monkeypatch.setattr(planner, "_ranked", read)
@@ -5576,8 +5668,8 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
         called, tested = left
         assert tested is not None
         assert called is None or tested <= called
-        moved["fewer" if called is None or tested < called else "as many"] += 1
-    assert moved["fewer"]
+        moved["less" if called is None or tested < called else "as much"] += 1
+    assert moved["less"]
 
 
 def _starting(pattern: str) -> dict[str, Any]:
@@ -6108,34 +6200,17 @@ def test_a_fixed_argument_s_value_outside_the_goal_leaves_the_weak_programs_rank
     )
 
 
-def test_a_weak_program_whose_stop_leaves_fewer_cells_is_chosen_over_an_earlier_one() -> None:
-    """`afind` and `bfind` may each lack the id; `afind` also returns a note, which `keep`, that
-    may return an id too, reads, so the whole of `afind`'s result lies in two cells, and a stop
-    on it leaves both. `bfind`'s result, closed to any note, lies in one: the plan takes
-    `bfind` though `afind` comes first by name."""
-    note = {"type": "string", "pattern": "^n_[0-9]+$"}
-    kept = {"type": "object", "properties": {"note": {"type": "string", "pattern": "^n_1"}}}
-
-    def reading(name: str, inputs: dict[str, Any], output: dict[str, Any], **more: Any) -> Contract:
-        return read_contract(
-            {
-                "name": name,
-                "inputSchema": {"type": "object", "properties": inputs, "required": [*inputs]},
-                "outputSchema": {"type": "object", "properties": output, **more},
-                "annotations": {"readOnlyHint": True},
-            }
-        )
-
+def test_a_weak_program_that_stops_on_less_is_chosen_over_an_earlier_one() -> None:
+    """`asend` takes a text starting with a, and `bsend` one starting with a or b: the plan tests
+    the text for `bsend`, though `asend` comes first by name."""
     tools = {
-        "afind": reading("afind", {"q": QUERY}, {"id": FOUND_ID, "note": note}, required=["note"]),
-        "bfind": reading("bfind", {"q": QUERY}, {"id": FOUND_ID}, additionalProperties=False),
-        "keep": reading("keep", {"rec": {**kept, "required": ["note"]}}, {"id": FOUND_ID}),
+        "asend": _closed("asend", {"to": _starting("^a")}, {"sent": GREETING}),
+        "bsend": _closed("bsend", {"to": _starting("^[ab]")}, {"sent": GREETING}),
     }
-    found = plan(tools, read_task("an id", {"q": QUERY}, FOUND_ID), depth=3)
+    found = plan(tools, read_task("send", {"text": {"type": "string"}}, GREETING), depth=2)
     assert found.program is not None
-    assert not found.strong
     assert render(found.program) == (
-        'c1 = bfind(q=q)\nif "id" in c1:\n    return c1.id\nelse:\n    stop(c1)'
+        "if text in bsend.to:\n    c1 = bsend(to=text)\n    return c1.sent\nelse:\n    stop(text)"
     )
 
 

@@ -29,6 +29,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from functools import lru_cache, partial
 from typing import Any, NamedTuple, cast
 
@@ -152,7 +153,7 @@ def _guards(policies: Sequence[Policy]) -> dict[str, tuple[_Guard, ...]]:
 
 
 #: The expansions spent trying the other first calls once a weak program is found, so the weak
-#: program leaving the fewest cells uncovered among them is the one returned.
+#: program stopping on the smallest share of its outcomes among them is the one returned.
 RANKING = 2_000
 
 #: A guarded call takes a test and a call on its path.
@@ -2461,28 +2462,39 @@ def _preferred(program: Block, contracts: Mapping[str, Contract], task: Task) ->
     )
 
 
-def _stopped(block: Block, stops: dict[int, frozenset[int]]) -> tuple[int, ...]:
-    """Return the cells the stops of ``block`` leave, by how many errors lead to each: none first.
+def _left(search: _Search, start: _State, program: Block) -> tuple[Fraction, ...]:
+    """Return the share of its outcomes ``program`` stops on, by the errors on the way: none first.
 
-    A value no predicate reads is held under no cells: no predicate splits its set, so it is one
-    cell, the whole set, and a stop on it leaves that one uncovered. Counted as none, a stop on a
-    result read for a key it may lack would rank as covering every input.
+    A test for an argument parts a value's cells, and its sides take the outcomes in the shares of
+    the cells each holds, a cell counted as any other. A test of a result's key or of its members
+    parts them in half. A stop ends a leaf of the program's belief execution tree (Bertoli et al.
+    2006, Def. 3.6) and takes the share of the outcomes that come to it, so a program that stops on
+    part of what another stops on, and on nothing else, leaves a smaller share than it, where a
+    count of the cells each stop names reads a second test as a second stop's worth.
     """
-    left = [0]
+    left = [Fraction(0)]
 
-    def count(block: Block, errors: int) -> None:
+    def count(block: Block, held: dict[Ref, frozenset[int]], share: Fraction, errors: int) -> None:
         for call in block.calls:
             if call.on_error is not None:
-                count(call.on_error, errors + 1)
+                count(call.on_error, held, share, errors + 1)
+            given = search.given(search.contracts[call.tool])
+            held = held | {Ref(call.result, path): cells for path, cells in given}
         end = block.end
         if isinstance(end, Stop):
-            left.extend([0] * (errors + 1 - len(left)))
-            left[errors] += len(stops.get(id(end), frozenset())) or 1
+            left.extend([Fraction(0)] * (errors + 1 - len(left)))
+            left[errors] += share
         elif isinstance(end, Branch):
-            count(end.then, errors)
-            count(end.otherwise, errors)
+            cells, inside = held.get(end.ref, frozenset()), frozenset[int]()
+            part = Fraction(1, 2)
+            if cells and end.tool:
+                contract = search.contracts[end.tool]
+                inside = cells & search.taken(contract, contract.argument(end.argument))
+                part = Fraction(len(inside), len(cells))
+            count(end.then, held | {end.ref: inside}, share * part, errors)
+            count(end.otherwise, held | {end.ref: cells - inside}, share * (1 - part), errors)
 
-    count(block, 0)
+    count(program, dict(search.held(start)), Fraction(1), 0)
     return tuple(left)
 
 
@@ -2507,22 +2519,22 @@ def _called(block: Block) -> int:
 def _ranked(
     search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
 ) -> Block | None:
-    """Return the weak program leaving the fewest cells uncovered among the openings tried.
+    """Return the weak program stopping on the smallest share of outcomes among the openings tried.
 
     The search returns the first weak program it finds, which the tools' order decides, so each tool
     the start may call first is tried for its own, then each test of a value it holds
     (`_Search.opened`); once one is found, the others are tried until `RANKING` more expansions are
     spent. A weak plan for a goal is one some execution reaches it on (Cimatti et al. 2003, Def.
-    2.10), and of two such, the one stopping on fewer cells covers more of what the inputs may hold.
-    A stop no tool's error leads to is counted first: a program stopping only in error blocks
-    reaches the goal on every outcome of the calls that answer, strong over the domain with no error
-    (Cimatti et al. 2003, Def. 2.1), where one stopping on a path no error took leaves inputs
-    uncovered whatever the tools do, as a read of a booking that may not exist does in place of the
-    booking. Of two leaving as much there, the one making fewer calls where no tool errs ranks
-    first: a run makes them whether or not one errs, so none is made for a second value to try again
-    with. Then a stop one error leads to is counted before one two lead to, and so on: a program
-    that calls another tool where the first errs stops only where both do. A tie goes to the earlier
-    opening, a call before a test and an earlier tool by name before a later one.
+    2.10), and of two such, the one stopping on less of what its values may hold (`_left`) covers
+    more of it. What no tool's error leads to is counted first: a program stopping only in error
+    blocks reaches the goal on every outcome of the calls that answer, strong over the domain with
+    no error (Cimatti et al. 2003, Def. 2.1), where one stopping on a path no error took leaves
+    inputs uncovered whatever the tools do, as a read of a booking that may not exist does in place
+    of the booking. Of two leaving as much there, the one making fewer calls where no tool errs
+    ranks first: a run makes them whether or not one errs, so none is made for a second value to try
+    again with. Then what one error leads to is counted before what two lead to, and so on: a
+    program that calls another tool where the first errs stops only where both do. A tie goes to the
+    earlier opening, a call before a test and an earlier tool by name before a later one.
     """
     if not depth:
         # A call takes a step of the bound, so none is made at the bound of none: the start, where
@@ -2543,7 +2555,7 @@ def _ranked(
         if found is None:
             continue
         program = tidied(found)
-        left = _stopped(program, search.stops)
+        left = _left(search, start, program)
         ranked.append(((left[0], _called(program), left[1:], order), program))
         if budget is None:
             budget = search.expanded + RANKING
