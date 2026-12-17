@@ -305,14 +305,18 @@ unasked, and is named with the code that owns it.
   `test_a_constant_the_task_fixes_fills_no_other_argument`). A search under no withdrawing rule,
   or with no failed call, reads neither.
 
-- **With one step left, a search calls only a tool whose result it returns.** A path holding
-  nothing to return then returns what its last call does, so a call to a tool with no field inside
-  the goal says only that the bound cut a path, and once one was cut no search asks it again.
-  Calling every tool at the last step takes 2.5 times the instructions of `plan:robot-skills:9`,
-  the robot's confirmed grasp, and 3.4 times those of `plan:robot-skills:2`, which no program of
-  four calls answers (`_Search.calling` and `_Search.ending` in `valgebra_planning/planner.py`,
-  `test_with_one_step_left_a_search_calls_only_a_tool_whose_result_it_returns`,
-  `test_a_last_step_tried_on_every_tool_finds_no_other_program`).
+- **A search leaves out a call past which no return fits the bound.** Once a path was cut, a state
+  asks how few steps any path from it takes to a return, read over the sets its values lie in and
+  the states its policies are in, with what each call adds and nothing it takes away
+  (`Distances` in `valgebra_planning/_distance.py`). That count is no higher than any path's, so
+  a call past which it is more than the steps left is on no program, and the search neither makes
+  it nor tests a value for it (`_Search.reaching` in `valgebra_planning/planner.py`,
+  `test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does`). It is
+  kept by what the state holds, a set of bits, so states alike in it ask it once. Against a search
+  trying every tool at every step, `plan:robot-skills:9`, the robot's confirmed grasp, takes 0.18
+  of the instructions, and `plan:robot-skills:2`, which no program of four calls answers, 0.23. A
+  plan whose search cuts few paths pays for the bound and saves little: `plan:parcels:3` takes
+  0.99.
 - **A policy's step asks each guard once, by its sets.** A call steps a policy from each state
   it may be in, and each asks the call's record of the same guards, so `_taken` in
   `valgebra_planning/policy.py` asks them through `inside` and `meet`

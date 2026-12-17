@@ -14,10 +14,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
   asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
   instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
-- With one step left, a plan's search calls only the tools whose result the program could return,
-  once it knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer
-  paths. Counted by tools/perf.py, the robot's confirmed grasp takes 0.40 of the instructions, its
-  scanned pick, which no program answers, 0.29, and its pick under tools that may fail 0.77.
+- A plan's search leaves out each call past which no path returns within the steps left, once it
+  knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer paths.
+  Against a search that tries every tool at every step, the robot's confirmed grasp expands 1,830
+  states where 3,649, and its scanned pick, which no program answers, takes 0.23 of the
+  instructions, counted by tools/perf.py.
 - A plan builds a member of each cell several open records meet in, or several arrays of them,
   where it asked valgebra whether the cell is empty, and keeps the answer to each such question it
   still asks for the next plan. No program moves, and a cell that was undecided for want of a
@@ -52,9 +53,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the task holds, after the one each tool's call opens. A value lying in the sets of two arguments
   is tested once for both, where a test for each took a step more and could pass the bound, and one
   that fails the test for a tool goes to another tool, where the program stopped on it. Such a
-  search may expand more states, within the same budget: the robot's pick where no grasp is
-  allowed, which no program answers, 121 where 75, and its confirmed grasp, one call shorter, 3,649
-  where 3,437. A plan a program answers on every path expands what it did.
+  search may expand more states, within the same budget: the robot's scanned pick, which no program
+  answers, 925 where 765, and its confirmed grasp, one call shorter, 1,830 where 1,716. A plan a
+  program answers on every path expands what it did.
 - A plan for a task that requires its inputs read keeps with each result which of them it was read
   from, where it walked the calls made again for each value of each state. No program, gap or
   reason moves. The robot's scanned pick, its inputs required, takes 0.84 of the instructions.
@@ -70,8 +71,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tool on more values than another path held, where a test narrowed the one that path had; and, with
   `per`, one where every value that path held was called on. A failed path now answers for another
   only where the other has no call left the failed one had not, so a plan under a policy may expand
-  more states: the robot's confirmed grasp, planned as before, 3,437 where 2,250. No program it
-  returned was wrong.
+  more states. No program it returned was wrong.
 
 ### Security
 

@@ -34,6 +34,7 @@ from functools import lru_cache, partial
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
+from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -406,8 +407,8 @@ class _Search:
     gives: dict[str, tuple[tuple[tuple[str, ...], frozenset[int]], ...]] = field(
         default_factory=dict
     )
-    #: The tools a path's last call may be to (`ending`), once read.
-    last: list[Contract] | None = None
+    #: The fewest steps to a return from what a state holds (`reaching`), once asked.
+    distance: Distances | None = None
     #: Whether the search reads staleness (`reads_staleness`), once it is asked.
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
@@ -507,31 +508,55 @@ class _Search:
             return False
         return True
 
-    def calling(self, state: _State, goal: Ref | None, depth: int) -> Iterable[Contract]:
-        """Return the tools a search tries from ``state``, which holds ``goal`` to return or None.
+    def calling(self, state: _State, goal: Ref | None, depth: int) -> Iterator[Contract]:
+        """Yield the tools a search tries from ``state``, which holds ``goal`` to return or None.
 
         Past the goal a path goes on only to settle an obligation, so the calls that may settle
-        one are tried first, and no call another branch needed pads this one. Short of it, with
-        one step left, the path returns what its last call does, and a call to any other tool
-        says only that the bound cut a path, which is known once one was cut.
+        one are tried first, and no call another branch needed pads this one. Once the bound cut
+        a path, a tool past whose call no path returns within ``depth`` (`reaching`) is left out:
+        searching it says only that the bound cuts a path, which is known.
         """
-        if goal is not None:
-            return self.settling(state)
-        return self.ending() if depth == 1 and self.cut else self.contracts.values()
+        tools = None
+        for contract in self.contracts.values() if goal is None else self.settling(state):
+            if tools is None and self.cut:
+                tools = self.reaching(state, depth)
+            if tools is None or contract.name in tools:
+                yield contract
 
-    def ending(self) -> list[Contract]:
-        """Return the tools a return may follow at once, a field of their result in the goal.
+    def reaching(self, state: _State, depth: int) -> frozenset[str]:
+        """Return the tools past whose call from ``state`` a path may return within ``depth``."""
+        if self.distance is None:
+            tools = {name: self.tool(contract) for name, contract in self.contracts.items()}
+            self.distance = Distances(self.goal, tools, self.policies)
+        values = [(cells, state.fed(ref.variable)) for ref, cells in self.held(state)]
+        return self.distance.tools(self.distance.held(values, state.policed), depth)
 
-        Read once a search. A field that only meets the goal is returned past a test of it, a step
-        more (`observed`, `present`).
-        """
-        if self.last is None:
-            self.last = [
-                contract
-                for contract in self.contracts.values()
-                if any(cells and cells <= self.goal for _, cells in self.given(contract))
-            ]
-        return self.last
+    def tool(self, contract: Contract) -> Tool:
+        """Return the cells of a tool's arguments and fields, with the fields a search tests."""
+        fields, guards = dict(self.given(contract)), self.guards.get(contract.name, ())
+        tested = {guard.path for guard in guards} | {
+            slot.path for slot in contract.results if _members(slot.schema) is not None
+        }
+        return Tool(
+            contract,
+            takes=[self.taken(contract, slot) for slot in contract.arguments],
+            needs=[
+                self.taken(contract, slot)
+                for slot in contract.arguments
+                if slot.required and (contract.name, slot.path[0]) not in self.fixed
+            ],
+            fields=[(cells, path in tested) for path, cells in fields.items()],
+            opened=[
+                self.cells_of(_result_name(slot))
+                for slot in _optional_fields(contract)
+                if self.holds(_result_name(slot))
+            ],
+            sure=any(
+                (cells := fields.get(guard.path)) is not None
+                and self.inside_of((contract.name, at), cells, guard.values) == cells
+                for at, guard in enumerate(guards)
+            ),
+        )
 
     def values(self, cells: frozenset[int]) -> Validator[Any]:
         return union(*(self.abstraction.cells[i].values for i in sorted(cells)))
@@ -1329,6 +1354,8 @@ class _Search:
         arg = self.cells_of(_argument_name(contract.argument(name)))
         cells = state.cells(ref)
         inside, outside = state.narrowed(ref, cells & arg), state.narrowed(ref, cells - arg)
+        if self.cut and contract.name not in self.reaching(inside, depth - 1):
+            return None
         # The narrowed value now fills `name`; another argument still overlapping is guarded
         # in turn, inside this branch.
         then = self.call(inside, contract, depth - 1, weak=weak)
