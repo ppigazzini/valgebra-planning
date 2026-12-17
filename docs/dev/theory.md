@@ -335,6 +335,17 @@ IMPLEMENTED-BY: policy.py, policy.py::Policy.step, policy.py::Monitor.unread, po
 
 HELD-BY: test_the_monitor_reads_a_trace_call_by_call, test_a_bad_state_is_never_left, test_a_call_that_answered_with_an_error_holds_the_policy_in_either_state, test_a_call_whose_outcome_is_not_read_holds_the_call_s_whole_image, test_a_result_the_gate_refuses_holds_every_state_a_result_may_reach, test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached, test_a_call_a_policy_reads_waits_for_the_one_in_flight, test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads, test_a_call_no_policy_reads_waits_on_none, test_the_walk_on_one_value_holds_the_monitor_s_first_match_alone, test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to, test_a_rule_written_first_match_is_proven_as_the_monitor_reads_it, test_a_run_refuses_the_call_an_approval_that_answered_with_an_error_would_allow, test_a_call_the_server_answers_with_an_error_leaves_the_policy_in_either_state, test_a_transition_reading_the_result_is_taken_when_the_result_arrives, test_a_walk_splits_at_a_call_a_result_guard_reads_and_refutes_the_case_it_breaks, test_a_program_moving_only_under_the_answer_its_policy_reads_is_proven, test_the_gate_reads_a_result_a_transition_waits_on, test_a_guard_the_arguments_only_overlap_leaves_the_policy_undecided, test_a_program_planned_under_the_policy_approves_first_and_is_proven, test_a_program_planned_without_the_policy_is_refuted_on_its_freight_path_alone, test_the_planner_tests_the_answer_a_result_guard_reads, test_a_call_no_result_answered_may_have_reached_any_state, test_a_call_no_result_answered_reaches_every_state_it_may_have, test_a_stop_acting_before_the_walk_it_overtakes_is_held, test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held, test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused, test_a_test_of_a_guard_is_written_where_two_steps_are_left, test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds, test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so, test_a_gate_holds_the_states_the_executions_of_its_calls_leave
 
+**A gate that gives no verdict blocks.** A check is software that may fail, and whether the call
+it was asked of then goes on is a property of what asks it, apart from the policy (Xiao 2026,
+Def. 3). The proxy makes the call itself, so one a check failed on is never sent, and one whose
+result a check failed on is an outcome not read: the result reaches no agent, and the monitor
+holds the call's whole image, since no observation narrows the belief (Bertoli et al. 2006,
+Def. 3.4). **[LOAD-BEARING: faults-block]**
+
+IMPLEMENTED-BY: proxy.py::_checked
+
+HELD-BY: test_a_fault_reading_a_result_is_an_outcome_unread, test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread, test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it
+
 **A refusal names only what may lift it.** One sentence in a denial naming another tool that
 reaches what was denied is the main source of the calls that go around it: taken out of the
 denials, agents bypass 18% of the high-risk ones where they bypass 63% with it (Lian et al. 2026,

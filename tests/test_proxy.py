@@ -901,6 +901,38 @@ def test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread() -> None:
     assert made == ["approve_freight"]
 
 
+@pytest.mark.parametrize("fault", [MemoryError("pcl_1"), asyncio.CancelledError()])
+@pytest.mark.parametrize("at", ["after", "answered"])
+def test_a_fault_reading_a_result_is_an_outcome_unread(
+    monkeypatch: pytest.MonkeyPatch, fault: BaseException, at: str
+) -> None:
+    """The server answered, and the gate failed on the answer, before its policies stepped on it
+    or once they had: no verdict was given, so the approval that may have been granted admits no
+    second one, and the answer holds nothing of the fault's text, a value maybe in it."""
+    gate, made = Gate(TOOLS, [Monitor(ONCE)], []), []
+
+    class Answering:
+        async def call_tool(self, name: str, *_: Any, **__: Any) -> Any:
+            made.append(name)
+            return types.CallToolResult(content=[], structured_content=ANSWERS[name])
+
+    def failing(*_: Any, **__: Any) -> Any:
+        raise fault
+
+    params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
+    with monkeypatch.context() as broken:
+        broken.setattr(Gate, at, failing)
+        if isinstance(fault, Exception):
+            answer = asyncio.run(_checked(gate, cast("Any", Answering()), params))
+            assert _refused(answer) == "approve_freight did not answer: its result was not read"
+        else:
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(_checked(gate, cast("Any", Answering()), params))
+    second = asyncio.run(_checked(gate, cast("Any", Answering()), params))
+    assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
+    assert made == ["approve_freight"]
+
+
 def test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it() -> None:
     # A cancel reaches the server's task as itself, never as an answer, and only once the gate
     # holds every state the canceled call may have reached.

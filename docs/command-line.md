@@ -195,7 +195,8 @@ A refused call leaves every policy
 where it was, and a call the server answers with an error leaves each in the states before and
 after it, since the call may have acted or not. A call whose outcome the gate does not read, any
 way a sent call ends but a result read: its result refused, the call canceled or answered by no
-result, or an exception the client raises, leaves each in every state it may have reached, a
+result, an exception the client raises, or a fault of the gate itself as it reads the result, such
+as no memory left, leaves each in every state it may have reached, a
 transition reading its result taken possibly, before the call is answered with a fixed text
 naming the tool or a cancel is raised again. A transition reading the result steps when the
 result arrives; once a result takes a policy to a bad state, the call having been made, every

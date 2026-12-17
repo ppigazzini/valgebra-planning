@@ -1026,7 +1026,12 @@ def _read(
 async def _checked(
     gate: Gate, upstream: Client, params: types.CallToolRequestParams
 ) -> types.CallToolResult | types.InputRequiredResult:
-    """Check a call, make it through ``upstream`` and check its result: the proxy's answer."""
+    """Check a call, make it through ``upstream`` and check its result: the proxy's answer.
+
+    A fault of the gate itself gives no verdict, and blocks (Xiao 2026, Def. 3): one before the
+    call is sent makes none, and one while its result is read leaves an outcome unread, the call's
+    whole image held (Bertoli et al. 2006, Def. 3.4).
+    """
     arguments = dict(params.arguments or {})
     resumed = _answered_input(gate, params)
     if isinstance(resumed, types.CallToolResult):
@@ -1035,31 +1040,31 @@ async def _checked(
     if refused is not None:
         return _refusal(refused)
     ticket = gate.made(params.name)
+    state = params.request_state if resumed is not None else None
     try:
         result = await _made(gate, upstream, params, resumed)
+        return _read(gate, params.name, arguments, result, ticket, state)
     except BaseException as error:
-        # Once the call is sent, every way it ends but a result read is an outcome unread: it
-        # may have acted and returned anything, so the gate holds every state it may have
-        # reached before anything else reads it. A cancel, an exit or a group of them reaches
-        # the server's task as itself, after the gate holds them.
+        # Once the call is sent, every way it ends but a result read is an outcome unread, the
+        # gate's own fault reading one among them: the call may have acted and returned anything,
+        # so the gate holds every state it may have reached before anything else reads it. A
+        # cancel, an exit or a group of them reaches the server's task as itself, after the gate
+        # holds them.
         gate.unread(params.name, arguments)
-        gate.landed(params.name)
         if not isinstance(error, Exception):
             raise
         return _unanswered(params.name, error)
-    state = params.request_state if resumed is not None else None
-    try:
-        return _read(gate, params.name, arguments, result, ticket, state)
     finally:
         gate.landed(params.name)
 
 
 def _unanswered(tool: str, error: Exception) -> types.CallToolResult:
-    """Return the answer to a call the upstream ended with ``error`` instead of a result.
+    """Return the answer to a call that ended with ``error`` instead of a result read.
 
-    Its message is the server's or the client's, text no contract bounds, so the answer names
-    the tool and what kind of end it was: a protocol error by its code, a request for input the
-    proxy gives none of, a result the client refused, or none at all.
+    Its message is the server's, the client's or one a value is written in, text no contract
+    bounds, so the answer names the tool and what kind of end it was: a protocol error by its
+    code, a request for input the proxy gives none of, a result the client refused, or one not
+    read.
     """
     if isinstance(error, RuntimeError) and refused_by_client(error, tool):
         # The client's text holds the value, so the refusal names the tool alone.

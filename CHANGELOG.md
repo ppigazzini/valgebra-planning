@@ -121,6 +121,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `per`, one where every value that path held was called on. A failed path now answers for another
   only where the other has no call left the failed one had not, so a plan under a policy may expand
   more states. No program it returned was wrong.
+- A proxy that fails as it reads a result, with no memory left, say, holds each policy in every state
+  the call may have reached, as for any call whose result it does not read, and answers that the
+  result was not read. It left each policy where the call alone had, so a call that result forbids
+  was forwarded: a second charge after one that was taken. The agent never received the result, and
+  no result tried from a server makes the proxy fail so.
 
 ### Security
 
