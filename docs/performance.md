@@ -364,6 +364,12 @@ unasked, and is named with the code that owns it.
   the parcels then ask it nothing. Asking it of each such program takes 1.14 times the instructions
   of `plan:bookings:0`, and 1.36 times on a first call, where each refusal draws a witness; of
   `plan:parcels:3`, 1.10 and 1.15 times.
+- **What tells a field's values apart is read once a search.** Which members a test into the goal
+  names, and which cells each test of a policy's guard parts, are the field's alone, so a search
+  keeps them by the tool and the field (`_Search.telling` and `_Search.cuts` in
+  `valgebra_planning/planner.py`, `test_a_field_is_tested_into_the_goal_on_the_members_beside_it`,
+  `test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds`). A guard several
+  transitions read is one guard, searched once.
 - **A flow rule reads an origin once a search.** Under a flow rule the memo's key
   holds, of each value, whether each rule holds its origin to it, and every field of one result has
   one origin: the key sets it beside the cells of each field, and each rule reads an origin once a
