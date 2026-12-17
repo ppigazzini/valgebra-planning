@@ -1235,6 +1235,7 @@ class _Search:
             cells = self.cells_of(name)
             if not cells & self.goal:
                 continue
+            after = self.testing(after, contract.name)
             opened = (self.ref(result, slot.path), cells)
             then = self.solve(after._replace(refs=(*after.refs, opened)), depth - 2, weak=weak)
             if then is None:
@@ -1256,6 +1257,17 @@ class _Search:
             if otherwise is not None:
                 return Block((), Branch(Ref(result), "", "", then, otherwise, key=slot.path[0]))
         return None
+
+    def testing(self, state: _State, tool: str) -> _State:
+        """Return the state past a test of a key of ``tool``'s result, on either side of it.
+
+        The side that runs carries the result's influence (Debenedetti et al. 2025, §5.4), so an
+        implicit rule naming the tool refuses its sink there. A test no such rule reads leaves the
+        state as it was: a program not found from it is not found from the state before the test.
+        """
+        if any(flow.implicit and flow.holds(tool) for flow in self.flows):
+            return state._replace(tested=state.tested | {tool})
+        return state
 
     def parts(self, cells: frozenset[int], values: tuple[Any, ...]) -> bool:
         """Return whether Python's equality and a run's may part on a test of ``cells``.
@@ -1437,7 +1449,7 @@ class _Search:
                 continue
             read = f"c{state.fresh}"
             moved = state._replace(policed=policed[0], instances=policed[1])
-            seen = self.after(moved, reader, reading, read)
+            seen = self.testing(self.after(moved, reader, reading, read), reader.name)
             name = _result_name(field_slot(reader.result(), key))
             then = None
             if self.holds(name):

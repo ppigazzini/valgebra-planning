@@ -111,6 +111,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A plan under a flow rule with `implicit` makes no call to the rule's sink on either side of a key
+  test of a result the rule names. It read a test of a value as carrying the result's influence and
+  a key test as carrying none, so it could call strong a program its verification refutes: a
+  greeting sent where `if "notice_id" in c1:` finds no notice, under a rule against greeting on what
+  that lookup says.
 - `plan(..., weak=False)` finds a strong program toward a later goal where a call toward the goal a
   task prefers rules it out, or takes more steps than the bound holds. It answered that there was no
   program, and in the first case that no deeper search finds one. Over 7,500 drawn tasks of two

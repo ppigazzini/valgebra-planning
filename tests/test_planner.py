@@ -3274,6 +3274,120 @@ def test_the_planner_makes_no_sink_call_under_a_test_on_an_untrusted_value_a_rul
     assert [link.verdict for link in links if "runs under a test" in link.claim] == ["refuted"]
 
 
+def test_the_planner_makes_no_sink_call_on_a_side_of_a_key_test_an_implicit_rule_reads() -> None:
+    """The side of a key test that runs carries the result's influence, as a test of its value
+    does: where a rule reads the lookup, the greeting is sent before it, under no test."""
+    found = {"type": "object", "properties": {"notice_id": NOTICE}, "additionalProperties": False}
+    lookup = {"type": "object", "properties": {"name": SHORT}, "required": ["name"]}
+    tools = {
+        "find_notice": read_contract(
+            {"name": "find_notice", "inputSchema": lookup, "outputSchema": found}
+        ),
+        "greet": _closed("greet", {"name": SHORT}, {"utterance_id": UTTERED}),
+    }
+    task = read_task("a notice, else a greeting", {"name": SHORT}, NOTICE, fallbacks=[UTTERED])
+    read_first = plan(tools, task)
+    assert read_first.program is not None
+    assert render(read_first.program) == (
+        "c1 = find_notice(name=name)\n"
+        'if "notice_id" in c1:\n'
+        "    return c1.notice_id\n"
+        "else:\n"
+        "    c2 = greet(name=name)\n"
+        "    return c2.utterance_id"
+    )
+    rule = read_flow(
+        {
+            "name": "no greeting on what a lookup says",
+            "sources": ["find_notice"],
+            "sink": {"tool": "greet", "argument": "name"},
+            "implicit": True,
+        }
+    )
+    assert not verify(read_first.program, tools, task, flows=[rule]).verified
+    greeted_first = plan(tools, task, flows=[rule])
+    assert greeted_first.program is not None
+    assert render(greeted_first.program) == (
+        "c1 = greet(name=name)\n"
+        "c2 = find_notice(name=name)\n"
+        'if "notice_id" in c2:\n'
+        "    return c2.notice_id\n"
+        "else:\n"
+        "    return c1.utterance_id"
+    )
+    assert greeted_first.strong
+    assert verify(greeted_first.program, tools, task, flows=[rule]).proven
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [{"sources": ["find_first"]}, {"sources": ["name"], "implicit": True}],
+    ids=["an-explicit-rule", "an-implicit-rule-on-an-input"],
+)
+def test_a_key_test_no_rule_reads_leaves_a_failure_past_it_one_failure(
+    rule: dict[str, Any],
+) -> None:
+    """A search past a key test fails as the search before it does, so where no implicit rule
+    names the lookup tested the plan makes it once, as it does under no rule."""
+    lookup = {"type": "object", "properties": {"name": SHORT}, "required": ["name"]}
+    found = {"type": "object", "properties": {"notice_id": NOTICE}, "additionalProperties": False}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": lookup, "outputSchema": found})
+        for name in ("find_first", "find_second")
+    }
+    task = read_task("a notice", {"name": SHORT}, NOTICE)
+    sink = {"tool": "find_second", "argument": "name"}
+    read = read_flow({"name": "r", "sink": sink, "endorsed": {"type": "string"}, **rule})
+    assert plan(tools, task, depth=5).expanded == 9
+    assert plan(tools, task, flows=[read], depth=5).expanded == 9
+
+
+def test_a_key_test_is_kept_past_another_for_the_rule_that_reads_it() -> None:
+    """Two lookups are tested in turn, each read by a rule of its own, so what the first one's
+    rule refuses past its test is refused past the second one's too."""
+    lookup = {"type": "object", "properties": {"name": SHORT}, "required": ["name"]}
+    door = {"type": "integer"}
+    tools = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": lookup,
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {field: values},
+                    "additionalProperties": False,
+                },
+            }
+        )
+        for name, field, values in (
+            ("find_notice", "notice_id", NOTICE),
+            ("find_door", "door", door),
+        )
+    }
+    tools["greet"] = _closed("greet", {"name": SHORT}, {"utterance_id": UTTERED})
+    tools["wave"] = _closed("wave", {"name": SHORT}, {"waved": {"type": "boolean"}})
+    task = read_task(
+        "a notice, a door, else a greeting", {"name": SHORT}, NOTICE, fallbacks=[door, UTTERED]
+    )
+    rules = [
+        read_flow(
+            {
+                "name": f"no {sink} on what {source} says",
+                "sources": [source],
+                "sink": {"tool": sink, "argument": "name"},
+                "implicit": True,
+            }
+        )
+        for source, sink in (("find_notice", "greet"), ("find_door", "wave"))
+    ]
+    unruled = plan(tools, task)
+    assert unruled.program is not None
+    assert not verify(unruled.program, tools, task, flows=rules).verified
+    planned = plan(tools, task, flows=rules)
+    assert planned.program is not None
+    assert verify(planned.program, tools, task, flows=rules).verified
+
+
 def test_an_untrusted_value_reaches_the_sink_where_its_whole_set_lies_in_the_endorsed_one() -> None:
     desk = {"enum": ["ops@parcels.example"]}
     rule = read_flow(
