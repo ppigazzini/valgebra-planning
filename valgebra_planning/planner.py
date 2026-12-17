@@ -2407,11 +2407,10 @@ def _test_first(program: Block, reading: Callable[[Block], object]) -> Block:
     implicit flow, an obligation or an error block, so the program is verified again and the move
     kept only where every link and every stop read as before.
     """
-    held = reading(program)
     while True:
         for at, side in _sinkable(program):
             moved = _changed(program, at, _sunk(side))
-            if reading(moved) == held:
+            if reading(moved) == reading(program):
                 program = moved
                 break
         else:
@@ -2435,19 +2434,20 @@ def _untested(
     Where the task prefers one goal to another, ``preferring``, no side that returns goes: it may
     return in the one preferred.
     """
-    unproven: object = None
-    while True:
-        for at, then in itertools.product(_testing(program), (True, False)):
+    while tests := _testing(program):
+        share = left(program)
+        for at, then in itertools.product(tests, (True, False)):
             smaller = _changed(program, at, partial(_alone, then=then, preferring=preferring))
-            if smaller == program or left(smaller) > left(program):
-                continue
-            if unproven is None:
-                unproven, _ = reading(program)
-            if reading(smaller)[0] == unproven:
+            if (
+                smaller != program
+                and left(smaller) <= share
+                and reading(smaller)[0] == reading(program)[0]
+            ):
                 program = smaller
                 break
         else:
-            return program
+            break
+    return program
 
 
 def _testing(block: Block, at: _Address = ()) -> list[_Address]:
@@ -2537,6 +2537,23 @@ def _named(holder: Block, _: int, *, contracts: Mapping[str, Contract]) -> Block
     return holder
 
 
+def _once(checked: Callable[[Block], Verification]) -> Callable[[Block], Verification]:
+    """Return ``checked`` asking once of each program, told apart by its text.
+
+    A weak program is weighed, tidied and read for its timing. Its text stands for it, since a test
+    may list an array, which Python hashes by no value, and Python holds ``True == 1``.
+    """
+    kept: dict[str, Verification] = {}
+
+    def asked(program: Block) -> Verification:
+        text = render(program)
+        if text not in kept:
+            kept[text] = checked(program)
+        return kept[text]
+
+    return asked
+
+
 def _reading(checked: Verification) -> _Read:
     """Return what a verification says of a program: its links not proven, and where it stops.
 
@@ -2557,11 +2574,10 @@ def _unpadded(program: Block, reading: Callable[[Block], object]) -> Block:
     call the program needs leaves a policy's link refuted, undecided or pending without it, and
     one it does not need leaves every link and every stop as they were.
     """
-    held = reading(program)
     while True:
         for at in _unread(program):
             smaller = _without(program, at)
-            if reading(smaller) == held:
+            if reading(smaller) == reading(program):
                 program = smaller
                 break
         else:
@@ -2596,6 +2612,20 @@ def _tidy(
         if render(tidied) == render(block):
             return tidied
         block = tidied
+
+
+def _improved(
+    program: Block,
+    reading: Callable[[Block], _Read],
+    changes: Iterable[Callable[[Block, Callable[[Block], _Read]], Block]],
+    tidy: Callable[[Block], Block],
+) -> Block:
+    """Make each change in turn, tidying the program again after one that changed it."""
+    for change in changes:
+        changed = change(program, reading)
+        if changed is not program:
+            program = tidy(changed)
+    return program
 
 
 def _preferred(program: Block, contracts: Mapping[str, Contract], task: Task) -> tuple[str, ...]:
@@ -2977,21 +3007,26 @@ def plan(
         instances=instances.initial(policies),
     )
 
-    checked = partial(
-        verify, contracts=contracts, task=task, errors=errors, policies=policies, flows=flows
+    checked = _once(
+        partial(
+            verify, contracts=contracts, task=task, errors=errors, policies=policies, flows=flows
+        )
     )
 
     def reading(program: Block) -> _Read:
         return _reading(checked(program))
 
+    tidy = partial(_tidy, stops=search.stops, kept=kept, first=first)
+    left = partial(_left, search, start)
+    changes = (
+        _unpadded,
+        partial(_untested, left=left, preferring=bool(task.preferred)),
+        _test_first,
+    )
+
     def tidied(program: Block) -> Block:
-        program = _tidy(_literal(program, literals), search.stops, kept, first)
-        unpadded = (
-            _tidy(_unpadded(program, reading), search.stops, kept, first) if kept else program
-        )
-        left = partial(_left, search, start)
-        needed = _untested(unpadded, reading, left, preferring=bool(task.preferred))
-        return _aimed(_tidy(_test_first(needed, reading), search.stops, kept, first), contracts)
+        program = _improved(tidy(_literal(program, literals)), reading, changes, tidy)
+        return _aimed(program, contracts)
 
     for bound in bounds:
         search.cut = 0

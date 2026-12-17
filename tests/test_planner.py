@@ -3339,6 +3339,69 @@ def test_a_test_one_side_of_which_does_for_both_is_left_out() -> None:
     assert needed(proven) == proven
 
 
+def test_a_plan_verifies_each_program_it_weighs_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mail is looked up where the note is no key, so two programs are weighed, and each is
+    tidied, read for the tests it needs and read again for the calls they decide."""
+    tools = {
+        "look": _closed("look", {"by": EMAIL}, {"key": _starting("^k")}),
+        "post": _closed("post", {"to": _starting("^k"), "on": SHORT}, {"sent": GREETING}),
+    }
+    asked: Counter[str] = Counter()
+    verified = planner.verify
+
+    def counted(program: Block, *args: Any, **kwargs: Any) -> Any:
+        asked[render(program)] += 1
+        return verified(program, *args, **kwargs)
+
+    monkeypatch.setattr(planner, "verify", counted)
+    task = read_task("post", {"mail": {"type": "string"}, "note": SHORT}, GREETING)
+    assert plan(tools, task).program is not None
+    assert len(asked) > 1
+    assert asked.most_common(1)[0][1] == 1
+
+
+def test_a_program_is_told_apart_by_its_text_where_it_is_verified_once() -> None:
+    """Python hashes no array a test lists, and holds a test of true equal to one of 1."""
+    asked: list[str] = []
+
+    def checked(program: Block) -> Any:
+        asked.append(render(program))
+        return len(asked)
+
+    once = planner._once(checked)
+    texts = [
+        f"if x in ({value},):\n    return x\nelse:\n    stop(x)" for value in ("[1]", "1", "True")
+    ]
+    assert [once(read_program(text)) for text in (*texts, *texts)] == [1, 2, 3, 1, 2, 3]
+
+
+def test_a_program_is_tidied_again_only_after_a_change() -> None:
+    """Each change reads what the one before left, and one leaving the program alone is followed
+    by no tidying."""
+    bare, called = Block((), Return(Ref("x"))), Block((_bare("c1"),), Return(Ref("x")))
+    tidied: list[Block] = []
+
+    def tidy(program: Block) -> Block:
+        tidied.append(program)
+        return Block(program.calls, Return(Ref("y")))
+
+    def same(program: Block, _: object) -> Block:
+        return program
+
+    def calling(program: Block, _: object) -> Block:
+        return Block(called.calls, program.end)
+
+    def reading(_: Block) -> Any:
+        return None
+
+    assert planner._improved(bare, reading, [same, same], tidy) is bare
+    assert not tidied
+    assert planner._improved(bare, reading, [same, calling, same], tidy) == Block(
+        called.calls, Return(Ref("y"))
+    )
+    assert tidied == [called]
+
+
 def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
     """A side that stops on the value tested names what the test left of it, one that gives it to
     the argument tested needs the test, and one that calls more than a side that returns would

@@ -333,6 +333,16 @@ unasked, and is named with the code that owns it.
   `test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call`), where reading it back
   through the calls made walks the path again for each value of each state. Under a task requiring
   each of its inputs read, `plan:robot-skills:2` then takes 0.84 of the instructions.
+- **A program is verified once while it is tidied.** Each change the planner makes to a program it
+  found, a call left out, a test left out or a call moved past a test, stands only where the
+  verifier reads the changed program as it read the one before. `plan` keeps each verification by
+  the program's text, so the program one change leaves alone is not verified again for the next, and
+  neither is one two openings of a weak plan come to (`_once` in `valgebra_planning/planner.py`,
+  `test_a_plan_verifies_each_program_it_weighs_once`). The text is the key, since a test may list
+  an array, which Python does not hash. A program no change moved is not tidied again either
+  (`test_a_program_is_tidied_again_only_after_a_change`). Verifying and tidying at each change takes
+  1.21 times the instructions of `plan:bookings:0`, and 1.03 to 1.05 times those of the parcels'
+  plans.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block
