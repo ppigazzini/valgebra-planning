@@ -6,6 +6,29 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-17
+
+A release of a better and faster planner, with three security fixes to the proxy, tested on valgebra
+0.0.41 and valgebra-jsonschema 0.0.16. A plan finds programs it missed: one past a policy's guard on
+several fields, one returning an identifier or a `null`, one that gives a value refused by one tool
+to another, a strong one toward a later goal where the preferred goal rules it out, and five kinds
+that its record of failed paths hid. Of the strong programs it finds, it returns the one that makes
+the fewest calls that may act, and of the weak programs it tries, the one that stops on the smallest
+share of its outcomes, then the one that makes fewer calls. It leaves out a read it need not repeat
+and a test one side of which does for both. Under a postcondition that shows a call acted, or an
+implicit flow rule, it returns no program its verification refutes. A policy's refusal names no call
+that cannot lead to the refused one, and `check` finds a word mistyped in a policy. Over 10,330
+drawn tasks, 24 that a weak program answered get a strong one and none loses its program; of the 172
+whose weak program is another, 2 stop on a larger share of their outcomes than 0.0.16's. The robot's
+confirmed grasp takes one call fewer and expands 1,558 states where 0.0.16 expands 2,525. Counted by
+tools/perf.py against 0.0.16 with every dependency at one version, over repeated calls, the plan of
+the robot's grasp takes 0.24 of the instructions, the parcels' 0.89 to 0.95 and the bookings' 0.85,
+and on a first call 0.26, 0.73 to 0.94 and 0.89; a call through a proxy that named a thousand
+objects takes 0.03; every verification, critique and other case reads 1.00 to 1.02. Timed over
+repeated calls, the plan of the robot's grasp takes 172 ms where 0.0.16 takes 625 to 627 ms, the
+parcels' first 1.79 ms where 2.17 to 2.19 ms and the bookings' 0.72 ms where 0.93 to 0.96 ms. Each
+time is a median of five rounds on CPython 3.15, against two environments of 0.0.16.
+
 ### Changed
 
 - valgebra's floor is 0.0.41 and valgebra-jsonschema's 0.0.16, which holds each name a
@@ -18,38 +41,27 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A plan reads which tools can reach the goal from the goal back first, asks valgebra each pair of
   sets once, and keeps the answers for the next plan over the library, where it asked every tool of
   every value the agent may hold, pass after pass. No answer moves. A plan of a four-call chain
-  among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it
-  asked 137,647. Counted by tools/perf.py, the plans of the parcels take 0.77 to 0.97 of the
-  instructions on a first call and 0.92 to 0.98 on a repeated one, and the bookings plan 1.00.
+  among 256 tools asks 2,594 pairs where it asked 137,657, and the plan after it none where it asked
+  137,647.
 - A plan under a policy reads a failed path as answering for another wherever the two differ only in
-  calls to tools no path within the steps left returns past. No program, gap or reason moves. The
-  robot's confirmed grasp expands 1,558 states where 1,830.
+  calls to tools no path within the steps left returns past. No program, gap or reason moves.
 - A plan's search leaves out each call past which no path returns within the steps left, once it
   knows the bound cut a path. No program, gap or reason moves, and `Plan.cut` counts fewer paths.
-  Against a search that tries every tool at every step, the robot's confirmed grasp expands 1,830
-  states where 3,649, and its scanned pick, which no program answers, takes 0.23 of the
-  instructions, counted by tools/perf.py.
-- A plan builds a member of each cell several open records meet in, or several arrays of them,
-  where it asked valgebra whether the cell is empty, and keeps the answer to each such question it
-  still asks for the next plan. No program moves, and a cell that was undecided for want of a
-  member is inhabited. The cut of twelve tools each returning an array of an open record of its
-  own asks no such question, where it asked 8,100 and left 4,082 of its 4,102 cells undecided.
+- A plan builds a member of each cell several open records meet in, or several arrays of them, where
+  it asked valgebra whether the cell is empty, and keeps the answer to each such question it still
+  asks for the next plan. No program moves, and a cell that was undecided for want of a member is
+  inhabited. The cut of twelve tools each returning an array of an open record of its own asks no
+  such question, where it asked 8,100 and left 4,082 of its 4,102 cells undecided.
 - A plan asks which cells a test of a result's field lies over once for each tool and field, of the
   cells that field holds, where it asked every cell of the plan at every test into the goal. No
-  program, gap or reason moves. Counted by tools/perf.py, the robot's `say` task takes 0.36 of the
-  instructions.
+  program, gap or reason moves.
 - A proxy holding a policy with `per` copies the one instance a call moves, where it copied every
   value's. In a session that named a thousand objects, a call and its result take 0.03 of the
   instructions, counted by `tools/perf.py gate:robot-skills:9`. A policy with a lapse and a proxy
   with a tool that may overtake a call copy every instance, as they did.
 - A proxy with no tool that may overtake a call holds an outcome it did not read in the states the
-  call alone leaves, as a run does. It held besides the states a result would reach from before
-  the call, so a call refused after a canceled one may now be forwarded.
-- Of two weak programs that stop on as much where no tool errs, a plan returns the one that makes
-  fewer calls there, and of those the one that stops past more errors. It read no count of calls,
-  so a program could call a tool whose result covers no input, and it counted every stop in an
-  error block alike, so one that calls a second tool where the first errs could lose to one that
-  stops there.
+  call alone leaves, as a run does. It held besides the states a result would reach from before the
+  call, so a call refused after a canceled one may now be forwarded.
 - Of the strong programs its search finds, one for each tool the start may call first, a plan
   returns the one that makes the fewest calls that may act on its worst path, so a value a tool
   marked `readOnlyHint` gives is read where the earlier tool by name would act for it, as a deletion
@@ -61,54 +73,55 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `if c2.action in ('pick_up',):`. The search wrote a test of one field alone, and found no program
   past such a guard. A refusal names both as well: `confirm with status 'yes' and action 'pick_up'`,
   where it said `by its result`. A guard several transitions read is searched once.
-  `valgebra_planning.policy.listings` returns each field a guard reads with its members, in place
-  of `listing`, which read one.
+  `valgebra_planning.policy.listings` returns each field a guard reads with its members, in place of
+  `listing`, which read one.
 - A plan returns an identifier a tool gives or a `null`, under `if c1.order not in (None,):`. The
   field lists the one value outside the goal, and the search tested a field into it only where the
   schema itself was an `enum` or a `const`, so it found a program only where another tool's argument
-  happened to part the two. It reads as well the members an `enum` behind a `$ref` lists, as a
-  class of them is written, those of an `anyOf`, and a `boolean`'s.
-- A plan makes a read once where no call that may act stands between the two. The search reads
-  again past such a call, as a stop a policy names, which the program then left out, so a plan that
-  looked an order up and found none looked it up again, and counted the second as covering more. A
-  call nothing reads goes with its error block too, where a stop there kept it.
-- Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
-  outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
-  each stop names, so a program that looked a value up where another stopped on it read as stopping
-  twice, and the other was returned: one that takes a code, and stops on an address, in place of one
-  that also looks the address up for its code. A program making a call more is returned only where it
-  takes a hundredth off the odds of a stop.
+  happened to part the two. It reads as well the members an `enum` behind a `$ref` lists, as a class
+  of them is written, those of an `anyOf`, and a `boolean`'s.
+- A plan makes a read once where no call that may act stands between the two. The search reads again
+  past such a call, as a stop a policy names, which the program then left out, so a plan that looked
+  an order up and found none looked it up again, and counted the second as covering more. A call
+  nothing reads goes with its error block too, where a stop there kept it.
+- Of the weak programs a search tries, a plan returns the one that stops on the smallest share of
+  its outcomes, each test parting them as it parts the cells of the value it reads. It counted the
+  cells each stop names, so a program that looked a value up where another stopped on it read as
+  stopping twice, and the other was returned: one that takes a code, and stops on an address, in
+  place of one that also looks the address up for its code. What no tool's error leads to is read
+  first, where a program making a call more is returned only if it takes a hundredth off the odds of
+  a stop; then what one error leads to, then two, so a program that calls a second tool where the
+  first errs comes before one that stops there. It read no count of calls, and every stop in an
+  error block alike.
 - A plan leaves out a test one side of which does for both, and names a test of an argument for the
   tool it calls on the value. The search wrote each for a call it then left out, so a program could
   test a note for an identifier before it looked the identifier up, or test a value for one tool and
   give it to another whose argument takes the same set.
-- A plan no program answers on every path is searched for a program opening with each test of a value
-  the task holds, after the one each tool's call opens. A value lying in the sets of two arguments
-  is tested once for both, where a test for each took a step more and could pass the bound, and one
-  that fails the test for a tool goes to another tool, where the program stopped on it. Such a
-  search may expand more states, within the same budget: the robot's scanned pick, which no program
-  answers, 925 where 765, and its confirmed grasp, one call shorter, 1,558 where 1,464. A plan a
-  program answers on every path expands what it did.
+- A plan no program answers on every path is searched for a program opening with each test of a
+  value the task holds, after the one each tool's call opens. A value lying in the sets of two
+  arguments is tested once for both, where a test for each took a step more and could pass the
+  bound, and one that fails the test for a tool goes to another tool, where the program stopped on
+  it. Such a search may expand more states, within the same budget: the robot's scanned pick, which
+  no program answers, 925 where 765. A plan a program answers on every path expands what it did.
 - A plan for a task that requires its inputs read keeps with each result which of them it was read
   from, where it walked the calls made again for each value of each state, and finds once a state
   which were read from every input, where it asked each value. No program, gap or reason moves.
-  The robot's scanned pick, its inputs required, takes 0.84 of the instructions.
 - A policy keeps what a state's earlier guards leave of a call's record, where each step asked
   valgebra for it again. A step of three guards in turn, asked again, takes 0.02 of the
   instructions, and a plan over a library whose policies guard one tool in turn steps each call for
   that. No verdict moves.
 - A plan under flow rules asks each rule of a tool's results once, where it asked again for each
-  field of each state. A plan of `examples/robot-skills`, whose tools return two fields at most,
-  takes 0.83 of the instructions. No plan moves.
+  field of each state. No plan moves.
 - A plan verifies each program it weighs once, and tidies it again only after a change, where each
   step that tidies it verified it anew. One that leaves out a test its sides rest on is refused by
-  the cells the search holds, with no verification. No program moves. Counted by tools/perf.py, the
-  plans of the parcels and the bookings verify none.
+  the cells the search holds, with no verification. No program moves, and the plans of the parcels
+  and the bookings verify none.
 - A policy's refusal names a call only where it leads to a state that takes the refused one, its
   arguments read, at once or through later calls and lapses, and none where no call does or a bad
   state may already be held. It named every call that moved the policy on: a shipment refused once
   its order was canceled was answered with `from canceled, hand_to_courier leads to collected`,
   which an agent may take as another route to what was denied (Lian et al. 2026).
+  `Monitor.refuses` is in place of `Monitor.admits`, and reads the arguments of the call.
 - `check` finds four more mistakes in a policy, each proven: a guard on a result no result of its
   tool meets, as `"yess"` where the tool answers `yes` or `no`; a transition or a lapse from a state
   nothing reaches, as one whose name is mistyped; one from a bad state, which is never left; and a
@@ -146,7 +159,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   gave up for a failure past that error. The failed path could not call the tool again, and answered
   for one that had not called it, so a program could stop on a value where another tool takes it and
   leads to the goal. Such a plan may expand more states, the robot's pick under tools that may fail
-  105 where 67. No program it returned was wrong.
+  105 where 59. No program it returned was wrong.
 - A plan under a policy finds three kinds of program its search gave up for a failure elsewhere: one
   whose later call is on a value an earlier one took, under a policy with `per`; one that calls a
   tool on more values than another path held, where a test narrowed the one that path had; and, with
@@ -161,14 +174,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Security
 
-- A proxy holding a policy with `per` reads the first call on a value that answers with an error,
-  is canceled or whose result is refused as one that may not have acted, as it reads every later
-  one. It held the value only where the call would have left it, so a call the policy refuses was
+- A proxy holding a policy with `per` reads the first call on a value that answers with an error, is
+  canceled or whose result is refused as one that may not have acted, as it reads every later one.
+  It held the value only where the call would have left it, so a call the policy refuses was
   forwarded: an order whose only approval failed was shipped. A verification, a run and a policy
   without `per` read such a call rightly.
 - A proxy holding a policy with `after_s` refuses the result of a call that was out when a state
-  lapsed into a bad one, as a run does. It answered the agent with the result, and refused the
-  calls after it. The result of a tool of `"afterViolation"`, as a robot's stop, passes.
+  lapsed into a bad one, as a run does. It answered the agent with the result, and refused the calls
+  after it. The result of a tool of `"afterViolation"`, as a robot's stop, passes.
 - A library lacking a file a call is held to is refused naming the file. An absent file read as
   empty, so `proxy` with a `--library` misspelled, or one whose `policies.json` was misnamed, moved
   or a link to no file, served every call with no policy and said nothing. `tools.json` is now in
@@ -2440,7 +2453,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...HEAD
+[0.0.17]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...v0.0.17
 [0.0.16]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.13...v0.0.14
