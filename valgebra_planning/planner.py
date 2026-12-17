@@ -261,7 +261,8 @@ class Plan:
     preferred: tuple[str, ...] = ()
     timing: tuple[str, ...] = ()
     #: For a strong program, each other tool a strong program within the same bound calls
-    #: first, in their names' order: the program returned is the earliest by name of them all.
+    #: first, in their names' order: the program returned makes the fewest calls that may act of
+    #: them all, and is the earliest by name of those that make as few.
     ties: tuple[str, ...] = ()
     #: Where no program was found, the paths the depth bound cut short of the goal, none where no
     #: path reached it. The count follows the calls the search tries and what its memo keys on, so
@@ -655,6 +656,18 @@ class _Search:
             policy.reach(held, ended=True) == "never"
             for policy, held in zip(self.policies, state.policed, strict=True)
         )
+
+    def acting(self, block: Block) -> int:
+        """Return the most calls that may act a path of ``block`` makes where no tool errs.
+
+        It is a policy's worst case, the cost of its dearest run (Aineto and Scala 2025, Def. 6),
+        each call to a tool that may act costing one. A read costs nothing, where the work gives
+        each action a positive cost: it leaves the world as it was.
+        """
+        own = sum("readOnlyHint" not in self.contracts[call.tool].hints for call in block.calls)
+        if isinstance(block.end, Branch):
+            own += max(self.acting(block.end.then), self.acting(block.end.otherwise))
+        return own
 
     def settling(self, state: _State) -> list[Contract]:
         """Return the tools, first those a transition out of a held pending state reads."""
@@ -2281,12 +2294,22 @@ def _sought(
     weak search alone writes (`_Search.checked`), is no exception: an error leaves each policy in
     the states it was in among others, so what fills the stop after the second error is a program
     after the first.
+
+    Of the strong programs within the bound one is found in, one for each tool the start may call
+    first (`_ties`), the one returned makes the fewest calls that may act on its worst path
+    (`_Search.acting`).
     """
 
     def strong(one: _Search, found: tuple[Block, int]) -> Plan:
         program, bound = found
+        spent = sum(each.expanded for each in searches)
+        tied = _ties(one, start, bound, program)
+        # The search's own comes first among them, so the names' order decides between two that act
+        # as much.
+        program = min(tied.values(), key=one.acting, default=program)
+        others = tuple(tool for tool, other in tied.items() if other is not program)
         plan = planned(one, tidied(program), strong=True)
-        return replace(plan, ties=_ties(one, start, bound, program))
+        return replace(plan, expanded=spent, ties=others)
 
     search, sure = searches[0], None
     if task.preferred and not weak:
@@ -3160,12 +3183,13 @@ def _ranked(
     return ranked[min(ranked)] if ranked else None
 
 
-def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[str, ...]:
-    """Return each other tool a strong program within ``bound`` calls first, by name.
+def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[str, Block]:
+    """Return the strong programs within ``bound``, each by the tool it calls first.
 
     The search returns the first strong program it finds, which the tools' order decides, so
     each other tool the start may call first is tried for its own at the bound the program was
     found within (Cimatti et al. 2003, Def. 2.10), until `RANKING` expansions are spent. The
+    search's own leads them, and the others follow in their tools' order. The
     program is the search's own, before it is tidied, and the tool it calls first is read below
     its opening tests, on the side each holds, where a guarded call makes it. A program calling
     nothing there, a return of what the task holds, has no tie.
@@ -3174,19 +3198,20 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[s
     while not opening.calls and isinstance(opening.end, Branch):
         opening = opening.end.then
     if not opening.calls:
-        return ()
+        return {}
     chosen = opening.calls[0].tool
     budget = search.expanded + RANKING
-    tied: list[str] = []
+    tied = {chosen: program}
     for name, contract in search.contracts.items():
         if search.expanded >= budget:
             break
         if name == chosen:
             continue
         search.cut = 0
-        if search.call(start, contract, bound, weak=False) is not None:
-            tied.append(name)
-    return tuple(tied)
+        found = search.call(start, contract, bound, weak=False)
+        if found is not None:
+            tied[name] = found
+    return tied
 
 
 def _uncovered(

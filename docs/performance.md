@@ -447,6 +447,10 @@ unasked, and is named with the code that owns it.
   policies stepped, in one construction, where replacing fields of a named tuple reads each by
   name, and a policy's instances are stepped with their keys, which a step does not move, as
   they stand (`stepped` in `valgebra_planning/_instances.py`).
+- **The program that acts least is read off the ties.** To name each other tool a strong program
+  may call first, the search finds that program, so the one that makes the fewest calls that may act
+  is chosen by one walk over each, and no search is made for it (`_sought` and `_Search.acting` in
+  `valgebra_planning/planner.py`, `test_a_strong_program_reads_where_another_acts`).
 - **The calls a failure could still make are read where it is compared.** A failure under a
   policy answers a later state by the calls of each tool the policy reads both may still make;
   most failures are never compared, so each reads its own at its first comparison. A state's
@@ -540,6 +544,10 @@ unasked, and is named with the code that owns it.
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,
 and stays out.
 
+- **The tools that only read tried first at each step of the search.** Where no strong program
+  exists, that order moves which weak one is found first, and one may open with a read a rule names
+  and nothing after it needs. Choosing among the strong programs found leaves each weak one as it
+  is.
 - **One question for many sets.** Whether a set shares a value with any of many is one question of
   valgebra's, the set against their union. Over 512 sets, each a `pattern` of its own, the union
   takes 16 times as long as a question for each set, with valgebra 0.0.39 on CPython 3.15, and is

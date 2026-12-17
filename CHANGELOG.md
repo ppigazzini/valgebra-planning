@@ -50,6 +50,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   so a program could call a tool whose result covers no input, and it counted every stop in an
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
+- Of the strong programs its search finds, one for each tool the start may call first, a plan
+  returns the one that makes the fewest calls that may act on its worst path, so a value a tool
+  marked `readOnlyHint` gives is read where the earlier tool by name would act for it, as a deletion
+  whose result is a `boolean` did. `Plan.ties` names the tool each other one calls first. Where the
+  call is what the task is for, a policy with a `pending` state holds the program to it. No weak
+  program moves, and the search takes no state more.
 - A plan tests a policy's guard on a result of several fields, one test inside another, so a call
   allowed by a yes to one question alone is planned under `if c2.status in ('yes',):` and
   `if c2.action in ('pick_up',):`. The search wrote a test of one field alone, and found no program

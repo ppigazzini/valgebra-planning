@@ -26,6 +26,10 @@ directions.
   [doi:10.1609/icaps.v35i1.36135](https://doi.org/10.1609/icaps.v35i1.36135), read in
   [arXiv:2504.20983v1](https://arxiv.org/abs/2504.20983v1). An adaptive strategy wins the best of
   its goals it can be sure of, and keeps a better one open only where that stays won (Def. 4).
+- **Aineto and Scala 2025.** D. Aineto, E. Scala. Cost-optimal FOND planning as bi-objective
+  best-first search. ICAPS 2025.
+  [doi:10.1609/icaps.v35i1.36110](https://doi.org/10.1609/icaps.v35i1.36110). A policy's worst case
+  is the cost of its dearest run (Def. 6).
 - **Canonaco et al. 2026.** G. Canonaco, A. Pozanco, D. Borrajo. Cost-sensitive reversibility of
   non-deterministic actions. [arXiv:2611.30399v1](https://arxiv.org/abs/2611.30399v1), 2026. A
   lower bound no higher than any path's cost rejects what no path does within a budget (§5.4).

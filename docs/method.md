@@ -251,9 +251,13 @@ value up where another stops on it leaves less than the other, whatever its own 
 The share no error leads to is compared first, as the odds of a stop, a call more where no tool errs
 having to take a hundredth off them, since a count of cells is an estimate; then those calls, then
 the share one error leads to, the one two lead to, and so on, and a tie goes to the earlier name. A
-strong program is the first the names' order reaches, and the plan names in `ties` each other tool a
-strong program within the same bound calls first, the first call read below the tests a program
-opens with, tried until `RANKING` expansions are spent, so a caller sees the choice the order made.
+strong program is searched for each tool the start may call first, within the bound the first is
+found in and until `RANKING` expansions are spent. The one returned makes the fewest calls that may
+act on its worst path (Aineto and Scala 2025, Def. 6), so a value a tool marked `readOnlyHint` gives
+is read, not acted for, and the names' order decides between two that act as much. The plan names in
+`ties` the tool each other one calls first, read below the tests it opens with, so a caller sees the
+choice made. A plan reaches a value, not an effect: where the effect is the task, a policy with a
+`pending` state holds the program to the call that makes it.
 A return is the first value held inside the goal, by the order the values were read, so `verify(...,
 ties=True)` names in `Verification.tied` each other value held there that valgebra proves inside the
 goal, a field counted only where it is shown present, and the command line's `plan` prints each such

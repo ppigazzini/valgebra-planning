@@ -4033,6 +4033,76 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
     assert [(gap.where, gap.ref) for gap in found.uncovered] == [("error:book.else.else", "c3")]
 
 
+def _looking(tool: Contract) -> Contract:
+    """Return the tool with the hint that it changes nothing."""
+    return replace(tool, hints=frozenset({"readOnlyHint"}))
+
+
+def test_a_strong_program_reads_where_another_acts() -> None:
+    """A booking and a lookup each return the label, so the label is looked up, whichever is the
+    earlier by name, and the plan names the booking beside it. Where the
+    booking is owed, the one program that makes it is returned."""
+    key, label = _starting("^i"), _starting("^l_")
+    book, find, seek = (
+        _closed(name, {"x": key}, {"v": label}) for name in ("book", "find", "seek")
+    )
+    tools = {"book": book, "find": _looking(find), "seek": _looking(seek)}
+    task = read_task("t", {"x": key}, label)
+    for weak in (True, False):
+        found = plan(tools, task, weak=weak)
+        assert (found.strong, found.ties) == (True, ("book", "seek"))
+        assert found.program is not None
+        assert render(found.program) == "c1 = find(x=x)\nreturn c1.v"
+    moves = [{"from": state, "tool": "book", "to": "booked"} for state in ("owed", "booked")]
+    spec = {"name": "a booking", "initial": "owed", "bad": [], "pending": ["owed"]}
+    owed = plan(tools, task, policies=[read_policy({**spec, "transitions": moves})])
+    assert owed.program is not None
+    assert render(owed.program) == "c1 = book(x=x)\nreturn c1.v"
+
+
+def test_a_strong_program_is_held_to_the_path_it_acts_most_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An audit leads to a repair on one side of its test and to a lookup on the other, so it acts
+    once at worst, whichever side acts, and twice where the audit does: three reads are returned
+    before it, it before three calls that act, and by name before a program that acts once on its
+    one path. The states the other openings take are not counted as the program's."""
+    key, label, named = _starting("^i"), _starting("^l_"), _starting("^m")
+    audit = _closed("audit", {"x": key}, {"r": {"enum": ["worn", "good"]}})
+    tools = {
+        "audit": _looking(audit),
+        "repair": _closed("repair", {"r": {"const": "worn"}}, {"v": label}),
+        "view": _looking(_closed("view", {"r": {"const": "good"}}, {"v": label})),
+    }
+    acting = {
+        "begin": _closed("begin", {"x": key}, {"m": named}),
+        "carry": _closed("carry", {"m": named}, {"k": _starting("^k")}),
+        "close": _closed("close", {"k": _starting("^k")}, {"v": label}),
+    }
+    task = read_task("t", {"x": key}, label)
+
+    def first(tools: dict[str, Contract]) -> tuple[str, tuple[str, ...]]:
+        found = plan(tools, task)
+        assert found.strong
+        assert found.program is not None
+        assert verify(found.program, tools, task).proven
+        return found.program.calls[0].tool, found.ties
+
+    reading = {name: _looking(tool) for name, tool in acting.items()}
+    swapped = {
+        "repair": _looking(tools["repair"]),
+        "view": replace(tools["view"], hints=frozenset()),
+    }
+    assert first(tools | reading) == first(tools | reading | swapped) == ("begin", ("audit",))
+    assert first(tools | acting) == ("audit", ("begin",))
+    once = reading | {"close": acting["close"]}
+    assert first(tools | once) == ("audit", ("begin",))
+    assert first(tools | once | {"audit": audit}) == ("begin", ("audit",))
+    expanded = plan(tools | reading, task).expanded
+    monkeypatch.setattr(planner, "RANKING", 0)
+    assert plan(tools | reading, task).expanded == expanded
+
+
 def test_the_other_first_tools_are_tried_only_within_the_expansions_ranking_spends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4056,7 +4126,7 @@ def test_the_other_first_tools_are_tried_by_what_the_search_found_to_fail(
     spent: list[int] = []
     ties = planner._ties
 
-    def counted(search: Any, *given: Any) -> tuple[str, ...]:
+    def counted(search: Any, *given: Any) -> dict[str, Block]:
         before = search.expanded
         tied = ties(search, *given)
         spent.append(search.expanded - before)
