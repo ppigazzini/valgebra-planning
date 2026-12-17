@@ -329,9 +329,9 @@ class _State(NamedTuple):
 
     def narrowed(self, ref: Ref, cells: frozenset[int]) -> _State:
         # The reference narrowed is the state's own wherever the search reads it off the state.
-        own = any(r is ref for r, _ in self.refs)
+        own = [r for r, _ in self.refs if r is ref]
         refs = tuple(
-            (r, cells if (r is ref if own else r == ref) else held) for r, held in self.refs
+            [(r, cells if (r is ref if own else r == ref) else held) for r, held in self.refs]
         )
         read = self.read | ({ref.variable} & self.reading)
         return self._replace(refs=refs, tested=self.tested | {self.origin(ref)}, read=read)
@@ -347,7 +347,8 @@ class _State(NamedTuple):
         withdraws it (`_Search.reads_staleness`): those values alone fill a fresh argument, and
         the cells of the stale ones would read a set held both stale and not as one held stale
         alone. Elsewhere two states apart only in what is stale admit the same calls, and a
-        failure of one is a failure of the other.
+        failure of one is a failure of the other. Which required inputs each value was read from is
+        what `_Search.read` keys beside this.
         """
         new = (
             frozenset(cells for ref, cells in held if ref.variable not in self.stale)
@@ -358,12 +359,10 @@ class _State(NamedTuple):
             frozenset(cells for ref, cells in held if ref.variable in names)
             for _, names in self.withdrawn
         )
-        every = fed = frozenset([cells for _, cells in held])
-        if self.reading:
-            fed = frozenset(cells for ref, cells in held if self.fed(ref.variable))
+        every = frozenset([cells for _, cells in held])
         # The keys a call carried are read by a refutation alone, which the search makes none of.
         ones = tuple([None if i is None else (i.base, i.held, i.weak) for i in self.instances])
-        return every, self.policed, ones, self.tested, new, listed, self.read, fed
+        return every, self.policed, ones, self.tested, new, listed, self.read
 
     def kinds(self) -> dict[Ref, _Kind]:
         """Return what a call reads of each value held: its cells, and which it is where that tells.
@@ -392,7 +391,13 @@ class _State(NamedTuple):
 
     def fed(self, variable: str) -> bool:
         """Return whether the value ``variable`` holds was read from every input required."""
-        return not self.reading or self.reading <= self.lineage(variable)
+        return not self.reading or variable in self.feeding()
+
+    def feeding(self) -> set[str]:
+        """Return each variable whose value was read from every input required, where one is."""
+        found = {result for result, inputs in self.sources if self.reading <= inputs}
+        # An input was read from itself alone.
+        return found | self.reading if len(self.reading) == 1 else found
 
     def lineage(self, variable: str) -> frozenset[str]:
         """Return the inputs the task requires that the value ``variable`` holds was read from.
@@ -608,7 +613,8 @@ class _Search:
         """Return the cells of each value held, and whether it was read from each input required."""
         if not state.reading:
             return [(cells, True) for _, cells in self.held(state)]
-        return [(cells, state.fed(ref.variable)) for ref, cells in self.held(state)]
+        feeding = state.feeding()
+        return [(cells, ref.variable in feeding) for ref, cells in self.held(state)]
 
     def tools(self) -> dict[str, Tool]:
         """Return the cells of every tool, by its name (`tool`)."""

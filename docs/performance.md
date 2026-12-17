@@ -343,7 +343,12 @@ unasked, and is named with the code that owns it.
   `_Search.after` in `valgebra_planning/planner.py`,
   `test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call`), where reading it back
   through the calls made walks the path again for each value of each state. Under a task requiring
-  each of its inputs read, `plan:robot-skills:2` then takes 0.84 of the instructions.
+  each of its inputs read, `plan:robot-skills:2` then takes 0.84 of the instructions. Which values
+  were read from every input is found once a state, off what each result was read from
+  (`_State.feeding`), and the memo's key holds each value's inputs, which say it, and no second
+  part derived from them. With their input required, `plan:robot-skills:6` and
+  `plan:robot-skills:9` take 0.91 and 0.92 of the instructions of a search asking it of each value
+  in turn.
 - **A program is verified once while it is tidied.** Each change the planner makes to a program it
   found, a call left out, a test left out or a call moved past a test, stands only where the
   verifier reads the changed program as it read the one before. `plan` keeps each verification by

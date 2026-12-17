@@ -5400,6 +5400,11 @@ def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> 
     state = called(called(both, "c1", q="q1"), "c2", a="q2", b="c1", c="c1")
     assert [state.lineage(name) for name in ("q1", "c1", "c2")] == [{"q1"}, {"q1"}, {"q1", "q2"}]
     assert [state.fed(name) for name in ("q1", "c1", "c2")] == [False, False, True]
+    assert state.feeding() == {"c2"}
+    # An input was read from itself, so it feeds where it is the one required.
+    one = called(called(both._replace(reading=frozenset({"q1"})), "c1", a="q1"), "c2", a="q2")
+    assert one.feeding() == {"q1", "c1"}
+    assert [one.fed(name) for name in ("q1", "q2", "c1", "c2")] == [True, False, True, False]
     apart = called(called(both, "c1", a="q3"), "c2")
     assert [apart.lineage(name) for name in ("q3", "c1", "c2")] == [set(), set(), set()]
     assert called(both._replace(reading=frozenset()), "c1", a="q1").sources == ()
@@ -5516,9 +5521,9 @@ def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyP
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:
     """A state is keyed on its cells and policy states, each instance, the cells of the values
-    not stale where staleness is read, the cells each withdrawing rule names, the values read
-    from every input required, and the calls made to each tool whose call made again a reader
-    tells apart, by the cells each value given holds."""
+    not stale where staleness is read, the cells each withdrawing rule names, the inputs required
+    that were read, and the calls made to each tool whose call made again a reader tells apart, by
+    the cells each value given holds."""
     one, two = frozenset({1}), frozenset({2})
     state = planner._State(
         ((Ref("v"), one), (Ref("w"), two)),
@@ -5543,7 +5548,6 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
             old,
             (frozenset({two}),),
             frozenset(),
-            frozenset({one}),
         )
     kinds = state.kinds()
     assert state.calls_made(frozenset(), kinds) == Counter()

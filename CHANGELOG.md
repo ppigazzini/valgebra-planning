@@ -77,15 +77,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   answers, 925 where 765, and its confirmed grasp, one call shorter, 1,558 where 1,464. A plan a
   program answers on every path expands what it did.
 - A plan for a task that requires its inputs read keeps with each result which of them it was read
-  from, where it walked the calls made again for each value of each state. No program, gap or
-  reason moves. The robot's scanned pick, its inputs required, takes 0.84 of the instructions.
-- A policy keeps what a state's earlier guards leave of a call's record, where each step asked valgebra
-  for it again. A step of three guards in turn, asked again, takes 0.02 of the instructions, and a
-  plan over a library whose policies guard one tool in turn steps each call for that. No verdict
-  moves.
-- A plan under flow rules asks each rule of a tool's results once, where it asked again for each field
-  of each state. A plan of `examples/robot-skills`, whose tools return two fields at most, takes 0.83
-  of the instructions. No plan moves.
+  from, where it walked the calls made again for each value of each state, and finds once a state
+  which were read from every input, where it asked each value. No program, gap or reason moves.
+  The robot's scanned pick, its inputs required, takes 0.84 of the instructions.
+- A policy keeps what a state's earlier guards leave of a call's record, where each step asked
+  valgebra for it again. A step of three guards in turn, asked again, takes 0.02 of the
+  instructions, and a plan over a library whose policies guard one tool in turn steps each call for
+  that. No verdict moves.
+- A plan under flow rules asks each rule of a tool's results once, where it asked again for each
+  field of each state. A plan of `examples/robot-skills`, whose tools return two fields at most,
+  takes 0.83 of the instructions. No plan moves.
 - A plan verifies each program it weighs once, and tidies it again only after a change, where each
   step that tidies it verified it anew. One that leaves out a test its sides rest on is refused by
   the cells the search holds, with no verification. No program moves. Counted by tools/perf.py, the
