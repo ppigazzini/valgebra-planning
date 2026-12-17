@@ -13,6 +13,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   program that opens a box, counts it and shuts it read `proven` where an error of the count leaves
   the box open, and read `refuted` with the same stop written out. The policy's link is added at
   `error:count` where an obligation may be open there, the failed call read as made and as not made.
+- A plan tests a key only of a value valgebra proves an object. Over a result whose schema states no
+  `type`, or lists another beside `object`, it wrote `if "label" in c1:`, which its verification
+  refutes, and after an error made a call again under such a test of the read a postcondition names.
+  The reason names the field. A postcondition whose read declares no output schema ended `plan` with
+  a `KeyError`.
 
 ## [0.0.17] - 2026-12-17
 

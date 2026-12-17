@@ -39,6 +39,7 @@ from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
+    OBJECT,
     Unsupported,
     Validator,
     anything,
@@ -55,6 +56,7 @@ from valgebra_planning.contracts import (
     apart,
     field_slot,
     fixes,
+    inside,
     listed,
     parting,
     record_of,
@@ -1474,8 +1476,8 @@ class _Search:
         """Yield each read that may show a call did not act: the key to test, the tool, its values.
 
         An acted postcondition of the call names it, on the values the call was given. A read that
-        may act shows nothing of the world before it, and a key every result holds is lacking on
-        no path, so neither is one.
+        may act shows nothing of the world before it, a key every result holds is lacking on no
+        path, and one is tested of an object alone (`_is_record`), so none of them is one.
         """
         given = dict(bindings)
         for post in self.postconditions:
@@ -1483,7 +1485,10 @@ class _Search:
             reader = self.contracts.get(post.read)
             if key is None or reader is None or any(t not in given for _, t in post.given):
                 continue
-            if "readOnlyHint" in reader.hints and all(s.path != (key,) for s in reader.results):
+            tested = "readOnlyHint" in reader.hints and all(
+                s.path != (key,) for s in reader.results
+            )
+            if tested and reader.results and _is_record(reader.result()):
                 yield key, reader, tuple((mine, given[theirs]) for mine, theirs in post.given)
 
     def admits(
@@ -1912,15 +1917,15 @@ def _reason(
     members, which the search tests into the goal on none (`_Search.observed`). A field that
     meets the goal where present, below a field its record guarantees, is read only under a
     test of its key on that field, which the search does not write (`_unguaranteed`): a program
-    reaching the goal through it
-    exists past what the search writes, so the reason names it and says so. So it does of each
-    tool the goal may be reached through that may refuse and takes no value to stop on
-    (`_unstoppable`): where the task holds none, the reason says so; where it holds some, a
-    program stops on one of them, which the search does not write.
+    reaching the goal through it exists past what the search writes, so the reason names it and
+    says so. So it does of a field of a value that may be no object, and of each tool the goal
+    may be reached through that may refuse and takes no value to stop on (`_unstoppable`): where
+    the task holds none, the reason says so; where it holds some, a program stops on one of them,
+    which the search does not write.
     """
-    unguaranteed = _unguaranteed(listed, task)
+    unguaranteed, untold = _unguaranteed(listed, task)
     refusing = _unstoppable(listed, mattering, task)
-    unwritten = bool(unguaranteed) or (bool(refusing) and bool(task.held))
+    unwritten = bool(unguaranteed or untold) or (bool(refusing) and bool(task.held))
     if cut:
         reason = (
             f"no program within the bound of {depth} calls and tests, which cut paths short of "
@@ -1963,6 +1968,12 @@ def _reason(
             f"; {meets} meets the goal where present, and no record guarantees it: a program "
             "reads it under a key test on the field above it, which the search does not write"
         )
+    if untold:
+        meets = untold[0] if len(untold) == 1 else f"each of {', '.join(untold)}"
+        reason += (
+            f"; {meets} meets the goal where present, in a value that may be no object: a key is "
+            "tested of an object alone, and the search writes no test that tells one apart"
+        )
     if refusing:
         named = refusing[0] if len(refusing) == 1 else f"each of {', '.join(refusing)}"
         if task.held:
@@ -1993,8 +2004,10 @@ def _unstoppable(contracts: Mapping[str, Contract], tools: frozenset[str], task:
     )
 
 
-def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
+def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> tuple[list[str], list[str]]:
     """Return each declared result field of a callable tool that meets the goal, unguaranteed.
+
+    Those of a value that may be no object, which no key is tested of (`_is_record`), come second.
 
     A result slot holds the fields its record guarantees (`valgebra_planning.contracts`); a
     field the record declares and does not require is held only on the side of a key test
@@ -2003,13 +2016,13 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
     record is no such field; one below a guaranteed field is, the test of its key on a field
     being one the search does not write.
     """
-    found: dict[str, list[str]] = {}
+    found: dict[str, list[tuple[str, bool]]] = {}
     for name, contract in listed.items():
         guaranteed = {slot.path for slot in contract.results}
         fields = [
-            place(field.tool, field.path)
+            (place(field.tool, field.path), _is_record(slot))
             for slot in contract.results
-            if slot.path
+            if slot.path or not _is_record(slot)
             for key in slot.declared()
             if (*slot.path, key) not in guaranteed
             and _meets((field := slot.below(key)).values, task.goal)
@@ -2017,7 +2030,10 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> list[str]:
         if fields:
             found[name] = fields
     callable_ = _callable(listed, task, frozenset(found))
-    return sorted(field for name, fields in found.items() if name in callable_ for field in fields)
+    named = sorted(one for name, fields in found.items() if name in callable_ for one in fields)
+    return [name for name, record in named if record], [
+        name for name, record in named if not record
+    ]
 
 
 def _needed(contracts: Mapping[str, Contract], task: Task) -> frozenset[str]:
@@ -3295,11 +3311,26 @@ def _checked_key(post: Postcondition) -> str | None:
     return _key_of(post.schemas[1]) if post.acted else None
 
 
+def _is_record(slot: Slot) -> bool:
+    """Return whether valgebra proves each value of ``slot`` an object, which a key is tested of.
+
+    Python reads `in` on an array as membership, on a string as a substring test and on a null as
+    an error, so a key test of a value that may be one of them is refuted
+    (`valgebra_planning.verify._Walk.branch`), and the search writes none.
+    """
+    return inside(slot.values, OBJECT) == "subset"
+
+
 def _optional_fields(contract: Contract) -> list[Slot]:
-    """Return the slot of each field a tool's result declares and does not guarantee."""
+    """Return the slot of each field a key test of a tool's result opens.
+
+    It is one the result declares and does not guarantee, of a result a key is tested of.
+    """
     if not contract.results:
         return []
     root = contract.result()
+    if not _is_record(root):
+        return []
     guaranteed = {slot.path for slot in contract.results}
     found = []
     for key in root.declared():
@@ -3319,8 +3350,10 @@ def _opened(
     opened = []
     for post in postconditions:
         key = _checked_key(post)
-        if key is not None and post.read in contracts and contracts[post.read].results:
-            opened.append(field_slot(contracts[post.read].result(), key))
+        if key is None or post.read not in contracts or not contracts[post.read].results:
+            continue
+        if _is_record(read := contracts[post.read].result()):
+            opened.append(field_slot(read, key))
     return opened
 
 

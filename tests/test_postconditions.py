@@ -795,6 +795,28 @@ def test_the_planner_keeps_a_read_whose_result_meets_no_goal_for_its_block() -> 
 
 
 @pytest.mark.parametrize(
+    "output",
+    [None, {"properties": {"label_id": LABEL}}, {"type": ["object", "null"]}],
+    ids=["no-schema", "untyped", "nullable"],
+)
+def test_the_planner_verifies_no_effect_by_a_key_of_a_read_that_may_be_no_object(
+    output: Any,
+) -> None:
+    # A key test of such a read is refuted, and with it the booking it would let be made again.
+    spec = next(spec for spec in BOOKING_SPECS if spec["name"] == "find_booking")
+    tools = {**BOOKING, "find_booking": read_contract({**spec, "outputSchema": output})}
+    post = read_postcondition(BOOKED, tools)
+    found = plan(tools, SEND, errors=True, postconditions=[post])
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n"
+        "return c1.label_id"
+    )
+    checked = verify(found.program, tools, SEND, errors=True, postconditions=[post])
+    assert {link.verdict for link in checked.links} == {"proven"}
+
+
+@pytest.mark.parametrize(
     ("acted", "label"),
     [(False, "lbl_2"), (True, "lbl_1")],
     ids=["no-effect-made-again", "effect-read-back"],

@@ -924,6 +924,31 @@ def test_a_key_of_a_result_is_tested_into_the_goal() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "kind",
+    [{}, {"type": ["object", "null"]}, {"type": ["array", "object"]}],
+    ids=["untyped", "nullable", "array"],
+)
+@pytest.mark.parametrize("below", [False, True], ids=["the-result", "a-field"])
+def test_no_key_is_tested_of_a_value_that_may_be_no_object(
+    kind: dict[str, Any], *, below: bool
+) -> None:
+    # Python reads `in` on an array as membership, on a string as a substring and on a null as an
+    # error, so a program testing a key of one is refuted: the reason names the field in its place.
+    count = {"type": "integer"}
+    output = {"properties": {"a": count}, **kind}
+    if below:
+        output = {"type": "object", "properties": {"r": output}, "required": ["r"]}
+    found = plan({"f": _reading("f", output)}, read_task("an a", {}, count))
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        f"; f.{'r.' * below}a meets the goal where present, in a value that may be no object: a "
+        "key is tested of an object alone, and the search writes no test that tells one apart"
+    )
+    assert "guarantees it" not in found.reason
+
+
 def test_a_reason_names_a_field_meeting_the_goal_that_no_record_guarantees() -> None:
     # `f.r.a` meets an integer goal where present, below `r`, which `f` guarantees: the search
     # tests a key of a call's result, never of a field of it, so no program it writes reads `a`.

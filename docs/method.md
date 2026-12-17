@@ -711,7 +711,9 @@ ones.
   any value. Where the search finds no program and a field below a guaranteed one meets the goal
   where present, no record guaranteeing it, the reason names the field and says the search
   writes no key test on the field above it, since a program reading it under one exists past
-  what the search writes. A task fixes the constants its
+  what the search writes. It tests a key only of a value valgebra proves an object, since `in` reads
+  an array's items, a string's text and no null, and the reason names a field of any other that
+  meets the goal. A task fixes the constants its
   intent gives in `constants`, as the action a confirmation asks about: the planner writes each
   where its argument is, required or not, the verifier holds every call to the tool to it as
   JSON values, a literal `1.0` holding a constant `1`, and refutes one leaving it out, since the
