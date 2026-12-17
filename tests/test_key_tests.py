@@ -210,6 +210,19 @@ def test_a_stop_on_a_record_shows_one_its_schema_admits_without_the_key() -> Non
     ]
 
 
+def test_a_key_no_value_carries_is_tested_on_no_path() -> None:
+    """Past the test no value is held, so no return there is reached."""
+    lacking = {"not": {"required": ["n"]}}
+    assert _planned([_tool("f", _record({"n": OPEN}) | lacking)], OPEN).program is None
+    output = _record({"v": OPEN, "w": OPEN}) | {"not": {"required": ["v"]}}
+    assert _rendered(_planned([_tool("f", output)], OPEN)) == _tested([("w", "c1")], "c1.w")
+    # A record no value carries `a` of, below a key it may lack.
+    never = {"not": {"required": ["r"], "properties": {"r": {"required": ["a"]}}}}
+    output = _record({"r": _record({"a": OPEN, "b": OPEN})}) | never
+    found = _planned([_tool("f", output)], OPEN)
+    assert _rendered(found) == _tested([("r", "c1"), ("b", "c1.r")], "c1.r.b")
+
+
 def test_a_key_on_a_value_shown_that_may_be_no_object_is_not_tested() -> None:
     """Python ends a test of a key of a null in an error, so past a test showing a value that may
     be one the search stops, and the reason names the field."""
@@ -313,6 +326,25 @@ def test_a_result_holding_every_key_it_declares_is_searched_for_none() -> None:
     start = _State((), frozenset(), 1)
     assert search.shown(start, tools["f"], "c1", 6) is None
     assert (search.expanded, search.cut) == (0, 0)
+
+
+def test_whether_a_result_carries_a_key_is_kept_and_asked_only_of_a_key_a_program_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = []
+    carries = Contract.carries
+
+    def counted(self: Contract, paths: tuple[tuple[str, ...], ...]) -> bool:
+        asked.append(paths)
+        return carries(self, paths)
+
+    monkeypatch.setattr(Contract, "carries", counted)
+    f = _tool("f", _record({"a": OPEN, "z": COUNT}))
+    named, task = {"f": f}, read_task("t", {}, OPEN)
+    plan(named, task)
+    plan(named, task)
+    assert asked == [(("a",),), (("a",),)]
+    assert f._carries == {(("a",),): True}
 
 
 def test_the_key_tests_of_a_result_are_read_once() -> None:

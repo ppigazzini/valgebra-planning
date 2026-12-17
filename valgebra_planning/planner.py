@@ -1284,6 +1284,8 @@ class _Search:
         # A path returns a value inside the goal there, and takes a step more past any other.
         meeting.sort(key=lambda test: not any(cells <= self.goal for _, cells in test.fields))
         for test in meeting:
+            if self.clashing(contract, [test]):
+                continue
             after = self.testing(after, contract.name)
             then = self.solve(self.opened_by([test], after, result), depth - _GUARD, weak=True)
             program = None if then is None else self.under([test], then, after, result, depth)
@@ -1291,16 +1293,25 @@ class _Search:
                 return program
         return None
 
-    def shown(self, after: _State, contract: Contract, result: str, depth: int) -> Block | None:
+    def shown(
+        self,
+        after: _State,
+        contract: Contract,
+        result: str,
+        depth: int,
+        tests: Sequence[_KeyTest] | None = None,
+    ) -> Block | None:
         """Return a program reading fields of the call's result under a test of each key it needs.
 
         What a path knows stays known (Bonet and Geffner 2011, Prop. 3), so a program past some
         tests of a result is one past all of them: one search with the fields of every test shown
         answers for each choice among them, and the keys tested are those of the fields its program
         reads. A field under fewer tests is read first. Each test is a step, so a program needing
-        more than were counted is searched for again with the steps they leave.
+        more than were counted is searched for again with the steps they leave. A program needing
+        a key no value carries is searched for again without it and each test below it. ``tests``
+        are those shown, each of the result's where None is given.
         """
-        tests = self.openings(contract)
+        tests = self.openings(contract) if tests is None else tests
         fields = [one for test in tests for one in test.fields]
         if not fields:
             return None
@@ -1317,6 +1328,13 @@ class _Search:
             needed = [
                 test for test in tests if any(path[: len(test.path)] == test.path for path in read)
             ]
+            if lacked := [test for test in needed if self.clashing(contract, [test])]:
+                kept = [
+                    test
+                    for test in tests
+                    if not any(test.path[: len(one.path)] == one.path for one in lacked)
+                ]
+                return self.shown(after, contract, result, depth, kept)
             if len(needed) <= many:
                 return self.under(needed, found, after, result, depth)
             many = len(needed)
@@ -1359,13 +1377,23 @@ class _Search:
     def openings(self, contract: Contract) -> Sequence[_KeyTest]:
         """Return each test of a key a record of a tool's result may lack, the outer first."""
         if contract.name not in self.opens:
-            found = []
+            found: list[_KeyTest] = []
             for record, opened in contract.optional():
                 path = opened[0].path
                 after = sum(path[: len(test.path)] == test.path for test in found)
                 found.append(_KeyTest(record, path, self.read_of(opened), after))
             self.opens[contract.name] = found
         return self.opens[contract.name]
+
+    def clashing(self, contract: Contract, tests: Sequence[_KeyTest]) -> bool:
+        """Return whether valgebra proves that no value of a tool's result carries every key tested.
+
+        A sensing action is applicable only where what it senses is not known (Muise et al.
+        2014, Def. 2), and a value of a result may be known to lack a key its record declares, as
+        under a `not` requiring it: past a test of it no value is held, and no program the path
+        leads to runs. It is asked only of a test a program is about to be written under.
+        """
+        return not contract.carries(tuple(test.path for test in tests))
 
     def testing(self, state: _State, tool: str) -> _State:
         """Return the state past a test of a key of ``tool``'s result, on either side of it.

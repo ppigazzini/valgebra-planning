@@ -312,6 +312,10 @@ class Contract:
     _optional: tuple[Sequence[tuple[Slot, tuple[Slot, ...]]], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
+    #: Whether a value may carry every key at some paths (`carries`), by the paths.
+    _carries: dict[tuple[tuple[str, ...], ...], bool] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def argument(self, name: str) -> Slot:
         """Return the argument slot called ``name``, or raise `KeyError`."""
@@ -372,6 +376,17 @@ class Contract:
                         pending += [slots for _, slots in opened]
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
+
+    def carries(self, paths: tuple[tuple[str, ...], ...]) -> bool:
+        """Return whether valgebra leaves open that a result carries a key at each of ``paths``.
+
+        Each answer is kept, so a library's plans ask it once.
+        """
+        if paths not in self._carries:
+            keys = [selecting(path, anything) for path in paths]
+            empty = emptiness(intersection(self.result().values, *keys))
+            self._carries[paths] = empty != "subset"
+        return self._carries[paths]
 
     def carrying(self, path: tuple[str, ...]) -> Any:
         """Return a value the result may hold with a field at ``path``, or None where none is known.

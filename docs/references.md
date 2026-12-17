@@ -22,6 +22,9 @@ directions.
 - **Bonet and Geffner 2011.** B. Bonet, H. Geffner. Planning under partial observability by
   classical replanning: theory and experiments. IJCAI 2011, 1936-1941. What a path knows stays
   known in every belief it reaches later (Prop. 3), over actions with one outcome.
+- **Muise et al. 2014.** C. Muise, V. Belle, S. A. McIlraith. Computing contingent plans via
+  fully observable non-deterministic planning. AAAI 2014, 2322-2329. A sensing action applies only
+  where what it senses is not known (Def. 2).
 - **Daniele et al. 2000.** M. Daniele, P. Traverso, M. Y. Vardi. Strong cyclic planning
   revisited. European Conference on Planning (ECP 1999), Springer, 2000.
 - **De Giacomo et al. 2025.** G. De Giacomo, G. Parretti, S. Zhu. LTLf adaptive synthesis for

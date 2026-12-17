@@ -473,6 +473,13 @@ unasked, and is named with the code that owns it.
   are the contract's alone, so `Contract.optional` in `valgebra_planning/contracts.py` keeps them
   (`test_the_key_tests_of_a_result_are_read_once`). Read again for each plan, they take
   `plan:bookings:0` 1.05 times the instructions and `plan:parcels:0` 1.03 times.
+- **Whether a result carries a key is asked of a key about to be tested.** A key no value of a
+  result carries is tested on no path, and each answer is a decision valgebra makes, so a search
+  asks only of a test it is about to write, and `Contract.carries` in
+  `valgebra_planning/contracts.py` keeps each answer
+  (`test_whether_a_result_carries_a_key_is_kept_and_asked_only_of_a_key_a_program_tests`). Asked of
+  every key a record may lack, the question takes planning and verifying 150 drawn libraries whose
+  results are unions 1.74 times the instructions past the import.
 - **A result's fields are read where the call left them.** A guard's test and a test into the goal
   read a field of the result of the call just made, so `cuts` and `observed` read it from the cells
   the search keeps for that tool's fields (`_Search.given` and `_Search.slots`), where a map of

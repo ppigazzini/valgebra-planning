@@ -214,7 +214,8 @@ the other takes a strong program from there or stops. A weak search writes that 
 searching past the call. It reads a field a record may lack under a test of its key, on the result
 or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
 every parcel carries, and reads another a parcel may lack under a second test. The other side takes
-a strong program from there or stops on the record, and the plan names the key it lacks. The planner writes no test into the goal of a task input, a constant or a
+a strong program from there or stops on the record, and the plan names the key it lacks. A key
+valgebra proves no value carries, as one a `not` requires, is tested on no path. The planner writes no test into the goal of a task input, a constant or a
 field no members tell the goal's values of, since a free-text value equal to the goal's member is no
 outcome a tool reported, and a plan with no program names each such field that meets the goal. Where
 a test of an input for a tool's argument leaves it inside the goal, a program may return the input.
