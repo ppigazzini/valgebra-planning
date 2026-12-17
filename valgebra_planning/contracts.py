@@ -804,6 +804,18 @@ def field_slot(slot: Slot, key: str) -> Slot:
     return slot.below(key)
 
 
+def declared_slot(slot: Slot, key: str) -> Slot | None:
+    """Return the slot of a field the record of ``slot`` declares, or None.
+
+    A field is compiled apart from its record, and the companion refuses some so, as one whose
+    reference another resource of the document resolves.
+    """
+    try:
+        return slot.below(key)
+    except Unsupported:
+        return None
+
+
 #: MCP's tool annotation hints, each read as the protocol reads a tool that sets none.
 MCP_HINTS = frozenset({"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"})
 

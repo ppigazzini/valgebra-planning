@@ -18,6 +18,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   refutes, and after an error made a call again under such a test of the read a postcondition names.
   The reason names the field. A postcondition whose read declares no output schema ended `plan` with
   a `KeyError`.
+- `plan` ends with a reason where a result holds a field valgebra-jsonschema refuses to compile apart
+  from its record, as one whose reference another resource of the schema resolves. It ended with
+  `Unsupported` where the field lay below one the result guarantees.
 
 ## [0.0.17] - 2026-12-17
 

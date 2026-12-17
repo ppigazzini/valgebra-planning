@@ -4954,6 +4954,29 @@ def test_an_optional_field_the_companion_refuses_apart_is_no_slot() -> None:
     assert planner._optional_fields(get) == []
 
 
+@pytest.mark.parametrize("below", [False, True])
+def test_a_reason_names_no_field_the_companion_refuses_apart(*, below: bool) -> None:
+    # Two resources share the `$ref` of an optional field, as above, so it is refused compiled
+    # apart: of a value that may be no object, or below a field the result guarantees. No set says
+    # whether it meets the goal, and the plan ends with a reason that leaves it out.
+    shared, defs = {"$ref": "#/$defs/U"}, {"U": {"type": "integer"}}
+
+    def resource(name: str) -> dict[str, Any]:
+        record: dict[str, Any] = {"properties": {"opt": shared}}
+        if below:
+            record = {"properties": {"r": {"type": "object", **record}}, "required": ["r"]}
+            record["type"] = "object"
+        return {"$id": f"https://example.com/{name}", "$defs": defs, **record}
+
+    defined = {"one": resource("one"), "two": resource("two")}
+    output = {"$id": "https://example.com/root", "$ref": "one", "$defs": defined}
+    get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
+    assert [slot.path for slot in get.results] == [(), ("r",)][: 1 + below]
+    found = plan({"get": get}, read_task("a count", {}, {"type": "integer"}))
+    assert found.reason is not None
+    assert "opt" not in found.reason
+
+
 def test_an_optional_field_whose_set_misses_the_goal_is_tested_for_no_key() -> None:
     # `id` may hold an integer and `note` may not: the key test is written for `id` alone.
     get = read_contract(

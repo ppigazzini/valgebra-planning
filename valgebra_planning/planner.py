@@ -40,7 +40,6 @@ from valgebra_planning._instances import Instances
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
     OBJECT,
-    Unsupported,
     Validator,
     anything,
     complement,
@@ -54,6 +53,7 @@ from valgebra_planning.contracts import (
     Slot,
     Task,
     apart,
+    declared_slot,
     field_slot,
     fixes,
     inside,
@@ -2025,7 +2025,8 @@ def _unguaranteed(listed: Mapping[str, Contract], task: Task) -> tuple[list[str]
             if slot.path or not _is_record(slot)
             for key in slot.declared()
             if (*slot.path, key) not in guaranteed
-            and _meets((field := slot.below(key)).values, task.goal)
+            and (field := declared_slot(slot, key)) is not None
+            and _meets(field.values, task.goal)
         ]
         if fields:
             found[name] = fields
@@ -3332,15 +3333,8 @@ def _optional_fields(contract: Contract) -> list[Slot]:
     if not _is_record(root):
         return []
     guaranteed = {slot.path for slot in contract.results}
-    found = []
-    for key in root.declared():
-        if (*root.path, key) in guaranteed:
-            continue
-        try:
-            found.append(field_slot(root, key))
-        except Unsupported:
-            continue
-    return found
+    lacked = [key for key in root.declared() if (*root.path, key) not in guaranteed]
+    return [slot for key in lacked if (slot := declared_slot(root, key)) is not None]
 
 
 def _opened(
