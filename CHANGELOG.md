@@ -43,8 +43,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
   outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
   each stop names, so a program that looked a value up where another stopped on it read as stopping
-  twice, and the other was returned: one that takes a customer's country, and stops on an address,
-  in place of one that also looks the address up and takes its country.
+  twice, and the other was returned: one that takes a code, and stops on an address, in place of one
+  that also looks the address up for its code.
+- A plan leaves out a test one side of which does for both, and names a test of an argument for the
+  tool it calls on the value. The search wrote each for a call it then left out, so a program could
+  test a note for an identifier before it looked the identifier up, or test a value for one tool and
+  give it to another whose argument takes the same set.
 - A plan no program answers on every path is searched for a program opening with each test of a value
   the task holds, after the one each tool's call opens. A value lying in the sets of two arguments
   is tested once for both, where a test for each took a step more and could pass the bound, and one

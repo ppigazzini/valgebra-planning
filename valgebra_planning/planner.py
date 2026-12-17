@@ -2261,6 +2261,8 @@ def _prune(block: Block, stops: dict[int, frozenset[int]], kept: frozenset[str])
     return Block(tuple(calls), block.end)
 
 
+#: What a verification says of a program (`_reading`): its links not proven, and where it stops.
+_Read = tuple[Sequence[tuple[str, str]], Sequence[str]]
 #: Where a call stands in a program: each step a block index, a branch side, an error block or a
 #: loop's body or what follows it.
 _Address = tuple[tuple[str, int], ...]
@@ -2389,7 +2391,126 @@ def _test_first(program: Block, reading: Callable[[Block], object]) -> Block:
             return program
 
 
-def _reading(checked: Verification) -> object:
+def _untested(
+    program: Block,
+    reading: Callable[[Block], _Read],
+    left: Callable[[Block], tuple[Fraction, ...]],
+    *,
+    preferring: bool,
+) -> Block:
+    """Leave out each test one side of which does for both.
+
+    The search tests a result for a key, or a value for an argument, before a call it then finds no
+    use for, and a side that reads nothing of the test answers for the other. The test goes where
+    that side stands alone with each link not proven as it was, and stops on no larger a share of
+    the outcomes (`_left`), so the program reaches the goal wherever it did. An observation splits a
+    belief, and a program good from the whole of it needs none (Bertoli et al. 2006, Def. 3.6).
+    Where the task prefers one goal to another, ``preferring``, no side that returns goes: it may
+    return in the one preferred.
+    """
+    unproven: object = None
+    while True:
+        for at, then in itertools.product(_testing(program), (True, False)):
+            smaller = _changed(program, at, partial(_alone, then=then, preferring=preferring))
+            if smaller == program or left(smaller) > left(program):
+                continue
+            if unproven is None:
+                unproven, _ = reading(program)
+            if reading(smaller)[0] == unproven:
+                program = smaller
+                break
+        else:
+            return program
+
+
+def _testing(block: Block, at: _Address = ()) -> list[_Address]:
+    """Return where each test below ``block`` stands, an outer one first."""
+    found: list[_Address] = []
+    for index, call in enumerate(block.calls):
+        if call.on_error is not None:
+            found += _testing(call.on_error, (*at, ("error", index)))
+    end = block.end
+    if isinstance(end, Branch):
+        found.append((*at, ("call", 0)))
+        found += _testing(end.then, (*at, ("then", 0)))
+        found += _testing(end.otherwise, (*at, ("else", 0)))
+    return found
+
+
+def _alone(holder: Block, _: int, *, then: bool, preferring: bool) -> Block:
+    """Return a block ending as one side of its test does, or the block where that side may not.
+
+    It may not where it stops on the value tested, since the stop names what the test left of it,
+    where it gives the value to the argument tested, which the test proves, and where it calls more
+    than the other side, which returns on less.
+    """
+    end = holder.end
+    if not isinstance(end, Branch):
+        return holder
+    side, other = (end.then, end.otherwise) if then else (end.otherwise, end.then)
+    if (
+        any(isinstance(ending, Stop) and ending.ref == end.ref for ending in _endings(side))
+        or (end.tool, end.argument) in _taking(side, end.ref)
+        or ((preferring or _called(side) > _called(other)) and any(_returned(other)))
+    ):
+        return holder
+    return Block((*holder.calls, *side.calls), side.end)
+
+
+def _endings(block: Block) -> Iterator[Return | Stop | For | Next]:
+    """Yield how each path of ``block`` ends, its error blocks' paths first."""
+    for call in block.calls:
+        if call.on_error is not None:
+            yield from _endings(call.on_error)
+    if isinstance(block.end, Branch):
+        yield from _endings(block.end.then)
+        yield from _endings(block.end.otherwise)
+    else:
+        yield block.end
+
+
+def _taking(block: Block, ref: Ref) -> list[tuple[str, str]]:
+    """Return each tool and argument ``block`` gives ``ref`` to, in the order it makes the calls."""
+    found: list[tuple[str, str]] = []
+    for call in block.calls:
+        found += [(call.tool, name) for name, given in call.bindings if given == ref]
+        if call.on_error is not None:
+            found += _taking(call.on_error, ref)
+    end = block.end
+    if isinstance(end, Branch):
+        found += _taking(end.then, ref) + _taking(end.otherwise, ref)
+    return found
+
+
+def _aimed(program: Block, contracts: Mapping[str, Contract]) -> Block:
+    """Name each test of an argument for a call its ``then`` side gives the value to.
+
+    The search tests a value for the argument of one tool, and may then give it to another tool
+    whose argument takes the same set: where the first call is left out, the test is named for the
+    other, the one the program makes.
+    """
+    for at in _testing(program):
+        program = _changed(program, at, partial(_named, contracts=contracts))
+    return program
+
+
+def _named(holder: Block, _: int, *, contracts: Mapping[str, Contract]) -> Block:
+    """Return the block with its test naming an argument of the same set its value is given to."""
+    end = holder.end
+    if not isinstance(end, Branch) or not end.tool:
+        return holder
+    given = _taking(end.then, end.ref)
+    if (end.tool, end.argument) in given:
+        return holder
+    mine = contracts[end.tool].argument(end.argument).values
+    for tool, argument in given:
+        theirs = contracts[tool].argument(argument).values
+        if mine.relation_to(theirs) == theirs.relation_to(mine) == "subset":
+            return Block(holder.calls, Branch(end.ref, tool, argument, end.then, end.otherwise))
+    return holder
+
+
+def _reading(checked: Verification) -> _Read:
     """Return what a verification says of a program: its links not proven, and where it stops.
 
     Each is read once: a walk split into cases at a call a result guard reads meets one stop
@@ -2833,7 +2954,7 @@ def plan(
         verify, contracts=contracts, task=task, errors=errors, policies=policies, flows=flows
     )
 
-    def reading(program: Block) -> object:
+    def reading(program: Block) -> _Read:
         return _reading(checked(program))
 
     def tidied(program: Block) -> Block:
@@ -2841,7 +2962,9 @@ def plan(
         unpadded = (
             _tidy(_unpadded(program, reading), search.stops, kept, first) if kept else program
         )
-        return _tidy(_test_first(unpadded, reading), search.stops, kept, first)
+        left = partial(_left, search, start)
+        needed = _untested(unpadded, reading, left, preferring=bool(task.preferred))
+        return _aimed(_tidy(_test_first(needed, reading), search.stops, kept, first), contracts)
 
     for bound in bounds:
         search.cut = 0

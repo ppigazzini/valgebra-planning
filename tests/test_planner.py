@@ -6,6 +6,7 @@ import random
 from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from valgebra_planning.planner import (
     Plan,
     Uncovered,
     _alike,
+    _alone,
     _assumed,
     _called,
     _carry,
@@ -39,13 +41,16 @@ from valgebra_planning.planner import (
     _guards,
     _left,
     _literal,
+    _named,
     _needed,
     _pair_stops,
     _prune,
     _returned,
     _sinkable,
     _sunk,
+    _testing,
     _unread,
+    _untested,
     _without,
     _written,
     plan,
@@ -880,21 +885,22 @@ def test_a_tool_that_refuses_arguments_it_admits_is_planned_with_its_error_block
 def test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Tried first by name, the pose tool's own weak program stops on more cells than the
-    # detection's, which the ranking returns.
-    tools = {tool.name: tool for tool in _robot("a_estimate_pose")}
-    ranked = plan(tools, PICK)
+    """`asend` takes a text starting with a, and `bsend` one starting with a or b: tried first by
+    name, `asend` is the program returned where no expansion is spent past it, and `bsend`'s,
+    stopping on less, where some are."""
+    tools = {
+        "asend": _closed("asend", {"to": _starting("^a")}, {"sent": GREETING}),
+        "bsend": _closed("bsend", {"to": _starting("^[ab]")}, {"sent": GREETING}),
+    }
+    task = read_task("send", {"text": {"type": "string"}}, GREETING)
+    sending = "if text in {0}.to:\n    c1 = {0}(to=text)\n    return c1.sent\nelse:\n    stop(text)"
+    ranked = plan(tools, task, depth=2)
     assert ranked.program is not None
-    assert render(ranked.program).startswith("c1 = detect_object(name=name)")
+    assert render(ranked.program) == sending.format("bsend")
     monkeypatch.setattr(planner, "RANKING", 0)
-    first = plan(tools, PICK)
+    first = plan(tools, task, depth=2)
     assert first.program is not None
-    assert render(first.program).startswith("if name in a_estimate_pose.object_id:")
-
-    def cells(found: Any) -> int:
-        return sum(len(gap.examples) + gap.undecided for gap in found.uncovered)
-
-    assert (cells(ranked), cells(first)) == (2, 4)
+    assert render(first.program) == sending.format("asend")
 
 
 def test_a_start_holding_the_goal_under_an_obligation_nothing_settles_is_searched_once() -> None:
@@ -1864,19 +1870,16 @@ def test_each_listed_field_of_a_result_is_tried_until_one_tests_into_the_goal() 
         ("else", "c1.status", ("interrupted",))
     ]
     # Within four, `echo`'s side inside the goal is reached, weakly: the sign there is guarded,
-    # and the guard's other side stops.
+    # and the guard's other side stops. Nothing on that side reads the echo, so its test goes.
     deeper = plan(tools, task, depth=4)
     assert deeper.program is not None
     assert render(deeper.program) == (
         "c1 = say(text=text)\n"
-        "if c1.echo in ('heard',):\n"
-        "    if c1.status in sign.status:\n"
-        "        c2 = sign(name=name, status=c1.status)\n"
-        "        return c2.status\n"
-        "    else:\n"
-        "        stop(c1.status)\n"
+        "if c1.status in sign.status:\n"
+        "    c2 = sign(name=name, status=c1.status)\n"
+        "    return c2.status\n"
         "else:\n"
-        "    stop(c1.echo)"
+        "    stop(c1.status)"
     )
     assert all(link.verdict == "proven" for link in verify(deeper.program, tools, task).links)
 
@@ -3274,6 +3277,136 @@ def test_a_field_reading_its_own_resource_s_definitions_is_cut_as_any_field() ->
 
 SHORT = {"type": "string", "maxLength": 40}
 GREETING = {"type": "string", "pattern": "^grt_[0-9]+$"}
+
+
+def test_a_test_one_side_of_which_does_for_both_is_left_out() -> None:
+    """`post` takes a note starting with k as its `to`, and what `look` returns for a mail: the
+    side looking it up does wherever the note lies, and the side giving the note does not."""
+    tools = {
+        "look": _closed("look", {"by": EMAIL}, {"key": _starting("^k")}),
+        "post": _closed("post", {"to": _starting("^k"), "on": SHORT}, {"sent": GREETING}),
+    }
+    task = read_task("post", {"mail": EMAIL, "note": SHORT}, GREETING)
+    given = "    c2 = post(to=note, on=note)\n    return c2.sent\n"
+    looked = "    c2 = post(to=c1.key, on=note)\n    return c2.sent"
+
+    def needed(text: str) -> str:
+        def reading(program: Block) -> Any:
+            return planner._reading(verify(program, tools, task))
+
+        # A task holding no mail has no program, and a search of it, to read the note's cells off.
+        left = partial(_left, *_searched(tools, read_task("post", {"note": SHORT}, GREETING)))
+        program = read_program(text)
+        return render(_untested(program, reading, left, preferring=False))
+
+    call = "c1 = look(by=mail)\n"
+    both = f"{call}if note in post.to:\n{given}else:\n{looked}"
+    assert needed(both) == f"{call}c2 = post(to=c1.key, on=note)\nreturn c2.sent"
+    stopping = f"{call}if note in post.to:\n{looked}\nelse:\n    stop(note)"
+    assert needed(stopping) == f"{call}c2 = post(to=c1.key, on=note)\nreturn c2.sent"
+    one = given.replace("c2", "c1")
+    proven = f"if note in post.to:\n{one}else:\n    stop(mail)"
+    assert needed(proven) == proven
+
+
+def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
+    """A side that stops on the value tested names what the test left of it, one that gives it to
+    the argument tested needs the test, and one that calls more than a side that returns would
+    lengthen that side's path, or lose the goal it returns in where the task prefers one."""
+    ref, stop = Ref("x"), Block((), Stop(Ref("y")))
+    bare = Block((), Stop(ref))
+    call = Call("t", (("v", Ref("y")),), "c1")
+    calling, returning = Block((call,), Return(Ref("c1"))), Block((), Return(Ref("y")))
+
+    def alone(then: Block, otherwise: Block, *, first: bool, preferring: bool = False) -> Block:
+        holder = Block((_bare("c0"),), Branch(ref, "t", "v", then, otherwise))
+        left = _alone(holder, 0, then=first, preferring=preferring)
+        return Block((), stop.end) if left is holder else left
+
+    assert alone(calling, stop, first=True) == Block((_bare("c0"), call), Return(Ref("c1")))
+    assert alone(stop, calling, first=False) == Block((_bare("c0"), call), Return(Ref("c1")))
+    given = Block((Call("t", (("v", ref),), "c1"),), Return(Ref("c1")))
+    erring = Block((replace(call, on_error=Block((), Stop(ref))),), Return(Ref("c1")))
+    deep = Block((replace(call, on_error=given),), Return(Ref("c1")))
+    early = Block((*given.calls, replace(call, on_error=Block((), Stop(Ref("y"))))), given.end)
+    tested = Block((), Branch(Ref("y"), "t", "v", returning, given))
+    under = [Branch(Ref("y"), "t", "v", *sides) for sides in ((bare, calling), (calling, bare))]
+    swapped = Block((), Branch(Ref("y"), "t", "v", given, returning))
+    for kept in (
+        bare,
+        erring,
+        given,
+        deep,
+        early,
+        tested,
+        swapped,
+        *(Block((), end) for end in under),
+    ):
+        assert alone(kept, stop, first=True) == stop
+    # The same value given to another argument needs no test of this one.
+    other = Block((Call("t", (("w", ref),), "c1"),), Return(Ref("c1")))
+    assert alone(other, stop, first=True) != stop
+    assert alone(calling, returning, first=True) == stop
+    assert alone(returning, calling, first=True) != stop
+    assert alone(returning, calling, first=True, preferring=True) == stop
+    assert alone(returning, stop, first=True, preferring=True) != stop
+    assert _alone(bare, 0, then=True, preferring=False) is bare
+
+
+def test_the_tests_of_a_program_are_listed_an_outer_one_first() -> None:
+    inner = Block(
+        (), Branch(Ref("y"), "t", "v", Block((), Stop(Ref("y"))), Block((), Stop(Ref("y"))))
+    )
+    erring = (replace(_bare(name), on_error=inner) for name in ("c2", "c3"))
+    program = Block((_bare("c1"), *erring), Branch(Ref("x"), "t", "v", inner, inner))
+    assert _testing(program) == [
+        (("error", 1), ("call", 0)),
+        (("error", 2), ("call", 0)),
+        (("call", 0),),
+        (("then", 0), ("call", 0)),
+        (("else", 0), ("call", 0)),
+    ]
+    assert _testing(Block((_bare("c1"),), Stop(Ref("x")))) == []
+
+
+def test_a_test_is_named_for_the_argument_its_value_is_given_to() -> None:
+    """`a`, `b` and `c` take what starts with k, `d` less and `e` more: a test for `a` before a
+    call of another is one for it where the two take the same set alone."""
+    keyed = {"a": "^k", "b": "^k", "c": "^k", "d": "^ka", "e": "^[jk]"}
+    tools = {name: _closed(name, {"v": _starting(of)}, {}) for name, of in keyed.items()}
+    stop = Block((), Stop(Ref("y")))
+
+    def named(*called: str, tool: str = "a") -> str:
+        calls = [Call(name, (("v", Ref("x")),), f"c{at}") for at, name in enumerate(called)]
+        holder = Block((), Branch(Ref("x"), tool, "v", Block(tuple(calls), stop.end), stop))
+        end = _named(holder, 0, contracts=tools).end
+        assert isinstance(end, Branch)
+        assert (end.ref, end.argument if end.tool else "v") == (Ref("x"), "v")
+        return end.tool
+
+    assert [named("b"), named("c", "b"), named("d", "b"), named("e", "c")] == ["b", "c", "b", "c"]
+    assert [named("b", "a"), named("d"), named("e"), named(), named("b", tool="")] == [
+        "a",
+        "a",
+        "a",
+        "a",
+        "",
+    ]
+    assert _named(stop, 0, contracts=tools) is stop
+
+
+def test_a_weak_program_tests_a_value_for_the_tool_it_calls() -> None:
+    """`asend` returns no greeting and takes what `bsend` does: the search tests the text for the
+    call of `asend`, which nothing reads, and `bsend` is the one called."""
+    tools = {
+        "asend": _closed("asend", {"to": _starting("^k")}, {"noted": _starting("^k")}),
+        "bsend": _closed("bsend", {"to": _starting("^k")}, {"sent": GREETING}),
+    }
+    found = plan(tools, read_task("send", {"text": {"type": "string"}}, GREETING), depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if text in bsend.to:\n    c1 = bsend(to=text)\n    return c1.sent\nelse:\n    stop(text)"
+    )
 
 
 def test_a_test_whose_sides_are_one_program_is_dropped_and_its_error_stops_cover_both() -> None:
@@ -6197,20 +6330,6 @@ def test_a_fixed_argument_s_value_outside_the_goal_leaves_the_weak_programs_rank
         "    c1 = retry(afind(q=q, mode='fast'))\n"
         '    if "id" in c1:\n        return c1.id\n    else:\n        stop(c1)\n'
         "return c1.id"
-    )
-
-
-def test_a_weak_program_that_stops_on_less_is_chosen_over_an_earlier_one() -> None:
-    """`asend` takes a text starting with a, and `bsend` one starting with a or b: the plan tests
-    the text for `bsend`, though `asend` comes first by name."""
-    tools = {
-        "asend": _closed("asend", {"to": _starting("^a")}, {"sent": GREETING}),
-        "bsend": _closed("bsend", {"to": _starting("^[ab]")}, {"sent": GREETING}),
-    }
-    found = plan(tools, read_task("send", {"text": {"type": "string"}}, GREETING), depth=2)
-    assert found.program is not None
-    assert render(found.program) == (
-        "if text in bsend.to:\n    c1 = bsend(to=text)\n    return c1.sent\nelse:\n    stop(text)"
     )
 
 
