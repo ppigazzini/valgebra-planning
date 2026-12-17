@@ -218,45 +218,46 @@ fails is remembered by what every rule reads of it, each value's cells, under a 
 origin, under mined types its slot's type or, where no observation typed it, whether it is a task
 input or a result, and, where a fresh argument or a fresh flow rule reads it, the cells of the
 values no call that may act has left stale, so a failure through one origin is never taken for a
-state another origin reaches. Under a policy, a failure answers a state alike only where that state
-can make no call it could not, as a call made is not made again: of each class of call to a tool the
-policy reads, it may still make no more than the failure's state could, up to the steps left and,
-once the bound cut a path, of those some path returns past. A class is the tool and what it reads of
-each value, the value's cells, and which value it is where a policy with `per` holds an instance for
-it, since a call on that value steps that instance and a call on another value of its cells steps
-another. A state that has tagged one value is not taken for one that tagged another and may still
-make the call the policy needs, nor one holding two values of a set, one tagged, for one holding
-one, tagged. Once the bound cut a path, the search makes no call past which no path returns within
-the steps left: it counts the fewest any path takes, over the sets the values lie in and the
-policies' states, reading no rule that only refuses a call, so the count is an admissible heuristic
-(Canonaco et al. 2026, §5.4) and no program is lost to it. Where none exists, one search at the full
-bound lets a branch stop once its sibling returns, and each stop names the values it leaves
-uncovered. The tools are tried in their names' order, so a server listing them in another order gets
-the same program; a weak program is searched for each tool the start may call first, then for each
-test of a value the task holds that splits its cells, an observation each side of which goes on for
-itself or, where nothing reaches the goal from it, stops (Bertoli et al. 2006, Def. 3.6), until
-`RANKING` (`valgebra_planning/planner.py`) expansions past the first found. A value of a set no one
-argument names is tested so, as one lying in the sets of two arguments at once, and a value that
-fails one tool's test goes to another. No program a test opens returns a value the task gave. Of the
-first program each reaches, the one stopping on the smallest share of its outcomes is returned. A
-test for an argument parts a value's cells, and its sides take the outcomes in the shares of the
-cells each holds; a test of a result's key or members parts them in half. So a program that looks a
-value up where another stops on it leaves less than the other, whatever its own second stop names.
-The share no error leads to is compared first, then the calls made where no tool errs, then the
-share one error leads to, the one two lead to, and so on, and a tie goes to the earlier name. A
-strong program is the first the names' order reaches, and the plan names in `ties` each other tool a
-strong program within the same bound calls first, the first call read below the tests a program
-opens with, tried until `RANKING` expansions are spent, so a caller sees the choice the order made.
-A return is the first value held inside the goal, by the order the values were read, so `verify(...,
-ties=True)` names in `Verification.tied` each other value held there that valgebra proves inside the
-goal, a field counted only where it is shown present, and the command line's `plan` prints each such
-tie. A task may name its `goals` in the order it prefers them, as "grasp, else say why not": its
-goal is their union, which every return is verified in, and the planner searches a strong program
-for the first, else a weak one whose stops a program toward the next fills, so "grasp or say" grasps
-where the object is in reach and says where it would have stopped, where a search toward the union
-returns the shallowest, `say` alone. A program that search leaves no stop in is strong for the
-union, and `plan(..., weak=False)` returns it too. `Plan.preferred` names where each return inside
-the first goal lies.
+state another origin reaches. A call that answered with an error is not made again on the values it
+took, so a failure past one answers a state only where its path made that call too. Under a policy,
+a failure answers a state alike only where that state can make no call it could not, as a call made
+is not made again: of each class of call to a tool the policy reads, it may still make no more than
+the failure's state could, up to the steps left and, once the bound cut a path, of those some path
+returns past. A class is the tool and what it reads of each value, the value's cells, and which
+value it is where a policy with `per` holds an instance for it, since a call on that value steps
+that instance and a call on another value of its cells steps another. A state that has tagged one
+value is not taken for one that tagged another and may still make the call the policy needs, nor one
+holding two values of a set, one tagged, for one holding one, tagged. Once the bound cut a path, the
+search makes no call past which no path returns within the steps left: it counts the fewest any path
+takes, over the sets the values lie in and the policies' states, reading no rule that only refuses a
+call, so the count is an admissible heuristic (Canonaco et al. 2026, §5.4) and no program is lost to
+it. Where none exists, one search at the full bound lets a branch stop once its sibling returns, and
+each stop names the values it leaves uncovered. The tools are tried in their names' order, so a
+server listing them in another order gets the same program; a weak program is searched for each tool
+the start may call first, then for each test of a value the task holds that splits its cells, an
+observation each side of which goes on for itself or, where nothing reaches the goal from it, stops
+(Bertoli et al. 2006, Def. 3.6), until `RANKING` (`valgebra_planning/planner.py`) expansions past
+the first found. A value of a set no one argument names is tested so, as one lying in the sets of
+two arguments at once, and a value that fails one tool's test goes to another. No program a test
+opens returns a value the task gave. Of the first program each reaches, the one stopping on the
+smallest share of its outcomes is returned. A test for an argument parts a value's cells, and its
+sides take the outcomes in the shares of the cells each holds; a test of a result's key or members
+parts them in half. So a program that looks a value up where another stops on it leaves less than
+the other, whatever its own second stop names. The share no error leads to is compared first, then
+the calls made where no tool errs, then the share one error leads to, the one two lead to, and so
+on, and a tie goes to the earlier name. A strong program is the first the names' order reaches, and
+the plan names in `ties` each other tool a strong program within the same bound calls first, the
+first call read below the tests a program opens with, tried until `RANKING` expansions are spent, so
+a caller sees the choice the order made. A return is the first value held inside the goal, by the
+order the values were read, so `verify(..., ties=True)` names in `Verification.tied` each other
+value held there that valgebra proves inside the goal, a field counted only where it is shown
+present, and the command line's `plan` prints each such tie. A task may name its `goals` in the
+order it prefers them, as "grasp, else say why not": its goal is their union, which every return is
+verified in, and the planner searches a strong program for the first, else a weak one whose stops a
+program toward the next fills, so "grasp or say" grasps where the object is in reach and says where
+it would have stopped, where a search toward the union returns the shallowest, `say` alone. A
+program that search leaves no stop in is strong for the union, and `plan(..., weak=False)` returns
+it too. `Plan.preferred` names where each return inside the first goal lies.
 
 A call whose result no later step reads is dropped, since a call can act on the world, and a branch
 whose two sides then read the same is collapsed. A test one side of which does for both is left out,

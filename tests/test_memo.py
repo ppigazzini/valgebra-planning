@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import itertools
+import random
 from collections import Counter
+from dataclasses import replace
 from typing import Any
 from unittest import mock
+
+import pytest
 
 from valgebra_planning import planner
 from valgebra_planning.contracts import Contract, read_contract, read_task
@@ -245,6 +249,78 @@ def test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again(
     found = plan(TOOLS | {"w": reader}, task, depth=3, policies=[twice], weak=False)
     assert found.program is not None
     assert render(found.program) == "c1 = t(v=p)\nc2 = w()\nc3 = t(v=c2.o)\nreturn c1.r"
+
+
+def test_a_failure_past_an_error_answers_no_state_the_failed_call_is_open_to() -> None:
+    """Any tool may answer with an error, and one that did is not called on the value again. Where
+    `first` did and `q` is no `other`'s, `turn` gives `p` the form `other` takes. The search below
+    `turn`'s own error finds no program for the same values: that failure is none of this state's,
+    where `turn` is yet to be called."""
+    tools = {
+        "first": _making("first", {"x": STARTS_B}, GOAL),
+        "other": _making("other", {"x": STARTS_A}, GOAL),
+        "turn": _making("turn", {"x": STARTS_B}, STARTS_A),
+    }
+    held = {"p": STARTS_B, "q": {"type": "string", "pattern": "^[ab]"}}
+    found = plan(tools, read_task("any of three", held, GOAL), depth=4, errors=True)
+    assert found.program is not None
+    text = render(found.program)
+    assert text.startswith("try:\n    c1 = first(x=p)\nexcept ToolError:\n    if q in other.x:\n")
+    assert "    else:\n        try:\n            c1 = turn(x=p)\n" in text
+    assert [gap.ref for gap in found.uncovered] == ["q", "p", "c1.r"]
+
+
+class _Unread(dict[Any, Any]):
+    """A memo no failure is read from."""
+
+    def get(self, key: object, default: Any = None) -> Any:
+        del key
+        return default
+
+
+def test_every_failure_read_again_is_one_a_search_reading_none_comes_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drawn tools over two forms and the goal, any of which may answer with an error, some under
+    a policy, some of one a value told apart: where the memo answers a state, a search from it that
+    reads no failure finds no program either."""
+    kinds = [STARTS_A, STARTS_B, {"type": "string", "pattern": "^[ab]"}, GOAL]
+    solve, answered = planner._Search.solve, Counter[bool]()
+
+    def audited(self: Any, state: Any, depth: int, *, weak: bool) -> Any:
+        before = self.expanded
+        found = solve(self, state, depth, weak=weak)
+        if found is None and depth and self.expanded == before and type(self.failed) is dict:
+            # Once a path is cut, whether another is says nothing new.
+            fresh = replace(self, failed=_Unread(), cut=1)
+            answered[solve(fresh, state, depth, weak=weak) is None] += 1
+        return found
+
+    monkeypatch.setattr(planner._Search, "solve", audited)
+    drawn = random.Random(0)
+    for _ in range(300):
+        names = [f"t{at}" for at in range(3)]
+        tools = {
+            name: _making(name, {"x": drawn.choice(kinds[:3])}, drawn.choice(kinds))
+            for name in names
+        }
+        held = {name: drawn.choice(kinds[:3]) for name in ("p", "q")[: drawn.choice([1, 2])]}
+        policies = []
+        if drawn.random() < 0.6:
+            moves = [
+                {"from": drawn.choice("st"), "tool": drawn.choice(names), "to": to}
+                for to in drawn.sample(["s", "t", "u", "bad"], 3)
+            ]
+            spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": moves}
+            if drawn.random() < 0.4:
+                spec["per"] = "x"
+            if drawn.random() < 0.3:
+                spec["pending"] = ["t"]
+            policies.append(read_policy(spec))
+        task = read_task("drawn", held, GOAL)
+        plan(tools, task, depth=drawn.choice([3, 4]), policies=policies, errors=True)
+    assert answered.keys() == {True}
+    assert answered[True] > 500
 
 
 def _bindings_left(search: Any, state: Any, depth: int, leading: Any) -> dict[Any, int]:

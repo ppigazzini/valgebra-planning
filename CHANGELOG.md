@@ -72,6 +72,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   constant's cells. The search read that value as one it held already, since the constant's cells
   were, and called a program that exists weak or found none, saying no deeper search finds one. No
   program it returned was wrong.
+- Where a tool may answer with an error, a plan finds a program that calls it on a path the search
+  gave up for a failure past that error. The failed path could not call the tool again, and answered
+  for one that had not called it, so a program could stop on a value where another tool takes it and
+  leads to the goal. Such a plan may expand more states, the robot's pick under tools that may fail
+  105 where 67. No program it returned was wrong.
 - A plan under a policy finds three kinds of program its search gave up for a failure elsewhere: one
   whose later call is on a value an earlier one took, under a policy with `per`; one that calls a
   tool on more values than another path held, where a test narrowed the one that path had; and, with

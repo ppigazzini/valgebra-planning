@@ -2363,7 +2363,7 @@ def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_fo
     task = read_task("a notice of a booking", {"parcel_id": PARCEL}, NOTICE)
     sent = "c2 = retry(notify(label_id=c1.label_id))\nreturn c2.notice_id"
     short = plan(tools, task, errors=True, postconditions=[post], depth=4)
-    assert short.expanded == 10
+    assert short.expanded == 13
     assert short.program is not None
     assert render(short.program) == (
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
@@ -5528,7 +5528,7 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("say", False, 85),
         ("pick, never grasping", False, 26),
         ("grasp the object confirmed", False, 1558),
-        ("grasp the object confirmed", True, 498),
+        ("grasp the object confirmed", True, 536),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
@@ -5949,7 +5949,7 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 
 
 @pytest.mark.parametrize(
-    ("per", "expanded"), [(None, 34), ("label_id", 35)], ids=["one-policy", "per-label"]
+    ("per", "expanded"), [(None, 35), ("label_id", 35)], ids=["one-policy", "per-label"]
 )
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
     per: str | None, expanded: int

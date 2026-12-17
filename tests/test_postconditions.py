@@ -830,7 +830,7 @@ def test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at() -> None:
         'if "label_id" in c1:\n    return c1.label_id\nelse:\n    stop(c1)'
     )
     # The read's test is searched weak, as a stop may end a side: within 35 expansions.
-    assert found.expanded == 35
+    assert found.expanded == 37
     checked = verify(found.program, BOOKING, SEND, errors=True, policies=[noted])
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
 
@@ -1170,7 +1170,7 @@ def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.then", "error:book.else", ""),
-        22,
+        25,
     )
 
 
@@ -1208,7 +1208,7 @@ def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.else", ""),
-        26,
+        29,
     )
 
 

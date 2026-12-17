@@ -675,18 +675,24 @@ class _Search:
     ) -> tuple[bool, dict[Any, int] | None]:
         """Return whether a failure under ``key`` answers ``state``, and its calls left where read.
 
-        It does where the state can make no call the failed one could not. Beside the key, that is
-        read off the calls of each tool a policy reads the two may still make, by kind
-        (`available`), a call made being made no more: the state may make no more of any class of
-        call than the failure could. A search no policy reads keeps none.
+        It does where the state can make no call the failed one could not. A call that answered
+        with an error is not made again (`repeats`) and left no result the key reads, so every
+        one of the failure's is one of the state's. Beside the key, the rest is read off the calls
+        of each tool a policy reads the two may still make, by kind (`available`), a call made
+        being made no more: the state may make no more of any class of call than the failure
+        could. A search no policy reads keeps none.
         """
         left: dict[Any, int] | None = None
         failures = self.failed.get(key, ())
-        if not failures or not self.reads_calls():
+        if not self.reads_calls() and not any(failed.failed for _, failed in failures):
             return bool(failures), None
-        leading = self.leading(state, depth)
+        leading = self.leading(state, depth) if failures else ()
         for failure in failures:
             had, failed = failure
+            if any(one[0] in leading and one not in state.failed for one in failed.failed):
+                continue
+            if not self.reads_calls():
+                return True, None
             if left is None:
                 left = self.available(state, depth, leading)
             if had is None:
