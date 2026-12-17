@@ -4623,13 +4623,24 @@ def test_each_stop_a_program_leaves_is_named_with_what_it_leaves_wherever_it_sta
 
 
 def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> None:
-    """`c2` reads `q2` and, twice, `c1`, which reads `q1`: both inputs, the second read of `c1`
-    stopping nothing after it."""
-    given = (
-        ("c2", (("a", Ref("q2")), ("b", Ref("c1")), ("c", Ref("c1")))),
-        ("c1", (("q", Ref("q1")),)),
+    """`c2` reads `q2` and, twice, `c1`, which reads `q1`: both the inputs the task requires. A
+    result read from an input it does not require, or from none, was read from none of them."""
+    tools = {"f": _reading("f", {"type": "object", "properties": {"a": NAMED}})}
+    search = planner._Search(
+        tools, abstract(predicates(tools, read_task("t", {"q": NAMED}, NAMED))), frozenset()
     )
-    assert planner._State((), frozenset(), 1, given=given).lineage("c2") == {"q1", "q2"}
+
+    def called(state: Any, result: str, **given: str) -> Any:
+        bindings = tuple((name, Ref(variable)) for name, variable in given.items())
+        return search.after(state, tools["f"], bindings, result)
+
+    both = planner._State((), frozenset(), 1, reading=frozenset({"q1", "q2"}))
+    state = called(called(both, "c1", q="q1"), "c2", a="q2", b="c1", c="c1")
+    assert [state.lineage(name) for name in ("q1", "c1", "c2")] == [{"q1"}, {"q1"}, {"q1", "q2"}]
+    assert [state.fed(name) for name in ("q1", "c1", "c2")] == [False, False, True]
+    apart = called(called(both, "c1", a="q3"), "c2")
+    assert [apart.lineage(name) for name in ("q3", "c1", "c2")] == [set(), set(), set()]
+    assert called(both._replace(reading=frozenset()), "c1", a="q1").sources == ()
 
 
 def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() -> None:
@@ -4729,7 +4740,7 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
         policed=(frozenset({"s"}), frozenset({"t"})),
         stale=frozenset({"v"}),
         withdrawn=(("r", frozenset({"w"})),),
-        given=(("v", (("a", Ref("q")),)),),
+        sources=(("v", frozenset({"q"})),),
         reading=frozenset({"q"}),
         instances=(Instances(frozenset({"s"})), None),
     )

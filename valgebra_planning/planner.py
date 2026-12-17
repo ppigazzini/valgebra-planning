@@ -263,6 +263,9 @@ class _State(NamedTuple):
     #: The instances of each policy with ``per``, by the references holding each value, None for
     #: any other policy, and none where no policy has one (`valgebra_planning._instances`).
     instances: tuple[Instances | None, ...] = ()
+    #: The inputs the task requires that each result was read from, by its variable, and none
+    #: where the task requires none.
+    sources: tuple[tuple[str, frozenset[str]], ...] = ()
 
     def cells(self, ref: Ref) -> frozenset[int]:
         for held, cells in self.refs:
@@ -341,23 +344,15 @@ class _State(NamedTuple):
         return not self.reading or self.reading <= self.lineage(variable)
 
     def lineage(self, variable: str) -> frozenset[str]:
-        """Return the inputs the value ``variable`` holds was read from.
+        """Return the inputs the task requires that the value ``variable`` holds was read from.
 
-        A call's result was read from every input its arguments were, through the variables
-        they read; an input from itself.
+        An input was read from itself, and a call's result from every input its arguments were
+        (`_Search.after`).
         """
-        given = dict(self.given)
-        seen, found, pending = set(), set(), [variable]
-        while pending:
-            name = pending.pop()
-            if name in seen:
-                continue
-            seen.add(name)
-            if name in given:
-                pending += [ref.variable for _, ref in given[name]]
-            else:
-                found.add(name)
-        return frozenset(found)
+        for result, inputs in self.sources:
+            if result == variable:
+                return inputs
+        return self.reading & {variable}
 
 
 @dataclass(slots=True)
@@ -585,7 +580,7 @@ class _Search:
                     for flow in self.flows
                     if flow.key
                 ),
-                state.reading & state.lineage(ref.variable) if state.reading else None,
+                state.lineage(ref.variable) if state.reading else None,
             )
             for ref, cells in held
         )
@@ -1572,6 +1567,10 @@ class _Search:
                 for tool, given in made
                 if "readOnlyHint" not in self.contracts[tool].hints
             )
+        sources = state.sources
+        if state.reading:
+            inputs = frozenset[str]().union(*(state.lineage(ref.variable) for _, ref in bindings))
+            sources = (*sources, (result, inputs))
         return _State(
             state.refs + results,
             made,
@@ -1586,6 +1585,7 @@ class _Search:
             state.reading,
             state.read | ({ref.variable for _, ref in bindings} & state.reading),
             ones,
+            sources,
         )
 
     def agree(self, state: _State, ref: Ref, slot: Slot) -> bool:

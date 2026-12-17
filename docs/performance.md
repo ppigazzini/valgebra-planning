@@ -322,6 +322,13 @@ unasked, and is named with the code that owns it.
   instance from a kept one and build no record of their arguments (`_Search.argued` in
   `valgebra_planning/planner.py`, `test_a_search_asks_an_instance_s_step_on_one_call_once`,
   `test_a_search_builds_a_call_s_record_only_for_a_step_it_asks`).
+- **What a result was read from is kept with it.** A task that requires its inputs read asks of
+  each value held which of them it was read from, for the memo's key and for the return. The state
+  keeps the answer for each result as the call returns, the union of its arguments' (`sources`, in
+  `_Search.after` in `valgebra_planning/planner.py`,
+  `test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call`), where reading it back
+  through the calls made walks the path again for each value of each state. Under a task requiring
+  each of its inputs read, `plan:robot-skills:2` then takes 0.84 of the instructions.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block

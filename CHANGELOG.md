@@ -39,7 +39,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   so a program could call a tool whose result covers no input, and it counted every stop in an
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
-
 - Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
   outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
   each stop names, so a program that looked a value up where another stopped on it read as stopping
@@ -56,6 +55,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   search may expand more states, within the same budget: the robot's pick where no grasp is
   allowed, which no program answers, 121 where 75, and its confirmed grasp, one call shorter, 3,649
   where 3,437. A plan a program answers on every path expands what it did.
+- A plan for a task that requires its inputs read keeps with each result which of them it was read
+  from, where it walked the calls made again for each value of each state. No program, gap or
+  reason moves. The robot's scanned pick, its inputs required, takes 0.84 of the instructions.
 
 ### Fixed
 
