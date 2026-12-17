@@ -3069,7 +3069,7 @@ def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_fo
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
     )
     found = plan(tools, task, errors=True, postconditions=[post], depth=5)
-    assert found.expanded == 18
+    assert found.expanded == 16
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -6880,11 +6880,11 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
     """The return is shipped on the label, and `find_ship` may lack the shipment: after a
     booking made again, the rest reads the shipment under a key test whose other side stops,
     a weak program, as the read-back block's first side does. With `ship` to call, the program
-    ships on the label there, and stops only where shipping errs too."""
+    ships on the label of the booking made again, and stops there only where shipping errs too."""
     tools, posts, task = _shipping()
     shipping = plan(tools, task, errors=True, postconditions=posts, depth=7)
     assert [gap.where for gap in shipping.uncovered] == [
-        "error:book.then.error:ship",
+        "error:book.then.else",
         "error:book.else.error:book",
         "error:book.else.error:ship",
         "else",
@@ -6912,7 +6912,7 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 
 
 @pytest.mark.parametrize(
-    ("per", "expanded"), [(None, 35), ("label_id", 35)], ids=["one-policy", "per-label"]
+    ("per", "expanded"), [(None, 31), ("label_id", 32)], ids=["one-policy", "per-label"]
 )
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
     per: str | None, expanded: int

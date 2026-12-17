@@ -1321,10 +1321,9 @@ class _Search:
             return Call(contract.name, bindings, result, retry=True)
         # A tool that answered with an error may still have acted, so the block run then starts
         # from either set of policy states, built here, where a block reads it.
-        state = self.either(state, policed)
-        if weak and (checked := self.checked(state, contract, bindings, depth)) is not None:
+        without = self.failing(self.either(state, policed), contract, bindings)
+        if weak and (checked := self.checked(without, contract, bindings, depth)) is not None:
             return Call(contract.name, bindings, result, on_error=checked)
-        without = self.failing(state, contract, bindings)
         fallback = self.solve(without, depth - 1, weak=weak)
         if fallback is None and weak:
             fallback = self.stopped(without, bindings, depth - 1)
@@ -1425,46 +1424,80 @@ class _Search:
         shows, the block reads it on the values the call was given, tests the key, and, where
         the read lacks it, makes the call once more, a stop on its error, and plans the rest as
         after a first success; where the read holds it, the field it opens is held, and a
-        program is searched from there. A read that may act gets no block. ``depth`` is the one
-        the call was made at, and the block is searched within what its own step leaves, as
+        program is searched from there. A read that may act gets no block, and neither does one
+        that takes no such values (`_Search.admits`). ``state`` is the one the call's error leaves
+        (`_Search.failing`), where a call made again on those values is a retry. ``depth`` is the
+        one the call was made at, and the block is searched within what its own step leaves, as
         `_Search.failure` searches one.
         """
         left = depth - 1
         if left <= _GUARD:
             return None
-        given = dict(bindings)
-        for post in self.postconditions:
-            key = _checked_key(post) if post.after == contract.name else None
-            reader = self.contracts.get(post.read)
-            if key is None or reader is None or any(t not in given for _, t in post.given):
-                continue
-            if "readOnlyHint" not in reader.hints:
-                # A read that may act shows nothing of the world before it.
-                continue
-            reading = tuple((mine, given[theirs]) for mine, theirs in post.given)
-            if any(s.required and s.path[0] not in dict(reading) for s in reader.arguments):
-                continue
+        for key, reader, reading in self.readings(contract, bindings):
             policed = self.policed(state, reader, reading)
-            if policed is None:
+            if policed is None or not self.admits(state, reader, reading):
                 continue
             read = f"c{state.fresh}"
-            moved = state._replace(policed=policed[0], instances=policed[1])
-            seen = self.testing(self.after(moved, reader, reading, read), reader.name)
+            made = self.failure(state, policed, reader, reading, read, left, weak=True)
+            if made is None:
+                continue
+            seen = self.testing(self.after(state, reader, reading, read, policed), reader.name)
             name = _result_name(field_slot(reader.result(), key))
             then = None
             if self.holds(name):
                 # The key test makes the field it opens a value the program holds.
                 opened = (self.ref(read, (key,)), self.cells_of(name))
                 then = self.solve(seen._replace(refs=(*seen.refs, opened)), left - 2, weak=True)
-            if then is None and self.settled(seen) and bindings:
-                then = self.stopping(seen, bindings[0][1], left - 2)
+            if then is None:
+                then = self.stopped(seen, bindings, left - 2)
             again = self.again(seen, contract, bindings, left - 2)
             if then is not None and again is not None:
-                test = Branch(Ref(read), "", "", then, again, key=key)
-                # A read-only read is retried on its error, as any read-only call is.
-                retried = self.errors and not reader.refuses
-                return Block((Call(reader.name, reading, read, retry=retried),), test)
+                return Block((made,), Branch(Ref(read), "", "", then, again, key=key))
         return None
+
+    def readings(
+        self, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
+    ) -> Iterator[tuple[str, Contract, tuple[tuple[str, Ref], ...]]]:
+        """Yield each read that may show a call did not act: the key to test, the tool, its values.
+
+        An acted postcondition of the call names it, on the values the call was given. A read that
+        may act shows nothing of the world before it, and a key every result holds is lacking on
+        no path, so neither is one.
+        """
+        given = dict(bindings)
+        for post in self.postconditions:
+            key = _checked_key(post) if post.after == contract.name else None
+            reader = self.contracts.get(post.read)
+            if key is None or reader is None or any(t not in given for _, t in post.given):
+                continue
+            if "readOnlyHint" in reader.hints and all(s.path != (key,) for s in reader.results):
+                yield key, reader, tuple((mine, given[theirs]) for mine, theirs in post.given)
+
+    def admits(
+        self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
+    ) -> bool:
+        """Return whether a tool takes values the search did not choose for its arguments.
+
+        It asks what `call` and `direct` ask of a value they choose: each argument the tool
+        requires or the task fixes is written, each value lies inside its argument and, where the
+        task fixes one, is its constant, the record they form is one the tool takes, and every
+        flow rule lets them reach it.
+        """
+        given = dict(bindings)
+        for slot in contract.arguments:
+            name = slot.path[0]
+            ref, constant = given.get(name), self.fixed.get((contract.name, name))
+            if ref is None:
+                if slot.required or constant is not None:
+                    return False
+                continue
+            if not state.cells(ref) <= self.taken(contract, slot):
+                return False
+            if constant is not None:
+                fixed = listed([self.literals[constant]])
+                if self.bound(state, ref).relation_to(fixed) != "subset":
+                    return False
+        return self.record(state, contract, bindings) and self.flowing(state, contract, bindings)
 
     def again(
         self,
@@ -1473,16 +1506,19 @@ class _Search:
         bindings: tuple[tuple[str, Ref], ...],
         depth: int,
     ) -> Block | None:
-        """Return the call made once more on its values, a stop on its error, then the rest."""
+        """Return the call made once more on its values, a stop on its error, then the rest.
+
+        The values lie inside the call's arguments, as when it was first made; a flow rule may
+        refuse one the first call left stale.
+        """
         policed = self.policed(state, contract, bindings)
-        if policed is None:
+        if policed is None or not self.flowing(state, contract, bindings):
             return None
         result = f"c{state.fresh}"
         stop = self.stopped(self.either(state, policed), bindings, depth - 1)
         if stop is None:
             return None
-        moved = state._replace(policed=policed[0], instances=policed[1])
-        after = self.after(moved, contract, bindings, result)
+        after = self.after(state, contract, bindings, result, policed)
         rest = self.solve(after, depth - 1, weak=True)
         if rest is None:
             return None
@@ -3395,7 +3431,13 @@ def plan(
 
     checked = _once(
         partial(
-            verify, contracts=contracts, task=task, errors=errors, policies=policies, flows=flows
+            verify,
+            contracts=contracts,
+            task=task,
+            errors=errors,
+            policies=policies,
+            flows=flows,
+            postconditions=postconditions,
         )
     )
 

@@ -728,12 +728,14 @@ ones.
   in the states of both sides, so a policy a second call would break there is reported possibly
   broken.
 - **The planner writes the block for one key alone.** Where an acted postcondition's `shows`
-  requires one key, `{"required": ["label_id"]}`, a weak program answers the call's error with
-  the read retried on its own error, `if "label_id" in c1:`, the field it opens returned or
-  passed on, and on the other side the call made once more with a stop on its error, within the
-  calls and tests the failed call's own step leaves, as any error block; any other
-  `shows` gets no block, since the language writes no other test whose side valgebra proves
-  outside it.
+  requires one key, `{"required": ["label_id"]}`, and the read may lack it, a weak program
+  answers the call's error with the read, retried on its own error or handled where its tool
+  refuses, `if "label_id" in c1:`, the field it opens returned or passed on, and on the other
+  side the call made once more with a stop on its error, within the calls and tests the failed
+  call's own step leaves, as any error block. The read and the second call are held to what any
+  call is, so none is written where the read's arguments do not take the call's values, the
+  task fixes one of them to another constant, or a flow rule refuses either. Any other `shows`
+  gets no block, since the language writes no other test whose side valgebra proves outside it.
 - **The planner reads no postcondition on a call that returned.** Its search holds each value
   in cells of sets fixed before it starts, among which no postcondition's `shows` is, so a
   program resting on one, a read after a walk that arrived, is written, by hand or by a model in

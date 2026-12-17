@@ -116,6 +116,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   a key test as carrying none, so it could call strong a program its verification refutes: a
   greeting sent where `if "notice_id" in c1:` finds no notice, under a rule against greeting on what
   that lookup says.
+- A plan whose library declares an `"acted"` postcondition returns no program its verification
+  refutes. The block that reads the effect before it makes the call again was held to fewer rules
+  than any other call, so it could pass the read a value outside its argument, one its tool's whole
+  schema refuses, one the task fixes to another constant, or one a flow rule refuses; make the call
+  again where the read shows it acted, or on a value the first call left stale; leave the error of a
+  read whose tool `"refuses"` names unhandled; and stop on a constant. The program is tidied under
+  the postconditions too: without them it lost the test of the key the second call is licensed by. A
+  key every result of the read holds shows nothing, so no block reads it. Of 15,749 drawn tasks
+  0.0.16 finds a program for, 1,085 get one refuted or short of what the plan says, 120 of them
+  called strong: none does now, and each keeps a program.
 - `plan(..., weak=False)` finds a strong program toward a later goal where a call toward the goal a
   task prefers rules it out, or takes more steps than the bound holds. It answered that there was no
   program, and in the first case that no deeper search finds one. Over 7,500 drawn tasks of two
