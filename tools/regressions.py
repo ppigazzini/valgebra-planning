@@ -9,8 +9,9 @@ contract. Each input and each tool's k-th call draws from a stream of its own, s
 so two programs meet the same answers from a tool whatever else each calls, and each draw reads
 every object's keys in sorted order, so no order a listing writes moves one. A witness is the value
 a cell was shown inhabited by, a ticket's id or a tier's name, which a drawn string almost never is.
-A count over drawn worlds shows a loss and never proves coverage; a task losing its program, a
-proven link or a world is a regression, and `--check` names it before any other difference.
+A count over drawn worlds shows a loss and never proves coverage. A task losing its program or a
+world, or leaving more links unproven, is a regression, and `--check` names it before any other
+difference: a program that makes fewer calls has fewer links to prove, and loses nothing by it.
 
     uv run --no-sync python tools/regressions.py
     uv run --no-sync python tools/regressions.py --json docs/studies/regressions.json
@@ -202,8 +203,9 @@ def compared(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], 
         losses = []
         if KINDS.index(b["program"]) > KINDS.index(a["program"]):
             losses.append(f"program {a['program']} -> {b['program']}")
-        if b["proven"] < a["proven"]:
-            losses.append(f"proven links {a['proven']} -> {b['proven']}")
+        unproven = [row["links"] - row["proven"] for row in (a, b)]
+        if unproven[1] > unproven[0] and a["program"] != "none":
+            losses.append(f"unproven links {unproven[0]} -> {unproven[1]}")
         if b["worlds"] < a["worlds"]:
             losses.append(f"worlds {a['worlds']} -> {b['worlds']} of {after['worlds']}")
         if losses:

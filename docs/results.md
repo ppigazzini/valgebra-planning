@@ -207,11 +207,11 @@ rest draw it from its schema, and each tool's answer is drawn from its output sc
 held to its contract. Each input and each tool's k-th call in a world draws from a stream of its
 own, so two programs meet the same answers from a tool whatever else each calls, and a draw reads
 each object's keys in sorted order, so the order a listing writes them in moves no world. A task's
-row is its program's kind, its proven links and the worlds a run returns on. A task losing any of
-them is a regression, which `--check` names first and `--against` reads against another release's
-environment: against 0.0.10, the tree finds a weak program for `grasp the object confirmed` where
-0.0.10 found none, and proves 5 links of `book a return, tools may fail` where 2. A count over drawn
-worlds shows a loss and never proves coverage. Two laws hold over the corpus, in
-`tests/test_regressions.py`: the tools and their properties listed in reverse plan each task to a
-program as strong, proving as many links and returning on as many worlds, and a name given every
-tool alike moves no program.
+row is its program's kind, its links, those proven and the worlds a run returns on. A task losing
+its program or a world, or leaving more links unproven, is a regression, which `--check` names first
+and `--against` reads against another release's environment: against 0.0.10, the tree finds a weak
+program for `grasp the object confirmed` where 0.0.10 found none, and proves 5 links of `book a
+return, tools may fail` where 2. A count over drawn worlds shows a loss and never proves coverage.
+Two laws hold over the corpus, in `tests/test_regressions.py`: the tools and their properties listed
+in reverse plan each task to a program as strong, proving as many links and returning on as many
+worlds, and a name given every tool alike moves no program.

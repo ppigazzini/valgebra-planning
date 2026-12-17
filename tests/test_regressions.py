@@ -2,7 +2,7 @@
 
 A listing's member order means nothing (RFC 8259, §4), and a tool's name breaks only a tie: each
 law holds over every library of the corpus, and `tools/regressions.py` reads a task losing its
-program, a proven link or a world as a regression.
+program or a world, or leaving more links unproven, as a regression.
 """
 
 from __future__ import annotations
@@ -101,12 +101,13 @@ def test_a_name_given_every_tool_alike_moves_no_program(library: str) -> None:
         assert one == other, task.name
 
 
-def test_a_loss_of_a_program_a_link_or_a_world_is_a_regression() -> None:
+def test_a_loss_of_a_program_or_a_world_or_a_link_left_unproven_is_a_regression() -> None:
     row = {"library": "l", "task": "t", "program": "strong", "links": 4, "proven": 4, "worlds": 9}
     before = {"worlds": 96, "rows": [row]}
     for change, said in (
         ({"program": "weak"}, "program strong -> weak"),
-        ({"proven": 3}, "proven links 4 -> 3"),
+        ({"proven": 3}, "unproven links 0 -> 1"),
+        ({"links": 6, "proven": 5}, "unproven links 0 -> 1"),
         ({"worlds": 8}, "worlds 9 -> 8 of 96"),
     ):
         worse, other = regressions.compared(before, {"worlds": 96, "rows": [{**row, **change}]})
@@ -115,3 +116,15 @@ def test_a_loss_of_a_program_a_link_or_a_world_is_a_regression() -> None:
     worse, other = regressions.compared(before, {"worlds": 96, "rows": [{**row, "worlds": 10}]})
     assert worse == []
     assert other == ["l: t: worlds 9 -> 10"]
+
+
+def test_a_shorter_program_and_the_first_one_found_are_no_regression() -> None:
+    """Fewer calls leave fewer links to prove, and a program found where there was none may leave
+    one unproven: a task reads worse by neither."""
+    found = {"library": "l", "task": "t", "program": "weak", "links": 4, "proven": 4, "worlds": 9}
+    none = {**found, "program": "none", "links": 0, "proven": 0, "worlds": 0}
+    for row, change in ((found, {"links": 3, "proven": 3}), (none, {**found, "proven": 3})):
+        after = {"worlds": 96, "rows": [{**row, **change}]}
+        worse, other = regressions.compared({"worlds": 96, "rows": [row]}, after)
+        assert worse == []
+        assert len(other) == 1

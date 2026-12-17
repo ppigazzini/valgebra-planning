@@ -225,10 +225,10 @@ name removed or changed is one under Changed or Removed: `tools/api_changes.py` 
    uv run --no-sync python tools/regressions.py --against /tmp/last1
    ```
 
-   `tools/perf.py` counts the instructions of a call among many on one library, and with
-   `--first` of the first on contracts just read. `tools/regressions.py` plans, verifies and runs
-   the corpus in both, and exits 1 on a task losing its program, a proven link or a world it
-   returned on. A case that reads dearer is fixed before the bump, or named in the version's
+   `tools/perf.py` counts the instructions of a call among many on one library, and with `--first`
+   of the first on contracts just read. `tools/regressions.py` plans, verifies and runs the corpus
+   in both, and exits 1 on a task losing its program or a world it returned on, or leaving more
+   links unproven. A case that reads dearer is fixed before the bump, or named in the version's
    section with what it buys, and a task the tree reads worse stops the bump.
 2. **Bump, in one commit, the tip of the window.** `version` in `pyproject.toml`, `uv lock`, the
    README's install pin, and the changelog: the `Unreleased` entries roll into a section for the
