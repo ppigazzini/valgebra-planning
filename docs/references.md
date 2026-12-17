@@ -21,6 +21,11 @@ directions.
   [doi:10.1016/j.artint.2006.01.004](https://doi.org/10.1016/j.artint.2006.01.004)
 - **Daniele et al. 2000.** M. Daniele, P. Traverso, M. Y. Vardi. Strong cyclic planning
   revisited. European Conference on Planning (ECP 1999), Springer, 2000.
+- **De Giacomo et al. 2025.** G. De Giacomo, G. Parretti, S. Zhu. LTLf adaptive synthesis for
+  multi-tier goals in nondeterministic domains. ICAPS 2025.
+  [doi:10.1609/icaps.v35i1.36135](https://doi.org/10.1609/icaps.v35i1.36135), read in
+  [arXiv:2504.20983v1](https://arxiv.org/abs/2504.20983v1). An adaptive strategy wins the best of
+  its goals it can be sure of, and keeps a better one open only where that stays won (Def. 4).
 - **Canonaco et al. 2026.** G. Canonaco, A. Pozanco, D. Borrajo. Cost-sensitive reversibility of
   non-deterministic actions. [arXiv:2611.30399v1](https://arxiv.org/abs/2611.30399v1), 2026. A
   lower bound no higher than any path's cost rejects what no path does within a budget (§5.4).

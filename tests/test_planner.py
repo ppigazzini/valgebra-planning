@@ -1313,14 +1313,165 @@ def test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals()
     assert strong.program is not None
     assert (render(strong.program), strong.strong) == (render(found.program), True)
     assert verify(strong.program, tools, ordered).proven
-    # Without `say` a stop is left, so there is no strong program, and the reason is the
-    # strong search's.
+    # Without `say` a stop is left, so there is no strong program, and the reason is the one of
+    # the search toward the union.
     unsaid = {name: tool for name, tool in tools.items() if name != "say"}
     assert not plan(unsaid, ordered, depth=8).strong
     refused = plan(unsaid, ordered, depth=8, weak=False)
-    assert (refused.program, refused.cut) == (None, 4)
+    assert (refused.program, refused.cut, refused.expanded) == (None, 4, 97)
     assert refused.reason is not None
     assert refused.reason.startswith("no program within the bound of 8 calls and tests")
+
+
+def _wagering(*saying: str) -> tuple[dict[str, Contract], Policy]:
+    """Return a gamble, the tools ``saying`` names, and a policy letting one call be made."""
+    tools = {"gamble": _closed("gamble", {"name": SHORT}, {"drawn": {"enum": ["gold", "lost"]}})}
+    for name in saying:
+        tools[name] = _closed(name, {"name": SHORT}, {"utterance_id": UTTERED})
+    moves = [
+        {"from": state, "tool": name, "to": to}
+        for state, to in (("start", "called"), ("called", "again"))
+        for name in tools
+    ]
+    spec = {"name": "one call", "initial": "start", "bad": ["again"], "transitions": moves}
+    return tools, read_policy(spec)
+
+
+def test_a_strong_program_toward_a_later_goal_is_found_where_the_first_rules_it_out() -> None:
+    """A gamble may lose, and once it is made nothing may be said, so the first goal has a weak
+    program alone and the second a strong one, each path of which returns in the union."""
+    tools, policy = _wagering("say", "speak")
+    task = read_task("gold, else a word", {"name": SHORT}, {"const": "gold"}, fallbacks=[UTTERED])
+    sure = plan(tools, task, policies=[policy], weak=False)
+    assert sure.program is not None
+    assert render(sure.program) == "c1 = say(name=name)\nreturn c1.utterance_id"
+    assert (sure.strong, sure.uncovered, sure.preferred) == (True, (), ())
+    assert sure.ties == ("speak",)
+    assert verify(sure.program, tools, task, policies=[policy]).proven
+    # A weak search keeps to the goal the task prefers, and names the stop it leaves.
+    tried = plan(tools, task, policies=[policy])
+    assert tried.program is not None
+    assert render(tried.program) == (
+        "c1 = gamble(name=name)\n"
+        "if c1.drawn in ('gold',):\n"
+        "    return c1.drawn\n"
+        "else:\n"
+        "    stop(c1.drawn)"
+    )
+    assert (tried.strong, tried.preferred) == (False, ("then",))
+
+
+@pytest.mark.parametrize(("depth", "first"), [(1, False), (2, False), (3, True)])
+def test_a_strong_program_alone_tries_the_first_goal_where_the_bound_holds_its_stop(
+    depth: int, *, first: bool
+) -> None:
+    """A gamble, its test and a word take three steps, and a word one: within fewer than three
+    the word is said at once."""
+    tools, _ = _wagering("say")
+    task = read_task("gold, else a word", {"name": SHORT}, {"const": "gold"}, fallbacks=[UTTERED])
+    found = plan(tools, task, depth=depth, weak=False)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = gamble(name=name)\n"
+        "if c1.drawn in ('gold',):\n"
+        "    return c1.drawn\n"
+        "else:\n"
+        "    c2 = say(name=name)\n"
+        "    return c2.utterance_id"
+        if first
+        else "c1 = say(name=name)\nreturn c1.utterance_id"
+    )
+    assert found.strong
+
+
+def test_each_goal_s_search_tests_a_field_into_its_own_members() -> None:
+    """A field listing a member of each goal is tested into both by a search toward the union,
+    and into the first's alone by one toward the first. The first goal is sought from the bound
+    the union's program is in, two, and reads no failure of the union's search."""
+    tools = {
+        "ask": _closed("ask", {"name": SHORT}, {"answer": {"enum": ["gold", "word", "lost"]}}),
+        "open": _closed("open", {"name": SHORT}, {"door": {"type": "integer"}}),
+        "say": _closed("say", {"door": {"type": "integer"}}, {"said": {"const": "word"}}),
+    }
+    task = read_task(
+        "gold, else a word", {"name": SHORT}, {"const": "gold"}, fallbacks=[{"const": "word"}]
+    )
+    found = plan(tools, task, weak=False)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask(name=name)\n"
+        "if c1.answer in ('gold',):\n"
+        "    return c1.answer\n"
+        "else:\n"
+        "    c2 = open(name=name)\n"
+        "    c3 = say(door=c2.door)\n"
+        "    return c3.said"
+    )
+    assert found.expanded == 65
+
+
+@pytest.mark.parametrize(
+    ("depth", "cut", "known"), [(2, 1, "is not known"), (3, 0, "no deeper search finds one")]
+)
+def test_the_reason_reads_each_test_of_a_field_into_a_later_goal(
+    depth: int, cut: int, known: str
+) -> None:
+    """The check and the test of its status into the second goal are two steps, so a bound of two
+    cuts the path where the status fails, and one of three shows that no call goes on from it."""
+    tools = {"check": _closed("check", {}, {"status": {"enum": ["ok", "failed"]}})}
+    task = read_task("a word, else an ok", {}, UTTERED, fallbacks=[{"const": "ok"}])
+    found = plan(tools, task, depth=depth, weak=False)
+    assert (found.program, found.cut) == (None, cut)
+    assert found.reason is not None
+    assert known in found.reason
+
+
+def _drawn_wagers(rng: random.Random) -> tuple[dict[str, Contract], list[Policy], Task]:
+    """Return tools drawn over a few sets, a policy over some of them, and a task of two goals."""
+    results = [
+        {"drawn": {"enum": ["gold", "lost"]}},
+        {"utterance_id": UTTERED},
+        {"door": {"type": "integer"}},
+        {"door": {"type": "integer"}, "drawn": {"enum": ["gold", "word", "lost"]}},
+    ]
+    tools = {}
+    for name in ["a", "b", "c", "d"][: rng.randint(2, 4)]:
+        takes = rng.choice([{"name": SHORT}, {"name": SHORT}, {"door": {"type": "integer"}}])
+        hints = rng.choice([None, {"readOnlyHint": True}])
+        tools[name] = _closed(name, takes, rng.choice(results), hints=hints)
+    moves = [
+        {"from": state, "tool": name, "to": rng.choice(["start", "late", "bad"][state == "late" :])}
+        for state in ("start", "late")
+        for name in tools
+    ]
+    spec = {"name": "p", "initial": "start", "bad": ["bad"], "transitions": moves}
+    policy = read_policy({**spec, "pending": rng.choice([[], ["late"]])})
+    goals = rng.sample([{"const": "gold"}, UTTERED, {"const": "word"}], 2)
+    return tools, [policy], read_task("t", {"name": SHORT}, goals[0], fallbacks=goals[1:])
+
+
+def test_a_strong_program_is_found_wherever_a_goal_or_a_filled_stop_has_one() -> None:
+    """A program strong for one goal is strong for the union (Cimatti et al. 2003, Def. 2.9), and
+    so is one whose stops a later goal fills, the program returned where a search has it."""
+    rng, sure, filled = random.Random(5), 0, 0
+    for _ in range(60):
+        tools, policies, task = _drawn_wagers(rng)
+        asked = partial(plan, tools, policies=policies, depth=rng.randint(1, 4), errors=True)
+        found = asked(task, weak=False)
+        either = asked(task)
+        alone = [
+            asked(replace(task, goal=goal, preferred=()), weak=False) for goal, _ in task.preferred
+        ]
+        assert found.strong is (found.program is not None)
+        if any(one.program is not None for one in alone):
+            assert found.program is not None
+        if either.strong:
+            assert found.program == either.program
+            filled += 1
+        if found.program is not None:
+            assert verify(found.program, tools, task, policies=policies, errors=True).proven
+            sure += not either.strong
+    assert (sure > 0, filled > 0) == (True, True)
 
 
 def _confirming() -> dict[str, Contract]:

@@ -317,6 +317,18 @@ unasked, and is named with the code that owns it.
   of the instructions, and `plan:robot-skills:2`, which no program of four calls answers, 0.23. A
   plan whose search cuts few paths pays for the bound and saves little: `plan:parcels:3` takes
   0.99.
+- **The union of the goals is searched before each goal.** A program strong for one of a task's
+  goals, or for the first with its stops filled toward the next, is strong for their union within
+  the same bound, so where a strong program alone is asked for, a union with none has answered for
+  every goal, and one with a program gives the least bound another may be in. `_sought` in
+  `valgebra_planning/planner.py` searches the union first, ranks no weak program where it has
+  none, and starts the first goal at its bound, and the searches share what no goal moves, the
+  cells of each field and a policy's steps (`_united`,
+  `test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals`,
+  `test_a_strong_program_is_found_wherever_a_goal_or_a_filled_stop_has_one`). On the pick that no
+  say may take the place of, within eight calls and tests, it expands 97 states where ranking the
+  weak programs too expands 237. A plan that finds a program toward the first goal pays for the
+  union's search, up to the bound its program is in.
 - **A failure is compared by the calls that may lead to a return.** Under a policy a failure
   answers a state only where the state can make no call the failure could not. A call past which no
   return fits the bound is one neither makes, so once a path was cut the two are compared by the

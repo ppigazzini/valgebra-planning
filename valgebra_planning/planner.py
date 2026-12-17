@@ -2191,6 +2191,78 @@ def _input_key(ref: Ref) -> SlotKey:
     return ("input", ref.variable, ref.path)
 
 
+def _united(search: _Search, goals: Iterable[frozenset[int]], task: Task) -> _Search:
+    """Return a search toward the union of a task's goals, sharing what no goal moves.
+
+    Any set of states is a goal (Cimatti et al. 2003, Def. 2.9). The cells, the fields and the
+    policies' steps either search reads are the other's too, so each is read once; a failure, and
+    a test of a field into the goal, are the goal's own.
+    """
+    union = frozenset[int]().union(*goals)
+    return replace(search, goal=union, goal_values=task.goal, failed={}, insides={}, tellings={})
+
+
+def _strongly(search: _Search, start: _State, bounds: range) -> tuple[Block, int] | None:
+    """Return a strong program toward the search's goal, and the first of ``bounds`` it is in."""
+    for bound in bounds:
+        search.cut = 0
+        found = search.solve(start, bound, weak=False)
+        if found is not None:
+            return found, bound
+    return None
+
+
+def _sought(
+    searches: list[_Search],
+    start: _State,
+    task: Task,
+    bounds: range,
+    *,
+    weak: bool,
+    tidied: Callable[[Block], Block],
+    planned: Callable[..., Plan],
+) -> Plan | None:
+    """Return the plan the searches toward a task's goals find, or None, the first's `cut` set.
+
+    A strong program toward the first goal comes first, then one toward it whose stops are each
+    filled toward the next. Both are strong for the union of the goals (Cimatti et al. 2003, Def.
+    2.9), so where a strong program alone is asked for, the union is searched first. Where it has
+    none there is none, and neither is in a bound below the one its own is in. Its own is returned
+    where both leave a stop, as a strategy wins the goal it can be sure of before it keeps a better
+    one open (De Giacomo et al. 2025, Def. 4). A block verifying an effect before a retry, which a
+    weak search alone writes (`_Search.checked`), is no exception: an error leaves each policy in
+    the states it was in among others, so what fills the stop after the second error is a program
+    after the first.
+    """
+
+    def strong(one: _Search, found: tuple[Block, int]) -> Plan:
+        program, bound = found
+        plan = planned(one, tidied(program), strong=True)
+        return replace(plan, ties=_ties(one, start, bound, program))
+
+    search, sure = searches[0], None
+    if task.preferred and not weak:
+        union = _united(search, [one.goal for one in searches], task)
+        searches.append(union)
+        whole = _strongly(union, start, bounds)
+        if whole is None:
+            search.cut = union.cut
+            return None
+        sure = partial(strong, union, whole)
+        bounds = bounds[whole[1] :]
+    found = _strongly(search, start, bounds)
+    if found is not None:
+        return strong(search, found)
+    if not (weak or task.preferred):
+        return None
+    program = _weakly(search, start, bounds[-1], tidied)
+    if program is not None:
+        gaps = tuple(_uncovered(program, search))
+        if weak or not gaps:
+            return planned(search, program, strong=bool(task.preferred) and not gaps, gaps=gaps)
+    return None if sure is None else sure()
+
+
 def _weakly(
     search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
 ) -> Block | None:
@@ -3235,7 +3307,9 @@ def plan(
     (`_Search.checked`). A task naming fallbacks has the union of its goals for a goal (Cimatti
     et al. 2003, Def. 2.9): where no program is strong toward the first, the search filling each
     stop toward the next is run whether or not ``weak`` is asked, and a program it leaves no
-    stop in is strong, and returned.
+    stop in is strong, and returned. Where it leaves one, as where a call toward the first goal
+    rules the next out, ``weak`` returns that program, and without it the one returned is strong
+    toward the union, if there is one.
     Raises `ValueError` for a task naming an input as a tool, for two tools one alias spells
     (`valgebra_planning.program.aliases`), as the program written would call one for the other,
     and for a negative ``depth``, which bounds no search.
@@ -3334,49 +3408,29 @@ def plan(
         program = _improved(tidy(_literal(program, literals)), reading, changes, tidy)
         return _aimed(program, contracts)
 
-    for bound in bounds:
-        search.cut = 0
-        found = search.solve(start, bound, weak=False)
-        if found is not None:
-            program = tidied(found)
-            expanded = search.expanded
-            return Plan(
-                program,
-                strong=True,
-                uncovered=(),
-                abstraction=abstraction,
-                expanded=expanded,
-                assumed=(*_assumed(program, types, contracts), *_alike(program, search.alike)),
-                preferred=_preferred(program, contracts, task),
-                timing=_timing(program, policies, checked),
-                ties=_ties(search, start, bound, found),
-            )
-    if weak or task.preferred:
-        # A program the search fills every stop of toward a later goal is strong for the union
-        # of the goals.
-        cut = search.cut
-        program = _weakly(search, start, depth, tidied)
-        gaps = () if program is None else tuple(_uncovered(program, search))
-        if program is not None and (weak or not gaps):
-            return Plan(
-                program,
-                strong=bool(task.preferred) and not gaps,
-                uncovered=gaps,
-                abstraction=abstraction,
-                expanded=sum(one.expanded for one in searches),
-                assumed=(*_assumed(program, types, contracts), *_alike(program, search.alike)),
-                preferred=_preferred(program, contracts, task),
-                timing=_timing(program, policies, checked),
-            )
-        if not weak:
-            # The reason is the strong search's, which a weak program was not asked of.
-            search.cut = cut
+    def planned(
+        one: _Search, program: Block, *, strong: bool, gaps: tuple[Uncovered, ...] = ()
+    ) -> Plan:
+        return Plan(
+            program,
+            strong=strong,
+            uncovered=gaps,
+            abstraction=abstraction,
+            expanded=sum(each.expanded for each in searches),
+            assumed=(*_assumed(program, types, contracts), *_alike(program, one.alike)),
+            preferred=_preferred(program, contracts, task),
+            timing=_timing(program, policies, checked),
+        )
+
+    found = _sought(searches, start, task, bounds, weak=weak, tidied=tidied, planned=planned)
+    if found is not None:
+        return found
     return Plan(
         None,
         strong=False,
         uncovered=(),
         abstraction=abstraction,
-        expanded=search.expanded,
+        expanded=sum(one.expanded for one in searches),
         reason=_reason(search.cut, depth, contracts, task, mattering, listed),
         cut=search.cut,
     )

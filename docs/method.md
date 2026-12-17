@@ -262,8 +262,10 @@ goal is their union, which every return is verified in, and the planner searches
 for the first, else a weak one whose stops a program toward the next fills, so "grasp or say" grasps
 where the object is in reach and says where it would have stopped, where a search toward the union
 returns the shallowest, `say` alone. A program that search leaves no stop in is strong for the
-union, and `plan(..., weak=False)` returns it too. `Plan.preferred` names where each return inside
-the first goal lies.
+union, and `plan(..., weak=False)` returns it too. Where a policy lets no `say` follow a grasp that
+failed, trying the first goal rules the second out: `plan` returns the grasp and its stop, and
+`plan(..., weak=False)` the `say`, strong for the union. `Plan.preferred` names where each return
+inside the first goal lies.
 
 A call whose result no later step reads is dropped, since a call can act on the world, and a branch
 whose two sides then read the same is collapsed. A read made again where no call left between the

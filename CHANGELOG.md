@@ -111,6 +111,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `plan(..., weak=False)` finds a strong program toward a later goal where a call toward the goal a
+  task prefers rules it out, or takes more steps than the bound holds. It answered that there was no
+  program, and in the first case that no deeper search finds one. Over 7,500 drawn tasks of two
+  goals or three, 489 get a strong program, none loses one, and no program it found is another.
+  Where there is none, the reason reads the search toward every goal, and no weak program is ranked.
+  A plan that no `weak=False` asks for is as it was.
 - A plan for a task that fixes a constant finds a program through a value some tool returns in the
   constant's cells. The search read that value as one it held already, since the constant's cells
   were, and called a program that exists weak or found none, saying no deeper search finds one. No
