@@ -40,6 +40,7 @@ from valgebra_planning.planner import (
     _needed,
     _pair_stops,
     _prune,
+    _returned,
     _sinkable,
     _stopped,
     _sunk,
@@ -1077,7 +1078,7 @@ def test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_sto
     assert found.uncovered == ()
     assert found.preferred == ("then",)
     # Every expansion of the plan's searches is counted, the ranking's own among them.
-    assert found.expanded == 227
+    assert found.expanded == 243
     assert verify(found.program, tools, ordered).proven
 
 
@@ -4328,13 +4329,12 @@ def test_a_stop_inside_a_fallback_goal_names_its_members_as_one_goal_of_their_un
     first, then = {"enum": ["g1"]}, {"type": "string", "pattern": "^g2"}
     examples = []
     for goal, fallbacks in ((first, [then]), ({"anyOf": [first, then]}, [])):
-        task = read_task(
-            "t", {"x": then, "y": {"type": "string"}}, goal, fallbacks=fallbacks, reads=["y"]
-        )
+        held = {"x": {"type": "string", "pattern": "^g2b"}, "y": {"type": "string"}}
+        task = read_task("t", held, goal, fallbacks=fallbacks, reads=["y"])
         found = plan({"f": f}, task, depth=3)
-        assert [stop.where for stop in found.uncovered] == ["else.else"]
+        assert [stop.where for stop in found.uncovered] == ["else"]
         examples.append(sorted(found.uncovered[0].examples))
-    assert examples == [["", "g1", "g2"]] * 2
+    assert examples == [["", "g1", "g2", "g2b"]] * 2
 
 
 def test_a_stop_inside_a_fallback_valgebra_cannot_compare_names_the_member_found_for_it() -> None:
@@ -4949,7 +4949,7 @@ def test_a_stop_after_an_error_takes_a_program_toward_the_next_goal_within_the_b
         "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
     )
     found = plan(_speaking(), ordered, depth=8, errors=True)
-    assert found.expanded == 151
+    assert found.expanded == 168
     assert found.program is not None
     assert found.preferred == ("then", "else.error:say.then")
     assert (
@@ -5043,7 +5043,7 @@ def test_a_test_of_the_answer_takes_a_step_of_the_bound_as_each_call_does() -> N
         "else:\n"
         "    stop(c2.confirmed)"
     )
-    assert (found.strong, found.expanded) == (False, 32)
+    assert (found.strong, found.expanded) == (False, 41)
 
 
 def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the_bound() -> None:
@@ -5074,7 +5074,7 @@ def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the
         "    c1 = say(text=name)\n"
         "    return c1.utterance_id"
     )
-    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 54)
+    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 73)
 
 
 def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
@@ -5197,9 +5197,9 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
     [
         ("move a joint", False, 95),
         ("say", False, 91),
-        ("pick, never grasping", False, 75),
-        ("grasp the object confirmed", False, 3437),
-        ("grasp the object confirmed", True, 777),
+        ("pick, never grasping", False, 121),
+        ("grasp the object confirmed", False, 3649),
+        ("grasp the object confirmed", True, 1043),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
@@ -5452,6 +5452,132 @@ def test_no_call_is_made_where_no_tool_errs_for_a_value_to_try_again_with(
     assert render(found.program) == (
         f"try:\n    c1 = send(to=to)\nexcept ToolError:\n{erring}return c1.sent"
     )
+
+
+def test_one_test_of_a_value_two_arguments_take_opens_a_program_within_the_bound() -> None:
+    """`send` takes as its `to` a text starting with b or c and as its `via` one with a or b: a
+    program testing it for each takes three steps. A text `note` takes is one of both, so its one
+    test and the call take two."""
+    tools = {
+        "note": _closed("note", {"on": _starting("^b")}, {"noted": _starting("^b")}),
+        "send": _closed(
+            "send", {"to": _starting("^[bc]"), "via": _starting("^[ab]")}, {"sent": GREETING}
+        ),
+    }
+    found = plan(tools, read_task("send", {"text": {"type": "string"}}, GREETING), depth=2)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if text in note.on:\n    c1 = send(to=text, via=text)\n    return c1.sent\n"
+        "else:\n    stop(text)"
+    )
+
+
+def test_a_program_opens_with_the_test_leaving_the_fewest_cells_uncovered() -> None:
+    """`send` takes a text starting with a or c, of any `draft` and of a `ref` starting with a or
+    b. Its own program tests the draft, held first, and stops on every other one: the program a
+    test of the `ref` opens stops on those starting with b alone."""
+    tools = {"send": _closed("send", {"to": _starting("^[ac]")}, {"sent": GREETING})}
+    inputs = {"draft": {"type": "string"}, "ref": _starting("^[ab]")}
+    found = plan(tools, read_task("send", inputs, GREETING), depth=2)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if ref in send.to:\n    c1 = send(to=ref)\n    return c1.sent\nelse:\n    stop(ref)"
+    )
+
+
+def test_a_program_opens_with_a_test_for_an_argument_past_one_the_task_fixes() -> None:
+    """The task fixes how `send` goes, which no value is tested for, and the test of the `ref` for
+    what `send` takes opens the program as it does where the task fixes nothing."""
+    how = {"enum": ["mail", "post"]}
+    tools = {
+        "send": _closed("send", {"by": how, "to": _starting("^[ac]")}, {"sent": GREETING}),
+    }
+    inputs = {"draft": {"type": "string"}, "ref": _starting("^[ab]")}
+    task = read_task("send", inputs, GREETING, constants={"send": {"by": "mail"}})
+    found = plan(tools, task, depth=2)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if ref in send.to:\n    c1 = send(by='mail', to=ref)\n    return c1.sent\n"
+        "else:\n    stop(ref)"
+    )
+
+
+def test_no_program_a_test_opens_returns_a_value_the_task_gave() -> None:
+    """A text `note` takes and `keep` does not is in the goal: a program of those two tests would
+    return it as it came, whatever a tool answers."""
+    tools = {
+        "keep": _closed("keep", {"on": _starting("^a")}, {"kept": _starting("^[bg]")}),
+        "note": _closed("note", {"on": _starting("^[ag]")}, {"noted": _starting("^[bg]")}),
+    }
+    task = read_task("t", {"text": {"type": "string"}}, _starting("^g"))
+    assert plan(tools, task, depth=3).program is None
+
+
+def test_no_program_a_test_opens_stops_while_the_start_owes_a_call() -> None:
+    """Under a policy owing a `send` from the start, no path stops before one: a text `send` does
+    not take leaves a side that can only stop, so a test for `send` opens no program."""
+    tools = {"send": _closed("send", {"to": _starting("^a")}, {"sent": GREETING})}
+    owed = read_policy(
+        {
+            "name": "a greeting is sent",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [{"from": "owed", "tool": "send", "to": "clear"}],
+        }
+    )
+    task = read_task("send", {"text": {"type": "string"}}, GREETING)
+    assert plan(tools, task).program is not None
+    assert plan(tools, task, policies=[owed]).program is None
+
+
+def test_a_program_returns_the_variables_its_error_blocks_and_its_sides_return() -> None:
+    made = Call("t", (), "c1", on_error=Block((), Return(Ref("a"))))
+    sides = Block((), Return(Ref("c1", ("o",)))), Block((), Return(Ref("b")))
+    tested = Block((made,), Branch(Ref("x"), "t", "v", *sides))
+    assert [*_returned(tested)] == ["a", "c1", "b"]
+    assert [*_returned(Block((_bare("c2"),), Stop(Ref("x"))))] == []
+
+
+def test_the_programs_a_test_opens_leave_no_plan_covering_less(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """They are tried after each tool's own program, so a plan is one of those or one that leaves
+    fewer cells uncovered where no tool errs, and a task a program answers keeps one."""
+    draw = random.Random(0)
+    sets = ["^a", "^b", "^[ab]", "^[bc]", "^[ag]", ""]
+    left: list[int | None] = []
+    ranked, splits = planner._ranked, planner._Search.splits
+
+    def read(search: Any, start: Any, depth: int, tidied: Any) -> Block | None:
+        program = ranked(search, start, depth, tidied)
+        left.append(None if program is None else _stopped(program, search.stops)[0])
+        return program
+
+    monkeypatch.setattr(planner, "_ranked", read)
+    moved = Counter[str]()
+    for _ in range(400):
+        tools = {
+            name: _closed(
+                name,
+                {slot: _starting(draw.choice(sets)) for slot in ["v", "w"][: draw.choice([1, 2])]},
+                {"o": _starting(draw.choice(["^a", "^b", "^g", "^[ag]"]))},
+            )
+            for name in ["f", "g", "h"][: draw.choice([2, 3])]
+        }
+        held = {of: _starting(draw.choice(sets)) for of in ["x", "y"][: draw.choice([1, 2])]}
+        errors, depth = draw.random() < 0.3, draw.choice([2, 3])
+        left.clear()
+        for tests in (lambda *_: iter(()), splits):
+            monkeypatch.setattr(planner._Search, "splits", tests)
+            plan(tools, read_task("t", held, _starting("^g")), errors=errors, depth=depth)
+        if not left or left == [None, None]:
+            continue
+        called, tested = left
+        assert tested is not None
+        assert called is None or tested <= called
+        moved["fewer" if called is None or tested < called else "as many"] += 1
+    assert moved["fewer"]
 
 
 def _starting(pattern: str) -> dict[str, Any]:

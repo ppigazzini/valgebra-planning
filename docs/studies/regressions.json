@@ -150,8 +150,8 @@
       "library": "robot-skills",
       "task": "grasp the object confirmed",
       "program": "weak",
-      "links": 8,
-      "proven": 8,
+      "links": 7,
+      "proven": 7,
       "worlds": 46
     }
   ]

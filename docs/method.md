@@ -193,59 +193,61 @@ argument and no goal can hold is left out, with its reference.
 ## The planner
 
 A state maps each value the agent holds to its cells (`valgebra_planning/planner.py`). A call is
-enabled when each required argument has a value whose cells lie inside the argument's. An
-optional argument is written where the task fixes it, its constant alone filling it, and where an
-input the task requires read, and no call has read yet, fills it: an argument whose set holds the
-input's before one whose set only meets it, and of those holding it the narrowest, so a run's id
-fills `run_id` and not a `username` any string fills, whatever order the tool lists them in. Two
-arguments holding it alike, a `username` and a `branch` of one set, are a choice no set makes:
-the first listed is written and the plan names the choice in `assumed`. That argument then takes
-any value the program holds that fills it, as a required one does. Any other optional argument is left to the tool's default, so a call whose
-optional argument must take a value a result holds, a search by the user a run names, is a
-program written elsewhere and checked like any other. A guarded
-call branches on a value that only overlaps an argument, calls the tool on the narrowed value in
-one branch and goes on in the other; a second overlapping argument is guarded inside it. A
-field of a call's result whose declared set lists its members, an `enum` or a `const`, and meets
-the goal without lying inside it, is tested on the members it lists that the goal holds: the
-`then` branch returns it, and the other takes a strong program from there or stops. A weak
-search writes that test before searching past the call. No task input, constant or field listing
-no members is tested into the goal, since a free-text value equal to the goal's member is no
-outcome a tool reported, and a plan with no program names each such field that meets the goal. A
-program is strong when every path returns a value whose cells lie inside the goal's: strong
-planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being an observation
-(Bertoli et al. 2006). The search deepens on the calls and tests along a
-path, so the first strong program is a shallowest one. A state that fails is remembered by what
-every rule reads of it, each value's cells, under a flow rule its origin, under mined types its
-slot's type or, where no observation typed it, whether it is a task input or a result, and,
-where a fresh argument or a fresh flow rule reads it, the cells of the values no call that may act
-has left stale, so a failure through one origin is never taken for a state another origin reaches.
-Under a policy, a failure answers a state alike only where that state can make no call it could
-not, as a call made is not made again: of each class of call to a tool the policy reads, it may
-still make no more than the failure's state could, up to the steps left. A class is the tool and
-what it reads of each value, the value's cells, and which value it is where a policy with `per`
-holds an instance for it, since a call on that value steps that instance and a call on another
-value of its cells steps another. A state that has tagged one value is not taken for one that
-tagged another and may still make the call the policy needs, nor one holding two values of a set,
-one tagged, for one holding one, tagged. Where none exists, one search at the full
-bound lets a branch stop once its sibling returns, and each stop names the values it leaves
-uncovered. The tools are tried in their names' order, so a server listing them in another order
-gets the same program; a weak program is searched for each tool the start may call first, until
-`RANKING` (`valgebra_planning/planner.py`) expansions past the first found, and of the first
-program each reaches, the one whose stops leave the fewest cells uncovered is returned: the stops
-no error leads to are counted first, then the calls made where no tool errs, then the stops one error
-leads to, those two lead to, and so on, and a tie goes to the earlier name. A strong program is the first the names' order reaches, and the plan
-names in `ties` each other tool a strong program within the same bound calls first, the first
-call read below the tests a program opens with, tried until
+enabled when each required argument has a value whose cells lie inside the argument's. An optional
+argument is written where the task fixes it, its constant alone filling it, and where an input the
+task requires read, and no call has read yet, fills it: an argument whose set holds the input's
+before one whose set only meets it, and of those holding it the narrowest, so a run's id fills
+`run_id` and not a `username` any string fills, whatever order the tool lists them in. Two arguments
+holding it alike, a `username` and a `branch` of one set, are a choice no set makes: the first
+listed is written and the plan names the choice in `assumed`. That argument then takes any value the
+program holds that fills it, as a required one does. Any other optional argument is left to the
+tool's default, so a call whose optional argument must take a value a result holds, a search by the
+user a run names, is a program written elsewhere and checked like any other. A guarded call branches
+on a value that only overlaps an argument, calls the tool on the narrowed value in one branch and
+goes on in the other; a second overlapping argument is guarded inside it. A field of a call's result
+whose declared set lists its members, an `enum` or a `const`, and meets the goal without lying
+inside it, is tested on the members it lists that the goal holds: the `then` branch returns it, and
+the other takes a strong program from there or stops. A weak search writes that test before
+searching past the call. No task input, constant or field listing no members is tested into the
+goal, since a free-text value equal to the goal's member is no outcome a tool reported, and a plan
+with no program names each such field that meets the goal. A program is strong when every path
+returns a value whose cells lie inside the goal's: strong planning under nondeterministic outcomes
+(Cimatti et al. 2003), a branch being an observation (Bertoli et al. 2006). The search deepens on
+the calls and tests along a path, so the first strong program is a shallowest one. A state that
+fails is remembered by what every rule reads of it, each value's cells, under a flow rule its
+origin, under mined types its slot's type or, where no observation typed it, whether it is a task
+input or a result, and, where a fresh argument or a fresh flow rule reads it, the cells of the
+values no call that may act has left stale, so a failure through one origin is never taken for a
+state another origin reaches. Under a policy, a failure answers a state alike only where that state
+can make no call it could not, as a call made is not made again: of each class of call to a tool the
+policy reads, it may still make no more than the failure's state could, up to the steps left. A
+class is the tool and what it reads of each value, the value's cells, and which value it is where a
+policy with `per` holds an instance for it, since a call on that value steps that instance and a
+call on another value of its cells steps another. A state that has tagged one value is not taken for
+one that tagged another and may still make the call the policy needs, nor one holding two values of
+a set, one tagged, for one holding one, tagged. Where none exists, one search at the full bound lets
+a branch stop once its sibling returns, and each stop names the values it leaves uncovered. The
+tools are tried in their names' order, so a server listing them in another order gets the same
+program; a weak program is searched for each tool the start may call first, then for each test of a
+value the task holds that splits its cells, an observation each side of which goes on for itself or,
+where nothing reaches the goal from it, stops (Bertoli et al. 2006, Def. 3.6), until `RANKING`
+(`valgebra_planning/planner.py`) expansions past the first found. A value of a set no one argument
+names is tested so, as one lying in the sets of two arguments at once, and a value that fails one
+tool's test goes to another. No program a test opens returns a value the task gave. Of the first
+program each reaches, the one whose stops leave the fewest cells uncovered is returned: the stops no
+error leads to are counted first, then the calls made where no tool errs, then the stops one error
+leads to, those two lead to, and so on, and a tie goes to the earlier name. A strong program is the
+first the names' order reaches, and the plan names in `ties` each other tool a strong program within
+the same bound calls first, the first call read below the tests a program opens with, tried until
 `RANKING` expansions are spent, so a caller sees the choice the order made. A return is the first
-value held inside the goal, by the order the values were read, so `verify(..., ties=True)` names
-in `Verification.tied` each other value held there that valgebra proves inside the goal, a field
-counted only where it is shown present, and the command line's `plan` prints each such tie. A task may name its
-`goals` in the order it
-prefers them, as "grasp, else say why not": its goal is their union, which every return is
-verified in, and the planner searches a strong program for the first, else a weak one whose
-stops a program toward the next fills, so "grasp or say" grasps where the object is in reach
-and says where it would have stopped, where a search toward the union returns the shallowest,
-`say` alone. A program that search leaves no stop in is strong for the union, and
+value held inside the goal, by the order the values were read, so `verify(..., ties=True)` names in
+`Verification.tied` each other value held there that valgebra proves inside the goal, a field
+counted only where it is shown present, and the command line's `plan` prints each such tie. A task
+may name its `goals` in the order it prefers them, as "grasp, else say why not": its goal is their
+union, which every return is verified in, and the planner searches a strong program for the first,
+else a weak one whose stops a program toward the next fills, so "grasp or say" grasps where the
+object is in reach and says where it would have stopped, where a search toward the union returns the
+shallowest, `say` alone. A program that search leaves no stop in is strong for the union, and
 `plan(..., weak=False)` returns it too. `Plan.preferred` names where each return inside the first
 goal lies.
 

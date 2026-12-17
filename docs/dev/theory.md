@@ -47,61 +47,59 @@ HELD-BY: test_two_places_one_dotted_text_spells_are_two_predicates_and_written_a
 
 ## Strong programs
 
-**A program is strong when every path returns inside the goal.** The planner searches for a
-strong solution under nondeterministic outcomes: one whose every execution ends in a goal
-state, whatever outcome each action has (Cimatti et al. 2003, Def. 2.10). An outcome is a cell
-of a tool's result, so the outcomes are the cells of its output set rather than a list. A
-branch on a runtime type test is an observation, and the program a conditional plan, `if o
-then π1 else π2` (Bertoli et al. 2006, Def. 2.8). Where no strong program exists within the
-bound, a weak one is returned with each stop naming the cells it leaves uncovered: one that
-reaches the goal on some execution (Cimatti et al. 2003, Def. 2.10). Which one is not the
-listing's: the tools are tried in their names' order, and among the weak programs each first
-call gives within an expansion budget, the one leaving the fewest cells uncovered covers the
-most of what the inputs may hold, and is returned. A task may name goals in the order it prefers
-them. Any set of states is a goal (Cimatti et al. 2003, Def. 2.9), so a program each path of
-which returns in one of them is a strong solution for their union, as one table is strong for
-one goal and weak for a part of it (Cimatti et al. 2003, Ex. 2.12): the planner searches a
-strong program for the first, else a weak one whose stops a program toward the next fills, and
-verifies the whole against the union; one it leaves no stop in is strong for the union, so a
-search asked for a strong program alone returns it. A call the search makes before a test that only one
-branch needs moves into that branch, since one action can always be postponed to observing
-(Bertoli et al. 2006, §6.2); the program is verified again, and the move kept only where every
-link and every stop read as before. A field of a call's result whose declared set lists its
-members and meets the goal without lying inside it is tested on the members it lists that the
-goal holds, an observation splitting the belief (Bertoli et al. 2006, Def. 3.6): one side
-returns, the other takes a strong program or stops, as a weak plan may (Cimatti et al. 2003,
-Def. 2.10). The members are the tool's own, so the test narrows what a call returned; a task
-input or a free-text field is never tested into the goal, since a value equal to the goal's
+**A program is strong when every path returns inside the goal.** The planner searches for a strong
+solution under nondeterministic outcomes: one whose every execution ends in a goal state, whatever
+outcome each action has (Cimatti et al. 2003, Def. 2.10). An outcome is a cell of a tool's result,
+so the outcomes are the cells of its output set rather than a list. A branch on a runtime type test
+is an observation, and the program a conditional plan, `if o then π1 else π2` (Bertoli et al. 2006,
+Def. 2.8). Where no strong program exists within the bound, a weak one is returned with each stop
+naming the cells it leaves uncovered: one that reaches the goal on some execution (Cimatti et al.
+2003, Def. 2.10). Which one is not the listing's: the tools are tried in their names' order, and
+among the weak programs each first call gives within an expansion budget, and each first test of a
+value the task holds, an observation splitting the belief for a program on each side (Bertoli et al.
+2006, Def. 3.6), the one leaving the fewest cells uncovered covers the most of what the inputs may
+hold, and is returned. A task may name goals in the order it prefers them. Any set of states is a
+goal (Cimatti et al. 2003, Def. 2.9), so a program each path of which returns in one of them is a
+strong solution for their union, as one table is strong for one goal and weak for a part of it
+(Cimatti et al. 2003, Ex. 2.12): the planner searches a strong program for the first, else a weak
+one whose stops a program toward the next fills, and verifies the whole against the union; one it
+leaves no stop in is strong for the union, so a search asked for a strong program alone returns it.
+A call the search makes before a test that only one branch needs moves into that branch, since one
+action can always be postponed to observing (Bertoli et al. 2006, §6.2); the program is verified
+again, and the move kept only where every link and every stop read as before. A field of a call's
+result whose declared set lists its members and meets the goal without lying inside it is tested on
+the members it lists that the goal holds, an observation splitting the belief (Bertoli et al. 2006,
+Def. 3.6): one side returns, the other takes a strong program or stops, as a weak plan may (Cimatti
+et al. 2003, Def. 2.10). The members are the tool's own, so the test narrows what a call returned; a
+task input or a free-text field is never tested into the goal, since a value equal to the goal's
 member is then no outcome any call reported. A field its record declares and does not require is
-held only on the side of a key test, the same observation on whether the key is present, which
-the search writes on a call's result where the field meets the goal: the `then` side holds the
-field, and the other takes a strong program or, in a weak search, stops (Cimatti et al. 2003,
-Def. 2.10). A stop on a value no predicate splits leaves its one cell uncovered, and of two weak
-programs the one whose stops all lie in error blocks ranks first: it reaches the goal on every
-outcome of the calls that answer, strong over the domain with no error (Cimatti et al. 2003,
-Def. 2.1), as a booking does where a read of one that may not exist does not. Of two
-leaving as much there, the one making fewer calls where no tool errs ranks first, and then the one
-whose stops lie past more errors: it calls another tool where the first errs, and stops only
-where both do. A field below a
-guaranteed one is tested by no search; where none finds a program and such a field meets the
-goal, the reason names it. A strong program found, each other tool a strong
-program within the same bound calls first is named beside it (Cimatti et al. 2003, Def. 2.10):
-the names' order broke the tie, and the plan says which tools it broke it among. A program is
-strong of the transitions its domain holds (Cimatti et al. 2003, Def. 2.1), so a tool whose
-contract `refuses` some arguments it admits, an outcome no schema states, has its error read as
-one whatever the errors flag says, and is never retried. An input the task requires read is
-written into an optional argument whose set it lies inside before one it only meets, the
-narrowest first: a value of a set is a value of each set holding it (Castagna and Frisch 2005,
-§2.5), and the narrowest is the argument a value of the input's set was meant for most nearly,
-where the order of an object's members means nothing. Two arguments its set lies in alike are a
-choice no set makes, and the plan names it. So is a return, the first value held inside the
-goal by the order the values were read: each other value the walk shows held there and inside
+held only on the side of a key test, the same observation on whether the key is present, which the
+search writes on a call's result where the field meets the goal: the `then` side holds the field,
+and the other takes a strong program or, in a weak search, stops (Cimatti et al. 2003, Def. 2.10). A
+stop on a value no predicate splits leaves its one cell uncovered, and of two weak programs the one
+whose stops all lie in error blocks ranks first: it reaches the goal on every outcome of the calls
+that answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), as a booking does
+where a read of one that may not exist does not. Of two leaving as much there, the one making fewer
+calls where no tool errs ranks first, and then the one whose stops lie past more errors: it calls
+another tool where the first errs, and stops only where both do. A field below a guaranteed one is
+tested by no search; where none finds a program and such a field meets the goal, the reason names
+it. A strong program found, each other tool a strong program within the same bound calls first is
+named beside it (Cimatti et al. 2003, Def. 2.10): the names' order broke the tie, and the plan says
+which tools it broke it among. A program is strong of the transitions its domain holds (Cimatti et
+al. 2003, Def. 2.1), so a tool whose contract `refuses` some arguments it admits, an outcome no
+schema states, has its error read as one whatever the errors flag says, and is never retried. An
+input the task requires read is written into an optional argument whose set it lies inside before
+one it only meets, the narrowest first: a value of a set is a value of each set holding it (Castagna
+and Frisch 2005, §2.5), and the narrowest is the argument a value of the input's set was meant for
+most nearly, where the order of an object's members means nothing. Two arguments its set lies in
+alike are a choice no set makes, and the plan names it. So is a return, the first value held inside
+the goal by the order the values were read: each other value the walk shows held there and inside
 the goal lies in it as the one returned does, and a verification asked for ties names it.
 **[LOAD-BEARING: strong-programs]**
 
-IMPLEMENTED-BY: planner.py, planner.py::plan, planner.py::_ranked, planner.py::_Search.reading, planner.py::_Search.stopping, planner.py::_test_first, planner.py::_Search.observed, planner.py::_ties, planner.py::_Search.failure, planner.py::_unguaranteed, planner.py::_Search.present, verify.py::_Walk.tied
+IMPLEMENTED-BY: planner.py, planner.py::plan, planner.py::_ranked, planner.py::_Search.opened, planner.py::_Search.reading, planner.py::_Search.stopping, planner.py::_test_first, planner.py::_Search.observed, planner.py::_ties, planner.py::_Search.failure, planner.py::_unguaranteed, planner.py::_Search.present, verify.py::_Walk.tied
 
-HELD-BY: test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals, test_a_block_verifying_before_a_booking_again_takes_no_path_past_the_bound, test_a_strong_program_branches_on_every_status_and_verifies, test_a_strong_program_names_the_other_tools_one_could_start_with, test_a_tool_that_refuses_arguments_it_admits_is_planned_with_its_error_block, test_a_weak_program_names_the_status_no_tool_settles, test_a_strong_program_breaks_no_contract_whatever_the_tools_return, test_the_depth_bounds_the_calls_and_tests_on_a_path, test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls, test_the_program_is_the_same_whatever_order_the_tools_are_listed_in, test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned, test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_returns, test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_stops, test_where_no_program_reaches_the_preferred_goal_the_plan_returns_in_the_next, test_a_call_one_branch_alone_needs_is_made_after_the_test_that_decides_it, test_a_call_every_path_needs_stays_before_the_test, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists, test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal, test_a_reason_names_a_field_meeting_the_goal_that_no_record_guarantees, test_a_key_of_a_result_is_tested_into_the_goal, test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at, test_an_input_is_written_where_its_set_lies_in_any_member_order, test_an_input_two_arguments_hold_alike_names_the_choice, test_a_return_names_each_other_value_held_inside_the_goal_where_asked, test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it, test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does, test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again, test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs, test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made, test_a_strong_program_toward_a_goal_keyed_by_a_pattern_is_proven, test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven
+HELD-BY: test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals, test_a_block_verifying_before_a_booking_again_takes_no_path_past_the_bound, test_a_strong_program_branches_on_every_status_and_verifies, test_a_strong_program_names_the_other_tools_one_could_start_with, test_a_tool_that_refuses_arguments_it_admits_is_planned_with_its_error_block, test_a_weak_program_names_the_status_no_tool_settles, test_a_strong_program_breaks_no_contract_whatever_the_tools_return, test_the_depth_bounds_the_calls_and_tests_on_a_path, test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls, test_the_program_is_the_same_whatever_order_the_tools_are_listed_in, test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned, test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_returns, test_one_test_of_a_value_two_arguments_take_opens_a_program_within_the_bound, test_a_program_opens_with_the_test_leaving_the_fewest_cells_uncovered, test_no_program_a_test_opens_returns_a_value_the_task_gave, test_no_program_a_test_opens_stops_while_the_start_owes_a_call, test_the_programs_a_test_opens_leave_no_plan_covering_less, test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_stops, test_where_no_program_reaches_the_preferred_goal_the_plan_returns_in_the_next, test_a_call_one_branch_alone_needs_is_made_after_the_test_that_decides_it, test_a_call_every_path_needs_stays_before_the_test, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists, test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal, test_a_reason_names_a_field_meeting_the_goal_that_no_record_guarantees, test_a_key_of_a_result_is_tested_into_the_goal, test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at, test_an_input_is_written_where_its_set_lies_in_any_member_order, test_an_input_two_arguments_hold_alike_names_the_choice, test_a_return_names_each_other_value_held_inside_the_goal_where_asked, test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it, test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does, test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again, test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs, test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made, test_a_strong_program_toward_a_goal_keyed_by_a_pattern_is_proven, test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven
 
 **A path that does not return stops on a value the program holds.** A weak plan need only
 reach the goal on some execution from each initial state, and may leave a state where no action

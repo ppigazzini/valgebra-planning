@@ -71,7 +71,7 @@ the parcels' are.
 | say | weak | 2 of 2 | 1 | 13 (0) |
 | sweep a scan | strong | 4 of 4 | 0 | 12 (0) |
 | confirm a grasp | strong | 4 of 4 | 0 | 13 (0) |
-| grasp the object confirmed | weak | 8 of 8 | 1 | 14 (0) |
+| grasp the object confirmed | weak | 7 of 7 | 1 | 14 (0) |
 
 - A pick under `measured` measures the object and grasps it at once. Under `scanned` no program
   is found within 4 calls and tests, and under a policy refusing every grasp none can be.

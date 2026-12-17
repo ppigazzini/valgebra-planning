@@ -1345,6 +1345,47 @@ class _Search:
             return None
         return Block((), Branch(ref, contract.name, name, then, otherwise))
 
+    def splits(self, state: _State) -> Iterator[tuple[Contract, str, Ref]]:
+        """Yield each test of a value for an argument, the first of those leaving the same cells."""
+        seen: set[tuple[Ref, frozenset[int]]] = set()
+        for contract in self.contracts.values():
+            for slot in contract.arguments:
+                if (contract.name, slot.path[0]) in self.fixed:
+                    continue
+                for ref, cells in self.held(state):
+                    inside = cells & self.taken(contract, slot)
+                    if inside and inside != cells and (ref, inside) not in seen:
+                        seen.add((ref, inside))
+                        yield contract, slot.path[0], ref
+
+    def opened(
+        self, state: _State, contract: Contract, name: str, ref: Ref, depth: int
+    ) -> Block | None:
+        """Return a weak program opening with a test of a value for an argument, or None.
+
+        An observation splits the belief, and a program goes on from each side for itself (Bertoli
+        et al. 2006, Def. 3.6): where `guarded` calls the argument's tool on the side the test
+        holds on, each side here calls what reaches the goal from it, and one stops where nothing
+        does. No path returns a value the state holds: none is in the goal, so one returned would
+        be tested into it (`observed`). A test and the call past it take a step each.
+        """
+        if depth < _GUARD:
+            return None
+        arg, cells = self.taken(contract, contract.argument(name)), state.cells(ref)
+        sides = [state.narrowed(ref, cells & arg), state.narrowed(ref, cells - arg)]
+        found = [(side, self.solve(side, depth - 1, weak=True)) for side in sides]
+        if not any(block for _, block in found):
+            return None
+        then, otherwise = (
+            self.stopping(side, ref, depth - 1) if block is None and self.settled(side) else block
+            for side, block in found
+        )
+        if then is None or otherwise is None:
+            return None
+        program = Block((), Branch(ref, contract.name, name, then, otherwise))
+        given = {held.variable for held, _ in self.held(state)}
+        return program if given.isdisjoint(_returned(program)) else None
+
     def record(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
     ) -> bool:
@@ -2445,6 +2486,18 @@ def _stopped(block: Block, stops: dict[int, frozenset[int]]) -> tuple[int, ...]:
     return tuple(left)
 
 
+def _returned(block: Block) -> Iterator[str]:
+    """Yield the variable each path of ``block`` returns a value of, its error blocks' too."""
+    for call in block.calls:
+        if call.on_error is not None:
+            yield from _returned(call.on_error)
+    if isinstance(block.end, Return):
+        yield block.end.ref.variable
+    elif isinstance(block.end, Branch):
+        yield from _returned(block.end.then)
+        yield from _returned(block.end.otherwise)
+
+
 def _called(block: Block) -> int:
     """Return the most calls a path of ``block`` makes where no tool errs."""
     sides = (block.end.then, block.end.otherwise) if isinstance(block.end, Branch) else ()
@@ -2454,21 +2507,22 @@ def _called(block: Block) -> int:
 def _ranked(
     search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
 ) -> Block | None:
-    """Return the weak program leaving the fewest cells uncovered among the first calls tried.
+    """Return the weak program leaving the fewest cells uncovered among the openings tried.
 
-    The search returns the first weak program it finds, which the tools' order decides, so each
-    tool the start may call first is tried for its own; once one is found, the others are tried
-    until `RANKING` more expansions are spent. A weak plan for a goal is one some execution
-    reaches it on (Cimatti et al. 2003, Def. 2.10), and of two such, the one stopping on fewer
-    cells covers more of what the inputs may hold. A stop no tool's error leads to is counted
-    first: a program stopping only in error blocks reaches the goal on every outcome of the calls
-    that answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), where one
-    stopping on a path no error took leaves inputs uncovered whatever the tools do, as a read of
-    a booking that may not exist does in place of the booking. Of two leaving as much there, the
-    one making fewer calls where no tool errs ranks first: a run makes them whether or not one
-    errs, so none is made for a second value to try again with. Then a stop one error leads to
-    is counted before one two lead to, and so on: a program that calls another tool where the
-    first errs stops only where both do. A tie goes to the earlier tool by name.
+    The search returns the first weak program it finds, which the tools' order decides, so each tool
+    the start may call first is tried for its own, then each test of a value it holds
+    (`_Search.opened`); once one is found, the others are tried until `RANKING` more expansions are
+    spent. A weak plan for a goal is one some execution reaches it on (Cimatti et al. 2003, Def.
+    2.10), and of two such, the one stopping on fewer cells covers more of what the inputs may hold.
+    A stop no tool's error leads to is counted first: a program stopping only in error blocks
+    reaches the goal on every outcome of the calls that answer, strong over the domain with no error
+    (Cimatti et al. 2003, Def. 2.1), where one stopping on a path no error took leaves inputs
+    uncovered whatever the tools do, as a read of a booking that may not exist does in place of the
+    booking. Of two leaving as much there, the one making fewer calls where no tool errs ranks
+    first: a run makes them whether or not one errs, so none is made for a second value to try again
+    with. Then a stop one error leads to is counted before one two lead to, and so on: a program
+    that calls another tool where the first errs stops only where both do. A tie goes to the earlier
+    opening, a call before a test and an earlier tool by name before a later one.
     """
     if not depth:
         # A call takes a step of the bound, so none is made at the bound of none: the start, where
@@ -2478,10 +2532,14 @@ def _ranked(
     search.expanded += 1
     ranked: list[tuple[tuple[object, ...], Block]] = []
     budget: int | None = None
-    for order, contract in enumerate(search.contracts.values()):
+    openings = itertools.chain(
+        (partial(search.call, start, it, depth, weak=True) for it in search.contracts.values()),
+        (partial(search.opened, start, *test, depth) for test in search.splits(start)),
+    )
+    for order, opening in enumerate(openings):
         if budget is not None and search.expanded >= budget:
             break
-        found = search.call(start, contract, depth, weak=True)
+        found = opening()
         if found is None:
             continue
         program = tidied(found)

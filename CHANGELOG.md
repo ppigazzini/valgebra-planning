@@ -40,6 +40,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
 
+- A plan no program answers on every path is searched for a program opening with each test of a value
+  the task holds, after the one each tool's call opens. A value lying in the sets of two arguments
+  is tested once for both, where a test for each took a step more and could pass the bound, and one
+  that fails the test for a tool goes to another tool, where the program stopped on it. Such a
+  search may expand more states, within the same budget: the robot's pick where no grasp is
+  allowed, which no program answers, 121 where 75, and its confirmed grasp, one call shorter, 3,649
+  where 3,437. A plan a program answers on every path expands what it did.
+
 ### Fixed
 
 - A plan for a task that fixes a constant finds a program through a value some tool returns in the
