@@ -1,0 +1,371 @@
+"""A key a record of a result may lack is tested, and what the test shows is read."""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+import pytest
+
+from valgebra_planning.cells import abstract
+from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.critic import critique
+from valgebra_planning.flows import read_flow
+from valgebra_planning.planner import Plan, _Search, _State, plan, predicates
+from valgebra_planning.program import render
+from valgebra_planning.verify import verify
+
+COUNT = {"type": "integer"}
+OPEN, SHUT = {"const": "open"}, {"const": "shut"}
+
+
+def _record(properties: dict[str, Any], *required: str) -> dict[str, Any]:
+    """Return a closed record holding ``properties`` and requiring each of ``required``."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": [*required],
+        "additionalProperties": False,
+    }
+
+
+def _tool(name: str, output: dict[str, Any], **takes: dict[str, Any]) -> Contract:
+    """Return a tool requiring each argument of ``takes`` and returning ``output``."""
+    return read_contract(
+        {"name": name, "inputSchema": _record(takes, *takes), "outputSchema": output}
+    )
+
+
+def _planned(tools: list[Contract], goal: dict[str, Any], **given: Any) -> Plan:
+    """Return the plan of a task holding nothing, its program proven and read back alike."""
+    named, task = {tool.name: tool for tool in tools}, read_task("t", {}, goal)
+    found = plan(named, task, **given)
+    if found.program is not None:
+        checked = verify(found.program, named, task)
+        assert checked.verified
+        assert [gap.ref for gap in checked.gaps] == [gap.ref for gap in found.uncovered]
+        assert critique(render(found.program), named, task).verification.verified
+    return found
+
+
+def _rendered(found: Plan) -> str:
+    """Return the program of a plan as written."""
+    assert found.program is not None, found.reason
+    return render(found.program)
+
+
+def _tested(tests: list[tuple[str, str]], returned: str) -> str:
+    """Return the program testing each key of a record in turn, a stop on the record each lacks."""
+    written = f"return {returned}"
+    for key, record in reversed(tests):
+        inner = written.replace("\n", "\n    ")
+        written = f'if "{key}" in {record}:\n    {inner}\nelse:\n    stop({record})'
+    return f"c1 = f()\n{written}"
+
+
+@pytest.mark.parametrize(
+    ("output", "tests", "returned"),
+    [
+        (_record({"a": COUNT}), [("a", "c1")], "c1.a"),
+        (_record({"r": _record({"a": COUNT}, "a")}), [("r", "c1")], "c1.r.a"),
+        (_record({"r": _record({"a": COUNT})}, "r"), [("a", "c1.r")], "c1.r.a"),
+        (
+            _record({"r": _record({"s": _record({"a": COUNT}, "a")}, "s")}),
+            [("r", "c1")],
+            "c1.r.s.a",
+        ),
+        (_record({"r": _record({"a": COUNT})}), [("r", "c1"), ("a", "c1.r")], "c1.r.a"),
+        (
+            _record({"r": _record({"s": _record({"a": COUNT})})}),
+            [("r", "c1"), ("s", "c1.r"), ("a", "c1.r.s")],
+            "c1.r.s.a",
+        ),
+    ],
+    ids=["a?", "r?.a", "r.a?", "r?.s.a", "r?.a?", "r?.s?.a?"],
+)
+def test_a_field_is_read_under_a_test_of_each_key_on_the_way_a_record_may_lack(
+    output: dict[str, Any], tests: list[tuple[str, str]], returned: str
+) -> None:
+    """A test shows the field and each field it guarantees, so only a key a record may lack is
+    tested, on the record that may lack it, and each other side stops on that record."""
+    found = _planned([_tool("f", output)], COUNT, depth=1 + len(tests))
+    assert _rendered(found) == _tested(tests, returned)
+    assert not found.strong
+    # The call and each test are a step, and a bound of one fewer cuts the path.
+    short = _planned([_tool("f", output)], COUNT, depth=len(tests))
+    assert short.program is None
+    assert short.cut
+    assert [(gap.ref, gap.lacks) for gap in found.uncovered] == [
+        (record, key) for key, record in reversed(tests)
+    ]
+    for gap in found.uncovered:
+        assert gap.examples
+        assert all(gap.lacks not in shown for shown in gap.examples)
+
+
+def test_a_field_a_key_test_shows_is_tested_on_its_members() -> None:
+    state = {"enum": ["open", "lost"]}
+    for output, opened, field in (
+        (_record({"state": state}), "state", "c1.state"),
+        (_record({"r": _record({"state": state}, "state")}), "r", "c1.r.state"),
+    ):
+        goal = {"enum": ["open", "shut"]}
+        assert _planned([_tool("f", output)], goal, depth=2).program is None
+        found = _planned([_tool("f", output)], goal, depth=3)
+        assert _rendered(found) == (
+            f"c1 = f()\nif \"{opened}\" in c1:\n    if {field} in ('open',):\n"
+            f"        return {field}\n    else:\n        stop({field})\nelse:\n    stop(c1)"
+        )
+
+
+def test_a_field_inside_the_goal_is_returned_past_the_tests_before_another_is_tested() -> None:
+    fields = _record({"m": {"enum": ["open", "lost"]}, "z": OPEN}, "m", "z")
+    found = _planned([_tool("f", _record({"r": _record({"s": fields})}))], OPEN)
+    assert _rendered(found) == _tested([("r", "c1"), ("s", "c1.r")], "c1.r.s.z")
+    # A test of `v.y.x` into the goal, with `u.y.z` returned where it fails, takes a test more
+    # than the bound holds, where `u.y.z` returned past its own tests fits.
+    ab, bc = {"enum": ["a", "b"]}, {"enum": ["b", "c"]}
+    held = {"u": _record({"y": _record({"z": ab})}), "v": _record({"y": _record({"x": bc})}, "y")}
+    found = _planned([_tool("f", _record(held))], ab, depth=5)
+    assert _rendered(found) == _tested([("u", "c1"), ("y", "c1.u"), ("z", "c1.u.y")], "c1.u.y.z")
+
+
+def test_a_key_opening_a_value_inside_the_goal_is_tested_before_one_that_leads_on() -> None:
+    """`a`, `b` and `z` meet the goal and `z` lies in it. Where `z` is not there, nothing takes
+    what `a` may hold beside the goal, so `b` is tested, and `h` takes what it may."""
+    kept, done = {"const": "kept"}, _record({"done": OPEN}, "done")
+    tools = {"h": _tool("h", done, p=kept)}
+    # The input `h` would take is none of `f`'s, so the rule leaves `h` what `f` gave alone.
+    sink = {"tool": "h", "argument": "p"}
+    rule = read_flow({"name": "r", "sources": ["f"], "sink": sink, "only": True})
+    task = read_task("t", {"i": kept}, OPEN)
+    fields = {"a": {"enum": ["open", "lost"]}, "b": {"enum": ["open", "kept"]}}
+    led = (
+        'c1 = f()\nif "b" in c1:\n    if c1.b in h.p:\n        c2 = h(p=c1.b)\n'
+        "        return c2.done\n    else:\n        return c1.b\nelse:\n    stop(c1)"
+    )
+    for more, written in (({}, led), ({"z": OPEN}, _tested([("z", "c1")], "c1.z"))):
+        tools["f"] = _tool("f", _record(fields | more))
+        found = plan(tools, task, flows=[rule])
+        assert _rendered(found) == written
+        assert found.program is not None
+        assert verify(found.program, tools, task, flows=[rule]).verified
+
+
+def test_no_call_an_implicit_rule_holds_is_made_past_a_test_of_two_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tests carry what `f` answered into the branch they open, so `h`, whose `n` an implicit
+    rule keeps from `f`'s influence, is called there by no program."""
+    kept = {"const": "kept"}
+    either = {"type": "string", "pattern": "^(open|kept)$"}
+    tools = {
+        "f": _tool("f", _record({"r": _record({"b": either})})),
+        "h": _tool("h", _record({"done": OPEN}, "done"), p=kept, n=COUNT),
+    }
+    sink = {"tool": "h", "argument": "n"}
+    only = read_flow(
+        {"name": "o", "sources": ["f"], "sink": sink | {"argument": "p"}, "only": True}
+    )
+    task = read_task("t", {"i": kept, "n": COUNT}, OPEN)
+    # The call, the two keys, the test of `b` for `h` and its call are the five steps.
+    assert plan(tools, task, flows=[only], depth=4).program is None
+    found = plan(tools, task, flows=[only], depth=5)
+    assert "h(p=c1.r.b, n=n)" in _rendered(found)
+    implicit = read_flow({"name": "r", "sources": ["f"], "sink": sink, "implicit": True})
+    solve, searched = _Search.solve, []
+
+    def marked(self: _Search, state: _State, *args: Any, **given: Any) -> Any:
+        if any(ref.variable == "c1" and ref.path for ref, _ in state.refs):
+            searched.append(state.tested)
+        return solve(self, state, *args, **given)
+
+    monkeypatch.setattr(_Search, "solve", marked)
+    assert plan(tools, task, flows=[only, implicit], depth=8).program is None
+    assert searched
+    assert all(tested == {"f"} for tested in searched)
+
+
+def test_a_stop_on_a_record_shows_one_its_schema_admits_without_the_key() -> None:
+    """Each result holds `a` or `b`, so the one lacking `a` holds `b`. One that holds `r` holds `b`
+    beside it, which no value of the members known shows, so the stop on `r.s` shows none."""
+    held = {"a": OPEN, "b": SHUT, "c": COUNT}
+    either = _record(held, "c") | {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
+    (gap,) = _planned([_tool("f", either)], OPEN).uncovered
+    assert (gap.ref, gap.lacks) == ("c1", "a")
+    assert [{**shown, "c": 0} for shown in gap.examples] == [{"b": "shut", "c": 0}]
+    nested = _record({"r": _record({"s": _record({"a": OPEN})}), "b": SHUT, "c": COUNT}, "c")
+    inner = _planned([_tool("f", nested | {"required": ["b"]})], OPEN).uncovered
+    assert [(gap.ref, gap.lacks, len(gap.examples)) for gap in inner] == [
+        ("c1.r.s", "a", 1),
+        ("c1.r", "s", 1),
+        ("c1", "r", 1),
+    ]
+    apart = {"anyOf": [{"required": ["b"]}, {"required": ["d"]}]}
+    inner = _planned([_tool("f", nested | apart)], OPEN).uncovered
+    assert [(gap.ref, gap.lacks, len(gap.examples)) for gap in inner] == [
+        ("c1.r.s", "a", 0),
+        ("c1.r", "s", 0),
+        ("c1", "r", 1),
+    ]
+
+
+def test_a_key_on_a_value_shown_that_may_be_no_object_is_not_tested() -> None:
+    """Python ends a test of a key of a null in an error, so past a test showing a value that may
+    be one the search stops, and the reason names the field."""
+    maybe = _record({"a": COUNT}) | {"type": ["object", "null"]}
+    found = _planned([_tool("f", _record({"r": maybe}))], COUNT)
+    assert found.program is None
+    assert found.reason is not None
+    assert "; f.r.a meets the goal where present, in a value that may be no object" in found.reason
+
+
+def test_one_key_test_is_tried_everywhere_before_one_past_another() -> None:
+    """`f` gives the goal under one test and `g` under two, whichever is named first."""
+    once, twice = _record({"a": COUNT}), _record({"r": _record({"a": COUNT})})
+    for first, second in (("f", "g"), ("g", "f")):
+        found = _planned([_tool(first, once), _tool(second, twice)], COUNT)
+        assert _rendered(found) == (
+            f'c1 = {first}()\nif "a" in c1:\n    return c1.a\nelse:\n    stop(c1)'
+        )
+
+
+def test_a_goal_is_read_past_two_tests_before_one_after_it_is_read_past_one() -> None:
+    """The task prefers the first goal, so each of its programs comes before one toward the next,
+    from the start and where a program toward an earlier one would stop."""
+    twice, never = _record({"r": _record({"a": COUNT})}), {"const": "never"}
+    tools = {"f": _tool("f", twice), "g": _tool("g", _record({"b": OPEN}))}
+    nested = 'if "r" in {0}:\n    if "a" in {0}.r:\n        return {0}.r.a\n'
+    for goals in ([COUNT, OPEN], [never, COUNT, OPEN]):
+        found = plan(tools, read_task("t", {}, goals[0], fallbacks=goals[1:]))
+        assert _rendered(found).startswith("c1 = f()\n" + nested.format("c1"))
+        assert 'if "b" in c2:' in _rendered(found)
+    found = plan(tools, read_task("t", {}, OPEN, fallbacks=[COUNT]))
+    filled = nested.format("c2").replace("\n", "\n    ").rstrip()
+    assert f"else:\n    c2 = f()\n    {filled}" in _rendered(found)
+
+
+def test_a_strong_search_tests_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The side lacking a key holds no more than the path did, so what is strong past a test is
+    strong without it, and no distance counts a field only a test shows."""
+    tools = [_tool("f", _record({"a": COUNT})), _tool("g", _record({"b": OPEN}, "b"), n=COUNT)]
+    tested = []
+    for reader in ("present", "shown"):
+        monkeypatch.setattr(_Search, reader, lambda *_: tested.append(1))
+    found = _planned(tools, OPEN, weak=False)
+    assert found.program is None
+    assert not tested
+    assert found.reason is not None
+    assert "cut" not in found.reason
+
+
+def test_the_keys_of_a_result_are_searched_once_however_many_it_may_lack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What a path knows stays known, so one search with every field shown answers for each choice
+    of them: where it finds none, eight keys cost the searches two do."""
+    solve, asked = _Search.solve, []
+
+    def counted(self: _Search, *args: Any, **given: Any) -> Any:
+        asked.append(1)
+        return solve(self, *args, **given)
+
+    monkeypatch.setattr(_Search, "solve", counted)
+    for field, found in (({"enum": ["open", "lost"]}, True), ({"type": "string"}, False)):
+        searched = []
+        for many in (2, 8):
+            asked.clear()
+            inner: dict[str, Any] = dict.fromkeys("abcdefgh"[:many], field)
+            tools = [_tool("f", _record({"r": _record(inner)}))]
+            assert (_planned(tools, {"enum": ["open"]}).program is not None) == found
+            searched.append(len(asked))
+        assert searched[0] == searched[1]
+
+
+def test_a_search_s_distance_counts_the_fields_its_own_tests_open() -> None:
+    """None where it is strong, those of a key of a guaranteed record where it writes one test, and
+    every one, with whether its members may be tested too, where it writes as many as it needs."""
+    either = {"enum": ["open", "lost"]}
+    result = _record(
+        {"g": _record({"a": either}), "r": _record({"b": OPEN, "c": either}, "b")}, "g"
+    )
+    tools = {"f": _tool("f", result)}
+    abstraction = abstract(predicates(tools, read_task("t", {}, OPEN)))
+    goal = abstraction.cells_of(abstraction.index(("goal",)))
+    search = _Search(tools, abstraction, goal)
+    assert [(test.path, test.after) for test in search.openings(tools["f"])] == [
+        (("r",), 0),
+        (("g", "a"), 0),
+        (("r", "c"), 1),
+    ]
+    found = []
+    for search.asks in (0, 1, 2):
+        opened = search.tool(tools["f"]).opened
+        found.append([(cells <= goal, tested) for cells, tested in opened])
+    whole, parted = (True, False), (False, True)
+    assert found == [[], [whole, (False, False)], [whole, parted, parted]]
+
+
+def test_a_result_holding_every_key_it_declares_is_searched_for_none() -> None:
+    tools = {"f": _tool("f", _record({"a": {"enum": ["open", "lost"]}}, "a"))}
+    abstraction = abstract(predicates(tools, read_task("t", {}, OPEN)))
+    search = _Search(tools, abstraction, abstraction.cells_of(abstraction.index(("goal",))))
+    start = _State((), frozenset(), 1)
+    assert search.shown(start, tools["f"], "c1", 6) is None
+    assert (search.expanded, search.cut) == (0, 0)
+
+
+def test_the_key_tests_of_a_result_are_read_once() -> None:
+    get = _tool("f", _record({"r": _record({"a": COUNT, "s": _record({"b": COUNT})})}))
+    assert [(record.path, [slot.path for slot in shown]) for record, shown in get.optional()] == [
+        ((), [("r",)]),
+        (("r",), [("r", "a")]),
+        (("r",), [("r", "s")]),
+        (("r", "s"), [("r", "s", "b")]),
+    ]
+    assert get.optional() is get.optional()
+    # A value known to hold a field holds each record on the way; none is known of an empty set.
+    assert get.carrying(("r", "s")) == {"r": {"s": {}}}
+    assert _tool("f", _record({"r": _record({"z": {"enum": []}}, "z")})).carrying(("r",)) is None
+    # A record as deep as a result is read opens nothing, and one after it is read all the same.
+    inner = _record({"k": COUNT})
+    deep = _record({"a": _record({"b": _record({"c": inner}, "c")}, "b"), "u": inner}, "a", "u")
+    assert [record.path for record, _ in _tool("f", deep).optional()] == [("u",)]
+    bare = read_contract({"name": "f", "inputSchema": {"type": "object"}})
+    assert bare.optional() == ()
+
+
+def _drawn_record(drawn: random.Random, depth: int) -> dict[str, Any]:
+    """Return a record of one or two fields, each a leaf or a record, required or not."""
+    leaves = [COUNT, OPEN, SHUT, {"enum": ["open", "shut"]}, {"type": ["integer", "null"]}]
+    fields = {
+        key: _drawn_record(drawn, depth - 1)
+        if depth and drawn.random() < 0.5
+        else drawn.choice(leaves)
+        for key in drawn.sample("xyz", drawn.randint(1, 2))
+    }
+    return _record(fields, *(key for key in fields if drawn.random() < 0.4))
+
+
+def test_every_drawn_field_a_search_reads_is_planned_and_proven() -> None:
+    """A tool gives the goal where some field of its result meets it, each record on the way an
+    object: each such task has a program, proven, whose stops are the ones its walk names."""
+    drawn, planned = random.Random(266), 0
+
+    def meeting(record: dict[str, Any], goal: list[str]) -> bool:
+        return any(
+            meeting(field, goal) if field.get("type") == "object" else _members(field) & {*goal}
+            for field in record["properties"].values()
+        )
+
+    for _ in range(150):
+        output, goal = _drawn_record(drawn, 2), drawn.choice([["open"], ["open", "shut"]])
+        found = _planned([_tool("f", output)], {"enum": goal}, depth=8)
+        assert (found.program is not None) == bool(meeting(output, goal)), output
+        planned += found.program is not None
+    assert 60 < planned < 140
+
+
+def _members(field: dict[str, Any]) -> set[str]:
+    """Return the members a leaf lists."""
+    return {*field.get("enum", ())} | ({field["const"]} if "const" in field else set())

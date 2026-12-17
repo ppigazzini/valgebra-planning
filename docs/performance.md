@@ -458,10 +458,25 @@ unasked, and is named with the code that owns it.
   cells meets is read once a search, and the counts are plain maps a lookup reads with its default
   (`_Search.available`,
   `test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made`).
+- **A strong search tests no key.** The side of a test lacking a key holds what the path held before
+  it, so a program strong past the test is strong without it, and a strong search makes none
+  (`_Search.rest` in `valgebra_planning/planner.py`, `test_a_strong_search_tests_no_key`).
+  `plan:robot-skills:9`, the robot's confirmed grasp, expands 1,426 states where a strong search
+  testing them expands 1,558, in 0.90 of the instructions, and `plan:bookings:0` takes 0.94.
+- **One search answers for every choice of keys.** What a path knows of a result stays known, so a
+  program past some tests of its keys is one past all of them. `_Search.shown` in
+  `valgebra_planning/planner.py` searches once with the fields of each shown, and writes the tests
+  of those its program reads
+  (`test_the_keys_of_a_result_are_searched_once_however_many_it_may_lack`), where a search past each
+  choice of keys in turn grows with their number of subsets.
+- **A result's key tests are read once.** Which keys a record may lack and what a test of each opens
+  are the contract's alone, so `Contract.optional` in `valgebra_planning/contracts.py` keeps them
+  (`test_the_key_tests_of_a_result_are_read_once`). Read again for each plan, they take
+  `plan:bookings:0` 1.05 times the instructions and `plan:parcels:0` 1.03 times.
 - **A result's fields are read where the call left them.** A guard's test and a test into the goal
-  read a field of the result of the call just made, so `cuts` and `observed` read it from the
-  references and cells `after` gave that result (`_Search.fields`), where a map of every value
-  the state holds would be built to find two or three
+  read a field of the result of the call just made, so `cuts` and `observed` read it from the cells
+  the search keeps for that tool's fields (`_Search.given` and `_Search.slots`), where a map of
+  every value the state holds would be built to find two or three
   (`test_a_test_of_a_guard_is_written_where_two_steps_are_left`,
   `test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists`).
 - **Instances holding one set of states are stepped once a call.** Within one call's step each

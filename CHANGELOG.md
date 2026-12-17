@@ -6,6 +6,24 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A plan reads a field a record may lack wherever the record lies in a result. It tested a key of
+  the call's whole result alone, so over `{"parcel": {...}}` with `parcel` optional, or with a field
+  of it optional, it found no program. A test shows the field and each one below it every such value
+  carries, a second test follows where that one may lack the next, and each other side stops on the
+  record that lacks the key, with an example of it. A field shown is tested on its members as one
+  guaranteed is. Over 6,000 drawn tasks whose results hold records at three levels, 844 gain a
+  program, none loses one, and each program is proven. The reason of a plan that finds none names a
+  field past the three levels a search reads.
+
+### Changed
+
+- A strong search writes no test of a key a result may lack: the side lacking it holds what the path
+  held before, so a program strong past the test is strong without it. No program moves. The robot's
+  confirmed grasp expands 1,426 states where it expanded 1,558, in 0.90 of the instructions, and the
+  bookings take 0.94, counted by `tools/perf.py plan:robot-skills:9` and `plan:bookings:0`.
+
 ### Fixed
 
 - A program that a tool's error ends with a policy's obligation open is no longer verified. An error

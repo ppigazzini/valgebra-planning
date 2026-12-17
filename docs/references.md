@@ -19,6 +19,9 @@ directions.
 - **Bertoli et al. 2006.** P. Bertoli, A. Cimatti, M. Roveri, P. Traverso. Strong planning
   under partial observability. Artificial Intelligence 170, 2006, 337-384.
   [doi:10.1016/j.artint.2006.01.004](https://doi.org/10.1016/j.artint.2006.01.004)
+- **Bonet and Geffner 2011.** B. Bonet, H. Geffner. Planning under partial observability by
+  classical replanning: theory and experiments. IJCAI 2011, 1936-1941. What a path knows stays
+  known in every belief it reaches later (Prop. 3), over actions with one outcome.
 - **Daniele et al. 2000.** M. Daniele, P. Traverso, M. Y. Vardi. Strong cyclic planning
   revisited. European Conference on Planning (ECP 1999), Springer, 2000.
 - **De Giacomo et al. 2025.** G. De Giacomo, G. Parretti, S. Zhu. LTLf adaptive synthesis for

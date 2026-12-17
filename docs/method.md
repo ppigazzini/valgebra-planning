@@ -211,7 +211,10 @@ all, the test names those the goal holds, `if c1.status in ('spoken',):`. Where 
 a set the goal holds whole, as an identifier a tool returns or a `null`, the test names those the
 goal does not hold, `if c1.order not in (None,):`. The branch the goal holds returns the field, and
 the other takes a strong program from there or stops. A weak search writes that test before
-searching past the call. The planner writes no test into the goal of a task input, a constant or a
+searching past the call. It reads a field a record may lack under a test of its key, on the result
+or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
+every parcel carries, and reads another a parcel may lack under a second test. The other side takes
+a strong program from there or stops on the record, and the plan names the key it lacks. The planner writes no test into the goal of a task input, a constant or a
 field no members tell the goal's values of, since a free-text value equal to the goal's member is no
 outcome a tool reported, and a plan with no program names each such field that meets the goal. Where
 a test of an input for a tool's argument leaves it inside the goal, a program may return the input.
@@ -706,15 +709,13 @@ ones.
   which the walk resolves from the document's root and so reads as any value, a gap the
   companion's reader of the whole schema closes; a field whose record's `properties` do not declare it, which takes any JSON
   value, as one an `anyOf` alone declares; and a program the planner writes holds no
-  constant but those its task fixes, tests a key only of a call's result, loops over no
-  array, and writes an optional argument only where its task fixes it or an input the task
-  requires read fills it. A program written elsewhere may do all four, and each is checked like
-  any value. Where the search finds no program and a field below a guaranteed one meets the goal
-  where present, no record guaranteeing it, the reason names the field and says the search
-  writes no key test on the field above it, since a program reading it under one exists past
-  what the search writes. It tests a key only of a value valgebra proves an object, since `in` reads
-  an array's items, a string's text and no null, and the reason names a field of any other that
-  meets the goal. A task fixes the constants its
+  constant but those its task fixes, reads a result to three levels, tests a key only toward a
+  field that meets the goal, loops over no array, and writes an optional argument only where its
+  task fixes it or an input the task requires read fills it. A program written elsewhere may do all
+  five, and each is checked like any value. Where the search finds no program and a field past those
+  levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an
+  object, since `in` reads an array's items, a string's text and no null, and the reason names a
+  field of any other that meets the goal. A task fixes the constants its
   intent gives in `constants`, as the action a confirmation asks about: the planner writes each
   where its argument is, required or not, the verifier holds every call to the tool to it as
   JSON values, a literal `1.0` holding a constant `1`, and refutes one leaving it out, since the

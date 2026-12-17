@@ -949,40 +949,49 @@ def test_no_key_is_tested_of_a_value_that_may_be_no_object(
     assert "guarantees it" not in found.reason
 
 
-def test_a_reason_names_a_field_meeting_the_goal_that_no_record_guarantees() -> None:
-    # `f.r.a` meets an integer goal where present, below `r`, which `f` guarantees: the search
-    # tests a key of a call's result, never of a field of it, so no program it writes reads `a`.
+def _nested(*keys: str, below: dict[str, Any]) -> dict[str, Any]:
+    """Return a schema of records one in another, each requiring the next of ``keys``."""
+    for key in reversed(keys):
+        below = {"type": "object", "properties": {key: below}, "required": [key]}
+    return below
+
+
+@pytest.mark.parametrize(
+    ("required", "written"),
+    [
+        (["a"], "c1 = f()\nreturn c1.r.s.t.a"),
+        ([], 'c1 = f()\nif "a" in c1.r.s.t:\n    return c1.r.s.t.a\nelse:\n    stop(c1.r.s.t)'),
+    ],
+    ids=["guaranteed", "tested"],
+)
+def test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads(
+    required: list[str], written: str
+) -> None:
+    # The search reads a result three levels deep. `a` is a fourth, so no program the search
+    # writes reads it, and one written elsewhere does.
     count = {"type": "integer"}
-    inner = {"type": "object", "properties": {"a": count, "s": {"type": "string"}}}
-    nested = _reading("f", {"type": "object", "properties": {"r": inner}, "required": ["r"]})
-    found = plan({"f": nested}, read_task("an a", {}, count))
+    task = read_task("an a", {}, count)
+    inner = {"type": "object", "properties": {"a": count}, "required": required}
+    deep = {"f": _reading("f", _nested("r", "s", "t", below=inner))}
+    found = plan(deep, task)
     assert found.program is None
     assert found.reason == (
-        "no program the search writes: no path reached the bound of 6, so no deeper search "
-        "finds one from the first 16 bindings of each call the search tries; f.r.a meets the "
-        "goal where present, and no record guarantees it: a program reads it under a key test on "
-        "the field above it, which the search does not write"
+        "no program the search writes: no path reached the bound of 6, so no deeper search finds "
+        "one from the first 16 bindings of each call the search tries; f.r.s.t.a meets the goal "
+        "and lies past the 3 levels of a result the search reads, where a program written "
+        "elsewhere may read it"
     )
-    # A field of the result's own record is tested for its key, and planned.
-    optional = _reading("f", {"type": "object", "properties": {"a": count}})
-    tested = plan({"f": optional}, read_task("an a", {}, count))
-    assert tested.program is not None
-    assert render(tested.program) == 'c1 = f()\nif "a" in c1:\n    return c1.a\nelse:\n    stop(c1)'
+    assert critique(written, deep, task).verification.verified
+    # One level above, the search writes that program.
+    shallow = {"f": _reading("f", _nested("r", "s", below=inner))}
+    read = plan(shallow, task).program
+    assert read is not None
+    assert render(read) == written.replace(".t", "")
     # A field outside the goal's set, or one no program can call the tool to read, is not named.
     flag = read_task("a flag", {}, {"type": "boolean"})
-    assert "where present" not in (plan({"f": nested}, flag).reason or "")
-    locked = read_contract(
-        {
-            "name": "g",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"key": {"type": "string"}},
-                "required": ["key"],
-            },
-            "outputSchema": {"type": "object", "properties": {"r": inner}, "required": ["r"]},
-        }
-    )
-    assert "where present" not in (plan({"g": locked}, read_task("an a", {}, count)).reason or "")
+    assert "levels" not in (plan(deep, flag).reason or "")
+    locked = {"g": _closed("g", {"key": {"type": "string"}}, {"r": _nested("s", "t", below=inner)})}
+    assert "levels" not in (plan(locked, task).reason or "")
 
 
 def test_render_takes_a_program_and_refuses_none() -> None:
@@ -2090,14 +2099,14 @@ def test_the_first_field_a_test_tells_is_tested_past_every_one_none_does(
     cut = abstract(predicates(tools, task))
     search = planner._Search(tools, cut, cut.cells_of(cut.index(("goal",))), goal_values=task.goal)
     after = search.after(planner._State((), frozenset(), 1), tools["say"], (), "c1")
-    test = search.observed(after, tools["say"], "c1", 3, weak=True)
+    test = search.observed(after, tools["say"], "c1", 3, search.slots(tools["say"]), weak=True)
     assert test is not None
     assert isinstance(test.end, Branch)
     assert (test.end.ref, test.end.values) == (Ref("c1", ("status",)), ("spoken",))
     assert asked == ["beyond", "free", "mixed", "status"]
-    # The distances read the same answers, and ask for that of the field which is the goal.
+    # The distances read the same answers and ask for no other.
     search.tools()
-    assert asked[4:] == ["exact"]
+    assert len(asked) == 4
 
 
 #: An annotation and a value of it, each constraining no instance (JSON Schema 2020-12
@@ -3384,8 +3393,8 @@ def test_a_key_test_no_rule_reads_leaves_a_failure_past_it_one_failure(
     task = read_task("a notice", {"name": SHORT}, NOTICE)
     sink = {"tool": "find_second", "argument": "name"}
     read = read_flow({"name": "r", "sink": sink, "endorsed": {"type": "string"}, **rule})
-    assert plan(tools, task, depth=5).expanded == 9
-    assert plan(tools, task, flows=[read], depth=5).expanded == 9
+    assert plan(tools, task, depth=5).expanded == 8
+    assert plan(tools, task, flows=[read], depth=5).expanded == 8
 
 
 def test_a_key_test_is_kept_past_another_for_the_rule_that_reads_it() -> None:
@@ -4054,7 +4063,7 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
         }
     )
     found = plan(tools, BOOK, errors=True, policies=[noted])
-    assert found.expanded == 33
+    assert found.expanded == 29
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -4972,7 +4981,7 @@ def test_an_optional_field_the_companion_refuses_apart_is_no_slot() -> None:
     output = {"$id": "https://example.com/root", "$ref": "one", "$defs": {"one": one, "two": two}}
     get = read_contract({"name": "get", "inputSchema": {"type": "object"}, "outputSchema": output})
     assert get.result().declared() == ("opt",)
-    assert planner._optional_fields(get) == []
+    assert get.optional() == ()
 
 
 @pytest.mark.parametrize("below", [False, True])
@@ -5610,15 +5619,18 @@ def test_a_test_writes_each_listed_member_but_an_infinity() -> None:
     assert _written([float("inf"), 1, float("-inf"), "a"]) == (1, "a")
 
 
-def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_unguaranteed() -> None:
+def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_past_the_levels() -> (
+    None
+):
     goal = {"type": "string", "pattern": "^g_[0-9]+$"}
+    fields = {"type": "object", "properties": {"p": goal, "q": goal}}
     tools = {
         "g": _closed(
             "g",
             {"a": {"type": "string", "pattern": "^a"}, "b": {"type": "string", "pattern": "^b"}},
             {"out": goal},
         ),
-        "h": _closed("h", {}, {"r": {"type": "object", "properties": {"p": goal, "q": goal}}}),
+        "h": _closed("h", {}, {"r": _nested("s", "t", below=fields)}),
     }
     task = read_task("g", {"x": {"type": "string"}, "y": {"type": "string"}}, goal)
     found = plan(tools, task, depth=3, weak=False)
@@ -5627,8 +5639,8 @@ def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_ungu
         "no program the search writes: no path reached the bound of 3, so no deeper search finds "
         "one from the first 16 bindings of each call the search tries; no tool's result "
         "guarantees a value for g.a, g.b, which a task input fills only under a test; each of "
-        "h.r.p, h.r.q meets the goal where present, and no record guarantees it: a program reads "
-        "it under a key test on the field above it, which the search does not write"
+        "h.r.s.t.p, h.r.s.t.q meets the goal and lies past the 3 levels of a result the search "
+        "reads, where a program written elsewhere may read it"
     )
 
 
@@ -6151,15 +6163,17 @@ def test_a_constant_written_as_its_literal_keeps_every_other_part_of_the_program
     assert _literal(block, {fixed: "hi"}) == written
 
 
-def test_the_reason_names_a_field_no_record_guarantees_of_every_tool() -> None:
+def test_the_reason_names_a_field_past_the_levels_of_every_tool() -> None:
     goal = {"type": "string", "pattern": "^g_[0-9]+$"}
     tools = {
-        name: _closed(name, {}, {"r": {"type": "object", "properties": {key: goal}}})
+        name: _reading(
+            name, _nested("r", "s", "t", below={"type": "object", "properties": {key: goal}})
+        )
         for name, key in (("h", "p"), ("k", "q"))
     }
     found = plan(tools, read_task("g", {}, goal), depth=2, weak=False)
     assert found.reason is not None
-    assert "; each of h.r.p, k.r.q meets the goal where present" in found.reason
+    assert "; each of h.r.s.t.p, k.r.s.t.q meets the goal and lies past" in found.reason
 
 
 def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_path() -> None:
@@ -6626,10 +6640,10 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
 @pytest.mark.parametrize(
     ("task", "errors", "expanded"),
     [
-        ("move a joint", False, 83),
+        ("move a joint", False, 77),
         ("say", False, 85),
         ("pick, never grasping", False, 26),
-        ("grasp the object confirmed", False, 1558),
+        ("grasp the object confirmed", False, 1426),
         ("grasp the object confirmed", True, 536),
     ],
 )

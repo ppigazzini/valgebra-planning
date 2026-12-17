@@ -43,8 +43,8 @@ class Tool(NamedTuple):
     needs: Sequence[Cells]
     #: The cells of each field of the result, with whether a test of its members may be written.
     fields: Sequence[tuple[Cells, bool]]
-    #: The cells of each field a test of its key opens.
-    opened: Sequence[Cells] = ()
+    #: The cells of each field a test of a key opens, with whether one of its members may follow.
+    opened: Sequence[tuple[Cells, bool]] = ()
     #: Whether some transition on the result is taken with no test of it.
     sure: bool = False
 
@@ -218,9 +218,11 @@ class Distances:
             now, later = now | inside, later | meets
             if tested and cells & self.goal:
                 later |= _GOAL
-        for cells in tool.opened:
+        for cells, tested in tool.opened:
             inside, meets = self.value(cells)
             later |= inside | meets
+            if tested and cells & self.goal:
+                later |= _GOAL
         steps = [
             self._steps(tool, at, policy)
             for at, policy in enumerate(self.policies)

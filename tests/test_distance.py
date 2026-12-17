@@ -196,13 +196,22 @@ def test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there()
 
 
 def test_a_field_a_key_test_opens_is_held_a_step_after_its_call() -> None:
-    opened = _read("a")._replace(opened=[_cells("g")])
+    opened = _read("a")._replace(opened=[(_cells("g"), False)])
     assert _least(Distances(_cells("g"), {"t": opened}), "a") == 2
-    meeting = opened._replace(opened=[_cells("gz")])
+    meeting = opened._replace(opened=[(_cells("gz"), False)])
     assert _least(Distances(_cells("g"), {"t": meeting}), "a") == NEVER
+    # One whose members a test may part from the goal's is held in it past that test.
+    parted = opened._replace(opened=[(_cells("gz"), True)])
+    assert _least(Distances(_cells("g"), {"t": parted}), "a") == 2
+    apart = opened._replace(opened=[(_cells("z"), True)])
+    assert _least(Distances(_cells("g"), {"t": apart}), "a") == NEVER
     # A field opened and then tested for another argument: the call, the tests and that call.
     last = _read("z", "g", name="last")
     assert _least(Distances(_cells("g"), {"t": meeting, "last": last}), "a") == 3
+    # The field beside the one opened, which may fill an argument, still does.
+    beside = _read("a", "bz")._replace(opened=[(_cells("gz"), True)])
+    distances = Distances(_cells("g"), {"t": beside, "u": _read("b", "g", name="u")})
+    assert distances.along(distances.held([(_cells("a"), True)]), 3) == {"t", "u"}
 
 
 def _ruled(*moves: tuple[str, str, str], **more: Any) -> Policy:

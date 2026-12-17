@@ -25,6 +25,7 @@ from typing import Any, NamedTuple
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
+    OBJECT,
     Compiler,
     Sampler,
     Unsupported,
@@ -305,8 +306,12 @@ class Contract:
     #: its annotations' title, empty where it gives none. No set reads them; a stub shows them.
     description: str = ""
     title: str = ""
-    #: What `shown` found, in a tuple of one, kept from its first call: a contract never changes.
+    #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
+    #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
+    _optional: tuple[Sequence[tuple[Slot, tuple[Slot, ...]]], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
 
     def argument(self, name: str) -> Slot:
         """Return the argument slot called ``name``, or raise `KeyError`."""
@@ -341,6 +346,44 @@ class Contract:
             for key in whole.declared():
                 if key not in found and (known := _members_of(whole, key)):
                     yield {**found, key: known[0]}
+
+    def optional(self) -> Sequence[tuple[Slot, tuple[Slot, ...]]]:
+        """Return each record of the result with what each key it declares and may lack opens.
+
+        A test of the key narrows the record to the values carrying it (Bertoli et al. 2006, Def.
+        3.4), and a program may select there the key's field, which comes first, and each field
+        below it valgebra proves that one carries (Castagna 2023, §3.2.2). The records of the
+        result come first, then those among what each key opens, as deep as a result is read
+        (`RESULT_DEPTH`). A key is read of a value valgebra proves an object (`is_record`).
+        """
+        if not self._optional:
+            found: list[tuple[Slot, tuple[Slot, ...]]] = []
+            pending = deque([self.results])
+            while pending:
+                records = pending.popleft()
+                carried = {slot.path for slot in records}
+                for record in records:
+                    if len(record.path) >= RESULT_DEPTH:
+                        continue
+                    lacked = [k for k in record.declared() if (*record.path, k) not in carried]
+                    if lacked and is_record(record):
+                        opened = [(record, _opened(record, key)) for key in lacked]
+                        found += [(record, slots) for record, slots in opened if slots]
+                        pending += [slots for _, slots in opened]
+            object.__setattr__(self, "_optional", (tuple(found),))
+        return self._optional[0]
+
+    def carrying(self, path: tuple[str, ...]) -> Any:
+        """Return a value the result may hold with a field at ``path``, or None where none is known.
+
+        It is built of known members: of each field guaranteed, and of each a test of a key on the
+        way to ``path`` opens.
+        """
+        ways = [
+            shown for _, shown in self.optional() if path[: len(shown[0].path)] == shown[0].path
+        ]
+        found = _built([*self.results, *(slot for shown in ways for slot in shown)])
+        return None if found is _UNKNOWN else found
 
 
 #: How many times a retried call is made before the run gives up on it.
@@ -760,9 +803,15 @@ def _result_slots(
 
 
 def _guaranteed(
-    tool: str, compiler: Compiler, schema: object, whole: Validator[Any] | None = None
+    tool: str,
+    compiler: Compiler,
+    schema: object,
+    whole: Validator[Any] | None = None,
+    path: tuple[str, ...] = (),
 ) -> tuple[Slot, ...]:
     """Return the slot of the value ``schema`` holds and of each field valgebra proves it carries.
+
+    The value sits at ``path`` below the document's root.
 
     Selection asks the field to be defined (Castagna 2023, §3.2.2), and a read is applicable in
     a belief only where it is in every value of it (Bertoli et al. 2006, Def. 3.1). The walk
@@ -771,13 +820,36 @@ def _guaranteed(
     inside its slot. ``whole`` is that set, the slot of ``schema`` itself where none is given. A
     tool's result and a task's input are read alike.
     """
-    slots = _result_slots(tool, compiler, schema, ())
+    slots = _result_slots(tool, compiler, schema, path)
     whole = slots[0].values if whole is None else whole
     return tuple(
         slot
         for slot in slots
-        if not slot.path or whole.relation_to(selecting(slot.path, slot.values)) == "subset"
+        if slot.path == path
+        or whole.relation_to(selecting(slot.path[len(path) :], slot.values)) == "subset"
     )
+
+
+def is_record(slot: Slot) -> bool:
+    """Return whether valgebra proves each value of ``slot`` an object, which a key is tested of.
+
+    Python reads `in` on an array as membership, on a string as a substring test and on a null as
+    an error, so a key test of a value that may be one of them is refuted
+    (`valgebra_planning.verify._Walk.branch`), and the planner writes none.
+    """
+    return inside(slot.values, OBJECT) == "subset"
+
+
+def _opened(record: Slot, key: str) -> tuple[Slot, ...]:
+    """Return the slot of a record's field and of each field valgebra proves that one carries.
+
+    None where the companion refuses the field compiled apart (`declared_slot`).
+    """
+    slot = declared_slot(record, key)
+    if slot is None:
+        return ()
+    compiler = Compiler(record.root, assert_format=record.asserted)
+    return (slot, *_guaranteed(record.tool, compiler, slot.schema, slot.values, slot.path)[1:])
 
 
 def item_slots(slot: Slot) -> tuple[Slot, ...]:
