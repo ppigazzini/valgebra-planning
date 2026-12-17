@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -352,10 +354,106 @@ def test_a_library_file_edited_anywhere_is_read_or_refused_as_a_reader_refuses(
             read_library(library)
 
 
-def test_a_library_with_no_files_holds_no_tool_and_no_task(tmp_path: Path) -> None:
-    library = read_library(tmp_path)
-    assert library.tools == {}
-    assert library.problems == ()
+@pytest.mark.parametrize("read", [read_library, asserts_format, non_text_blocks])
+@pytest.mark.parametrize("kind", ["absent", "empty", "misnamed", "a-file"])
+def test_a_path_holding_no_tools_is_refused_naming_the_file(
+    tmp_path: Path, kind: str, read: Callable[[Path], object]
+) -> None:
+    path = tmp_path / "library"
+    if kind == "a-file":
+        path.write_text('{"tools": []}', encoding="utf-8")
+    elif kind != "absent":
+        path.mkdir()
+    if kind == "misnamed":
+        (path / "tool.json").write_text('{"tools": []}', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^tools\.json: ") as refused:
+        read(path)
+    assert str(path / "tools.json") in str(refused.value).replace("\\\\", "\\")
+
+
+@pytest.mark.parametrize("lacking", ["policies", "flows"])
+def test_a_library_lacking_a_file_of_rules_is_refused_where_every_rule_is_held(
+    tmp_path: Path, lacking: str
+) -> None:
+    (tmp_path / "tools.json").write_text('{"tools": []}', encoding="utf-8")
+    rules = {"policies", "flows"}
+    for kind in rules - {lacking}:
+        (tmp_path / f"{kind}.json").write_text(json.dumps({kind: []}), encoding="utf-8")
+    empty = library.Library({}, ())
+    assert read_library(tmp_path) == empty
+    with pytest.raises(ValueError, match=rf"^{lacking}\.json: "):
+        read_library(tmp_path, every_rule=True)
+    (tmp_path / f"{lacking}.json").write_text(json.dumps({lacking: []}), encoding="utf-8")
+    assert read_library(tmp_path, every_rule=True) == empty
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "a-directory",
+        pytest.param(
+            "a-link-to-no-file",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="a link takes a privilege"),
+        ),
+    ],
+)
+def test_a_file_that_is_there_and_unread_is_refused_naming_it(tmp_path: Path, kind: str) -> None:
+    held = _library(tmp_path)
+    policies = held / "policies.json"
+    policies.unlink()
+    if kind == "a-directory":
+        policies.mkdir()
+    else:
+        policies.symlink_to(tmp_path / "moved.json")
+    with pytest.raises(ValueError, match=r"^policies\.json: "):
+        read_library(held)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "twice"),
+    [
+        ("policies", '{"policies": [{"name": "p"}], "policies": []}', "'policies'"),
+        ("flows", '{"flows": [{"sink": 1, "name": "a", "sink": 2}]}', "'sink'"),
+        ("tools", '{"tools": [], "assertFormat": true, "assertFormat": false}', "'assertFormat'"),
+        ("tools", '{"trusted": true, "tools": [], "trusted": true, "tools": []}', None),
+    ],
+    ids=["a-list-of-rules", "a-rule-s-own", "a-flag", "two-keys"],
+)
+def test_a_file_holding_a_key_twice_in_one_object_is_refused_naming_both(
+    tmp_path: Path, name: str, text: str, twice: str | None
+) -> None:
+    held = _library(tmp_path)
+    (held / f"{name}.json").write_text(text, encoding="utf-8")
+    with pytest.raises(
+        ValueError, match=rf"^{name}\.json: an object holds more than one "
+    ) as refused:
+        read_library(held)
+    assert str(refused.value).endswith(twice or "'trusted', 'tools'")
+
+
+@pytest.mark.parametrize("name", ["tasks", "policies", "flows"])
+def test_a_file_without_its_list_is_refused_naming_the_key(tmp_path: Path, name: str) -> None:
+    held = _library(tmp_path)
+    (held / f"{name}.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match=rf"^{name}\.json holds no '{name}', "):
+        read_library(held)
+
+
+def test_a_tools_file_holding_its_flags_alone_lists_no_tool(tmp_path: Path) -> None:
+    # A library read over a live server's tools lists none of its own.
+    (tmp_path / "tools.json").write_text('{"trusted": true}', encoding="utf-8")
+    assert read_library(tmp_path) == library.Library({}, ())
+
+
+def test_a_task_naming_a_file_of_observed_calls_the_library_lacks_is_refused_naming_it(
+    tmp_path: Path,
+) -> None:
+    task = {"name": "t", "inputs": TRACKING, "goal": LABEL, "types": "seen.json"}
+    held = _library(tmp_path, tasks=_tasks(task))
+    with pytest.raises(ValueError, match=r"^seen\.json: "):
+        read_library(held)
+    (held / "seen.json").write_text('{"calls": []}', encoding="utf-8")
+    assert read_library(held).problem("t").types is not None
 
 
 @pytest.mark.parametrize(

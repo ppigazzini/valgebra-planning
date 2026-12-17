@@ -944,6 +944,7 @@ def test_a_library_asserting_format_tests_free_text_before_it_fills_an_id(tmp_pa
 
 def test_a_live_server_s_tools_are_trusted_where_the_library_says_so(tmp_path: Path) -> None:
     (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [ASKED]}), encoding="utf-8")
+    (tmp_path / "tools.json").write_text("{}", encoding="utf-8")
     live = {"find_order": read_contract(LOOKUP)}
     assert not read_library(tmp_path, live).tools["find_order"].trusted
     (tmp_path / "tools.json").write_text(json.dumps({"trusted": True}), encoding="utf-8")

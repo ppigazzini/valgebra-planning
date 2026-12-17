@@ -203,13 +203,12 @@ def _served(server: str, directory: Path) -> Mapping[str, Contract]:
     """Return the contracts of a live server's tools, read as the library reads its own."""
     from valgebra_planning.servers import connect, read_server  # noqa: PLC0415 - the mcp extra
 
+    # Read before the session, whose task groups would raise a refusal inside an exception group.
+    asserted, closing = asserts_format(directory), reads_closed(directory)
+
     async def listed() -> dict[str, Contract]:
         async with connect(server) as client:
-            return await read_server(
-                client,
-                assert_format=asserts_format(directory),
-                closed_results=reads_closed(directory),
-            )
+            return await read_server(client, assert_format=asserted, closed_results=closing)
 
     return asyncio.run(listed())
 
@@ -227,16 +226,14 @@ def _run(
     """Plan a task over a live server's tools and run the program against it, in one session."""
     from valgebra_planning.servers import connect, read_server, run_on_server  # noqa: PLC0415
 
+    asserted, closing = asserts_format(directory), reads_closed(directory)
+
     async def ran() -> dict[str, Any] | Exception:
         async with connect(server, read_timeout_seconds=timeout) as client:
             # A refusal raised in the session reaches `main` inside the exception groups its
             # task groups raise, which `main` does not read: it is raised once the session ends.
             try:
-                served = await read_server(
-                    client,
-                    assert_format=asserts_format(directory),
-                    closed_results=reads_closed(directory),
-                )
+                served = await read_server(client, assert_format=asserted, closed_results=closing)
                 library = read_library(directory, served)
                 problem = library.problem(name)
                 row, found = _planned(library, problem, depth)
@@ -373,7 +370,7 @@ def _held(directory: Path | None) -> dict[str, Any]:
     """
     if directory is None:
         return {}
-    library = read_library(directory)
+    library = read_library(directory, every_rule=True)
     return {
         "policies": tuple(library.policies.values()),
         "flows": tuple(library.flows.values()),
@@ -397,7 +394,11 @@ def _proxy(args: argparse.Namespace) -> int:
     from valgebra_planning.servers import connect  # noqa: PLC0415
 
     http = None if args.http is None else (_address(args.http), _verifier(args.verifier))
-    held = _held(args.library)
+    try:
+        held = _held(args.library)
+    except (TypeError, ValueError) as refused:
+        print(f"{args.library}: {refused}", file=sys.stderr)
+        return 2
 
     async def served() -> None:
         async with connect(args.server, read_timeout_seconds=args.timeout) as upstream:

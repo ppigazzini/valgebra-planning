@@ -169,6 +169,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A proxy holding a policy with `after_s` refuses the result of a call that was out when a state
   lapsed into a bad one, as a run does. It answered the agent with the result, and refused the
   calls after it. The result of a tool of `"afterViolation"`, as a robot's stop, passes.
+- A library lacking a file a call is held to is refused naming the file. An absent file read as
+  empty, so `proxy` with a `--library` misspelled, or one whose `policies.json` was misnamed, moved
+  or a link to no file, served every call with no policy and said nothing. `tools.json` is now in
+  every library, and `policies.json` and `flows.json` in a proxy's, each with an empty list where it
+  has no rule; `read_library` asks it with `every_rule=True`. A file of observed calls a task's
+  `types` names is there too. Each command exits 2 with the refusal, `proxy` among them, where
+  `plan`, `check` and `stubs` exited 0 on a path misspelled.
+- A library file holding a key twice in one object is refused naming the key. Python's JSON reader
+  keeps the last, so a second `"policies": []` or `"assertFormat": false` withdrew the first with no
+  word, as a key misspelled would. So is a file but `tools.json` without its list, as a
+  `policies.json` holding `{}`, which read as no policy.
 
 ## [0.0.16] - 2026-12-13
 

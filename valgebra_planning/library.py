@@ -223,19 +223,35 @@ def _shape(key: str) -> Validator[Any]:
     return compile_schema(_SHAPES[key])
 
 
-def _document(path: Path, keys: frozenset[str], shape: str) -> dict[str, Any]:
-    """Return the JSON object a library file holds, its keys held to ``keys``; empty if absent.
+def _once(members: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Return the object holding ``members``; a key two of them take is a `ValueError`."""
+    held = dict(members)
+    if len(held) < len(members):
+        counts = Counter(key for key, _ in members)
+        twice = ", ".join(repr(key) for key, count in counts.items() if count > 1)
+        message = f"an object holds more than one {twice}"
+        raise ValueError(message)
+    return held
 
-    A file that is no JSON text, or that nests deeper than Python reads, is a `ValueError`
-    naming it. One of another shape than the file listing under ``shape`` holds is refused
-    naming the place it first fails, as valgebra names it: a `ValueError` where a key a reader
-    takes is missing and a `TypeError` otherwise, as the readers refuse their own.
+
+def _document(
+    path: Path, keys: frozenset[str], shape: str, *, optional: bool = False
+) -> dict[str, Any]:
+    """Return the JSON object a library file holds, its keys held to ``keys``.
+
+    An absent file lists nothing where it is ``optional``, and is a `ValueError` otherwise. So
+    is one that is there and unread, a link to no file among them, that is no JSON text, that
+    nests deeper than Python reads, or that holds a key twice in one object, of which Python
+    keeps the last: each would hold a call to less than the library says. One of another shape
+    than the file listing under ``shape`` holds is refused naming the place it first fails, as
+    valgebra names it: a `ValueError` where a key a reader takes is missing and a `TypeError`
+    otherwise, as the readers refuse their own.
     """
-    if not path.exists():
-        return {}
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, RecursionError) as unread:
+        document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_once)
+    except (OSError, ValueError, RecursionError) as unread:
+        if optional and isinstance(unread, FileNotFoundError) and not path.is_symlink():
+            return {shape: []}
         message = f"{path.name}: {unread}"
         raise ValueError(message) from unread
     try:
@@ -247,8 +263,13 @@ def _document(path: Path, keys: frozenset[str], shape: str) -> dict[str, Any]:
     return document
 
 
-def _listed(path: Path, key: str) -> list[Any]:
-    return _document(path, frozenset({key}), key).get(key, [])
+def _listed(path: Path, key: str, *, optional: bool = False) -> list[Any]:
+    """Return what a file lists under ``key``; one without the list is a `ValueError` naming it."""
+    document = _document(path, frozenset({key}), key, optional=optional)
+    if key not in document:
+        message = f"{path.name} holds no {key!r}, an empty list where there is none"
+        raise ValueError(message)
+    return document[key]
 
 
 #: The keys of ``tools.json``: the listing, and how the library reads its server's tools.
@@ -469,8 +490,17 @@ def _held_tasks(specs: list[Any]) -> list[Any]:
     return specs
 
 
-def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -> Library:
+def read_library(
+    directory: Path, tools: Mapping[str, Contract] | None = None, *, every_rule: bool = False
+) -> Library:
     """Read a library directory; a rule a task names and the directory lacks is a `ValueError`.
+
+    So are a directory with no ``tools.json`` and a file of observed calls a task's ``types``
+    names and the directory lacks. An absent ``tasks.json``, ``policies.json`` or ``flows.json``
+    reads as empty, since a program is held to the rules its task names. Pass ``every_rule``
+    where a call is held to every rule the library defines, as a proxy holds it: an absent
+    ``policies.json`` or ``flows.json`` is then a `ValueError`, and a library with no rule of a
+    kind says so with an empty list.
 
     ``tools``, read from a live server, replaces the listing of the directory's ``tools.json``,
     whose ``trusted`` still marks them trusted; read them with `asserts_format` and
@@ -491,10 +521,10 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
     ``refuses`` lists is read with its contract's `refuses` set, and a name there that is no
     tool is a `ValueError`.
     """
-    specs = _held_tasks(_listed(directory / "tasks.json", "tasks"))
+    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
+    specs = _held_tasks(_listed(directory / "tasks.json", "tasks", optional=True))
     logs = sorted({spec["types"] for spec in specs if "types" in spec})
     observed = [call for log in logs for call in _listed(directory / log, "calls")]
-    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     trusted = flag(document, "trusted", "tools.json")
     asserted = flag(document, "assertFormat", "tools.json")
     closing = flag(document, "closedResults", "tools.json")
@@ -551,14 +581,14 @@ def read_library(directory: Path, tools: Mapping[str, Contract] | None = None) -
         "policies",
         (
             read_policy(spec, assert_format=asserted)
-            for spec in _listed(directory / "policies.json", "policies")
+            for spec in _listed(directory / "policies.json", "policies", optional=not every_rule)
         ),
     )
     flows = _by_name(
         "flows",
         (
             read_flow(spec, assert_format=asserted)
-            for spec in _listed(directory / "flows.json", "flows")
+            for spec in _listed(directory / "flows.json", "flows", optional=not every_rule)
         ),
     )
     tasks = []

@@ -95,6 +95,55 @@ def test_a_library_of_another_shape_exits_2_naming_where_it_fails(
     assert capsys.readouterr().err == f"{library}: {said}\n"
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["plan"],
+        ["plan", "--server", "unused"],
+        ["critique", "--task", "t", "program.py"],
+        ["check"],
+        ["stubs"],
+        ["run", "--task", "t", "--inputs", "{}", "--server", "unused"],
+    ],
+    ids=["plan", "plan-server", "critique", "check", "stubs", "run"],
+)
+def test_a_path_that_is_no_library_exits_2_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    library = tmp_path / "parcel"
+    command, *rest = argv
+    assert main([command, str(library), *rest]) == 2
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err.startswith(f"{library}: tools.json: ")
+
+
+@pytest.mark.parametrize("lacking", ["policies.json", "flows.json", "tools.json"])
+def test_the_proxy_serves_no_call_over_a_library_lacking_a_file_it_holds_calls_to(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    lacking: str,
+) -> None:
+    served: list[dict[str, Any]] = []
+
+    async def serving(_: Client, **rules: Any) -> None:
+        served.append(rules)
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    library = Path(_library(tmp_path))
+    held = library / lacking
+    moved = held.rename(library / f"moved-{lacking}")
+    assert main(["proxy", "--server", SERVER, "--library", str(library)]) == 2
+    assert capsys.readouterr().err.startswith(f"{library}: {lacking}: ")
+    assert served == []
+    moved.rename(held)
+    assert main(["proxy", "--server", SERVER, "--library", str(library)]) == 0
+    [rules] = served
+    assert rules["policies"]
+    assert rules["flows"]
+
+
 def test_a_library_holding_a_key_no_reader_reads_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -337,7 +386,7 @@ def test_stubs_prints_python_a_model_writes_against(capsys: pytest.CaptureFixtur
 
 
 def test_a_live_server_s_results_are_read_closed_where_the_library_says_so(tmp_path: Path) -> None:
-    for name in ("tools.json", "tasks.json", "policies.json", "flows.json"):
+    for name in ("tools.json", "tasks.json", "policies.json", "flows.json", "observed.json"):
         (tmp_path / name).write_text(
             (Path(PARCELS) / name).read_text(encoding="utf-8"), encoding="utf-8"
         )
@@ -365,6 +414,8 @@ def test_the_proxy_reads_its_server_s_tools_as_its_library_does(
     (tmp_path / "tools.json").write_text(
         json.dumps({**listing, "closedResults": closing}), encoding="utf-8"
     )
+    (tmp_path / "policies.json").write_text('{"policies": []}', encoding="utf-8")
+    (tmp_path / "flows.json").write_text('{"flows": []}', encoding="utf-8")
     noting = shlex.join([sys.executable, str(Path(__file__).parent / "parcel_server.py"), "--note"])
     entry = "from valgebra_planning.cli import main; raise SystemExit(main())"
     command = [sys.executable, "-c", entry, "proxy", "--server", noting, "--library", str(tmp_path)]
@@ -439,7 +490,7 @@ def test_a_library_maps_a_tool_to_the_set_its_error_text_lies_in(
 def test_the_proxy_calls_the_tools_its_library_names_after_a_violation(
     tmp_path: Path, *, named: bool
 ) -> None:
-    for name in ("tasks.json", "flows.json"):
+    for name in ("tasks.json", "flows.json", "observed.json"):
         (tmp_path / name).write_text(
             (Path(PARCELS) / name).read_text(encoding="utf-8"), encoding="utf-8"
         )

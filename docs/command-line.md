@@ -29,6 +29,15 @@ the builtins a stub's hints read, `str`, `int`, `float`, `bool`, `list` and `dic
 refused naming both, by the library, the stubs, the planner and the critic alike. An argument Python does not spell, as `from`, is passed by its name
 in a dictionary, `send(**{"from": sender})`. `examples/parcels` is a library holding every file.
 
+A library holds its `tools.json`, so a path misspelled is refused. An absent `tasks.json`,
+`policies.json` or `flows.json` reads as empty for the commands that hold a program to the rules
+its task names, since a task naming a rule the library lacks is refused. `proxy` holds a call to
+every rule, so its library holds `policies.json` and `flows.json` too, with `{"policies": []}` or
+`{"flows": []}` where it has none: one misnamed, moved or not mounted stops the proxy before it
+serves a call. A file that is there and unread, as a link to no file, one holding a key twice in
+one object, of which JSON readers keep one, one but `tools.json` without its list, and a file
+`types` names that is not there are refused naming the file.
+
 A rule means what its keys say. A key no reader reads, in a file, a task, a policy, a transition or
 a flow rule, is refused by name, as a misspelled `only` or `arguments` would leave a rule weaker
 than the one written, and so is a rule naming what the library lacks: a transition's tool, a hint
