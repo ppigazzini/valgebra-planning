@@ -502,8 +502,11 @@ proposal, until a program is accepted or the rounds run out, any callable being 
 A check that passes without testing what its author meant is vacuous (Kupferman and Vardi 1999),
 and `valgebra_planning/vacuity.py` finds each kind a library can hold, every one a set question:
 a goal no value meets or every value meets; an input, an argument record or a result no value
-meets, a result the closed reading empties named as such; a policy transition naming no tool, or whose guard no argument record of its tool meets,
-and a policy no transition that can fire takes to a bad state; a flow rule naming no tool or
+meets, a result the closed reading empties named as such; a policy transition naming no tool, or
+whose guard no argument record of its tool meets or whose guard on the result no result of it does,
+or from a state no transition that can fire reaches, as one mistyped, or from a bad one; a policy
+no transition that can fire takes to a bad state, and a pending state nothing leads on from to one
+a run may end in, which no program may enter; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition
 whose `when` meets no result of its call, or whose `shows` meets no result of its read or holds
 every one; a policy or rule no task is held to. A program's own test is one more: a return under

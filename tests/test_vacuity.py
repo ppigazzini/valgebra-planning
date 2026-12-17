@@ -144,6 +144,9 @@ def test_a_policy_holding_only_pending_states_is_live(tmp_path: Path) -> None:
     def owed(policies: Any) -> Any:
         policies["policies"][0]["pending"] = policies["policies"][0]["bad"]
         policies["policies"][0]["bad"] = []
+        policies["policies"][0]["transitions"] += [
+            {"from": "violated", "tool": "approve_freight", "to": "approved"}
+        ]
         return policies
 
     assert _found(_planted(tmp_path, "policies.json", owed)) == set()
@@ -571,6 +574,155 @@ def test_a_postcondition_meeting_what_its_calls_return_holds_no_vacuity(*, decla
     assert vacuity._postcondition(post, tools) == []
 
 
+#: A grasp needs a yes, and what is held is let go before a run ends.
+_HOLDING = [
+    {"from": "start", "tool": "grasp", "to": "bad"},
+    {"from": "start", "tool": "confirm", "result": {"const": "yes"}, "to": "asked"},
+    {"from": "asked", "tool": "grasp", "to": "held"},
+    {"from": "held", "tool": "release", "to": "start"},
+]
+
+
+@pytest.mark.parametrize(
+    ("at", "planted", "found"),
+    [
+        (0, {}, []),
+        (
+            1,
+            {"result": {"const": "yess"}},
+            [
+                ("transition 1 (start -> asked)", "no result of confirm meets its guard on it"),
+                (
+                    "transition 2 (asked -> held)",
+                    "starts from asked, which no transition that can fire reaches",
+                ),
+                (
+                    "transition 3 (held -> start)",
+                    "starts from held, which no transition that can fire reaches",
+                ),
+                (
+                    "lapse (held -> dropped)",
+                    "starts from held, which no transition that can fire reaches",
+                ),
+            ],
+        ),
+        (
+            2,
+            {"from": "askd"},
+            [
+                (
+                    "transition 2 (askd -> held)",
+                    "starts from askd, which no transition that can fire reaches",
+                ),
+                (
+                    "transition 3 (held -> start)",
+                    "starts from held, which no transition that can fire reaches",
+                ),
+                (
+                    "lapse (held -> dropped)",
+                    "starts from held, which no transition that can fire reaches",
+                ),
+            ],
+        ),
+        (
+            3,
+            {"from": "bad"},
+            [
+                (
+                    "transition 3 (bad -> start)",
+                    "starts from bad, a bad state, which is never left",
+                ),
+                ("", "nothing leads from dropped, pending, to a state a run may end in"),
+                ("", "nothing leads from held, pending, to a state a run may end in"),
+            ],
+        ),
+    ],
+    ids=["as-written", "a-result-never-returned", "a-state-never-reached", "a-state-never-left"],
+)
+def test_a_state_mistyped_in_a_policy_is_found(
+    at: int, planted: dict[str, Any], found: list[tuple[str, str]]
+) -> None:
+    """One word mistyped leaves a transition that never fires, and with it each past it and each
+    state a run could have ended past; the policy as written holds no such one."""
+    nothing = {"type": "object", "properties": {}}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": nothing, "outputSchema": output})
+        for name, output in (("confirm", {"enum": ["yes", "no"]}), ("grasp", {}), ("release", {}))
+    }
+    transitions: list[dict[str, Any]] = [dict(one) for one in _HOLDING]
+    transitions[at] |= planted
+    dropped = [
+        {"from": "held", "after_s": 600, "to": "dropped"},
+        {"from": "dropped", "tool": "confirm", "to": "dropped"},
+        *([] if planted.get("from") == "bad" else [_HOLDING[3] | {"from": "dropped"}]),
+    ]
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "start",
+            "bad": ["bad"],
+            "pending": ["held", "dropped"],
+            "transitions": transitions + dropped,
+        }
+    )
+    read = [(f.where.partition(", ")[2], f.finding) for f in vacuity._policy(policy, tools)]
+    gone = {"transition 4 (dropped -> dropped)", "transition 5 (dropped -> start)"}
+    assert [one for one in read if one[0] not in gone] == found
+    assert {f.certainty for f in vacuity._policy(policy, tools)} <= {"proven"}
+
+
+def test_a_pending_state_is_read_where_it_is_reached_and_a_guard_once() -> None:
+    """`owed` is reached and left by nothing, and `never`, past a state nothing reaches, is not
+    read. A transition whose guard no record meets is named for it alone, its result unread."""
+    schema = {"type": "object", "properties": {"x": {"type": "integer"}}, "required": ["x"]}
+    yes = {"enum": ["yes"]}
+    tools = {"t": read_contract({"name": "t", "inputSchema": schema, "outputSchema": yes})}
+    text = {"properties": {"x": {"type": "string"}}, "required": ["x"]}
+
+    def read(pending: list[str], *moves: dict[str, Any]) -> list[tuple[str, str]]:
+        spec = {"name": "p", "initial": "s", "bad": [], "pending": pending}
+        policy = read_policy(spec | {"transitions": [{"tool": "t"} | move for move in moves]})
+        return [(f.where, f.finding) for f in vacuity._policy(policy, tools)]
+
+    owed, past = {"from": "s", "to": "owed"}, {"from": "lost", "to": "never"}
+    stuck = ("policy p", "nothing leads from owed, pending, to a state a run may end in")
+    lost = "starts from lost, which no transition that can fire reaches"
+    assert read(["owed"], owed) == [stuck]
+    assert read(["owed", "never"], owed, past) == [
+        ("policy p, transition 1 (lost -> never)", lost),
+        stuck,
+    ]
+    dead = {"from": "s", "arguments": text, "result": {"const": "no"}, "to": "owed"}
+    assert read(["owed"], dead) == [
+        ("policy p, transition 0 (s -> owed)", "no argument record of t meets its guard"),
+        ("policy p", "no transition that can fire reaches a bad or pending state"),
+    ]
+
+
+def test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it() -> None:
+    """A result drawn from the output schema meets the guard, or valgebra is asked; a tool that
+    declares no output schema returns anything, so a guard some value meets is met."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    nothing = {"type": "object", "properties": {}}
+
+    def told(output: dict[str, Any] | None, guard: Any) -> vacuity.Certainty | None:
+        spec = {"name": "t", "inputSchema": nothing}
+        contract = read_contract(spec if output is None else spec | {"outputSchema": output})
+        moves = [{"from": "s", "tool": "t", "result": guard, "to": "a"}]
+        read = read_policy({"name": "p", "initial": "s", "bad": [], "transitions": moves})
+        return vacuity._unmet(read.transitions[0], contract)
+
+    assert told({"enum": ["yes", "no"]}, {"const": "yes"}) is None
+    assert told({"enum": ["yes", "no"]}, {"const": "maybe"}) == "proven"
+    assert told(sparse, {"type": "number"}) is None
+    assert told({"type": "number"}, sparse) is None
+    # The draws read the definitions the schema's root holds.
+    assert told({"$ref": "#/$defs/S", "$defs": {"S": sparse}}, {"type": "number"}) is None
+    assert told(None, {"const": "maybe"}) is None
+    assert told(None, sparse) == "undecided"
+    assert told(None, False) == "proven"
+
+
 def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one() -> None:
     """`bad` is reached first and left by no move, `a` and `c` after it, and `y` follows a
     move out of `x`, a state nothing reaches."""
@@ -588,7 +740,7 @@ def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one(
             ],
         }
     )
-    assert vacuity._reached(policy, list(policy.transitions)) == {"s", "a", "bad", "c"}
+    assert vacuity._reached(policy, list(policy.transitions), "s") == {"s", "a", "bad", "c"}
 
 
 def test_a_task_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None:
@@ -775,6 +927,8 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
                     "to": "a",
                 },
                 {"from": "a", "tool": "t", "to": "c"},
+                {"from": "a", "tool": "u", "to": "d"},
+                {"from": "a", "tool": "v", "to": "e"},
                 {
                     "from": "e",
                     "tool": "v",

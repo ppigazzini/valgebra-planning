@@ -161,6 +161,9 @@ directions.
   how recovery hints enable authorization bypass in LLM agents.
   [arXiv:2611.37500v3](https://arxiv.org/abs/2611.37500v3), 2026. Why a policy's refusal names a
   call only where it leads to the refused one.
+- **Sikaroudi 2026.** M. Sikaroudi. Concordat: typed sessions for LLM agents.
+  [arXiv:2610.37461v2](https://arxiv.org/abs/2610.37461v2), 2026. A protocol every state of which
+  is reached and reaches an end, as the check of a library asks of a policy.
 - **Xiao 2026.** X. Xiao. When the gate fails: failure semantics and the limits of pre-tool
   mediation in AI agents. [arXiv:2612.16477v1](https://arxiv.org/abs/2612.16477v1), 2026. Why a
   fault of the proxy's own check blocks.

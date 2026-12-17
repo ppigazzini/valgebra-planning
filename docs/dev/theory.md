@@ -448,7 +448,11 @@ HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_
 **A specification may hold for a trivial reason.** A system satisfies a formula vacuously when
 it satisfies it and some subformula does not affect its truth there (Kupferman and Vardi 1999,
 Def. 2). A goal no value meets, a goal every value meets, a guard no argument record of its
-tool meets, a transition the ones before it from its state take every value of, a policy no transition that can fire takes to a bad or pending state, and an
+tool meets, one on the result no result of it meets, a transition the ones before it from its state
+take every value of, one from a bad state or from one no transition that can fire reaches, a policy
+no transition that can fire takes to a bad or pending state, a pending state nothing leads on from
+to one a run may end in, where each state of a protocol is reached from its first and reaches a
+final one (Sikaroudi 2026, Def. 1), and an
 endorsed set that admits nothing or everything of its sink, and a postcondition whose condition
 meets no result of its call or whose read's set meets none or holds every one, are each such a
 specification, and each is a set question valgebra decides: emptiness, inclusion, a meet. One valgebra leaves
@@ -458,9 +462,9 @@ request holds where no request is sent, and such a pass is suspected and reporte
 never turned into a failure (Kupferman and Vardi 1999, §1): every run of the program meets every
 link. **[LOAD-BEARING: vacuity]**
 
-IMPLEMENTED-BY: vacuity.py, vacuity.py::_postcondition, verify.py::Unreached
+IMPLEMENTED-BY: vacuity.py, vacuity.py::_moves, vacuity.py::_postcondition, verify.py::Unreached
 
-HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does
+HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_state_mistyped_in_a_policy_is_found, test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does
 
 ## Mined types
 

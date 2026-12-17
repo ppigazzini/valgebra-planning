@@ -1,15 +1,17 @@
 """Specifications that hold for a trivial reason, decided over a library's sets.
 
 A goal no value meets makes every task over it unsolvable, and one every value meets makes any
-program a solution; a policy transition whose guard no argument record of its tool meets never
-fires, nor one the transitions before it from its state take every value of, the first whose
-guards hold being taken, and a policy whose bad and pending states no transition that can fire
-reaches is never violated; a flow rule whose endorsed set misses the sink's argument lets
-nothing through, and one that holds it refuses nothing; a postcondition whose condition meets no
-result of its call covers no read, and one whose read's set meets no result, or holds every one,
-says nothing possible or nothing at all. Each is a specification satisfied vacuously (Kupferman
-and Vardi 1999, Def. 2), a check that passes without testing what its author meant, and each is
-a set question valgebra decides: emptiness, inclusion, a meet.
+program a solution. A policy transition never fires whose guard no argument record of its tool
+meets, or whose guard on the result no result of it does; nor does one the transitions before it
+from its state take every value of, the first whose guards hold being taken, or one from a bad
+state, which is never left, or from a state none that can fire reaches. A policy whose bad and
+pending states no transition that can fire reaches is never violated, and no program goes through a
+pending state nothing leads on from to one a run may end in. A flow rule whose endorsed set misses
+the sink's argument lets nothing through, and one that holds it refuses nothing; a postcondition
+whose condition meets no result of its call covers no read, and one whose read's set meets no
+result, or holds every one, says nothing possible or nothing at all. Each is a specification
+satisfied vacuously (Kupferman and Vardi 1999, Def. 2), a check that passes without testing what
+its author meant, and each is a set question valgebra decides: emptiness, inclusion, a meet.
 
 The cheap question is asked first: values drawn from a schema are tried for membership, and a
 member found is a proof the set is inhabited, so valgebra is asked only where none is. A question
@@ -112,9 +114,12 @@ def _tools(tools: dict[str, Contract]) -> list[Finding]:
     return found
 
 
-def _reached(policy: Policy, live: list[Transition]) -> set[str]:
-    """Return the states the transitions that can fire reach; a bad state is never left."""
-    reached, frontier = {policy.initial}, [policy.initial]
+def _reached(policy: Policy, live: list[Transition], start: str) -> set[str]:
+    """Return the states the transitions that can fire reach from ``start``, itself among them.
+
+    A bad state is never left.
+    """
+    reached, frontier = {start}, [start]
     while frontier:
         state = frontier.pop()
         if state in policy.bad:
@@ -162,14 +167,55 @@ def _shadowed(policy: Policy, at: int, contract: Contract) -> Certainty | None:
     return _empty(intersection(read, complement(union(*taken))), candidates)
 
 
+def _unmet(transition: Transition, contract: Contract) -> Certainty | None:
+    """Return whether no result of its tool meets the guard a transition has on the result."""
+    if transition.result is None:
+        return None
+    if contract.returns is None:
+        return _empty(transition.result)
+    whole = contract.result()
+    drawn = _drawn(whole.schema, whole.root)
+    return _empty(intersection(contract.returns, transition.result), drawn)
+
+
+def _moves(policy: Policy, live: list[tuple[str, Transition]]) -> list[Finding]:
+    """Return each state of a policy a run never enters or never ends past, where it is written.
+
+    Every state of a protocol is reached from its first one, and reaches one a run may end in
+    (Sikaroudi 2026, Def. 1). A transition from a state none that can fire reaches changes no
+    verdict of the policy, a subformula that does not affect it (Kupferman and Vardi 1999, Def.
+    2), and a pending state none leads on from refuses every program through it.
+    """
+    where, found = f"policy {policy.name}", []
+    firing = [transition for _, transition in live]
+    reached = _reached(policy, firing, policy.initial)
+    lapses = [(f"{where}, lapse ({one.source} -> {one.target})", one) for one in policy.lapses]
+    for step, move in (*live, *lapses):
+        if move.source in policy.bad:
+            said = f"starts from {move.source}, a bad state, which is never left"
+            found.append(Finding(step, said, "proven"))
+        elif move.source not in reached:
+            said = f"starts from {move.source}, which no transition that can fire reaches"
+            found.append(Finding(step, said, "proven"))
+    if not reached & (policy.bad | policy.pending):
+        said = "no transition that can fire reaches a bad or pending state"
+        found.append(Finding(where, said, "proven"))
+    for state in sorted((reached & policy.pending) - policy.bad):
+        if _reached(policy, firing, state) <= policy.bad | policy.pending:
+            said = f"nothing leads from {state}, pending, to a state a run may end in"
+            found.append(Finding(where, said, "proven"))
+    return found
+
+
 def _policy(policy: Policy, tools: dict[str, Contract]) -> list[Finding]:
-    where = f"policy {policy.name}"
-    found, live = [], []
+    """Return what holds vacuously in a policy, its transitions first and then its states."""
+    found: list[Finding] = []
+    live: list[tuple[str, Transition]] = []
     for at, transition in enumerate(policy.transitions):
-        step = f"{where}, transition {at} ({transition.source} -> {transition.target})"
+        step = f"policy {policy.name}, transition {at} ({transition.source} -> {transition.target})"
         if transition.hint:
             if any(transition.hint in c.hints for c in tools.values()):
-                live.append(transition)
+                live.append((step, transition))
             else:
                 found.append(
                     Finding(step, f"reads {transition.hint}, which no tool sets", "proven")
@@ -181,20 +227,18 @@ def _policy(policy: Policy, tools: dict[str, Contract]) -> list[Finding]:
             continue
         dead = _empty(intersection(contract.accepts, transition.guard), _records(contract))
         found += _found(step, f"no argument record of {transition.tool} meets its guard", dead)
-        shadowed = None if dead == "proven" else _shadowed(policy, at, contract)
+        unmet = None if dead == "proven" else _unmet(transition, contract)
+        found += _found(step, f"no result of {transition.tool} meets its guard on it", unmet)
+        shadowed = None if "proven" in (dead, unmet) else _shadowed(policy, at, contract)
         found += _found(
             step,
             f"the transitions before it from {transition.source} take every "
             f"{'result' if transition.result is not None else 'argument record'} it reads",
             shadowed,
         )
-        if "proven" not in (dead, shadowed):
-            live.append(transition)
-    if not _reached(policy, live) & (policy.bad | policy.pending):
-        found.append(
-            Finding(where, "no transition that can fire reaches a bad or pending state", "proven")
-        )
-    return found
+        if "proven" not in (dead, unmet, shadowed):
+            live.append((step, transition))
+    return found + _moves(policy, live)
 
 
 def _flow(flow: Flow, tools: dict[str, Contract], inputs: set[str]) -> list[Finding]:

@@ -103,6 +103,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   state may already be held. It named every call that moved the policy on: a shipment refused once
   its order was canceled was answered with `from canceled, hand_to_courier leads to collected`,
   which an agent may take as another route to what was denied (Lian et al. 2026).
+- `check` finds four more mistakes in a policy, each proven: a guard on a result no result of its
+  tool meets, as `"yess"` where the tool answers `yes` or `no`; a transition or a lapse from a state
+  nothing reaches, as one whose name is mistyped; one from a bad state, which is never left; and a
+  pending state nothing leads on from, which no program may enter. A library holding one exits 1
+  where it exited 0.
 
 ### Fixed
 
