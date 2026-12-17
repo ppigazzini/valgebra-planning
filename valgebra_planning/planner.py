@@ -158,6 +158,10 @@ def _guards(policies: Sequence[Policy]) -> dict[str, tuple[_Guard, ...]]:
 #: program stopping on the smallest share of its outcomes among them is the one returned.
 RANKING = 2_000
 
+#: The part of the odds of a stop each call more of a weak program is to take off. The share a
+#: program stops on counts each cell as any other, so two a few cells apart are one estimate.
+_WORTH = Fraction(1, 100)
+
 #: A guarded call takes a test and a call on its path.
 _GUARD = 2
 
@@ -2741,6 +2745,17 @@ def _called(block: Block) -> int:
     return len(block.calls) + max(map(_called, sides), default=0)
 
 
+def _rank(left: tuple[Fraction, ...], called: int) -> tuple[object, ...]:
+    """Return what ranks a weak program stopping on the shares ``left`` past ``called`` calls.
+
+    The odds of a stop where no tool errs, each call weighed as `_WORTH` of them, then the calls,
+    then the share each count of errors leads to.
+    """
+    stops, returns = left[0], 1 - left[0]
+    odds = stops / returns / (1 - _WORTH) ** called if returns else math.inf
+    return odds, called, left[1:]
+
+
 def _ranked(
     search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
 ) -> Block | None:
@@ -2755,11 +2770,12 @@ def _ranked(
     blocks reaches the goal on every outcome of the calls that answer, strong over the domain with
     no error (Cimatti et al. 2003, Def. 2.1), where one stopping on a path no error took leaves
     inputs uncovered whatever the tools do, as a read of a booking that may not exist does in place
-    of the booking. Of two leaving as much there, the one making fewer calls where no tool errs
-    ranks first: a run makes them whether or not one errs, so none is made for a second value to try
-    again with. Then what one error leads to is counted before what two lead to, and so on: a
-    program that calls another tool where the first errs stops only where both do. A tie goes to the
-    earlier opening, a call before a test and an earlier tool by name before a later one.
+    of the booking. A run makes the calls of that path whether or not one errs, so a call more is to
+    lower the odds of a stop there by a hundredth (`_rank`), and of two leaving as much the one
+    making fewer ranks first: none is made for a second value to try again with. Then what one error
+    leads to is counted before what two lead to, and so on: a program that calls another tool where
+    the first errs stops only where both do. A tie goes to the earlier opening, a call before a test
+    and an earlier tool by name before a later one.
     """
     if not depth:
         # A call takes a step of the bound, so none is made at the bound of none: the start, where
@@ -2767,7 +2783,7 @@ def _ranked(
         search.cut = 1
         return None
     search.expanded += 1
-    ranked: list[tuple[tuple[object, ...], Block]] = []
+    ranked: dict[tuple[Any, ...], Block] = {}
     budget: int | None = None
     openings = itertools.chain(
         (partial(search.call, start, it, depth, weak=True) for it in search.contracts.values()),
@@ -2781,10 +2797,10 @@ def _ranked(
             continue
         program = tidied(found)
         left = _left(search, start, program)
-        ranked.append(((left[0], _called(program), left[1:], order), program))
+        ranked[*_rank(left, _called(program)), order] = program
         if budget is None:
             budget = search.expanded + RANKING
-    return min(ranked, key=lambda row: row[0])[1] if ranked else None
+    return ranked[min(ranked)] if ranked else None
 
 
 def _ties(search: _Search, start: _State, bound: int, program: Block) -> tuple[str, ...]:

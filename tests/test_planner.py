@@ -46,6 +46,7 @@ from valgebra_planning.planner import (
     _needed,
     _pair_stops,
     _prune,
+    _rank,
     _returned,
     _sinkable,
     _sunk,
@@ -4198,6 +4199,24 @@ def _searched(tools: dict[str, Any], task: Task) -> tuple[Any, Any]:
         patched.setattr(planner, "_ranked", read)
         plan(tools, task)
     return found[0]
+
+
+def test_a_call_more_of_a_weak_program_takes_a_hundredth_off_the_odds_of_its_stop() -> None:
+    """Two programs a few cells apart stop as much, so the one making fewer calls ranks first; one
+    that stops on no outcome but an error's comes before any other, and one that returns past
+    errors alone after every other."""
+
+    def first(*programs: tuple[str, int]) -> int:
+        ranks = [_rank(tuple(map(Fraction, left.split())), called) for left, called in programs]
+        return ranks.index(min(ranks))
+
+    assert first(("11399/11550", 2), ("61066/61875", 3)) == 0
+    assert first(("1/2", 1), ("498/1000", 2)) == 0
+    assert first(("1/2", 1), ("497/1000", 2)) == 1
+    assert first(("1/2", 1), ("495/1000", 3)) == 0
+    assert first(("1/2", 2), ("1/2", 1)) == 1
+    assert first(("1/1000", 1), ("0 1", 9), ("0 1/2", 9), ("0", 8)) == 3
+    assert first(("1/2 1/2", 1), ("1/2 1/4", 1), ("1 0", 0)) == 1
 
 
 def test_a_program_leaves_the_share_of_the_outcomes_its_stops_end() -> None:

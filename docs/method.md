@@ -243,10 +243,11 @@ opens returns a value the task gave. Of the first program each reaches, the one 
 smallest share of its outcomes is returned. A test for an argument parts a value's cells, and its
 sides take the outcomes in the shares of the cells each holds; a test of a result's key or members
 parts them in half. So a program that looks a value up where another stops on it leaves less than
-the other, whatever its own second stop names. The share no error leads to is compared first, then
-the calls made where no tool errs, then the share one error leads to, the one two lead to, and so
-on, and a tie goes to the earlier name. A strong program is the first the names' order reaches, and
-the plan names in `ties` each other tool a strong program within the same bound calls first, the
+the other, whatever its own second stop names. The share no error leads to is compared first, as the
+odds of a stop, a call more where no tool errs having to take a hundredth off them, since a count of
+cells is an estimate; then those calls, then the share one error leads to, the one two lead to, and
+so on, and a tie goes to the earlier name. A strong program is the first the names' order reaches,
+and the plan names in `ties` each other tool a strong program within the same bound calls first, the
 first call read below the tests a program opens with, tried until `RANKING` expansions are spent, so
 a caller sees the choice the order made. A return is the first value held inside the goal, by the
 order the values were read, so `verify(..., ties=True)` names in `Verification.tied` each other

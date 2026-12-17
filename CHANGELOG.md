@@ -47,7 +47,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
   each stop names, so a program that looked a value up where another stopped on it read as stopping
   twice, and the other was returned: one that takes a code, and stops on an address, in place of one
-  that also looks the address up for its code.
+  that also looks the address up for its code. A program making a call more is returned only where it
+  takes a hundredth off the odds of a stop.
 - A plan leaves out a test one side of which does for both, and names a test of an argument for the
   tool it calls on the value. The search wrote each for a call it then left out, so a program could
   test a note for an identifier before it looked the identifier up, or test a value for one tool and
