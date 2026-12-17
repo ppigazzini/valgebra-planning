@@ -400,18 +400,23 @@ cost is a link proven that a late run breaks, at a check that names the lapse.
 
 IMPLEMENTED-BY: verify.py::_Walk.obeyed, verify.py::_Walk.awaiting, verify.py::_Walk.rests_on
 
-HELD-BY: test_a_policy_link_names_the_timing_it_rests_on_and_no_other_does, test_a_lapse_that_only_admits_more_is_no_assumption, test_an_end_past_a_lapse_into_an_obligation_or_a_violation_is_named, test_a_walk_after_the_yes_lapsed_is_refused_by_the_policy, test_a_wait_on_a_result_is_named_only_where_the_proof_rests_on_it
+HELD-BY: test_a_policy_link_names_the_timing_it_rests_on_and_no_other_does, test_a_lapse_that_only_admits_more_is_no_assumption, test_an_end_past_a_lapse_into_an_obligation_or_a_violation_is_named, test_an_error_past_a_lapse_into_an_obligation_names_the_timing, test_a_walk_after_the_yes_lapsed_is_refused_by_the_policy, test_a_wait_on_a_result_is_named_only_where_the_proof_rests_on_it
 
 **An obligation is decided over the whole program.** A property that no continuation of a
 run's prefix makes true or false for good, as a notice owed after every booking, is not
 monitorable after that prefix (Bauer et al. 2011, Def. 3.4), and a trace rule checked one
 prefix at a time defers it to the completed trace (Elkoussy and Perez 2026, §3.4). A program's every path ends, a loop's after any number of
 items, so a pending state at the end of a path is decided before the program runs; the
-monitor reads the pending states when a run ends. **[LOAD-BEARING: obligations-over-programs]**
+monitor reads the pending states when a run ends. A strong solution holds in the belief at the
+end of every path (Bertoli et al. 2006, Thm. 3.5), and an error no block handles ends one as a
+stop does, so the walk asks for an open obligation there, in the states before the call and
+after it, since a tool that answered with an error may have acted. A bad state held there takes
+no link of its own: none is left, so the path the call returns on ends in it.
+**[LOAD-BEARING: obligations-over-programs]**
 
-IMPLEMENTED-BY: policy.py
+IMPLEMENTED-BY: policy.py, verify.py::_Walk.obeyed
 
-HELD-BY: test_a_path_ending_with_an_obligation_open_is_refuted, test_the_planner_settles_every_obligation_and_pads_no_path, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_run_ending_with_an_obligation_open_breaks, test_a_policy_holds_over_any_number_of_iterations
+HELD-BY: test_a_path_ending_with_an_obligation_open_is_refuted, test_an_error_no_block_handles_ends_a_path_as_a_stop_there_does, test_a_policy_is_asked_at_an_error_where_an_obligation_may_be_open, test_a_policy_is_proven_at_every_end_where_no_run_leaves_an_obligation_open, test_the_planner_settles_every_obligation_and_pads_no_path, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_run_ending_with_an_obligation_open_breaks, test_a_policy_holds_over_any_number_of_iterations
 
 **A policy carries no value from one call to another, but at run time with `per`.** A
 parametric property is a base property read once for each binding of its parameters, one trace

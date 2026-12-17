@@ -978,8 +978,14 @@ class _Walk:
         if self.exits is not None and not self.emptied(env):
             self.exits.append(path.tested)
 
-    def obeyed(self, where: str, path: _Path) -> None:
+    def obeyed(self, where: str, path: _Path, *, owing: bool = False) -> None:
         """Add a link per policy where a path ends: whether it may end in a bad or pending state.
+
+        A path ends at a return, at a stop and at an error no block handles, and a strong solution
+        holds in the belief each leaves (Bertoli et al. 2006, Thm. 3.5). With ``owing``, as at such
+        an error, a policy takes a link only where an obligation may be open there: the runner
+        makes no call that moves a policy into a bad state, and no transition leaves one, so the
+        path the call returns on ends in it and its link says so.
 
         The walk reads no time, so a link proven with every lapse left out rests on the run's
         timing where it is not with each taken possibly, the reading of a finite word whose
@@ -988,6 +994,8 @@ class _Walk:
         state it holds there lapses.
         """
         for at, policy in enumerate(self.policies):
+            if owing and self.lapsed(at, policy, path).isdisjoint(policy.pending):
+                continue
             held = path.states[at]
             verdict = _OBEYED[policy.reach(held, ended=True)]
             ones = path.instances[at] if path.instances else None
@@ -996,10 +1004,16 @@ class _Walk:
             hinted = policy.hints() and not all(c.trusted for c in self.contracts.values())
             assumed = [f"the annotation hints policy {policy.name} reads"] if hinted else []
             if policy.lapses and verdict == "proven":
-                late = path.states[len(self.policies) + self.lapsing.index(policy)]
-                if policy.reach(policy.due(late), ended=True) != "never":
+                late = self.lapsed(at, policy, path)
+                if policy.reach(late, ended=True) != "never":
                     assumed += _timing(policy, held, path.awaited)
             self.add(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
+
+    def lapsed(self, at: int, policy: Policy, path: _Path) -> frozenset[str]:
+        """Return the states the policy numbered ``at`` may hold, whatever time passed."""
+        if not policy.lapses:
+            return path.states[at]
+        return policy.due(path.states[len(self.policies) + self.lapsing.index(policy)])
 
     def branch(self, test: Branch, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Walk each side of a test, the tested reference narrowed to the side's set.
@@ -1214,8 +1228,12 @@ class _Walk:
             path, self.flows, env, lambda flow: flow.withdraws(call.tool, contract.hints)
         )
         erred = path
-        if call.on_error is not None:
-            # A tool that answered with an error may still have acted, so its block reads both.
+        # A retry rests on the fairness under which an attempt answers, and one of a tool that may
+        # refuse is a link refuted, so an error ends the run at neither.
+        ends = (self.errors or contract.refuses) and call.on_error is None and not call.retry
+        if ends or call.on_error is not None:
+            # A tool that answered with an error may still have acted, so its block, or the end
+            # of the run where it has none, reads both.
             either = tuple(before | then for before, then in zip(states, after, strict=True))
             joined = path.instances and tuple(
                 self.joined(before, then)
@@ -1231,7 +1249,7 @@ class _Walk:
                 awaited=awaited,
                 instances=joined,
             )
-        self.failure(call, contract, env, where, erred)
+        self.failure(call, contract, env, where, erred, ends=ends)
         observed = self.observing(call, env, path, observed, acts=acts)
         shown = self.shown(call, env, path)
         defined = _unbound(env, call.result)
@@ -1691,8 +1709,10 @@ class _Walk:
         env: dict[Ref, _Held],
         where: str,
         path: _Path,
+        *,
+        ends: bool,
     ) -> None:
-        """Check what a call does when its tool answers with an error."""
+        """Check what a call does when its tool answers with an error, one that ``ends`` the run."""
         if call.retry:
             # A refusal is no transient error: the same arguments are refused again, so a retry
             # of a refusing tool is accepted only where its error block takes what the attempts
@@ -1707,8 +1727,9 @@ class _Walk:
         if call.on_error is not None:
             # The result is never bound on this path, so the block reads what the call read.
             self.block(call.on_error, env, _join(where, f"error:{call.tool}"), path)
-        elif not call.retry and (self.errors or contract.refuses):
+        elif ends:
             self.gaps.append(Gap(where, f"an error of {call.tool}"))
+            self.obeyed(_join(where, f"error:{call.tool}"), path, owing=True)
 
     def record(
         self,
@@ -3232,7 +3253,9 @@ def verify(
     the schemas do not state: an error of it is read as one whatever ``errors`` says, and a
     retry of it is refuted, since the same arguments are refused again. Each policy
     adds a link at the end of every path: proven where no bad state can be reached there,
-    refuted where one surely is, undecided where one possibly is. Each flow rule adds a link
+    refuted where one surely is, undecided where one possibly is. An error that leaves its path
+    uncovered ends one, and takes the link of a policy that may hold an obligation open there.
+    Each flow rule adds a link
     for every value from one of its sources bound to its sink, and, where implicit flows are
     read, for every call to the sink under a test on such a value. A read a postcondition
     covers is read in the set it declares the read shows, and each link over it names it

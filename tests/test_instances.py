@@ -153,9 +153,14 @@ def test_a_past_item_is_held_by_no_key_once_its_iteration_ends() -> None:
         "    c2 = mark(object_id=x)\n"
         "c3 = flush()\nreturn first\n"
     )
-    verdicts = _verdicts(source, OWED)
-    assert verdicts.pop("for:x.then") == "undecided"
-    assert set(verdicts.values()) == {"proven"}
+    assert _verdicts(source, OWED) == {
+        "for:x.error:clear": "undecided",
+        "for:x.then": "undecided",
+        "for:x.else.error:mark": "undecided",
+        "items:x.error:flush": "undecided",
+        "empty:x": "proven",
+        "items:x": "proven",
+    }
 
 
 def test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran() -> None:

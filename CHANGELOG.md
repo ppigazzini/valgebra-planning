@@ -6,6 +6,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A program that a tool's error ends with a policy's obligation open is no longer verified. An error
+  no block handles ends the run, as a stop does, and the verification named it as a gap alone: a
+  program that opens a box, counts it and shuts it read `proven` where an error of the count leaves
+  the box open, and read `refuted` with the same stop written out. The policy's link is added at
+  `error:count` where an obligation may be open there, the failed call read as made and as not made.
+
 ## [0.0.17] - 2026-12-17
 
 A release of a better and faster planner, with three security fixes to the proxy, tested on valgebra

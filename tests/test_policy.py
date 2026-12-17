@@ -228,6 +228,158 @@ def test_a_path_ending_with_an_obligation_open_is_refuted() -> None:
     assert set(verdicts.values()) == {"proven"}
 
 
+#: What is opened is owed a shutting: an obligation a path may not end with open.
+SHUT = {
+    "name": "what is opened is shut",
+    "initial": "closed",
+    "bad": ["broken"],
+    "pending": ["opened"],
+    "transitions": [
+        {"from": "closed", "tool": "open_box", "to": "opened"},
+        {"from": "opened", "tool": "shut_box", "to": "closed"},
+        {"from": "closed", "tool": "break_box", "to": "broken"},
+    ],
+}
+#: A rule owing nothing, which takes no link at an error.
+UNBROKEN = {**SHUT, "name": "no box is broken", "pending": []}
+COUNT = {
+    "type": "object",
+    "properties": {"n": {"type": "integer"}},
+    "required": ["n"],
+    "additionalProperties": False,
+}
+BOX = {
+    name: read_contract(
+        {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": COUNT,
+            "annotations": {"readOnlyHint": name == "count_box"},
+        },
+        refuses=name == "count_box",
+    )
+    for name in ("open_box", "count_box", "shut_box", "break_box")
+}
+BOXED = read_task("a count", {"k": {"type": "integer"}}, COUNT)
+
+
+def _ends(source: str, *, errors: bool = False, of: str = "is shut") -> list[tuple[str, str]]:
+    """Return where each path ends, as the links of the policy ``of`` names say, and how."""
+    policies = [read_policy(UNBROKEN), read_policy(SHUT)]
+    checked = verify(read_program(source), BOX, BOXED, errors=errors, policies=policies)
+    return [(link.where, link.verdict) for link in checked.links if of in link.claim]
+
+
+def test_an_error_no_block_handles_ends_a_path_as_a_stop_there_does() -> None:
+    # The run ends at the error with what it opened left open: the program is not verified.
+    bare = "c1 = open_box()\nc2 = count_box()\nc3 = shut_box()\nreturn c2\n"
+    stopped = (
+        "c1 = open_box()\ntry:\n    c2 = count_box()\nexcept ToolError:\n    stop(k)\n"
+        "c3 = shut_box()\nreturn c2\n"
+    )
+    assert _ends(bare) == _ends(stopped) == [("error:count_box", "refuted"), ("", "proven")]
+
+
+@pytest.mark.parametrize(
+    ("source", "errors", "ends"),
+    [
+        ("c1 = open_box()\nc2 = shut_box()\nreturn c1\n", False, [("", "proven")]),
+        (
+            "c1 = open_box()\nc2 = shut_box()\nreturn c1\n",
+            True,
+            [("error:open_box", "undecided"), ("error:shut_box", "undecided"), ("", "proven")],
+        ),
+        (
+            "c1 = count_box()\nc2 = open_box()\nc3 = shut_box()\nreturn c1\n",
+            False,
+            [("", "proven")],
+        ),
+        ("c1 = break_box()\nc2 = count_box()\nreturn c2\n", True, [("", "refuted")]),
+        (
+            "c1 = open_box()\nc2 = retry(count_box())\nc3 = shut_box()\nreturn c2\n",
+            False,
+            [("", "proven")],
+        ),
+        (
+            (
+                "c1 = open_box()\nif c1.n in (0,):\n    c2 = count_box()\n    return c1\n"
+                "c3 = shut_box()\nreturn c1\n"
+            ),
+            False,
+            [("then.error:count_box", "refuted"), ("then", "refuted"), ("else", "proven")],
+        ),
+    ],
+    ids=["no-error", "may-have-acted", "nothing-open", "bad-alone", "retried", "in-a-branch"],
+)
+def test_a_policy_is_asked_at_an_error_where_an_obligation_may_be_open(
+    source: str, *, errors: bool, ends: list[tuple[str, str]]
+) -> None:
+    # The tool that answered with an error may have acted, so the states before its call and
+    # after it are asked of. A bad state is never left, so the path's own end reports it.
+    assert _ends(source, errors=errors) == ends
+    unbroken = _ends(source, errors=errors, of="is broken")
+    assert [where for where, _ in unbroken] == [where for where, _ in ends if "error" not in where]
+
+
+def test_an_error_past_a_lapse_into_an_obligation_names_the_timing() -> None:
+    # Ten seconds after the opening the box is owed a shutting: the error comes before it only
+    # where the run is in time, which the link names as the return's does not need to.
+    late = {
+        **SHUT,
+        "pending": ["overdue"],
+        "transitions": [
+            {"from": "closed", "tool": "open_box", "to": "opened"},
+            {"from": "opened", "after_s": 10, "to": "overdue"},
+            {"from": "opened", "tool": "shut_box", "to": "closed"},
+            {"from": "overdue", "tool": "shut_box", "to": "closed"},
+        ],
+    }
+    source = "c1 = open_box()\nc2 = count_box()\nc3 = shut_box()\nreturn c2\n"
+    checked = verify(read_program(source), BOX, BOXED, policies=[read_policy(late)])
+    links = {link.where: link for link in checked.links if link.claim.startswith("policy")}
+    assert {where: link.verdict for where, link in links.items()} == {
+        "error:count_box": "proven",
+        "": "proven",
+    }
+    assert links["error:count_box"].assumed == ("the run ends within 10 s of entering opened",)
+    assert links[""].assumed == ()
+
+
+def _left_open(source: str, failing: tuple[bool, ...]) -> bool:
+    """Return whether the run whose calls err as ``failing`` says, in order, may leave it open."""
+    monitor = Monitor(read_policy(SHUT))
+    made = itertools.count()
+
+    def answer(name: str) -> Any:
+        def tool(**_: Any) -> Any:
+            monitor.observe(name, {})
+            if failing[next(made)]:
+                monitor.errored()
+                raise ToolError(name)
+            return {"n": 1}
+
+        return tool
+
+    run(read_program(source), BOX, BOXED, {"k": 1}, {name: answer(name) for name in BOX})
+    return "opened" in monitor.held()
+
+
+def test_a_policy_is_proven_at_every_end_where_no_run_leaves_an_obligation_open() -> None:
+    written = {
+        "bare": "c{at} = {tool}()\n",
+        "stopped": "try:\n    c{at} = {tool}()\nexcept ToolError:\n    stop(k)\n",
+        "passed": "try:\n    c{at} = {tool}()\nexcept ToolError:\n    pass\n",
+    }
+    steps = list(itertools.product(("open_box", "count_box", "shut_box"), written.values()))
+    for drawn in itertools.product(steps, repeat=3):
+        calls = "".join(text.format(at=at, tool=tool) for at, (tool, text) in enumerate(drawn))
+        source = f"{calls}return k\n"
+        runs = itertools.product((False, True), repeat=3)
+        left = any(_left_open(source, failing) for failing in runs)
+        proven = {verdict for _, verdict in _ends(source, errors=True)} == {"proven"}
+        assert proven != left, source
+
+
 def test_the_planner_settles_every_obligation_and_pads_no_path() -> None:
     found = plan(TOOLS, SETTLE, policies=[NOTIFIED, FREIGHT])
     assert found.strong

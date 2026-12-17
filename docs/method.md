@@ -364,8 +364,10 @@ verifier, which adds a link for it.
   the one before, each a step of the bound; a guard of another form it takes possibly at most. A pending state is an obligation: a path may pass through it and must
   not end in it, as a booking owes a notice. Every path of a program ends, a loop's after any
   number of items, so a pending state is decided before the run, where a monitor reading a prefix
-  cannot decide it (Bauer et al. 2011); the runner reads it when the run ends. A bad state is
-  never left.
+  cannot decide it (Bauer et al. 2011); the runner reads it when the run ends. A path ends at a
+  return, at a stop and at an error no block handles: the verifier names that error as a gap, and
+  adds the policy's link there where an obligation may be open, the failed call read as made and
+  as not made. A bad state is never left.
 - **Flows** (`valgebra_planning/flows.py`). A value from an untrusted source reaches a sink
   argument only inside the rule's endorsed set, and with `implicit` no sink call runs under a
   test on such a value, in a loop over an array from such a source, or after a path of a loop's
