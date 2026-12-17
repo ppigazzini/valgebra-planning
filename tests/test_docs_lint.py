@@ -46,6 +46,8 @@ def test_the_untracked_area_is_named_nowhere_but_the_ignore_file() -> None:
 def test_a_citation_reads_across_a_line_break_and_a_comment_marker() -> None:
     text = "# planning (Cimatti et\n# al. 2003) and D'Antoni\n# and Veanes 2017"
     assert docs_lint.citations(text) == {"Cimatti et al. 2003", "D'Antoni and Veanes 2017"}
+    particles = "a goal (De Giacomo et al. 2025, Def. 4) and De Giacomo\nand Vardi 2013"
+    assert docs_lint.citations(particles) == {"De Giacomo et al. 2025", "De Giacomo and Vardi 2013"}
 
 
 def test_citations_and_the_references_page_are_held_equal() -> None:

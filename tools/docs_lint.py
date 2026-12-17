@@ -149,8 +149,8 @@ ATTRIBUTION = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|\W*generated (?:with|by)\b)", re.IGNORECASE
 )
 
-#: A surname: `Feng`, `D'Antoni`, `Zanella-Béguelin`.
-NAME = r"[A-Z][\w'\u2019-]*[a-z]"
+#: A surname: `Feng`, `D'Antoni`, `Zanella-Béguelin`, `De Giacomo`.
+NAME = r"(?:De )?[A-Z][\w'\u2019-]*[a-z]"
 #: A citation key read anywhere: two surnames, or one with `et al.`, and the year.
 CITATION = re.compile(rf"\b{NAME}(?: et al\.| and {NAME}) (?:19|20)[0-9]{{2}}\b")
 #: An entry of the references page, its key bold and opening a list item, read as a citation
