@@ -327,6 +327,224 @@ def test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so() 
     )
 
 
+def _answering(**answer: dict[str, Any]) -> tuple[dict[str, Contract], Policy]:
+    """Return `ask` answering a record of ``answer``, and `act`, allowed once it answered yes to it:
+    a policy reading both fields of one answer."""
+    record = {"type": "object", "properties": answer, "required": [*answer]}
+    tools = _asking({"type": "string"}) | {"ask": _reading("ask", record)}
+    yes = {"answer": {"const": "yes"}, "to": {"const": "act"}}
+    spec = json.loads(json.dumps(AGREED))
+    spec["transitions"][0]["result"] = {"properties": yes, "required": [*yes]}
+    return tools, read_policy(spec)
+
+
+def test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds() -> None:
+    """A yes to another question allows no act: the plan tests what was answered and what it was
+    answered to, stops on each where it fails, and takes a step for each test."""
+    tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["act", "wait"]})
+    task = read_task("act", {}, NAMED)
+    found = plan(tools, task, policies=[agreed], depth=4)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask()\n"
+        "if c1.answer in ('yes',):\n"
+        "    if c1.to in ('act',):\n"
+        "        c2 = act()\n"
+        "        return c2.done\n"
+        "    else:\n"
+        "        stop(c1.to)\n"
+        "else:\n"
+        "    stop(c1.answer)"
+    )
+    assert [(gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("c1.to", ("wait",)),
+        ("c1.answer", ("no",)),
+    ]
+    checked = verify(found.program, tools, task, policies=[agreed])
+    assert {link.verdict for link in checked.links} == {"proven"}
+    # A call, two tests and a call: the bound of 3 cuts the path and says so.
+    cut = plan(tools, task, policies=[agreed], depth=3)
+    assert (cut.program, cut.cut) == (None, 1)
+
+
+def test_a_guard_s_field_holding_its_members_alone_is_tested_by_none() -> None:
+    """The field answered to lists `act` alone, so one test is written and its step is left. The
+    call alone takes the transition where every field does."""
+
+    def taken(tools: dict[str, Contract], policy: Policy) -> bool:
+        search = planner._Search(tools, abstract(predicates(tools, task, [policy])), frozenset())
+        search.guards = _guards([policy])
+        return search.tool(tools["ask"]).sure
+
+    tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"const": "act"})
+    task = read_task("act", {}, NAMED)
+    assert not taken(tools, agreed)
+    found = plan(tools, task, policies=[agreed], depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask()\nif c1.answer in ('yes',):\n    c2 = act()\n    return c2.done\n"
+        "else:\n    stop(c1.answer)"
+    )
+    # With every field's members the guard's, no test is written and the plan is strong.
+    tools, agreed = _answering(answer={"const": "yes"}, to={"const": "act"})
+    assert taken(tools, agreed)
+    sure = plan(tools, task, policies=[agreed], depth=2)
+    assert sure.program is not None
+    assert (sure.strong, render(sure.program)) == (True, "c1 = ask()\nc2 = act()\nreturn c2.done")
+
+
+def test_a_guard_one_field_of_which_no_result_meets_is_tested_by_none() -> None:
+    """An answer never given to `act` allows none, whatever the other field holds, and neither does
+    one whose record guarantees no such field."""
+    task = read_task("act", {}, NAMED)
+    tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["wait", "go"]})
+    assert plan(tools, task, policies=[agreed], depth=6).program is None
+    fields = {"answer": {"enum": ["yes", "no"]}, "to": {"type": "string"}}
+    record = {"type": "object", "properties": fields}
+    tools |= {"ask": _reading("ask", record | {"required": ["answer"]})}
+    assert plan(tools, task, policies=[agreed], depth=6).program is None
+
+
+def test_the_side_a_guard_fails_on_holds_the_answers_the_tool_gives_alone() -> None:
+    """`ask` answers yes or no. A policy that also reads a maybe, after which nobody leaves, says
+    nothing of the other side, where the answer is a no: the plan leaves there."""
+    answer, ticket = {"enum": ["yes", "no"]}, _starting("^k")
+    record = {"answer": answer, "ticket": ticket}
+    tools = _asking(answer) | {
+        "ask": _closed("ask", {}, record),
+        "leave": _closed("leave", {"on": ticket}, {"left": NAMED}),
+    }
+    spec = json.loads(json.dumps(AGREED))
+    maybe = {"properties": {"answer": {"const": "maybe"}}}
+    spec["transitions"] += [
+        {"from": "start", "tool": "ask", "result": maybe, "to": "put off"},
+        {"from": "put off", "tool": "leave", "to": "violated"},
+        {"from": "agreed", "tool": "leave", "to": "violated"},
+    ]
+    found = plan(tools, read_task("act", {}, NAMED), policies=[read_policy(spec)], depth=3)
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program) == (
+        "c1 = ask()\nif c1.answer in ('yes',):\n    c2 = act()\n    return c2.done\n"
+        "else:\n    c2 = leave(on=c1.ticket)\n    return c2.left"
+    )
+
+
+def test_the_side_a_guard_s_second_test_fails_on_holds_what_its_first_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past both tests each field holds the members listed, past the second alone the first does
+    and the second the others, and past the first the second is not read. Each test is a step."""
+    tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["act", "wait"]})
+    abstraction = abstract(predicates(tools, read_task("act", {}, NAMED), [agreed]))
+    search = planner._Search(tools, abstraction, frozenset(), policies=(agreed,))
+    search.guards = _guards([agreed])
+    ((_, tests),) = search.cuts(tools["ask"], "c1")
+    answer, to = ((test.inside, test.cells - test.inside) for test in tests)
+    state = planner._State(tuple((test.ref, test.cells) for test in tests), frozenset(), 2)
+    read: list[tuple[str, object, int]] = []
+
+    def solved(_self: Any, state: Any, depth: int, *, weak: bool) -> Any:
+        assert weak
+        read.append(("solve", tuple(cells for _, cells in state.refs), depth))
+        return Block((), Return(tests[0].ref)) if len(read) == 1 else None
+
+    def stopped(_self: Any, state: Any, ref: Ref, depth: int) -> Block:
+        read.append((str(ref), tuple(cells for _, cells in state.refs), depth))
+        return Block((), Stop(ref))
+
+    monkeypatch.setattr(planner._Search, "solve", solved)
+    monkeypatch.setattr(planner._Search, "stopping", stopped)
+    monkeypatch.setattr(planner._Search, "settled", lambda _self, _state: True)
+    assert search.sides(state, state, tests, 6, weak=True) is not None
+    every = tests[1].cells
+    assert read == [
+        ("solve", (answer[0], to[0]), 3),
+        ("solve", (answer[0], to[1]), 3),
+        ("c1.to", (answer[0], to[1]), 3),
+        ("solve", (answer[1], every), 4),
+        ("c1.answer", (answer[1], every), 4),
+    ]
+    # Two tests and the call take three steps, and at three the yes side only returns.
+    monkeypatch.setattr(
+        planner._Search, "returnable", lambda _self, state: state.refs[1][1] == to[0]
+    )
+    assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, False, False]
+    assert search.cut == 0
+    monkeypatch.setattr(planner._Search, "returnable", lambda _self, _state: None)
+    assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, True, False]
+    assert search.cut == 1
+
+
+def test_a_field_no_result_meets_the_guard_on_opens_no_side() -> None:
+    """`told` takes the act an answer is given to, which no answer names: the side the guard
+    holds on holds no value, so it fills no argument and is written in no program."""
+    tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["wait", "go"]})
+    takes = {"type": "object", "properties": {"to": {"const": "act"}}, "required": ["to"]}
+    told = {"name": "told", "inputSchema": takes, "outputSchema": _record_of("done", NAMED)}
+    tools = {"ask": tools["ask"], "told": read_contract(told)}
+    assert plan(tools, read_task("act", {}, NAMED), policies=[agreed], depth=6).program is None
+
+
+def test_each_side_a_guard_s_test_fails_on_goes_on_from_what_it_holds() -> None:
+    """`ask_again` may be called only where `ask` gave no yes to `act`, so the side each test fails
+    on asks again, a step deeper on the second's."""
+    tools, _ = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["act", "wait"]})
+    tools |= {"ask_again": _reading("ask_again", _record_of("again", {"enum": ["yes", "no"]}))}
+    yes = {"answer": {"const": "yes"}, "to": {"const": "act"}}
+    asked = {"properties": yes, "required": [*yes]}
+    policy = read_policy(
+        {
+            "name": "asked again after a no",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "to": "refused"},
+                {"from": "refused", "tool": "ask", "result": asked, "to": "agreed"},
+                {"from": "start", "tool": "ask_again", "to": "violated"},
+                {"from": "agreed", "tool": "ask_again", "to": "violated"},
+                {"from": "start", "tool": "act", "to": "violated"},
+                {
+                    "from": "refused",
+                    "tool": "ask_again",
+                    "result": {"properties": {"again": {"const": "yes"}}},
+                    "to": "agreed",
+                },
+                {"from": "refused", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    task = read_task("act", {}, NAMED)
+    found = plan(tools, task, policies=[policy], depth=6)
+    assert found.program is not None
+    again = (
+        "c2 = ask_again()\n"
+        "{0}if c2.again in ('yes',):\n"
+        "{0}    c3 = act()\n"
+        "{0}    return c3.done\n"
+        "{0}else:\n"
+        "{0}    stop(c2.again)"
+    )
+    assert render(found.program) == (
+        "c1 = ask()\n"
+        "if c1.answer in ('yes',):\n"
+        "    if c1.to in ('act',):\n"
+        "        c2 = act()\n"
+        "        return c2.done\n"
+        "    else:\n"
+        f"        {again.format(' ' * 8)}\n"
+        "else:\n"
+        f"    {again.format(' ' * 4)}"
+    )
+    checked = verify(found.program, tools, task, policies=[policy])
+    assert {link.verdict for link in checked.links} == {"proven"}
+    # Two steps fewer leave the inner side none to ask again in, and one fewer the outer.
+    short = plan(tools, task, policies=[policy], depth=5)
+    assert short.program is not None
+    assert render(short.program).count("ask_again") == 1
+    assert [gap.ref for gap in short.uncovered] == ["c1.to", "c2.again"]
+
+
 def test_a_test_of_a_guard_is_written_where_two_steps_are_left() -> None:
     # The yes side returns the answer and the other stops: a call and a test, within 2.
     found = plan(
@@ -1378,20 +1596,40 @@ def _value_tests(block: Block) -> list[Branch]:
 @pytest.mark.parametrize(
     ("schema", "read"),
     [
-        ({"properties": {"confirmed": {"const": True}}}, (("confirmed",), (True,))),
+        ({"properties": {"confirmed": {"const": True}}}, ((("confirmed",), (True,)),)),
         (
             {"type": "object", "properties": {"answer": {"enum": ["yes", "ok"]}}},
-            (("answer",), ("yes", "ok")),
+            ((("answer",), ("yes", "ok")),),
         ),
-        ({"properties": {"a": {"properties": {"b": {"const": 1}}}}}, (("a", "b"), (1,))),
+        ({"properties": {"a": {"properties": {"b": {"const": 1}}}}}, ((("a", "b"), (1,)),)),
+        (
+            {"properties": {"a": {"const": 1}, "b": {"properties": {"c": {"enum": [2, 3]}}}}},
+            ((("a",), (1,)), (("b", "c"), (2, 3))),
+        ),
+        ({"const": "done"}, (((), ("done",)),)),
         ({"properties": {"distance": {"minimum": 1}}}, None),
-        ({"properties": {"a": {"const": 1}, "b": {"const": 2}}}, None),
+        ({"properties": {"a": {"const": 1}, "distance": {"minimum": 1}}}, None),
+        ({"properties": {"a": {"const": 1}}, "minProperties": 2}, None),
+        ({"properties": {}}, None),
+        ({"enum": "yes"}, None),
         (None, None),
     ],
-    ids=["const", "enum", "nested", "bound", "two-fields", "none"],
+    ids=[
+        "const",
+        "enum",
+        "nested",
+        "two-fields",
+        "the-result",
+        "bound",
+        "beside-a-bound",
+        "beside-a-count",
+        "no-field",
+        "no-list",
+        "none",
+    ],
 )
-def test_a_guard_a_test_writes_is_one_field_listing_its_members(schema: Any, read: Any) -> None:
-    assert planner._listing(schema) == read
+def test_a_guard_a_test_writes_is_of_fields_listing_their_members(schema: Any, read: Any) -> None:
+    assert planner._listings(schema) == read
 
 
 REACHED = {"type": "number", "minimum": 0, "maximum": 20}
@@ -1707,9 +1945,8 @@ def test_an_annotation_hides_no_member_of_an_enum(keyword: str, value: object) -
     own, as for the say a server describes.
     """
     noted = {**SAYING, keyword: value}
-    assert planner._listing({"properties": {"status": noted}}) == (
-        ("status",),
-        tuple(SAYING["enum"]),
+    assert planner._listings({"properties": {"status": noted}}) == (
+        (("status",), tuple(SAYING["enum"])),
     )
     task = read_task("say", {"text": {"type": "string"}}, {"const": "spoken"})
     found = plan({"say": _said(noted)["say"]}, task, depth=4)
@@ -4578,7 +4815,7 @@ def test_the_goal_needs_each_tool_whose_result_feeds_a_required_argument_no_inpu
 
 def test_a_guard_a_test_can_read_is_one_a_tool_s_listed_result_takes() -> None:
     """A transition reading no result, one read by a hint, and one whose result lists no values
-    give no guard; the one past them reading `ask`'s listed status does."""
+    give no guard; the two past them reading `ask`'s listed status give one."""
     listed = {"properties": {"status": {"enum": ["yes"]}}, "required": ["status"]}
     policy = read_policy(
         {
@@ -4595,12 +4832,13 @@ def test_a_guard_a_test_can_read_is_one_a_tool_s_listed_result_takes() -> None:
                     "to": "s",
                 },
                 {"from": "s", "tool": "ask", "result": listed, "to": "s"},
+                {"from": "t", "tool": "ask", "result": listed, "to": "s"},
             ],
         }
     )
     found = _guards([policy])
     assert list(found) == ["ask"]
-    assert [(guard.path, guard.values) for guard in found["ask"]] == [(("status",), ("yes",))]
+    assert [guard.tests for guard in found["ask"]] == [((("status",), ("yes",)),)]
 
 
 #: A strong program of two calls under mined types, `f`'s result untyped: with an input typed

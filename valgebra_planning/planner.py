@@ -63,7 +63,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
 from valgebra_planning.policy import Policy
-from valgebra_planning.policy import listing as _listing
+from valgebra_planning.policy import listings as _listings
 from valgebra_planning.program import (
     Block,
     Branch,
@@ -107,15 +107,28 @@ _RESULT = re.compile(r"c([1-9][0-9]*)")
 
 @dataclass(frozen=True, slots=True)
 class _Guard:
-    """A policy's guard on a tool's result that the planner can test: a field and its members.
+    """A policy's guard on a tool's result that the planner can test: fields and their members.
 
-    ``whole`` is the guard over the whole result, which a policy reads; ``path`` and ``values``
-    are the one field it reads and the members it lists, which a test writes.
+    ``whole`` is the guard over the whole result, which a policy reads; ``tests`` holds the path
+    of each field it reads and the members it lists there, which a test writes.
     """
 
-    path: tuple[str, ...]
-    values: tuple[Any, ...]
+    tests: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]
     whole: Validator[Any]
+
+
+class _Told(NamedTuple):
+    """A test of a result's field on the members a guard lists: its cells, and those inside."""
+
+    ref: Ref
+    cells: frozenset[int]
+    inside: frozenset[int]
+    values: tuple[Any, ...]
+
+    @property
+    def sure(self) -> bool:
+        """Return whether every value the field may hold is one listed, so no test is written."""
+        return self.inside == self.cells
 
 
 def _telling(slot: Slot, goal: Validator[Any]) -> tuple[tuple[Any, ...], bool] | None:
@@ -159,14 +172,22 @@ def _guards(policies: Sequence[Policy]) -> dict[str, tuple[_Guard, ...]]:
     found: dict[str, list[_Guard]] = {}
     for policy in policies:
         for transition in policy.transitions:
-            listing = _listing(transition.result_schema)
-            if transition.result is None or not transition.tool or listing is None:
+            read = _listings(transition.result_schema)
+            if transition.result is None or not transition.tool or read is None:
                 continue
-            if values := _written(listing[1]):
-                guard = _Guard(listing[0], values, transition.result)
-                found.setdefault(transition.tool, []).append(guard)
+            tests = tuple((path, _written(members)) for path, members in read)
+            if all(values for _, values in tests):
+                # Several transitions may read one guard, whose sides are then searched once.
+                guard, held = (
+                    _Guard(tests, transition.result),
+                    found.setdefault(transition.tool, []),
+                )
+                held += [guard] if guard not in held else []
     return {tool: tuple(guards) for tool, guards in found.items()}
 
+
+#: A guard on a result a search tests: the results inside it and outside it, and its tests.
+_Cut = tuple[tuple[Validator[Any], Validator[Any]], Sequence[_Told]]
 
 #: The expansions spent trying the other first calls once a weak program is found, so the weak
 #: program stopping on the smallest share of its outcomes among them is the one returned.
@@ -251,6 +272,8 @@ class Plan:
 
 #: The references a program holds values by, each with the cells its value may lie in.
 _Held = tuple[tuple[Ref, frozenset[int]], ...]
+#: Each policy's states and instances after a call.
+_Policed = tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]]
 #: What a call reads of a value (`_State.kinds`).
 _Kind = tuple[frozenset[int], Ref | None]
 #: A tool a policy reads, the place of its first argument in `_Search.flat_slots`, and each argument
@@ -298,6 +321,11 @@ class _State(NamedTuple):
 
     def origin(self, ref: Ref) -> str:
         return dict(self.origins).get(ref.variable, ref.variable)
+
+    def stepped(self, policed: _Policed) -> _State:
+        """Return the state with each policy's states and instances a call left."""
+        states, ones = policed
+        return self._replace(policed=states, instances=ones)
 
     def narrowed(self, ref: Ref, cells: frozenset[int]) -> _State:
         # The reference narrowed is the state's own wherever the search reads it off the state.
@@ -460,8 +488,13 @@ class _Search:
     flat_slots: list[frozenset[int]] = field(default_factory=list)
     fits: dict[frozenset[int], tuple[int, ...]] = field(default_factory=dict)
     #: The cells of each field of a tool's result inside the members a test of it names, by the
-    #: tool and the guard's place among its guards, or the field's path (`inside_of`).
-    insides: dict[tuple[str, int | tuple[str, ...]], frozenset[int]] = field(default_factory=dict)
+    #: tool and the test's place among its guards, or the field's path (`inside_of`).
+    insides: dict[tuple[str, tuple[int, int] | tuple[str, ...]], frozenset[int]] = field(
+        default_factory=dict
+    )
+    #: Each guard a policy reads off a tool's result with a test of each field it reads, by the
+    #: tool and the name of the result (`_Search.cuts`).
+    told: dict[tuple[str, str], Sequence[_Cut]] = field(default_factory=dict)
     #: The members a test of a result field into the goal names, by the tool and the field's path
     #: (`_Search.telling`).
     tellings: dict[tuple[str, tuple[str, ...]], tuple[tuple[Any, ...], bool] | None] = field(
@@ -584,7 +617,7 @@ class _Search:
     def tool(self, contract: Contract) -> Tool:
         """Return the cells of a tool's arguments and fields, with the fields a search tests."""
         fields, guards = dict(self.given(contract)), self.guards.get(contract.name, ())
-        tested = {guard.path for guard in guards} | {
+        tested = {path for guard in guards for path, _ in guard.tests} | {
             slot.path
             for slot in contract.results
             if fields.get(slot.path, frozenset()) & self.goal
@@ -604,11 +637,7 @@ class _Search:
                 for slot in _optional_fields(contract)
                 if self.holds(_result_name(slot))
             ],
-            sure=any(
-                (cells := fields.get(guard.path)) is not None
-                and self.inside_of((contract.name, at), cells, guard.values) == cells
-                for at, guard in enumerate(guards)
-            ),
+            sure=any(all(test.sure for test in tests) for _, tests in self.cuts(contract, "")),
         )
 
     def values(self, cells: frozenset[int]) -> Validator[Any]:
@@ -1003,97 +1032,121 @@ class _Search:
         alone allows is never made after it. Tested, each side of the guard is a case, as an
         observation splits a belief execution tree (Bertoli et al. 2006, Def. 3.6): the result is
         held inside the guard on one side and outside it on the other, and each policy is stepped
-        on that side's set, so the transition is taken surely or never there. Where every value
-        the field may hold lies inside the guard, no result lies on the other side: the transition
-        is taken surely with no test written, and the path goes on a step deeper than under one.
+        on that side's set, so the transition is taken surely or never there. A guard of several
+        fields is a test of each in turn, the next on the side the last one holds on, and outside
+        it wherever one fails. Where every value a field may hold lies inside the guard, no result
+        lies on the other side: no test is written of it, and the path goes on a step deeper.
         """
-        whole = contract.returns if contract.returns is not None else anything
-        for guard, ref, cells, tested in self.cuts(contract, result):
-            # Every value the field may hold meets the guard, or a test is written within the
-            # depth left, the call and the test a step each: a side that returns or stops takes
-            # none, and one that calls is cut where no step is left, as `solve` counts it.
-            sure = bool(cells) and tested == cells
-            if not sure and (
-                self.parts(cells, guard.values) or self.untestable(after, ref, tested, depth)
+        for sets, tests in self.cuts(contract, result):
+            written = [test for test in tests if not test.sure]
+            # Where no value of some field lies inside, the side the guard holds on is no path.
+            if (
+                not all(test.inside for test in tests)
+                or any(self.parts(test.cells, test.values) for test in written)
+                or self.untestable(after, written, depth)
             ):
                 continue
-            sides = []
-            for narrowed, meets in (
-                (tested, guard.whole),
-                (cells - tested, complement(guard.whole)),
-            ):
-                # A side no value lies on is no path, so its policies are not stepped.
-                found = (
-                    self.policed(before, contract, bindings, intersection(whole, meets))
-                    if narrowed
-                    else None
+            met, missed = (self.policed(before, contract, bindings, side) for side in sets)
+            program = (
+                None
+                if met is None or missed is None
+                else self.sides(
+                    after.stepped(met), after.stepped(missed), written, depth, weak=weak
                 )
-                if found is None:
-                    sides.append(None)
-                else:
-                    states, ones = found
-                    side = after.narrowed(ref, narrowed)
-                    sides.append(side._replace(policed=states, instances=ones))
-            inside, outside = sides
-            if sure:
-                # The transition is taken surely, no test is written, and the path goes on a
-                # step deeper than under one.
-                rest = None if inside is None else self.solve(inside, depth - 1, weak=weak)
-                if rest is not None:
-                    return rest
-                continue
-            then = None if inside is None else self.solve(inside, depth - 2, weak=weak)
-            if then is None:
-                continue
-            otherwise = None if outside is None else self.solve(outside, depth - 2, weak=weak)
-            if otherwise is None and weak and outside is not None and self.settled(outside):
-                otherwise = self.stopping(outside, ref, depth - 2)
-            if otherwise is not None:
-                return Block((), Branch(ref, "", "", then, otherwise, guard.values))
+            )
+            if program is not None:
+                return program
         return None
 
-    def untestable(self, after: _State, ref: Ref, tested: frozenset[int], depth: int) -> bool:
-        """Return whether no test of ``ref`` on its ``tested`` cells is written within ``depth``.
+    def sides(
+        self, met: _State, missed: _State, written: Sequence[_Told], depth: int, *, weak: bool
+    ) -> Block | None:
+        """Return the tests of a guard on a call's result, and a program on each side, or None.
 
-        The call and the test take a step each, so a test is written where two are left. With
-        none past it, its yes side only returns: where the side holds no value a return names
-        inside the goal, the bound cuts that path, which is counted before any policy is
-        stepped for it, as `solve` counts it at the bound.
+        ``met`` is the state after the call with its result inside the guard, where every test
+        holds, and ``missed`` the one with it outside, where one fails and those before it hold.
+        The call and each test written take a step.
         """
-        if depth < _GUARD:
+        for test in written:
+            met = met.narrowed(test.ref, test.inside)
+        program = self.solve(met, depth - 1 - len(written), weak=weak)
+        if program is None:
+            return None
+        for at, test in reversed([*enumerate(written)]):
+            side, left = missed.narrowed(test.ref, test.cells - test.inside), depth - 2 - at
+            for passed in written[:at]:
+                side = side.narrowed(passed.ref, passed.inside)
+            otherwise = self.solve(side, left, weak=weak)
+            if otherwise is None and weak and self.settled(side):
+                otherwise = self.stopping(side, test.ref, left)
+            if otherwise is None:
+                return None
+            program = Block((), Branch(test.ref, "", "", program, otherwise, test.values))
+        return program
+
+    def untestable(self, after: _State, written: Sequence[_Told], depth: int) -> bool:
+        """Return whether the tests ``written`` of a guard take more steps than ``depth`` leaves.
+
+        The call and each test take a step. With none past them, the side every test holds on only
+        returns: where it holds no value a return names inside the goal, the bound cuts that path,
+        which is counted before any policy is stepped for it, as `solve` counts it at the bound.
+        """
+        steps = 1 + len(written)
+        if depth > steps:
+            return False
+        if depth < steps:
             return True
-        if depth > _GUARD or self.returnable(after.narrowed(ref, tested)):
+        for test in written:
+            after = after.narrowed(test.ref, test.inside)
+        if self.returnable(after):
             return False
         self.cut += 1
         return True
 
-    def cuts(
-        self, contract: Contract, result: str
-    ) -> Iterator[tuple[_Guard, Ref, frozenset[int], frozenset[int]]]:
-        """Yield each guard a policy reads off a result, with its field, cells and cells inside."""
-        guards = self.guards.get(contract.name, ())
-        if not guards:
-            return
-        # The state after the call holds its result's fields as `after` gave them.
-        held = self.fields(contract, result)
-        for at, guard in enumerate(guards):
-            ref = self.ref(result, guard.path)
-            if ref in held:
-                cells = held[ref]
-                yield guard, ref, cells, self.inside_of((contract.name, at), cells, guard.values)
+    def cuts(self, contract: Contract, result: str) -> Sequence[_Cut]:
+        """Return each guard a policy reads off a result, by its sides and its fields' tests.
+
+        The sides are the results inside the guard and those outside it. A tool's fields hold the
+        same cells after every call to it, so a guard's are kept by the tool and the name of the
+        result.
+        """
+        key = contract.name, result
+        if key not in self.told:
+            held = dict(self.given(contract))
+            whole = contract.returns if contract.returns is not None else anything
+            self.told[key] = [
+                (
+                    (
+                        intersection(whole, guard.whole),
+                        intersection(whole, complement(guard.whole)),
+                    ),
+                    [
+                        _Told(
+                            self.ref(result, path),
+                            held[path],
+                            self.inside_of((contract.name, (at, nth)), held[path], values),
+                            values,
+                        )
+                        for nth, (path, values) in enumerate(guard.tests)
+                    ],
+                )
+                for at, guard in enumerate(self.guards.get(contract.name, ()))
+                if all(path in held for path, _ in guard.tests)
+            ]
+        return self.told[key]
 
     def inside_of(
         self,
-        test: tuple[str, int | tuple[str, ...]],
+        test: tuple[str, tuple[int, int] | tuple[str, ...]],
         cells: frozenset[int],
         values: tuple[Any, ...],
     ) -> frozenset[int]:
         """Return the ``cells`` valgebra proves inside the members ``test`` names, asked once.
 
-        ``test`` is a tool with the place of a policy's guard on its result, or with the path of a
-        field tested into the goal. A tool's field holds the same cells after every call to it,
-        so which of them lie inside holds for every test of it a search writes, and no other cell
-        is asked.
+        ``test`` is a tool with the place of a test of a policy's guard on its result, or with the
+        path of a field tested into the goal. A tool's field holds the same cells after every call
+        to it, so which of them lie inside holds for every test of it a search writes, and no other
+        cell is asked.
         """
         if test not in self.insides:
             self.insides[test] = frozenset(i for i in cells if self._inside(i, values))
@@ -1539,7 +1592,7 @@ class _Search:
         contract: Contract,
         bindings: tuple[tuple[str, Ref], ...],
         result: Validator[Any] | None = None,
-    ) -> tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]] | None:
+    ) -> _Policed | None:
         """Return each policy's states and instances after the call, or None if one may turn bad.
 
         A policy with ``per`` steps its instances as the walk does, each by the references
@@ -2289,9 +2342,9 @@ def predicates(
     can split on it, and so does the field a key test on an acted postcondition's read opens.
     """
     listings = [
-        (("guard", tool, str(index)), guard.values)
+        (("guard", tool, str(index)), values)
         for tool, held in sorted(_guards(policies).items())
-        for index, guard in enumerate(held)
+        for index, (_, values) in enumerate(test for guard in held for test in guard.tests)
     ]
     arguments = [slot for contract in contracts.values() for slot in contract.arguments]
     consumers = [slot.values for slot in arguments] + [task.goal]

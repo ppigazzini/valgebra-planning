@@ -2311,9 +2311,14 @@ def test_a_later_transition_reads_only_the_calls_every_earlier_one_leaves() -> N
     [
         ({"properties": {"a": {"properties": {"b": {"const": True}}}}}, " with a.b True"),
         ({"properties": {"a": {"enum": [1, 2]}}}, " with a in (1, 2)"),
+        (
+            {"properties": {"a": {"const": "yes"}, "b": {"enum": [1, 2]}}},
+            " with a 'yes' and b in (1, 2)",
+        ),
+        ({"const": "yes"}, ", by its result,"),
         ({"minimum": 1}, ", by its result,"),
     ],
-    ids=["one-member-below-a-field", "members", "no-listing"],
+    ids=["one-member-below-a-field", "members", "two-fields", "the-result", "no-listing"],
 )
 def test_a_way_out_names_the_result_a_transition_reads_as_a_program_tests_it(
     guard: dict[str, Any], named: str

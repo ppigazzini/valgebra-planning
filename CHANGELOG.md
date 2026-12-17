@@ -43,6 +43,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   so a program could call a tool whose result covers no input, and it counted every stop in an
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
+- A plan tests a policy's guard on a result of several fields, one test inside another, so a call
+  allowed by a yes to one question alone is planned under `if c2.status in ('yes',):` and
+  `if c2.action in ('pick_up',):`. The search wrote a test of one field alone, and found no program
+  past such a guard. A refusal names both as well: `confirm with status 'yes' and action 'pick_up'`,
+  where it said `by its result`. A guard several transitions read is searched once.
+  `valgebra_planning.policy.listings` returns each field a guard reads with its members, in place
+  of `listing`, which read one.
 - A plan returns an identifier a tool gives or a `null`, under `if c1.order not in (None,):`. The
   field lists the one value outside the goal, and the search tested a field into it only where the
   schema itself was an `enum` or a `const`, so it found a program only where another tool's argument

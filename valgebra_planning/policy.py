@@ -78,7 +78,7 @@ __all__ = [
     "Snapshot",
     "Span",
     "Transition",
-    "listing",
+    "listings",
     "read_policy",
 ]
 
@@ -472,13 +472,15 @@ def _per(spec: Mapping[str, Any]) -> str:
 
 
 def _answered(schema: object) -> str:
-    """Return how a way out names the result a transition reads: the test a program writes."""
-    read = listing(schema)
-    if read is None or not read[0]:
+    """Return how a way out names the result a transition reads: the tests a program writes."""
+    read = listings(schema)
+    if read is None or not all(path for path, _ in read):
         return ", by its result,"
-    field, values = ".".join(read[0]), read[1]
-    said = repr(values[0]) if len(values) == 1 else f"in {values!r}"
-    return f" with {field} {said}"
+    said = [
+        f"{'.'.join(path)} {repr(values[0]) if len(values) == 1 else f'in {values!r}'}"
+        for path, values in read
+    ]
+    return f" with {' and '.join(said)}"
 
 
 #: The cell of the guards each result a policy reads on a path lies in, by the id of the call
@@ -502,28 +504,32 @@ def result_guards(
     ]
 
 
-def listing(schema: object) -> tuple[tuple[str, ...], tuple[Any, ...]] | None:
-    """Return the one field a guard's schema reads and the members it lists, or None.
+def listings(schema: object) -> tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...] | None:
+    """Return each field a guard's schema reads with the members it lists, or None.
 
     A guard of the form ``{"properties": {"confirmed": {"const": true}}}``, a property at a time
     down to a `const` or an `enum`, is a test a program writes: ``if c3.confirmed in (True,):``.
-    An annotation constrains no instance (JSON Schema 2020-12 Validation, §9), so a
-    ``description`` or a ``title`` beside the members hides none of them.
+    One of several properties holds where each does (JSON Schema 2020-12 Core, §10.3.2.1), so it
+    is a test of each in turn. An annotation constrains no instance (JSON Schema 2020-12
+    Validation, §9), so a ``description`` or a ``title`` beside the members hides none of them.
     """
-    path: list[str] = []
-    while isinstance(schema, dict):
-        keys = set(schema) - {"type", "required"} - ANNOTATIONS
-        properties = schema.get("properties")
-        if keys == {"properties"} and isinstance(properties, dict) and len(properties) == 1:
-            ((name, schema),) = properties.items()
-            path.append(name)
-        elif keys == {"const"}:
-            return tuple(path), (schema["const"],)
-        elif keys == {"enum"} and isinstance(schema["enum"], list):
-            return tuple(path), tuple(schema["enum"])
-        else:
+    if not isinstance(schema, dict):
+        return None
+    keys = set(schema) - {"type", "required"} - ANNOTATIONS
+    if keys == {"const"}:
+        return (((), (schema["const"],)),)
+    if keys == {"enum"} and isinstance(schema["enum"], list):
+        return (((), tuple(schema["enum"])),)
+    properties = schema.get("properties")
+    if keys != {"properties"} or not isinstance(properties, dict) or not properties:
+        return None
+    found: list[tuple[tuple[str, ...], tuple[Any, ...]]] = []
+    for name, below in properties.items():
+        read = listings(below)
+        if read is None:
             return None
-    return None
+        found += [((name, *path), members) for path, members in read]
+    return tuple(found)
 
 
 @dataclass(slots=True)
