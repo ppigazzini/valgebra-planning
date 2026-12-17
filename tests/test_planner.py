@@ -1643,6 +1643,48 @@ def test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists(
     assert all(link.verdict == "proven" for link in checked.links)
 
 
+def test_the_first_field_a_test_tells_is_tested_past_every_one_none_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The goal holds a word and three numbers, one past the float range. Of the fields before
+    `status`, which a test tells, `apart` misses the goal, `beyond` holds in one cell a number and
+    the one past the range, which no test writes, `exact` is the goal, `free` lists no members,
+    and `mixed` lists a true, which a run reads as the one. A field missing the goal is not asked
+    for its members."""
+    goal = {"enum": ["spoken", 1, 2.5, float("inf")]}
+    fields = {
+        "apart": {"const": "lost"},
+        "beyond": {"enum": [float("inf"), 2.5, "lost"]},
+        "exact": goal,
+        "free": {"type": "string"},
+        "mixed": {"enum": [1, True, "lost"]},
+        "status": {"enum": ["spoken", "lost"]},
+    }
+    # An argument takes what `apart` holds, so its cells are read.
+    tools = {"say": _closed("say", {"after": {"const": "lost"}}, fields)}
+    task = read_task("say", {}, goal)
+    asked: list[str] = []
+    telling = planner._telling
+
+    def told(slot: Any, values: Any) -> Any:
+        asked.extend(slot.path)
+        return telling(slot, values)
+
+    monkeypatch.setattr(planner, "_telling", told)
+    monkeypatch.setattr(planner._Search, "solve", lambda *_, **__: Block((), Return(Ref("x"))))
+    cut = abstract(predicates(tools, task))
+    search = planner._Search(tools, cut, cut.cells_of(cut.index(("goal",))), goal_values=task.goal)
+    after = search.after(planner._State((), frozenset(), 1), tools["say"], (), "c1")
+    test = search.observed(after, tools["say"], "c1", 3, weak=True)
+    assert test is not None
+    assert isinstance(test.end, Branch)
+    assert (test.end.ref, test.end.values) == (Ref("c1", ("status",)), ("spoken",))
+    assert asked == ["beyond", "free", "mixed", "status"]
+    # The distances read the same answers, and ask for that of the field which is the goal.
+    search.tools()
+    assert asked[4:] == ["exact"]
+
+
 #: An annotation and a value of it, each constraining no instance (JSON Schema 2020-12
 #: Validation, §9; Core, §8.3).
 _NOTED = [
@@ -1679,6 +1721,78 @@ def test_an_annotation_hides_no_member_of_an_enum(keyword: str, value: object) -
         "else:\n"
         "    stop(c1.status)"
     )
+
+
+#: An order's identifier, and what a tool returns in its place.
+ORDER = {"type": "string", "pattern": "^ord_[0-9]{1,6}$"}
+
+
+@pytest.mark.parametrize(
+    ("shape", "test"),
+    [
+        ({"anyOf": [ORDER, {"type": "null"}]}, "not in (None,)"),
+        ({"oneOf": [{"type": "null"}, ORDER]}, "not in (None,)"),
+        (ORDER | {"type": ["string", "null"]}, "not in (None,)"),
+        ({"anyOf": [ORDER, {"enum": ["", "none"]}]}, "not in ('', 'none',)"),
+        ({"anyOf": [ORDER, {"enum": ["ord_x", "ord_1"]}]}, "not in ('ord_x',)"),
+        ({"$ref": "#/$defs/Named"}, "in ('ord_1', 'ord_2',)"),
+        ({"anyOf": [{"$ref": "#/$defs/Named"}, {"type": "null"}]}, "in ('ord_1', 'ord_2',)"),
+        ({"type": ["string", "null"]}, None),
+        ({"anyOf": [ORDER, {"type": "null"}, {"pattern": "^late"}]}, None),
+    ],
+    ids=[
+        "any-of",
+        "one-of",
+        "types",
+        "members-outside",
+        "members-on-both-sides",
+        "referenced",
+        "referenced-or-null",
+        "text-or-null",
+        "a-set-outside",
+    ],
+)
+def test_a_field_is_tested_into_the_goal_on_the_members_beside_it(shape: Any, test: Any) -> None:
+    """An identifier or a ``null`` is returned where it is no ``null``: a schema listing the members
+    outside the goal names the test as one listing those inside does. Where some other value of
+    the field lies outside, as text may, no member tells the goal's from it."""
+    named = {"$defs": {"Named": {"enum": ["ord_1", "none", "ord_2"]}}}
+    fields = {"type": "object", "properties": {"order": shape}, "required": ["order"]}
+    tools = {"look": _reading("look", fields | named)}
+    task = read_task("look", {"q": {"type": "string", "maxLength": 3}}, ORDER)
+    found = plan(tools, task, depth=2)
+    if test is None:
+        assert found.program is None
+        assert found.reason is not None
+        assert "look.order meets the goal and lies outside it" in found.reason
+        return
+    assert found.program is not None
+    assert not found.strong
+    assert render(found.program).splitlines()[1:] == [
+        f"if c1.order {test}:",
+        "    return c1.order",
+        "else:",
+        "    stop(c1.order)",
+    ]
+    checked = verify(found.program, tools, task)
+    assert [link.verdict for link in checked.links] == ["proven"]
+    # A bound of one call leaves no step for the test, and says so.
+    assert plan(tools, task, depth=1).cut
+
+
+def test_a_test_into_the_goal_names_members_where_they_tell_its_values_apart() -> None:
+    """A field no member of which the goal holds, one the goal holds whole and one sharing no
+    value with it are told by none, and past the members outside every value must lie inside."""
+
+    def told(shape: Any) -> object:
+        return planner._telling(_reading("t", shape).result(), read_task("t", {}, ORDER).goal)
+
+    assert told({"enum": ["none", "late"]}) is None
+    assert told(ORDER) is None
+    assert told({"anyOf": [{"pattern": "^late", "type": "string"}, {"type": "null"}]}) is None
+    assert told({"type": ["string", "null"]}) is None
+    assert told({"enum": ["none", "ord_1", "ord_2"]}) == (("ord_1", "ord_2"), False)
+    assert told({"anyOf": [ORDER, {"enum": ["none", "ord_1"]}]}) == (("none",), True)
 
 
 def test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal() -> None:

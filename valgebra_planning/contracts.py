@@ -140,12 +140,15 @@ class Slot:
     _elements: tuple[tuple[Slot, ...], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
-    #: What `listed`, `members` and `declared` found, each in a tuple of one, kept from its
-    #: first call.
+    #: What `listed`, `members`, `alternatives` and `declared` found, each in a tuple of one, kept
+    #: from its first call.
     _listed: tuple[Sequence[Any] | None, ...] = field(
         default=(), init=False, repr=False, compare=False
     )
     _members: tuple[Sequence[Any], ...] = field(default=(), init=False, repr=False, compare=False)
+    _alternatives: tuple[tuple[Sequence[Any], bool], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
     _declared: tuple[Sequence[str], ...] = field(default=(), init=False, repr=False, compare=False)
     #: The seed and the count `stream` last drew with, the values, and the stream's state after.
     _stream: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -161,6 +164,20 @@ class Slot:
             kept = found if found is None else tuple(filter(self.values.is_valid, found))
             object.__setattr__(self, "_listed", (kept,))
         return self._listed[0]
+
+    def alternatives(self) -> tuple[Sequence[Any], bool]:
+        """Return the members the slot's schema lists, and whether it admits no other value.
+
+        They are read where `listed` reads none too: through a `$ref`, as the schema of a class of
+        members is written, and in each alternative that lists some, as an identifier beside a
+        ``null`` does. A value is kept only where the slot's set holds it.
+        """
+        if not self._alternatives:
+            found, every = _alternatives(Compiler(self.root), self.schema)
+            # Two branches may list one value, kept once by its JSON text, which tells 1 from true.
+            kept = {json.dumps(value): value for value in filter(self.values.is_valid, found)}
+            object.__setattr__(self, "_alternatives", ((tuple(kept.values()), every),))
+        return self._alternatives[0]
 
     def members(self) -> Sequence[Any]:
         """Return some of the slot's values, the ones its schema names before one drawn from it.
@@ -557,6 +574,44 @@ def _objects(compiler: Compiler, schema: object) -> list[dict[str, Any]]:
         if isinstance(reference := node.get("$ref"), str):
             pending.append(compiler.resolve(reference, within=node))
     return found
+
+
+#: The members of each type that holds a few alone (Validation, section 6.1.1).
+_TYPED: Mapping[object, tuple[Any, ...]] = {"null": (None,), "boolean": (True, False)}
+
+
+def _alternatives(compiler: Compiler, schema: object) -> tuple[list[Any], bool]:
+    """Return the members ``schema`` lists, and whether it admits no other value.
+
+    An ``enum``, a ``const`` or a type of a few members lists every value, whichever schema
+    applying in place holds it (`_objects`). An `anyOf` or a `oneOf` admits what its branches do
+    (Core, sections 10.2.1.2 and 10.2.1.3), so the members of some are part of its own, and those
+    of all the whole. No compiled schema comes back to itself in place, so the reading ends.
+    """
+    some: list[Any] = []
+    for node in _objects(compiler, schema):
+        found, every = _enumerated(node)
+        if every:
+            return found, True
+        some += found
+        for branches in (node[key] for key in ("anyOf", "oneOf") if key in node):
+            read = [_alternatives(compiler, one) for one in branches]
+            found = [value for members, _ in read for value in members]
+            if all(every for _, every in read):
+                return found, True
+            some += found
+    return some, False
+
+
+def _enumerated(node: dict[str, Any]) -> tuple[list[Any], bool]:
+    """Return the members an object schema's own keywords list, and whether they list them all."""
+    if isinstance(node.get("enum"), list):
+        return list(node["enum"]), True
+    if "const" in node:
+        return [node["const"]], True
+    types = node.get("type")
+    typed = [_TYPED.get(name) for name in (types if isinstance(types, list) else [types])]
+    return [value for members in typed for value in members or ()], all(typed)
 
 
 def _fields(nodes: Sequence[dict[str, Any]]) -> tuple[Mapping[str, Any], frozenset[str]]:

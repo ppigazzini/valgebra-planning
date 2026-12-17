@@ -43,6 +43,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   so a program could call a tool whose result covers no input, and it counted every stop in an
   error block alike, so one that calls a second tool where the first errs could lose to one that
   stops there.
+- A plan returns an identifier a tool gives or a `null`, under `if c1.order not in (None,):`. The
+  field lists the one value outside the goal, and the search tested a field into it only where the
+  schema itself was an `enum` or a `const`, so it found a program only where another tool's argument
+  happened to part the two. It reads as well the members an `enum` behind a `$ref` lists, as a
+  class of them is written, those of an `anyOf`, and a `boolean`'s.
 - Of the weak programs a search tries, a plan returns the one that stops on the smallest share of its
   outcomes, each test parting them as it parts the cells of the value it reads. It counted the cells
   each stop names, so a program that looked a value up where another stopped on it read as stopping

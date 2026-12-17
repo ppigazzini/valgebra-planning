@@ -18,7 +18,9 @@ A, B, G = ({"type": "string", "pattern": f"^{letter}_[0-9]$"} for letter in "abg
 #: Sets holding more than one letter: one read by its pattern, one that lists its members.
 EITHER = {"type": "string", "pattern": "^(a|b)_[0-9]$"}
 LISTED = {"enum": ["a_1", "g_1", "no"]}
-KINDS = [A, B, G, EITHER, LISTED, {"type": "string"}]
+#: The goal's set beside a value standing for none, as a tool that may find nothing returns it.
+MAYBE = {"anyOf": [G, {"type": "null"}]}
+KINDS = [A, B, G, EITHER, LISTED, MAYBE, {"type": "string"}]
 
 
 def _tool(

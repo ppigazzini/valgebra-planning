@@ -205,12 +205,15 @@ tool's default, so a call whose optional argument must take a value a result hol
 user a run names, is a program written elsewhere and checked like any other. A guarded call branches
 on a value that only overlaps an argument, calls the tool on the narrowed value in one branch and
 goes on in the other; a second overlapping argument is guarded inside it. A field of a call's result
-whose declared set lists its members, an `enum` or a `const`, and meets the goal without lying
-inside it, is tested on the members it lists that the goal holds: the `then` branch returns it, and
+that meets the goal without lying inside it is tested on the members its schema lists, in an `enum`
+or a `const`, or by a type of `null` or `boolean`, and through a `$ref`. Where the schema lists them
+all, the test names those the goal holds, `if c1.status in ('spoken',):`. Where it lists some beside
+a set the goal holds whole, as an identifier a tool returns or a `null`, the test names those the
+goal does not hold, `if c1.order not in (None,):`. The branch the goal holds returns the field, and
 the other takes a strong program from there or stops. A weak search writes that test before
-searching past the call. No task input, constant or field listing no members is tested into the
-goal, since a free-text value equal to the goal's member is no outcome a tool reported, and a plan
-with no program names each such field that meets the goal. A program is strong when every path
+searching past the call. No task input, constant or field no members tell the goal's values of is
+tested into the goal, since a free-text value equal to the goal's member is no outcome a tool
+reported, and a plan with no program names each such field that meets the goal. A program is strong when every path
 returns a value whose cells lie inside the goal's: strong planning under nondeterministic outcomes
 (Cimatti et al. 2003), a branch being an observation (Bertoli et al. 2006). The search deepens on
 the calls and tests along a path, so the first strong program is a shallowest one. A state that
@@ -810,5 +813,5 @@ ones.
   whose result meets it, callable or not, and one whose result fills a required argument of such
   a tool that no input fills, so an argument of a tool that could only
   fill what an input already fills is not named. It names apart those of a tool only a policy names, whose
-  results lead to no goal, and each result field listing its members that meets the goal and lies
-  outside it, which only a test into the goal would narrow.
+  results lead to no goal, and each result field that meets the goal and lies outside it, and lists
+  no members a test into the goal could name.

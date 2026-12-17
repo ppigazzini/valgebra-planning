@@ -1236,6 +1236,7 @@ def _record_schema(**properties: object) -> dict[str, Any]:
 
 STATUS = {"enum": ["open", "lost"]}
 TOTAL = {"type": "integer", "minimum": 0, "maximum": 9}
+NULL = {"type": "null"}
 PLAIN_FIELDS = _record_schema(status=STATUS, total=TOTAL, note={"type": "string", "pattern": "^n"})
 
 
@@ -1281,6 +1282,75 @@ def test_a_slot_s_members_are_those_its_schema_names(
     assert all(map(slot.values.is_valid, found))
     assert members is None or found[: len(members)] == members
     assert slot.members() is found
+
+
+@pytest.mark.parametrize(
+    ("schema", "members", "every"),
+    [
+        ({"enum": ["lost", 2, None]}, ("lost", 2, None), True),
+        ({"const": True}, (True,), True),
+        ({"type": "boolean"}, (True, False), True),
+        ({"type": ["null", "boolean"]}, (None, True, False), True),
+        ({"$ref": "#/$defs/Ended"}, ("done", "lost"), True),
+        ({"allOf": [{"type": "string"}, {"$ref": "#/$defs/Ended"}]}, ("done", "lost"), True),
+        ({"$ref": "#/$defs/Ended", "enum": ["lost", "late"]}, ("lost",), True),
+        ({"anyOf": [{"$ref": "#/$defs/Ended"}, NULL]}, ("done", "lost", None), True),
+        ({"oneOf": [{"enum": [1, "a"]}, {"enum": [True, "b"]}]}, (1, "a", True, "b"), True),
+        ({"anyOf": [{"enum": ["a", "b"]}, {"enum": ["b", "c"]}]}, ("a", "b", "c"), True),
+        ({"anyOf": [{"type": "string"}, NULL]}, (None,), False),
+        ({"type": ["string", "null"], "pattern": "^a"}, (None,), False),
+        ({"type": ["string", "null"], "not": NULL}, (), False),
+        ({"anyOf": [{"oneOf": [{"const": ""}, {"pattern": "^a"}]}, NULL]}, ("", None), False),
+        ({"anyOf": [{"pattern": "^a"}, {"const": "b"}], "oneOf": [{"enum": ["b"]}]}, ("b",), True),
+        (
+            {"type": ["string", "null"], "anyOf": [{"const": "b"}, {"minLength": 2}]},
+            (None, "b"),
+            False,
+        ),
+        (
+            {"anyOf": [{"const": "b"}, {"minLength": 2}], "allOf": [{"type": ["string", "null"]}]},
+            ("b", None),
+            False,
+        ),
+        ({"type": "string"}, (), False),
+        ({}, (), False),
+        (True, (), False),
+    ],
+    ids=[
+        "enum",
+        "const",
+        "boolean",
+        "null-or-boolean",
+        "referenced",
+        "applied",
+        "beside-a-reference",
+        "referenced-or-null",
+        "one-of",
+        "listed-twice",
+        "text-or-null",
+        "types",
+        "null-refused",
+        "nested",
+        "either-keyword",
+        "types-beside-a-branch",
+        "a-branch-beside-types",
+        "text",
+        "anything",
+        "true",
+    ],
+)
+def test_the_members_a_schema_lists_are_read_through_its_references_and_its_alternatives(
+    schema: Any, members: Any, every: Any
+) -> None:
+    """Each is a value of the slot's set, and where the schema lists them all the set is theirs."""
+    shape = _record_schema(at=schema) | {"$defs": {"Ended": {"enum": ["done", "lost"]}}}
+    slot = _returning(shape).result("at")
+    found = slot.alternatives()
+    assert found == (members, every)
+    assert list(map(type, found[0])) == list(map(type, members))
+    if every:
+        assert slot.values.relation_to(compile_schema({"enum": list(found[0])})) == "subset"
+    assert slot.alternatives() is found
 
 
 def test_a_listed_value_its_asserted_format_refuses_is_neither_listed_nor_a_member() -> None:

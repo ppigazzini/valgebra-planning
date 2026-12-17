@@ -118,10 +118,24 @@ class _Guard:
     whole: Validator[Any]
 
 
-def _members(schema: object) -> tuple[Any, ...] | None:
-    """Return the members a schema lists, an ``enum`` or a ``const`` beside a ``type``, or None."""
-    listing = _listing(schema)
-    return None if listing is None or listing[0] else _written(listing[1])
+def _telling(slot: Slot, goal: Validator[Any]) -> tuple[tuple[Any, ...], bool] | None:
+    """Return the members a test of ``slot`` into ``goal`` names, and whether they lie outside it.
+
+    A slot listing its members is told by those the goal holds. One listing some beside a set the
+    goal holds whole, as an identifier or a ``null``, is told by those the goal does not hold: past
+    them every value it holds lies in the goal. None is named where no such test leaves the goal. It
+    is asked of a slot meeting the goal.
+    """
+    named, every = slot.alternatives()
+    members = _written(named)
+    if every:
+        inside = tuple(value for value in members if goal.is_valid(value))
+        return (inside, False) if inside else None
+    outside = tuple(value for value in members if not goal.is_valid(value))
+    if not outside:
+        return None
+    beside = union(goal, listed(list(outside)))
+    return (outside, True) if slot.values.relation_to(beside) == "subset" else None
 
 
 def _written(members: Sequence[Any]) -> tuple[Any, ...]:
@@ -448,6 +462,11 @@ class _Search:
     #: The cells of each field of a tool's result inside the members a test of it names, by the
     #: tool and the guard's place among its guards, or the field's path (`inside_of`).
     insides: dict[tuple[str, int | tuple[str, ...]], frozenset[int]] = field(default_factory=dict)
+    #: The members a test of a result field into the goal names, by the tool and the field's path
+    #: (`_Search.telling`).
+    tellings: dict[tuple[str, tuple[str, ...]], tuple[tuple[Any, ...], bool] | None] = field(
+        default_factory=dict
+    )
     #: The optional arguments an input was written into among others its set lies in alike, by
     #: the tool and the input: the one written first, then the others (`reading`).
     alike: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
@@ -566,7 +585,10 @@ class _Search:
         """Return the cells of a tool's arguments and fields, with the fields a search tests."""
         fields, guards = dict(self.given(contract)), self.guards.get(contract.name, ())
         tested = {guard.path for guard in guards} | {
-            slot.path for slot in contract.results if _members(slot.schema) is not None
+            slot.path
+            for slot in contract.results
+            if fields.get(slot.path, frozenset()) & self.goal
+            and self.telling(contract, slot) is not None
         }
         return Tool(
             contract,
@@ -1098,16 +1120,17 @@ class _Search:
         # The state after the call holds its result's fields as `after` gave them.
         held = self.fields(contract, result)
         for slot in contract.results:
-            members = _members(slot.schema)
-            if members is None:
-                continue
             ref = self.ref(result, slot.path)
-            if ref not in held or held[ref] <= self.goal:
+            cells = held.get(ref, frozenset())
+            if not cells & self.goal or cells <= self.goal:
                 continue
-            values = tuple(v for v in members if self.goal_values.is_valid(v))
-            cells = held[ref]
-            tested = self.inside_of((contract.name, slot.path), cells, values) if values else None
-            if not tested or self.parts(cells, values):
+            told = self.telling(contract, slot)
+            if told is None:
+                continue
+            values, negated = told
+            named = self.inside_of((contract.name, slot.path), cells, values)
+            tested = cells - named if negated else named
+            if not tested or not tested <= self.goal or self.parts(cells, values):
                 continue
             then = self.solve(after.narrowed(ref, tested), depth - 2, weak=weak)
             if then is None:
@@ -1121,8 +1144,16 @@ class _Search:
                     else self.solve(outside, depth - 2, weak=True)
                 )
             if otherwise is not None:
-                return Block((), Branch(ref, "", "", then, otherwise, values))
+                sides = (otherwise, then) if negated else (then, otherwise)
+                return Block((), Branch(ref, "", "", *sides, values, negated=negated))
         return None
+
+    def telling(self, contract: Contract, slot: Slot) -> tuple[tuple[Any, ...], bool] | None:
+        """Return the members a test of a result field into the goal names, as `_telling` does."""
+        key = contract.name, slot.path
+        if key not in self.tellings:
+            self.tellings[key] = _telling(slot, self.goal_values)
+        return self.tellings[key]
 
     def present(
         self, after: _State, contract: Contract, result: str, depth: int, *, weak: bool
@@ -1911,9 +1942,9 @@ def _near_the_goal(
         if name in mattering
         for slot in contract.results
         if slot.path
-        and _members(slot.schema) is None
         and _meets(slot.values, task.goal)
         and slot.values.relation_to(task.goal) != "subset"
+        and _telling(slot, task.goal) is None
     )
 
 
