@@ -35,11 +35,17 @@ The rules, and what each costs a reader when it breaks:
   notes it holds, in every tracked file but `.gitignore`, and in a commit message: it
   dangles for every reader but its author.
 * **A citation the references page does not list,** or a work it lists that no tracked
-  text cites. A key of two surnames, or of one with `et al.`, is read; a key of one
-  surname is not.
+  text cites. A key of one surname is read where a place, a semicolon or a parenthesis
+  follows it.
 * **A citation in the package or on the theory page with no place,** the section or the
-  numbered statement after the key, and, where the working area is at hand, a place its
-  shelf's copy does not print, or no shelf there to read it in.
+  numbered statement after the key.
+* **A place outside a citation,** in every tracked page, source, manifest and workflow: a
+  section or a statement whose work is not named before it, a section spelled out, an
+  `et al.` with no year after it, or a label in brackets.
+* **A place its paper does not print,** in those files and in each entry of the references
+  page, and a row of the shelf's index naming a copy the shelf lacks or named by another
+  row. The papers are in no clone, so this is read where the working area is at hand, and
+  there a missing shelf is refused.
 * **The theory page and the package apart:** an `IMPLEMENTED-BY:` entry naming no item of
   the package, or an item citing none of the works its claim cites; an item citing a work
   that no claim naming it cites; a claim with no `IMPLEMENTED-BY:` or `HELD-BY:` line; and a
@@ -75,7 +81,8 @@ SHELF = ROOT / "__DEV" / "shelf" / "text"
 #: The shelf's index, beside it: a row a copy, its stem first and the key the tree cites it by
 #: second, empty for a copy the tree does not cite.
 SHELF_INDEX = ROOT / "__DEV" / "REFERENCES.md"
-SHELVED = re.compile(r"^\| `(?P<copy>[A-Za-z0-9_]+)` \|(?P<key>[^|]*)\|", re.MULTILINE)
+#: A prefix of the copies' names, as `VER_`, has a row saying what it groups, and names no copy.
+SHELVED = re.compile(r"^\| `(?P<copy>\w+[^\W_])` \|(?P<key>[^|]*)\|", re.MULTILINE)
 
 # Each rule is (pattern, description). Applied outside fenced blocks and outside
 # inline code spans.
@@ -151,15 +158,8 @@ ATTRIBUTION = re.compile(
 
 #: A surname: `Feng`, `D'Antoni`, `Zanella-Béguelin`, `De Giacomo`.
 NAME = r"(?:De )?[A-Z][\w'\u2019-]*[a-z]"
-#: A citation key read anywhere: two surnames, or one with `et al.`, and the year.
-CITATION = re.compile(rf"\b{NAME}(?: et al\.| and {NAME}) (?:19|20)[0-9]{{2}}\b")
-#: An entry of the references page, its key bold and opening a list item, read as a citation
-#: is: an entry of one surname is not, since no citation of one is.
-ENTRY = re.compile(
-    rf"^- \*\*({NAME}(?: et al\.| and {NAME}) (?:19|20)[0-9]{{2}})\.\*\*", re.MULTILINE
-)
 #: A line break inside prose, a comment or a docstring, with what continues it.
-BREAK = re.compile(r"\s*\n\s*(?:#+\s*)?")
+BREAK = re.compile(r"\s*\n\s*(?:#+:?\s*)?")
 #: One place in a work: a section, or a numbered statement of a form the writing rule lists.
 ONE_PLACE = r"§[0-9]+(?:\.[0-9]+)*|(?:Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig)\. [0-9]+(?:\.[0-9]+)*"
 #: The places after a key: a comma, then one place or more, a comma between two.
@@ -169,6 +169,32 @@ PLACE = re.compile(
     r"§(?P<section>[0-9]+(?:\.[0-9]+)*)"
     r"|(?P<form>Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig)\. (?P<number>[0-9]+(?:\.[0-9]+)*)"
 )
+YEAR = r"(?:19|20)[0-9]{2}"
+#: A citation key read anywhere: two surnames, or one with `et al.`, and the year. A key of one
+#: surname reads as a month and its year does, so it is one where what follows a key follows it.
+CITATION = re.compile(
+    rf"\b{NAME}(?:(?: et al\.| and {NAME}) {YEAR}\b| {YEAR}(?=, (?:{ONE_PLACE})|[;)]))"
+)
+#: An entry of the references page, its key bold and opening a list item.
+ENTRY = re.compile(rf"^- \*\*({NAME}(?: et al\.| and {NAME})? {YEAR})\.\*\*", re.MULTILINE)
+#: A document cited by its name in place of a key, its sections read in no copy.
+STANDARD = (
+    r"(?:RFC [0-9]{4}|JSON Schema 2020-12 (?:Core|Validation)"
+    r"|The Python Language Reference, [0-9.]+)"
+)
+#: A citation whole, as the writing rule gives it.
+WHOLE = re.compile(rf"(?:{CITATION.pattern}|{STANDARD})(?:{PLACES.pattern})?")
+#: What a citation in another form leaves where each whole one is taken out.
+STRAY = re.compile(
+    rf"(?:{ONE_PLACE})|§ [0-9]+|\b(?:Defs|Thms|Lems|Props|Cors|Exs|Algs|Figs)\. [0-9]+"
+    r"|\b[Ss]ection [0-9]+(?:\.[0-9]+)*"
+    r"|\b(?:Definition|Theorem|Lemma|Proposition|Corollary|Algorithm|Figure) [0-9]+"
+    rf"|\bet al\b(?!\. {YEAR}\b)"
+    r"|\[[A-Z][A-Za-z]{0,3}\+?[0-9]{2}[a-z]?, [^\]]+\]"
+)
+#: The kinds of tracked file whose citations are read. Name a kind and never a path: a list of
+#: paths misses the next page, whose citations go unread with the lint green.
+CITING = (".md", ".py", ".toml", ".yml", ".yaml")
 #: What a statement's form reads as where a paper prints it.
 STATEMENT = {
     "Def": "Definition",
@@ -192,6 +218,8 @@ BODY_WIDTH = 88
 
 #: The files that spell the words to forbid them.
 SPELLERS = frozenset({"tools/docs_lint.py", "tests/test_docs_lint.py"})
+#: The changelog names a work to a reader who has no list of keys.
+CITING_EXEMPT = SPELLERS | {"CHANGELOG.md"}
 HISTORY_EXEMPT = SPELLERS | {"CHANGELOG.md", "docs/dev/writing.md"}
 INTERNAL_EXEMPT = SPELLERS | {".gitignore"}
 
@@ -474,7 +502,8 @@ def check_citations(texts: dict[str, str]) -> list[str]:
         if relative in SPELLERS or relative == REFERENCES:
             continue
         if relative.endswith((".md", ".py")):
-            for key in sorted(citations(text)):
+            flat = BREAK.sub(" ", text)
+            for key in sorted(citations(text) | {key for key in listed if key in flat}):
                 cited.setdefault(key, relative)
     unlisted = [
         f"{relative}: cites {key!r}, which {REFERENCES} does not list"
@@ -678,15 +707,78 @@ def shelved(index: str) -> dict[str, list[str]]:
 
 
 def states(text: str, place: str) -> bool:
-    """Answer whether a paper's text prints a place: the section's heading, or the statement."""
+    """Answer whether a paper's text prints a place: the section's heading, or the statement.
+
+    Each opens a line: a heading by its number and then its title, a statement by its word and
+    its number and then a stop or its name in parentheses. A mention inside a sentence is
+    neither, also where the text breaks a line before it. Some papers print no stop, and the
+    statement's first word is then a capital past the work it is from, `Theorem 4 [5] Let`. A
+    line of an algorithm is numbered as a whole section is, and is told from its heading by the
+    code it holds.
+    """
     part = PLACE.fullmatch(place)
     if part is None:
         return False
     if part["section"]:
-        pattern = rf"^\s*{re.escape(part['section'])}\.?\s+\S"
+        code = "" if "." in part["section"] else r"(?!.*(?::=|\(| : ))"
+        pattern = rf"^[ \t]*{re.escape(part['section'])}\.?\s+{code}[A-Z]"
     else:
-        pattern = rf"^\s*{STATEMENT[part['form']]} {re.escape(part['number'])}(?!\.?[0-9])"
+        opening = rf"^[ \t]*(?i:{STATEMENT[part['form']]})[ \t]+{re.escape(part['number'])}"
+        pattern = rf"{opening}(?:[ \t]*(?:[.:](?![0-9])|\(|$)|(?:[ \t]+\[[0-9, ]+\])?[ \t]+[A-Z])"
     return re.search(pattern, text, re.MULTILINE) is not None
+
+
+def citing(texts: dict[str, str]) -> dict[str, str]:
+    """Return the prose a file may cite in, of each tracked file of the kinds `CITING` names.
+
+    A source is read by its comments and docstrings, and a page with its code blanked, which
+    spells a citation and makes none. Any other file is read whole.
+    """
+    return {
+        relative: python_prose(text)
+        if relative.endswith(".py")
+        else _page_prose(text)
+        if relative.endswith(".md")
+        else text
+        for relative, text in sorted(texts.items())
+        if relative.endswith(CITING) and relative not in CITING_EXEMPT
+    }
+
+
+def check_form(texts: dict[str, str]) -> list[str]:
+    """Refuse a place whose work is not named before it, as the writing rule writes one.
+
+    An entry of the references page names the work its own places are in, so a place in the
+    form stands alone there, and one in another form is refused as anywhere.
+    """
+    problems = []
+    for relative, text in citing(texts).items():
+        rest = WHOLE.sub("", BREAK.sub(" ", text))
+        if relative == REFERENCES:
+            rest = re.sub(ONE_PLACE, "", rest)
+        problems += [
+            f"{relative}: {found[0]!r} is in no citation; name its work before it, as"
+            " `docs/dev/writing.md` says"
+            for found in STRAY.finditer(rest)
+        ]
+    return problems
+
+
+def entries(page: str) -> list[tuple[str, tuple[str, ...]]]:
+    """Return each work the references page lists by its key, with the places its entry names.
+
+    A place after another work's key is that work's, and is returned under it.
+    """
+    starts = [*re.finditer(r"^(?:- |## )", page, re.MULTILINE)]
+    ends = [*(start.start() for start in starts[1:]), len(page)]
+    found = []
+    for start, end in zip(starts, ends, strict=True):
+        entry = page[start.start() : end]
+        if key := ENTRY.match(entry):
+            prose = BREAK.sub(" ", _page_prose(entry))
+            own = re.findall(ONE_PLACE, WHOLE.sub("", prose))
+            found += [(key[1], tuple(own)), *(cited for cited in located(prose) if cited[1])]
+    return found
 
 
 def check_places(
@@ -704,19 +796,18 @@ def check_places(
         return [f"{shelf.parent.name}/{shelf.name}: missing, so no cited place is read"]
     if not index.is_file():
         return [f"{index.name}: missing beside the shelf, so no citation finds its copy"]
-    named = shelved(index.read_text("utf-8"))
-    sources = {relative: python_prose(text) for relative, text in _package(texts).items()}
-    if THEORY in texts:
-        sources[THEORY] = _page_prose(texts[THEORY])
+    listed = index.read_text("utf-8")
+    named = shelved(listed)
     read: dict[Path, str] = {}
-    problems = []
-    for relative, text in sorted(sources.items()):
-        for key, places in located(text):
+    problems = _unheld(listed, shelf.parent)
+    for relative, text in citing(texts).items():
+        for key, places in entries(text) if relative == REFERENCES else located(text):
             found = [shelf / f"{copy}.txt" for copy in named.get(key, ())]
             if not found or not all(copy.is_file() for copy in found):
-                problems.append(
-                    f"{relative}: {key!r} has no copy the shelf's index names to read it in"
-                )
+                if places:
+                    problems.append(
+                        f"{relative}: {key!r} has no copy the shelf's index names to read it in"
+                    )
                 continue
             for copy in found:
                 read.setdefault(copy, copy.read_text("utf-8", errors="replace"))
@@ -726,6 +817,23 @@ def check_places(
                 if not any(states(read[copy], place) for copy in found)
             ]
     return problems
+
+
+def _unheld(index: str, shelf: Path) -> list[str]:
+    """Refuse a row of the shelf's index whose copy the shelf lacks, or that another row names.
+
+    The shelf holds other projects' papers too, so a copy with no row is no fault of the index.
+    """
+    rows = [row["copy"] for row in SHELVED.finditer(index)]
+    return [
+        f"the shelf's index: {copy} {why}"
+        for copy in sorted(set(rows))
+        for why, wrong in (
+            ("is a copy the shelf does not hold", not (shelf / "pdf" / f"{copy}.pdf").is_file()),
+            ("is named by two rows", rows.count(copy) > 1),
+        )
+        if wrong
+    ]
 
 
 def git(*arguments: str, given: str | None = None) -> str:
@@ -760,6 +868,7 @@ def check_tree(named: list[str]) -> list[str]:
     if not named:
         problems += check_citations(texts)
         problems += check_theory(texts)
+        problems += check_form(texts)
         problems += check_places(texts)
         problems += manifest_problems((ROOT / "mkdocs.yml").read_text("utf-8"), ROOT / "docs")
     return problems

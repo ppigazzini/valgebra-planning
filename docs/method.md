@@ -16,7 +16,7 @@ An agent fills each argument of a call from a value it holds, so a tool is read 
 its `outputSchema` guarantees, nested to three levels, beside the whole result. A root of
 `type`, `properties`, `required` and `additionalProperties` alone, beside annotations and
 definitions, is plain, and lists each name itself, a required name no property declares in the
-set `additionalProperties` gives it (Core, section 10.3.2.3). Any other root is read through
+set `additionalProperties` gives it (JSON Schema 2020-12 Core, §10.3.2.3). Any other root is read through
 valgebra-jsonschema's `Compiler.properties`: each key a branch of the root names, through a
 `$ref` beside `type: "object"`, an `allOf`, a `oneOf` or a dependency, in the set every branch
 gives it there, so a branch narrowing a key the root declares narrows the argument, and a root
@@ -467,7 +467,7 @@ as outside one, each side carrying the rest, which is read once and shared. A te
 a string, a substring test in Python, is refused, naming the tuple to write, and so is one against
 any value but a tuple or a list display of constants: Python tests `in` a dict by its keys, and a
 set display hashes. A test compares as a run does, by JSON's equality, under which a boolean is
-no number (JSON Schema Core 2020-12, §4.2.2), and Python holds `True` equal to `1` and `False` to
+no number (JSON Schema 2020-12 Core, §4.2.2), and Python holds `True` equal to `1` and `False` to
 `0` at any depth, so a test is refused at its line where the value may hold a boolean where the
 test lists the number it behaves as, or the number where it lists the boolean, and listing both
 reads. So is what Python would run otherwise: a decorated function, which Python replaces by what the decorator returns; a

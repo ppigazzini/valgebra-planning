@@ -1320,11 +1320,11 @@ class _Walk:
         proves the array holds two items at most, and is told apart by its item too. Where an
         argument reads the item at one path in both calls, the two read two items of the array:
         the whole of each is another value where valgebra proves the array holds no item twice
-        (Validation, section 6.4.3), and otherwise the call repeats the attempt only on an array
-        holding two equal items. Any other argument is read as a set, so the call repeats it on
-        any array holding two items. The verdict is refuted only where the program may hold
-        such an array, and undecided where none is found; the array is the witness where it
-        alone repeats the call, each argument of both reading one value held before the loop,
+        (JSON Schema 2020-12 Validation, §6.4.3), and otherwise the call repeats the attempt only
+        on an array holding two equal items. Any other argument is read as a set, so the call
+        repeats it on any array holding two items. The verdict is refuted only where the program
+        may hold such an array, and undecided where none is found; the array is the witness where
+        it alone repeats the call, each argument of both reading one value held before the loop,
         one literal, or the item at one path.
         """
         before = [done for done in path.acted if done.tool == call.tool]
@@ -3143,7 +3143,7 @@ def _apart_across(across: _Across, item: frozenset[tuple[str, ...]]) -> bool:
 
     No second iteration runs where the array holds one item at most, and two iterations read
     two items, another value each, where an argument reads the whole item and the array holds
-    no item twice (Validation, section 6.4.3).
+    no item twice (JSON Schema 2020-12 Validation, §6.4.3).
     """
     if apart(across.array, _TWICE):
         return True

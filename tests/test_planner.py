@@ -2076,7 +2076,7 @@ def test_the_first_field_a_test_tells_is_tested_past_every_one_none_does(
 
 
 #: An annotation and a value of it, each constraining no instance (JSON Schema 2020-12
-#: Validation, §9; Core, §8.3).
+#: Validation, §9; JSON Schema 2020-12 Core, §8.3).
 _NOTED = [
     ("description", "how the say ended"),
     ("title", "status"),

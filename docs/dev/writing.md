@@ -226,6 +226,13 @@ page lists prints: a conference version and its journal version can number a res
 the entry names the copy read. A key alone leaves a reader to search a whole work for the line
 a step rests on. A user page may cite a work whole.
 
+**A place never stands alone.** The work is named before it in every file, the changelog aside,
+a second time as the first: a section spelled out, a theorem named in running text, an `et al.`
+with no year and a label in brackets are each a place no check finds its paper for. A document
+with a name in place of authors is cited by that name: `(RFC 8259, §6)`, `(The Python Language
+Reference, 3.15, §8.3)`, `(JSON Schema 2020-12 Core, §4.2.2)`, `(JSON Schema 2020-12
+Validation, §6.4.3)`.
+
 **Every item implementing a published result cites it**, in its docstring, a module or a
 function alike, at the clause the result supports and before its punctuation. A step that
 departs from the result cites it and names the departure beside it.
@@ -235,16 +242,21 @@ rests on as a claim: an `IMPLEMENTED-BY:` line names the items citing it and a `
 the tests that fail when it is false. A citation written into the package is written into that
 page in the same change.
 
-`tools/docs_lint.py` refuses a key of two surnames or of one with `et al.` that the page does
-not list, and an entry no tracked text cites. A key of one surname is not read. In the package
-and on the theory page it refuses a citation with no place; an `IMPLEMENTED-BY:` entry naming
-no item, or an item citing none of the works its claim cites; an item citing a work that no
-claim naming it cites, or citing a work its claim cites at a place the claim does not; and a
-`HELD-BY:` name that is no test. Where the papers are at hand, only in the author's clone, it
-refuses a place the copy of its paper does not print, the copy the shelf's index names for the
-key, never one found by a surname and a year; and there it refuses a missing shelf, which would
-otherwise pass as a clone does. A place the copy prints may still not say the sentence: what it
-says is read, by the author, before the citation goes in.
+`tools/docs_lint.py` refuses a key the page does not list, and an entry no tracked text
+cites. A key of one surname reads as a month and its year does, so it is read where a
+place, a semicolon or a closing parenthesis follows it. It refuses a place standing alone
+in any tracked page, source, manifest or workflow, read by the kind of the file and from no
+list of names. In the package and on the theory page it refuses a citation with no place;
+an `IMPLEMENTED-BY:` entry naming no item, or an item citing none of the works its claim
+cites; an item citing a work that no claim naming it cites, or citing a work its claim
+cites at a place the claim does not; and a `HELD-BY:` name that is no test. Where the
+papers are at hand, only in the author's clone, it refuses a place the copy of its paper
+does not print, in each of those files and in an entry of the works cited, the copy the
+shelf's index names for the key, never one found by a surname and a year. A section is its
+heading and a statement the line it opens, so a mention of either is none. There it refuses
+a missing shelf, which would otherwise pass as a clone does, and a row of the index whose
+copy the shelf lacks or another row names. A place the copy prints may still not say the
+sentence: what it says is read, by the author, before the citation goes in.
 
 ## Commit messages
 

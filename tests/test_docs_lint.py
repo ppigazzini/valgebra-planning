@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import docs_lint
+import pytest
 
 GOOD = (
     "planner: cut cells only for tools a program can reach the goal through\n"
@@ -46,6 +47,8 @@ def test_the_untracked_area_is_named_nowhere_but_the_ignore_file() -> None:
 def test_a_citation_reads_across_a_line_break_and_a_comment_marker() -> None:
     text = "# planning (Cimatti et\n# al. 2003) and D'Antoni\n# and Veanes 2017"
     assert docs_lint.citations(text) == {"Cimatti et al. 2003", "D'Antoni and Veanes 2017"}
+    noted = "#: The cells (Graf and\n#: Saidi 1997,\n#: §2.2)."
+    assert docs_lint.located(noted) == [("Graf and Saidi 1997", ("§2.2",))]
     particles = "a goal (De Giacomo et al. 2025, Def. 4) and De Giacomo\nand Vardi 2013"
     assert docs_lint.citations(particles) == {"De Giacomo et al. 2025", "De Giacomo and Vardi 2013"}
 
@@ -62,12 +65,20 @@ def test_citations_and_the_references_page_are_held_equal() -> None:
     assert "lists 'Feng et al. 2017'" in problems[1]
 
 
-def test_an_entry_of_one_surname_is_read_no_more_than_a_citation_of_one() -> None:
-    texts = {
-        docs_lint.REFERENCES: "- **Castagna 2023.** G. Castagna.\n",
-        "docs/method.md": "selection (Castagna 2023)\n",
+def test_a_key_of_one_surname_is_read_where_a_place_or_a_bracket_follows() -> None:
+    """A month and its year read as such a key does, so a key in running prose is none, and an
+    entry is cited where its key stands anywhere."""
+    text = "(Castagna 2023, §3.2), (Xiao 2026), (Godefroid 2014; Graf and Saidi 1997), May 2026 is"
+    assert docs_lint.citations(text) == {
+        "Castagna 2023",
+        "Xiao 2026",
+        "Godefroid 2014",
+        "Graf and Saidi 1997",
     }
-    assert docs_lint.check_citations(texts) == []
+    page = "- **Castagna 2023.** G. Castagna.\n- **Xiao 2026.** X. Xiao.\n"
+    texts = {docs_lint.REFERENCES: page, "docs/method.md": "as Castagna 2023 selects\n"}
+    (problem,) = docs_lint.check_citations(texts)
+    assert "lists 'Xiao 2026'" in problem
 
 
 def test_a_citation_names_its_place_across_a_line_break() -> None:
@@ -130,22 +141,15 @@ def test_the_theory_page_and_the_package_name_each_other() -> None:
 
 
 def test_a_place_is_read_in_the_copy_the_shelf_s_index_names(tmp_path: Path) -> None:
-    shelf = tmp_path / "text"
-    shelf.mkdir()
-    (shelf / "PLN_Cimatti2003_Plans.txt").write_text(
-        "Definition 2.11 (Solutions). Let\n2.2 Domains\n", encoding="utf-8"
-    )
-    (shelf / "PLN_Cimatti2003_Other.txt").write_text("Definition 2.1. Let\n", encoding="utf-8")
-    (shelf / "VER_Rosu2012_Monitoring.txt").write_text(
-        "Definition 12. Let X be\n", encoding="utf-8"
-    )
-    index = tmp_path / "REFERENCES.md"
-    index.write_text(
+    shelf, index = _shelf(
+        tmp_path,
         "| file | cited | why |\n|---|---|---|\n"
         "| `PLN_Cimatti2003_Plans` | Cimatti et al. 2003 | plans |\n"
         "| `PLN_Cimatti2003_Other` | | another work, of the same author and year |\n"
         "| `VER_Rosu2012_Monitoring` | Roşu and Chen 2012 | monitors |\n",
-        encoding="utf-8",
+        PLN_Cimatti2003_Plans="Definition 2.11 (Solutions). Let\n2.2 Domains\n",
+        PLN_Cimatti2003_Other="Definition 2.1. Let\n",
+        VER_Rosu2012_Monitoring="Definition 12. Let X be\n",
     )
     page = (
         "(Cimatti et al. 2003, Def. 2.11, §2.2), (Cimatti et al. 2003, Def. 2.1),"
@@ -159,6 +163,141 @@ def test_a_place_is_read_in_the_copy_the_shelf_s_index_names(tmp_path: Path) -> 
     ]
     assert docs_lint.check_places(texts, shelf, tmp_path / "absent.md") == [
         "absent.md: missing beside the shelf, so no citation finds its copy"
+    ]
+
+
+#: One citation in each kind of file the lint reads, the place in it left to fill.
+CITING = {
+    "docs/method.md": "Plans ({}).\n",
+    "docs/dev/architecture.md": "Plans ({}).\n",
+    "tests/test_planner.py": "#: Plans\n#: ({}).\nA = 1\n",
+    "tools/perf.py": '"""Plans ({})."""\n',
+    "valgebra_planning/planner.py": "# Plans ({}).\n",
+    "pyproject.toml": "# Plans ({}).\n",
+    ".github/workflows/ci.yml": "# Plans ({}).\n",
+    docs_lint.REFERENCES: "- **Cimatti et al. 2003.** Plans ({}).\n",
+}
+
+
+def _shelf(area: Path, rows: str, **copies: str) -> tuple[Path, Path]:
+    """Write a shelf holding each copy's text and PDF, and the index naming them by ``rows``."""
+    for kind in ("text", "pdf"):
+        (area / "shelf" / kind).mkdir(parents=True)
+    for copy, text in copies.items():
+        (area / "shelf" / "text" / f"{copy}.txt").write_text(text, encoding="utf-8")
+        (area / "shelf" / "pdf" / f"{copy}.pdf").touch()
+    index = area / "REFERENCES.md"
+    index.write_text(rows, encoding="utf-8")
+    return area / "shelf" / "text", index
+
+
+@pytest.mark.parametrize("relative", CITING)
+def test_a_place_no_copy_prints_is_refused_in_each_kind_of_file(
+    relative: str, tmp_path: Path
+) -> None:
+    rows = "| `PLN_Plans` | Cimatti et al. 2003 |\n"
+    shelf, index = _shelf(tmp_path, rows, PLN_Plans="Definition 2.11 (Solutions). Let\n")
+    right, wrong = (
+        {relative: CITING[relative].format(f"Cimatti et al. 2003, {place}")}
+        for place in ("Def. 2.11", "Def. 2.12")
+    )
+    assert docs_lint.check_places(right, shelf, index) == []
+    assert docs_lint.check_places(wrong, shelf, index) == [
+        f"{relative}: (Cimatti et al. 2003, Def. 2.12) is a place no copy of the work prints"
+    ]
+
+
+@pytest.mark.parametrize("relative", sorted(CITING.keys() - {docs_lint.REFERENCES}))
+def test_a_place_standing_alone_is_refused_in_each_kind_of_file(relative: str) -> None:
+    (problem,) = docs_lint.check_form({relative: CITING[relative].format("§4.2")})
+    assert problem.startswith(f"{relative}: '§4.2' is in no citation")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "(Def. 2.11)",
+        "section 4.2",
+        "Theorem 12",
+        "Algorithm 2",
+        "Figs. 23",
+        "§ 4",
+        "Cimatti et al. show",
+        "[CPRT03, Def. 2.11]",
+        "(RFC 8259 §6)",
+        "(Cimatti et al. 2003 §4)",
+        "(JSON Schema Core 2020-12, §4.2.2)",
+    ],
+)
+def test_a_citation_in_another_form_is_refused(written: str) -> None:
+    (problem,) = docs_lint.check_form({"docs/method.md": f"Plans {written}.\n"})
+    assert "is in no citation" in problem
+
+
+def test_a_place_after_its_work_or_in_a_code_span_is_in_a_citation() -> None:
+    text = (
+        "(Cimatti et al. 2003, Def. 2.10,\nDef. 2.11; Castagna 2023, §3.2), (RFC 8259, §6), (The"
+        " Python Language\nReference, 3.15, §8.3, §6.10.1), (JSON Schema 2020-12 Core, §4.2.2),"
+        " (JSON Schema 2020-12 Validation, §9), and `§4.2` in code\n"
+    )
+    assert docs_lint.check_form({"docs/method.md": text}) == []
+    assert docs_lint.check_form({"CHANGELOG.md": "Theorem 12\n"}) == []
+
+
+def test_an_entry_names_its_own_places_and_another_work_s() -> None:
+    page = (
+        "## Works\n\n- **Castagna 2023.** Selection (§3.2.2,\n  Thm. 4.2), as in (Graf and Saidi"
+        " 1997, §1).\n- a page with no key (§9)\n- **Graf and Saidi 1997.** Graphs.\n"
+    )
+    assert docs_lint.entries(page) == [
+        ("Castagna 2023", ("§3.2.2", "Thm. 4.2")),
+        ("Graf and Saidi 1997", ("§1",)),
+        ("Graf and Saidi 1997", ()),
+    ]
+    assert docs_lint.check_form({docs_lint.REFERENCES: page}) == []
+    assert docs_lint.check_form({docs_lint.REFERENCES: "- **Castagna 2023.** Theorem 12\n"})
+
+
+@pytest.mark.parametrize(
+    ("text", "place", "printed"),
+    [
+        ("3.2 Types\n", "§3.2", True),
+        ("3.2\nTypes\n", "§3.2", True),
+        ("3.2. Types\n", "§3.2", True),
+        ("3.21 Types\n", "§3.2", False),
+        ("see 3.2 Types\n", "§3.2", False),
+        ("3.2 of the rows\n", "§3.2", False),
+        ("7 Conclusions\n", "§7", True),
+        ("7 X := Pre(X)\n", "§7", False),
+        ("7 Union(X, Y)\n", "§7", False),
+        ("Theorem 12. Let\n", "Thm. 12", True),
+        ("THEOREM 12 (Soundness)\n", "Thm. 12", True),
+        ("Theorem 12\nLet\n", "Thm. 12", True),
+        ("Theorem 12 Let\n", "Thm. 12", True),
+        ("Theorem 12 [3, 5] Let\n", "Thm. 12", True),
+        ("Theorem 12 shows\n", "Thm. 12", False),
+        ("Theorem 12, with\n", "Thm. 12", False),
+        ("Theorem 12.3. Let\n", "Thm. 12", False),
+        ("by Theorem 12. Let\n", "Thm. 12", False),
+        ("Fig. 9. Rules\n", "Fig. 9", True),
+        ("Types\n", "Types", False),
+    ],
+)
+def test_a_place_is_printed_where_its_heading_or_statement_opens_a_line(
+    text: str, place: str, *, printed: bool
+) -> None:
+    assert docs_lint.states(f"Before\n{text}", place) is printed
+
+
+def test_the_index_names_each_copy_the_shelf_holds_once(tmp_path: Path) -> None:
+    rows = (
+        "| `PLN_Plans` | Cimatti et al. 2003 |\n| `PLN_Plans` | |\n| `PLN_Gone` | |\n"
+        "| `PLN_` | planning |\n"
+    )
+    shelf, index = _shelf(tmp_path, rows, PLN_Plans="2 Plans\n", PLN_Other="1 Others\n")
+    assert docs_lint.check_places({}, shelf, index) == [
+        "the shelf's index: PLN_Gone is a copy the shelf does not hold",
+        "the shelf's index: PLN_Plans is named by two rows",
     ]
 
 

@@ -2696,7 +2696,7 @@ _PARTED = (
 def test_a_test_python_s_equality_and_a_run_s_part_on_is_refused_at_its_line(
     field: dict[str, Any], test: str, verdict: str
 ) -> None:
-    # JSON holds a boolean apart from every number (JSON Schema Core 2020-12, §4.2.2), and
+    # JSON holds a boolean apart from every number (JSON Schema 2020-12 Core, §4.2.2), and
     # Python holds True equal to 1, at any depth: where the field may hold one where the test
     # lists the other, the text would run otherwise than it is read.
     task = read_task("an x", {}, {"type": "object"}, stops={"g": {}})

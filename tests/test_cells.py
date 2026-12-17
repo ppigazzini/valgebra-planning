@@ -98,7 +98,7 @@ def test_every_value_lies_in_a_cell_the_abstraction_kept(value: Any) -> None:
 
 
 def test_a_value_holding_nan_is_of_no_kind_and_in_no_predicate() -> None:
-    # JSON has no NaN (RFC 8259 §6), at the top or below a key or an index.
+    # JSON has no NaN (RFC 8259, §6), at the top or below a key or an index.
     nan = float("nan")
     abstraction = _abstraction()
     for value in (nan, [nan], {"k": nan}, [1, {"a": ["x", nan]}]):

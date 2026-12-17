@@ -22,9 +22,10 @@ that fail when the claim is false.
 package and on this page carries its place, every item an `IMPLEMENTED-BY:` line names exists
 and cites a work its claim cites, every item citing a work is named under a claim citing it,
 and every `HELD-BY:` name is a test. Where the papers are at hand, which is only in the
-author's clone, it also reads each place in its paper and refuses one the copy does not print.
-What no check reads is an item implementing a result and citing nothing; a reader decides that
-an item is a theorem, and the lint holds the citation once it is written.
+author's clone, it also reads each place any tracked file cites in its paper and refuses one
+the copy does not print. What no check reads is an item implementing a result and citing
+nothing; a reader decides that an item is a theorem, and the lint holds the citation once it is
+written.
 
 ## The cells
 
@@ -209,7 +210,7 @@ each key narrows its record to (Bertoli et al. 2006, Def. 3.4), and its links ar
 the refutation of the read.
 **[LOAD-BEARING: field-selection]**
 
-IMPLEMENTED-BY: verify.py::_Walk.resolve, verify.py::_Walk.present, verify.py::_Walk.belief, contracts.py::_guaranteed, verify.py::_Walk.with_keys
+IMPLEMENTED-BY: verify.py::_Walk.resolve, verify.py::_Walk.tied, verify.py::_Walk.present, verify.py::_Walk.belief, contracts.py::_guaranteed, verify.py::_Walk.with_keys
 
 HELD-BY: test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key_shown, test_a_key_test_on_an_item_makes_its_field_a_value_the_program_holds, test_a_field_two_objects_down_an_item_is_read_as_a_result_s_is, test_a_field_below_an_optional_one_is_held_under_both_tests, test_a_key_test_on_a_task_input_holds_its_field, test_a_field_another_keyword_requires_is_held, test_a_field_only_a_predicate_holds_present_is_undecided, test_a_field_is_held_only_where_every_member_carries_it_and_refuted_where_one_lacks_it, test_a_field_a_test_on_the_way_may_have_kept_is_never_refuted, test_every_held_value_is_read_as_a_result_is, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_hints_name_its_own_links_where_a_policy_walks_it_silently_first, test_a_task_input_holds_a_field_only_where_valgebra_proves_every_value_carries_it, test_an_input_a_string_may_be_holds_no_field_and_a_run_on_the_string_refuses_the_read, test_a_proven_read_of_an_input_s_field_is_refused_by_no_run
 
@@ -512,7 +513,7 @@ and a result the companion cannot close is refused. Where results are read as de
 notes a whole result meeting an argument or a goal only through keys its schema does not
 declare, the two meets asked of it as declared and read closed. **[DEVIATION: closed-results]**
 
-IMPLEMENTED-BY: contracts.py::read_contract, meaning.py::_undeclared_only
+IMPLEMENTED-BY: contracts.py::read_contract, meaning.py, meaning.py::_undeclared_only
 
 HELD-BY: test_an_inherited_result_read_closed_admits_the_server_s_result, test_a_whole_result_read_closed_fills_no_argument_its_declared_keys_miss, test_an_argument_record_over_a_result_read_closed_names_the_assumption, test_a_result_with_a_key_its_schema_does_not_declare_is_the_closed_reading_s, test_a_result_the_closed_reading_empties_is_found, test_a_result_the_companion_cannot_close_is_refused_naming_its_tool, test_a_result_meeting_an_argument_through_undeclared_keys_alone_is_found
 
@@ -586,8 +587,9 @@ blocked (Shi et al. 2025, §4.2, Alg. 2). The rules a tool allows are then one s
 2025, §4.3): each allowing rule's condition, less the conditions tried before it, joined, and
 the policy an automaton the verifier, the planner and the runner read. The rules are sorted by
 the priority each carries in the format (Shi et al. 2025, Fig. 9) first and put forbidding
-first within one priority, where Algorithm 2 sorts by effect alone, so an allowing rule of an
-earlier priority comes before a forbidding one; a rule asking the user is read as denied.
+first within one priority, where Progent sorts by effect alone (Shi et al. 2025, Alg. 2), so an
+allowing rule of an earlier priority comes before a forbidding one; a rule asking the user is
+read as denied.
 **[DEVIATION: privilege-order]**
 
 IMPLEMENTED-BY: privilege.py
@@ -716,7 +718,7 @@ HELD-BY: test_a_test_negated_by_not_is_read_as_python_reads_it, test_a_negated_t
 value it reads to the values it holds of on each side (Bertoli et al. 2006, Def. 3.4), and a
 belief holds the real state only where the test the walk narrows by is the one the program
 makes. A run compares JSON values as JSON does, holding a boolean apart from every number (JSON
-Schema Core 2020-12, §4.2.2), and the program is Python, whose `==`, and `in` a tuple or a list,
+Schema 2020-12 Core, §4.2.2), and the program is Python, whose `==`, and `in` a tuple or a list,
 hold `True` equal to `1` and `False` to `0`, in a list or an object as at the top (The Python
 Language Reference, 3.15, §3.2.4.1, §6.10.1, §6.10.2). Each pair of JSON values JSON holds equal
 Python holds equal too, so the two part only where one value holds a boolean at a place where

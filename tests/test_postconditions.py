@@ -450,7 +450,8 @@ def test_a_field_is_read_from_the_document_shows_is_compiled_from(
     dialect: dict[str, str], *, capped: bool
 ) -> None:
     # The suite's draft-07 case "ref overrides any sibling keywords": a draft-07 `$ref` takes
-    # its target alone, where a 2020-12 one applies beside its siblings (Core §8.2.3.1).
+    # its target alone, where a 2020-12 one applies beside its siblings (JSON Schema 2020-12
+    # Core, §8.2.3.1).
     shows = {
         **dialect,
         "definitions": {"reffed": {"type": "array"}},

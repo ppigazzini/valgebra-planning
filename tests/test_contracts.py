@@ -2667,7 +2667,7 @@ def test_the_parting_set_holds_every_value_python_s_in_and_json_s_answer_apart(
 ) -> None:
     """Every value on which Python's ``in`` and JSON's equality answer apart lies in the set.
 
-    JSON's equality is the `enum` of the listed values (JSON Schema Core 2020-12, §4.2.2);
+    JSON's equality is the `enum` of the listed values (JSON Schema 2020-12 Core, §4.2.2);
     Python's is ``in`` a tuple of them (The Python Language Reference, 3.15, §6.10.2). The set
     is None only where the two agree on every value.
     """

@@ -382,7 +382,7 @@ def _slot(node: ast.expr) -> tuple[str, str] | None:
 def _negated(test: ast.expr) -> tuple[ast.expr, bool]:
     """Return the comparison a test negates by `not`, and whether an odd count of them does.
 
-    Python reads `not x in y` as `x not in y` (The Python Language Reference, 3.15, §6.10.2 and
+    Python reads `not x in y` as `x not in y` (The Python Language Reference, 3.15, §6.10.2,
     §6.11), and `not x == y` as `x != y` on JSON values, whose `!=` negates `==`: each `not`
     swaps the sides, as `not in` and `!=` do, and two read as none, as a negated guard compiles
     to the test of its negation and back (Castagna and Duboc 2024, Fig. 23, Fig. 24).

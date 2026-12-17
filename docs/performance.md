@@ -633,17 +633,18 @@ and stays out.
   CPython 3.15 on a quiet machine. Each two more take about six times as long, so a library
   holding more than a dozen such predicates of one kind is past what `abstract` is for. The
   examples' tasks cut at most 22 cells, from 18 predicates, each in milliseconds.
-- **Three coarser abstractions are not taken** (Ball et al. 2001), and none is measured here.
-  Cubes of at most k predicates (§5.2) cut coarser cells, which prove fewer inclusions, so a
-  program the minterms find may be lost. A cone of influence (§5.2) asks each question of only
-  the predicates it can meet: the cells are cut within each kind already, and of only the tools a
-  program can reach the goal through, but predicates of one kind that all meet one another, as
-  the patterns above do, are each in every other's cone, as in `reverse`, where every pair of
-  pointers may alias and the cone left the exponential (§6.2). The Cartesian reading (§4.6)
-  holds, for each value and each predicate, whether the value lies inside, outside or either, n
-  answers in place of up to 2ⁿ cells, and drops what the predicates say together: a value two
-  tests narrowed lies in the meet of their sets, and an argument holding that meet and neither
-  set alone takes it only by the cells.
+- **Three coarser abstractions are not taken,** and none is measured here. Cubes of at most k
+  predicates (Ball et al. 2001, §5.2) cut coarser cells, which prove fewer inclusions, so a
+  program the minterms find may be lost. A cone of influence (Ball et al. 2001, §5.2)
+  asks each question of only the predicates it can meet: the cells are cut within each kind already, and
+  of only the tools a program can reach the goal through, but predicates of one kind that all
+  meet one another, as the patterns above do, are each in every other's cone, as in `reverse`,
+  where every pair of pointers may alias and the cone left the exponential (Ball et al. 2001,
+  §6.2). The Cartesian reading (Ball et al. 2001, §4.6) holds, for each value and each
+  predicate, whether the value lies inside, outside or either, n answers in place of up to 2ⁿ
+  cells, and drops what the predicates say together: a value two tests narrowed lies in the
+  meet of their sets, and an argument holding that meet and neither set alone takes it only by
+  the cells.
 - **A session that names many values costs its proxy more a call.** Whether a policy holds a bad
   state is read of each instance before a call, one state a value. A policy with `per` and a lapse,
   and one in a proxy with a tool of `"preempts"` or `"afterViolation"`, copies every instance

@@ -576,7 +576,7 @@ def _objects(compiler: Compiler, schema: object) -> list[dict[str, Any]]:
     return found
 
 
-#: The members of each type that holds a few alone (Validation, section 6.1.1).
+#: The members of each type that holds a few alone (JSON Schema 2020-12 Validation, §6.1.1).
 _TYPED: Mapping[object, tuple[Any, ...]] = {"null": (None,), "boolean": (True, False)}
 
 
@@ -655,9 +655,9 @@ def _named_schemas(node: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]
     """Return the schema of each name an object schema declares or requires, and those required.
 
     A required name no property declares takes the set `additionalProperties` gives every
-    property neither `properties` nor `patternProperties` names (Core, section 10.3.2.3), any
-    JSON value where it is absent; beside `patternProperties` the name may match a pattern, so
-    it takes any value here.
+    property neither `properties` nor `patternProperties` names (JSON Schema 2020-12 Core,
+    §10.3.2.3), any JSON value where it is absent; beside `patternProperties` the name may match
+    a pattern, so it takes any value here.
     """
     properties, required = _properties(node)
     extra = node.get("additionalProperties", True) if "patternProperties" not in node else True
@@ -1223,10 +1223,10 @@ def parting(values: Sequence[Any]) -> Validator[Any] | None:
 
     The set holds each value Python holds equal to one of ``values`` and JSON does not, or is
     None where no listed value holds a boolean or a number equal to 0 or 1. JSON holds two
-    values equal only where they are of one type (JSON Schema Core 2020-12, §4.2.2). Python
+    values equal only where they are of one type (JSON Schema 2020-12 Core, §4.2.2). Python
     holds a boolean equal to the number it behaves as, ``True == 1.0`` and ``False == 0`` (The
-    Python Language Reference, 3.15, §3.2.4.1, §6.10.1), at any depth of a list or an object,
-    ``[True] == [1]``, and ``in`` a tuple or a list compares by ``==`` (§6.10.2). On JSON values
+    Python Language Reference, 3.15, §3.2.4.1, §6.10.1, §6.10.2), at any depth of a list or an
+    object, ``[True] == [1]``, and ``in`` a tuple or a list compares by ``==``. On JSON values
     each pair JSON holds equal Python holds equal, so the two part only at a place where one
     value holds a boolean and the other the number it behaves as. The set is each value holding
     the other at such a place of a listed value, less those a listed value equals as JSON does:
@@ -1629,8 +1629,8 @@ def failed(
     there: how many follow is not counted, so a value failing a thousand times costs its
     refusal no more than one failing three. Each is named by the keyword of ``schema``, the
     document ``values`` is compiled from, an older draft read upgraded as `compile_schema`
-    reads it, that refuses the value at its path, and that keyword's location, as JSON
-    Schema's output names an error (draft 2020-12, section 12.3) and valgebra-jsonschema's
+    reads it, that refuses the value at its path, and that keyword's location, as a
+    validator's output names an error (JSON Schema 2020-12 Core, §12.3) and valgebra-jsonschema's
     ``located`` finds it, ``asserted`` reading ``format`` as ``values`` does; and by valgebra's
     code, the only name where none is found or no ``schema`` is given. An integer's bound fails
     in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The

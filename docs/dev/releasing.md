@@ -194,7 +194,8 @@ A commit that changes what a call costs states its technique, its owner and its 
 cites it by key and place, and [the theory page](theory.md) names the item under the claim, as
 [citing a paper](writing.md#citing-a-paper) says. No check sees a citation that is missing, so
 the diff is read for one. `tools/docs_lint.py` holds the citations to the page, and is run where
-the papers are at hand, which is on no runner, since it reads each place in its paper there:
+the papers are at hand, which is on no runner, since it reads there each place any tracked file
+cites, in its paper:
 
 ```bash
 git diff "v$LAST" -- valgebra_planning
