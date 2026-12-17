@@ -178,8 +178,10 @@ A policy's lapses are read by the process's monotonic clock at each call, so a y
 minutes admits no call after them, and a proxy started again holds none of it.
 A policy's refusal names the calls that admit the refused one, a result by the test a program
 writes, `from unasked, confirm with status 'yes' leads to yes`, a call that leads back left out,
-and each call that moves the policy on where none admits it at once; a flow rule's refusal ends
-with the rule's `reason`, its author's words in `flows.json`.
+and where none admits it at once, each call past which some later one does. Where no call ever
+does, as for a shipment of an order once canceled, it names none: an agent may take a call named in
+a denial as another route to what was denied (Lian et al. 2026). A flow rule's refusal ends with
+the rule's `reason`, its author's words in `flows.json`.
 With `--spell-out`, each tool is listed with its input schema spelled out for a model's chat
 template, which may drop a `const` or a `pattern`: each `const` is written as its value's
 `type`, a one-value `enum` and a `description`, `{"type": "string", "enum": ["delivered"],

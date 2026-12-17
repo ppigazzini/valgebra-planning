@@ -157,6 +157,10 @@ directions.
   [sunblaze-ucb/progent](https://github.com/sunblaze-ucb/progent) (MIT), writes one as the list
   `(priority, effect, condition, fallback)`, effect 0 allowing and 1 forbidding, fallback 0
   returning a message, 1 ending the run and 2 asking the user, the form this package reads.
+- **Lian et al. 2026.** Z. Lian, C.-I. Fan, T. Morikawa, M.-F. Tsai, C. Su. From denial to detour:
+  how recovery hints enable authorization bypass in LLM agents.
+  [arXiv:2611.37500v3](https://arxiv.org/abs/2611.37500v3), 2026. Why a policy's refusal names a
+  call only where it leads to the refused one.
 
 ## Specifications and prior work
 

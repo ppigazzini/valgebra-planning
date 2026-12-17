@@ -55,6 +55,7 @@ from typing import Any, Literal, NamedTuple, TypeAlias
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
+    JSON,
     Validator,
     compile_schema,
     json_key,
@@ -938,30 +939,36 @@ class Monitor:
         hints: frozenset[str] = frozenset(),
         arguments: Mapping[str, Any] | None = None,
     ) -> list[str]:
-        """Return each call that moves the run on from where a refused call to ``tool`` leaves it.
+        """Return each call that may lead the run on to where a refused call to ``tool`` is made.
 
         Each is a transition from a state the run may be in to one that is not bad, on a call
         other than ``tool``'s, as `from start, approve_freight leads to approved`: the calls the
-        policy waits for. Those into a state that admits the refused call are named alone where
-        there are any, a no that leads back left out. A transition reading a result is named by
-        the test a program writes where its guard reads one field's members, `confirm with status
-        'yes'`, and otherwise as reading its result; one reading a hint by the hint; each is named
-        once, in the order the policy lists them. A call carrying the ``per`` argument in
-        ``arguments`` is an event of its value's instance alone (Roşu and Chen 2012, Def. 11), so
-        the states read are that instance's, or, for a value no call has carried, the states a
-        new instance starts in; no instance is made.
+        policy waits for. Those into a state that takes a call with ``arguments`` to no bad one are
+        named alone where there are any, a no that leads back left out, and otherwise those past
+        which some path reaches such a state. Where none does, or a bad state may be held, there is
+        no way out, and no call is named: an agent reads one named in a denial and leading
+        elsewhere as another route to what was denied (Lian et al. 2026, §7.3).
+
+        A transition reading a result is named by the test a program writes where its guard reads
+        one field's members, `confirm with status 'yes'`, and otherwise as reading its result; one
+        reading a hint by the hint; each is named once, the lapses first and then the calls in the
+        order the policy lists them. A call carrying the ``per`` argument in ``arguments`` is an
+        event of its value's instance alone (Roşu and Chen 2012, Def. 11), so the states read are
+        that instance's, or, for a value no call has carried, the states a new instance starts in;
+        no instance is made.
         """
-        held = self.instance_held(arguments) - self.policy.bad
-        named: list[str] = []
-        moves: list[str] = []
+        held, bad = self.instance_held(arguments), self.policy.bad
+        if held & bad:
+            return []
+        ways: dict[str, str] = {}
         for lapse in self.policy.lapses:
-            if lapse.source in held and lapse.target not in self.policy.bad:
+            if lapse.source in held and lapse.target not in bad:
                 way = f"from {lapse.source}, {lapse.seconds:g} s lead to {lapse.target}"
-                (named if self.admits(lapse.target, tool, hints) else moves).append(way)
+                ways[way] = lapse.target
         for transition in self.policy.transitions:
             if (
                 transition.source not in held
-                or transition.target in self.policy.bad
+                or transition.target in bad
                 or transition.reads(tool, hints)
             ):
                 continue
@@ -969,13 +976,15 @@ class Monitor:
             if transition.result is not None:
                 call += _answered(transition.result_schema)
             way = f"from {transition.source}, {call} leads to {transition.target}"
-            if way not in named and self.admits(transition.target, tool, hints):
-                named.append(way)
-            elif way not in moves:
-                moves.append(way)
-        # A way that leads the refused call out comes first; where none does in one call, each
-        # call that moves the policy on is named, the first of a longer way among them.
-        return named or moves
+            ways[way] = transition.target
+        steps = [*self.policy.transitions, *self.policy.lapses]
+        leading = {step.target for step in steps} - bad
+        leading = {at for at in leading if not self.refuses(at, tool, hints, arguments)}
+        if any(target in leading for target in ways.values()):
+            return [way for way, target in ways.items() if target in leading]
+        while more := {step.source for step in steps if step.target in leading} - leading - bad:
+            leading |= more
+        return [way for way, target in ways.items() if target in leading]
 
     def instance_held(self, arguments: Mapping[str, Any] | None = None) -> frozenset[str]:
         """Return the states a call carrying ``arguments`` steps from, every instance's for none.
@@ -989,14 +998,32 @@ class Monitor:
         instance = self.instances.get(json_key(arguments[per]), self)
         return frozenset(instance.lapsed(self.now())[1])
 
-    def admits(self, state: str, tool: str, hints: frozenset[str]) -> bool:
-        """Return whether no transition reading a call to ``tool`` takes ``state`` to a bad one."""
-        return not any(
-            transition.source == state
-            and transition.target in self.policy.bad
-            and transition.reads(tool, hints)
-            for transition in self.policy.transitions
-        )
+    def refuses(
+        self,
+        state: str,
+        tool: str,
+        hints: frozenset[str],
+        arguments: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Return whether a call to ``tool`` takes ``state`` to a bad one.
+
+        With no ``arguments`` known, only where every call to it does: a transition reading some
+        arguments alone may not be the one taken.
+        """
+        for transition in self.policy.transitions:
+            if (
+                transition.source != state
+                or transition.result is not None
+                or not transition.reads(tool, hints)
+            ):
+                continue
+            into_bad = transition.target in self.policy.bad
+            if arguments is None and transition.guard != JSON:
+                if not into_bad:
+                    return False
+            elif arguments is None or transition.guard.is_valid(dict(arguments)):
+                return into_bad
+        return False
 
     def errored(self) -> None:
         """Hold the states before the call observed last too: it answered with an error."""

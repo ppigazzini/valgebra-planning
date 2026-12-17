@@ -2086,6 +2086,7 @@ def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
                     "arguments": {"properties": {"by": {"const": "lidar"}}},
                     "to": "once",
                 },
+                {"from": "once", "tool": "check", "to": "twice"},
             ],
         }
     )
@@ -2482,6 +2483,97 @@ def test_a_per_value_instance_restored_from_a_snapshot_keeps_its_value() -> None
     restored = Monitor.at(once, monitor.snapshot(), lambda: 0.0)
     assert restored.observe("t", {"obj": {"a": 1, "b": 2}}, frozenset())
     assert restored.violations == ['once per object for obj {"a": 1, "b": 2}: t reached twice']
+
+
+#: A shipping refused while the order is unpaid, whatever it weighs, and over 30 kg once it is
+#: paid; a canceled order ships nothing, and hands what it holds to a courier or waits a day.
+SHIPPED_PAID = {
+    "name": "ships once paid",
+    "initial": "unpaid",
+    "bad": ["violated"],
+    "transitions": [
+        {"from": "unpaid", "tool": "ship", "to": "violated"},
+        {"from": "unpaid", "tool": "invoice", "to": "billed"},
+        {"from": "unpaid", "tool": "cancel", "to": "canceled"},
+        {"from": "billed", "tool": "ship", "to": "violated"},
+        {"from": "billed", "after_s": 60, "to": "due"},
+        {"from": "due", "tool": "ship", "to": "violated"},
+        {"from": "due", "tool": "pay", "to": "paid"},
+        {
+            "from": "paid",
+            "tool": "ship",
+            "arguments": {"properties": {"kg": {"exclusiveMinimum": 30}}},
+            "to": "violated",
+        },
+        {"from": "paid", "tool": "ship", "result": {"const": "lost"}, "to": "violated"},
+        {"from": "canceled", "tool": "ship", "to": "violated"},
+        {"from": "canceled", "tool": "hand_to_courier", "to": "collected"},
+        {"from": "canceled", "after_s": 86400, "to": "archived"},
+        {"from": "collected", "tool": "ship", "to": "violated"},
+        {"from": "archived", "tool": "ship", "to": "violated"},
+        {"from": "archived", "tool": "hand_to_courier", "to": "collected"},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("state", "arguments", "ways"),
+    [
+        ("unpaid", {"kg": 5}, ["from unpaid, invoice leads to billed"]),
+        ("unpaid", None, ["from unpaid, invoice leads to billed"]),
+        ("unpaid", {"kg": 50}, []),
+        ("billed", {"kg": 5}, ["from billed, 60 s lead to due"]),
+        ("due", {"kg": 5}, ["from due, pay leads to paid"]),
+        ("due", None, ["from due, pay leads to paid"]),
+        ("due", {"kg": 50}, []),
+        ("canceled", {"kg": 5}, []),
+        ("canceled", None, []),
+        ("violated", {"kg": 5}, []),
+    ],
+    ids=[
+        "two-steps-and-a-lapse-away",
+        "its-arguments-not-known",
+        "refused-in-every-state",
+        "a-lapse-and-a-step-away",
+        "a-step-away",
+        "a-step-away-its-arguments-not-known",
+        "refused-a-step-away",
+        "canceled-for-good",
+        "canceled-for-good-its-arguments-not-known",
+        "in-a-bad-state",
+    ],
+)
+def test_a_way_out_leads_on_to_where_the_refused_call_is_made(
+    state: str, arguments: dict[str, Any] | None, ways: list[str]
+) -> None:
+    """A light parcel ships once its invoice is paid, so the invoice is a way out and the
+    cancellation beside it none; a heavy one, and one whose order is canceled, ships from no
+    state a call leads to, and no call is named. A shipping that may be lost is still made."""
+    monitor = Monitor(read_policy(SHIPPED_PAID), state, clock=lambda: 0.0)
+    assert monitor.ways_out("ship", arguments=arguments) == ways
+
+
+def test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one() -> None:
+    """`ready` takes a light `act` on and refuses any other, and the first transition met is the
+    one taken: the ask is a way out for the light one and, where the weight is not known, for
+    what may be one."""
+    light = {"properties": {"kg": {"maximum": 30}}, "required": ["kg"]}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "waiting",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "waiting", "tool": "act", "to": "violated"},
+                {"from": "waiting", "tool": "ask", "to": "ready"},
+                {"from": "ready", "tool": "act", "arguments": light, "to": "waiting"},
+                {"from": "ready", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    asked = ["from waiting, ask leads to ready"]
+    found = [Monitor(policy).ways_out("act", arguments=of) for of in ({"kg": 5}, {"kg": 50}, None)]
+    assert found == [asked, [], asked]
 
 
 def _hinted(lapse_to: str, ask_to: str) -> Policy:

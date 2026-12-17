@@ -98,6 +98,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   step that tidies it verified it anew. One that leaves out a test its sides rest on is refused by
   the cells the search holds, with no verification. No program moves. Counted by tools/perf.py, the
   plans of the parcels and the bookings verify none.
+- A policy's refusal names a call only where it leads to a state that takes the refused one, its
+  arguments read, at once or through later calls and lapses, and none where no call does or a bad
+  state may already be held. It named every call that moved the policy on: a shipment refused once
+  its order was canceled was answered with `from canceled, hand_to_courier leads to collected`,
+  which an agent may take as another route to what was denied (Lian et al. 2026).
 
 ### Fixed
 

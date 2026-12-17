@@ -3138,13 +3138,35 @@ def test_a_refusal_names_no_way_out_the_refused_call_itself_takes() -> None:
             "bad": ["violated"],
             "transitions": [
                 {"from": "start", "tool": "book_freight_return", "to": "violated"},
-                {"from": "start", "hint": "readOnlyHint", "to": "start"},
+                {"from": "start", "hint": "readOnlyHint", "to": "read"},
             ],
         }
     )
     assert Gate(TOOLS, [Monitor(unread)], []).before(*BOOKING) == (
         "freight approved first: book_freight_return reached violated; "
-        "from start, a call setting readOnlyHint leads to start"
+        "from start, a call setting readOnlyHint leads to read"
+    )
+
+
+def test_a_refusal_no_call_lifts_names_none() -> None:
+    """A case once closed books no freight: the refusal names no call that leads elsewhere, which
+    an agent may take as another route to what was denied."""
+    closed = read_policy(
+        {
+            "name": "a closed case ships nothing",
+            "initial": "open",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "open", "tool": "close_case", "to": "closed"},
+                {"from": "closed", "tool": "book_freight_return", "to": "violated"},
+                {"from": "closed", "tool": "approve_freight", "to": "settled"},
+                {"from": "settled", "tool": "book_freight_return", "to": "violated"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(closed, state="closed")], [])
+    assert gate.before(*BOOKING) == (
+        "a closed case ships nothing: book_freight_return reached violated"
     )
 
 
