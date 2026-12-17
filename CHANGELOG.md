@@ -87,8 +87,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   of each state. A plan of `examples/robot-skills`, whose tools return two fields at most, takes 0.83
   of the instructions. No plan moves.
 - A plan verifies each program it weighs once, and tidies it again only after a change, where each
-  step that tidies it verified it anew. No program moves. Counted by tools/perf.py, the bookings
-  plan takes 0.82 of the instructions.
+  step that tidies it verified it anew. One that leaves out a test its sides rest on is refused by
+  the cells the search holds, with no verification. No program moves. Counted by tools/perf.py, the
+  plans of the parcels and the bookings verify none.
 
 ### Fixed
 

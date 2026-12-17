@@ -3876,7 +3876,7 @@ def test_a_test_one_side_of_which_does_for_both_is_left_out() -> None:
         # A task holding no mail has no program, and a search of it, to read the note's cells off.
         left = partial(_left, *_searched(tools, read_task("post", {"note": SHORT}, GREETING)))
         program = read_program(text)
-        return render(_untested(program, reading, left, preferring=False))
+        return render(_untested(program, reading, left, lambda _: True, preferring=False))
 
     call = "c1 = look(by=mail)\n"
     both = f"{call}if note in post.to:\n{given}else:\n{looked}"
@@ -3907,6 +3907,96 @@ def test_a_plan_verifies_each_program_it_weighs_once(monkeypatch: pytest.MonkeyP
     assert plan(tools, task).program is not None
     assert len(asked) > 1
     assert asked.most_common(1)[0][1] == 1
+
+
+def test_a_test_each_side_rests_on_is_kept_with_no_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The order goes to the tool that takes it, so each side fails without the test, as the cells
+    of the order tell."""
+    either = {"type": "string", "pattern": "^(k|m)[0-9]$"}
+    tools = {
+        "look": _closed("look", {"by": EMAIL}, {"key": either}),
+        "mail": _closed("mail", {"to": _starting("^m[0-9]$")}, {"sent": GREETING}),
+        "post": _closed("post", {"to": _starting("^k[0-9]$")}, {"sent": GREETING}),
+    }
+    monkeypatch.setattr(planner, "verify", lambda *_, **__: pytest.fail("the verifier is asked"))
+    found = plan(tools, read_task("post", {"by": EMAIL}, GREETING))
+    assert found.program is not None
+    assert found.strong
+    assert "if c1.key in mail.to:" in render(found.program)
+
+
+@pytest.mark.parametrize(
+    ("body", "fits"),
+    [
+        ("c1 = post(to=note, on=note)\nreturn c1.sent", False),
+        ("c1 = post(to='k', on=note)\nreturn c1.sent", True),
+        ("c1 = look(by=mail)\nc2 = post(to=c1.key, on=note)\nreturn c2.sent", True),
+        ("c1 = look(by=mail)\nreturn c1.key", False),
+        (
+            (
+                "if note in post.to:\n    c1 = look(by=note)\n"
+                "    c2 = post(to=c1.key, on=note)\n    return c2.sent\nelse:\n    stop(note)"
+            ),
+            False,
+        ),
+        (
+            (
+                "if note in post.to:\n    c1 = post(to=note, on=note)\n    return c1.sent\n"
+                "else:\n    stop(note)"
+            ),
+            True,
+        ),
+        (
+            (
+                "if note in post.to:\n    stop(note)\n"
+                "else:\n    c1 = post(to=note, on=note)\n    return c1.sent"
+            ),
+            False,
+        ),
+        (
+            (
+                "try:\n    c1 = look(by=mail)\nexcept ToolError:\n"
+                "    c1 = post(to=note, on=note)\n    return c1.sent\nstop(mail)"
+            ),
+            False,
+        ),
+        (
+            "c1 = look(by=mail)\nif c1.key in ('k',):\n    return c1.key\nelse:\n    stop(note)",
+            True,
+        ),
+    ],
+)
+def test_a_program_fits_where_the_cells_hold_each_value_it_uses(body: str, *, fits: bool) -> None:
+    """A value lying outside what its call or its return takes leaves a link the verifier does not
+    prove, and one a test of members narrowed is read as fitting."""
+    tools = {
+        "look": _closed("look", {"by": EMAIL}, {"key": _starting("^k")}),
+        "post": _closed("post", {"to": _starting("^k"), "on": SHORT}, {"sent": GREETING}),
+    }
+    search, start = _searched(tools, read_task("post", {"note": SHORT}, GREETING))
+    start = start.narrowed(Ref("mail"), search.taken(tools["look"], tools["look"].argument("by")))
+    program = read_program(body)
+    assert planner._fits(search, start, program) is fits
+    task = read_task("post", {"note": SHORT, "mail": EMAIL}, GREETING)
+    if not fits:
+        assert not verify(program, tools, task).verified
+
+
+def test_a_program_fits_a_goal_its_stops_are_filled_toward() -> None:
+    """Each goal a task names after the first is one a return may lie in."""
+    tools = {
+        "look": _closed("look", {"by": EMAIL}, {"key": _starting("^k")}),
+        "post": _closed("post", {"to": _starting("^k"), "on": SHORT}, {"sent": GREETING}),
+    }
+    search, start = _searched(tools, read_task("post", {"note": SHORT}, GREETING))
+    program = read_program("c1 = look(by=note)\nreturn c1.key")
+    search.takes["look", "by"] = start.cells(Ref("note"))
+    assert not planner._fits(search, start, program)
+    key = frozenset().union(*(cells for _, cells in search.given(tools["look"])))
+    search.fallback = replace(search, goal=frozenset(), fallback=replace(search, goal=key))
+    assert planner._fits(search, start, program)
 
 
 def test_a_program_is_told_apart_by_its_text_where_it_is_verified_once() -> None:
@@ -3951,6 +4041,10 @@ def test_a_program_is_tidied_again_only_after_a_change() -> None:
     assert tidied == [called]
 
 
+def _read_at(variable: str, key: str) -> Block:
+    return Block((), Return(Ref(variable, (key,))))
+
+
 def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
     """A side that stops on the value tested names what the test left of it, one that gives it to
     the argument tested needs the test, and one that calls more than a side that returns would
@@ -3988,6 +4082,13 @@ def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
     # The same value given to another argument needs no test of this one.
     other = Block((Call("t", (("w", ref),), "c1"),), Return(Ref("c1")))
     assert alone(other, stop, first=True) != stop
+    # A side that reads the key tested needs its test, and one that reads another key does not.
+    keyed = Block((), Branch(ref, "", "", _read_at("x", "k"), stop, key="k"))
+    assert _alone(keyed, 0, then=True, preferring=False) is keyed
+    wide = Block((), Branch(ref, "", "", _read_at("x", "n"), stop, key="k"))
+    assert _alone(wide, 0, then=True, preferring=False) == _read_at("x", "n")
+    lacking = Block((), Branch(ref, "", "", stop, _read_at("x", "k"), key="k"))
+    assert _alone(lacking, 0, then=False, preferring=False) == _read_at("x", "k")
     assert alone(calling, returning, first=True) == stop
     assert alone(returning, calling, first=True) != stop
     assert alone(returning, calling, first=True, preferring=True) == stop

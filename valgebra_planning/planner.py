@@ -2378,22 +2378,25 @@ def predicates(
     return gather(sorted(entries, key=lambda entry: entry[0]))
 
 
-def _reads(block: Block) -> set[str]:
-    """Return every variable a block reads, in its calls, its ending and below."""
-    read = {
-        ref.variable for call in block.calls for _, ref in call.bindings if isinstance(ref, Ref)
-    }
+def _refs(block: Block) -> set[Ref]:
+    """Return every reference a block reads, in its calls, its ending and below."""
+    read = {ref for call in block.calls for _, ref in call.bindings if isinstance(ref, Ref)}
     for call in block.calls:
         if call.on_error is not None:
-            read |= _reads(call.on_error)
+            read |= _refs(call.on_error)
     end = block.end
     if not isinstance(end, Next):
-        read.add(end.ref.variable)
+        read.add(end.ref)
     if isinstance(end, Branch):
-        read |= _reads(end.then) | _reads(end.otherwise)
+        read |= _refs(end.then) | _refs(end.otherwise)
     elif isinstance(end, For):
-        read |= _reads(end.body) | _reads(end.after)
+        read |= _refs(end.body) | _refs(end.after)
     return read
+
+
+def _reads(block: Block) -> set[str]:
+    """Return every variable a block reads, in its calls, its ending and below."""
+    return {ref.variable for ref in _refs(block)}
 
 
 def _pair_stops(first: Block, second: Block, stops: dict[int, frozenset[int]]) -> None:
@@ -2572,6 +2575,7 @@ def _untested(
     program: Block,
     reading: Callable[[Block], _Read],
     left: Callable[[Block], tuple[Fraction, ...]],
+    fits: Callable[[Block], bool],
     *,
     preferring: bool,
 ) -> Block:
@@ -2580,7 +2584,8 @@ def _untested(
     The search tests a result for a key, or a value for an argument, before a call it then finds no
     use for, and a side that reads nothing of the test answers for the other. The test goes where
     that side stands alone with each link not proven as it was, and stops on no larger a share of
-    the outcomes (`_left`), so the program reaches the goal wherever it did. An observation splits a
+    the outcomes (`_left`), so the program reaches the goal wherever it did. Most sides rest on
+    their test, and the cells tell so (`_fits`) with no verification. An observation splits a
     belief, and a program good from the whole of it needs none (Bertoli et al. 2006, Def. 3.6).
     Where the task prefers one goal to another, ``preferring``, no side that returns goes: it may
     return in the one preferred.
@@ -2592,6 +2597,7 @@ def _untested(
             if (
                 smaller != program
                 and left(smaller) <= share
+                and fits(smaller)
                 and reading(smaller)[0] == reading(program)[0]
             ):
                 program = smaller
@@ -2619,8 +2625,8 @@ def _alone(holder: Block, _: int, *, then: bool, preferring: bool) -> Block:
     """Return a block ending as one side of its test does, or the block where that side may not.
 
     It may not where it stops on the value tested, since the stop names what the test left of it,
-    where it gives the value to the argument tested, which the test proves, and where it calls more
-    than the other side, which returns on less.
+    where it gives the value to the argument tested or reads the key tested, which the test proves,
+    and where it calls more than the other side, which returns on less.
     """
     end = holder.end
     if not isinstance(end, Branch):
@@ -2629,6 +2635,7 @@ def _alone(holder: Block, _: int, *, then: bool, preferring: bool) -> Block:
     if (
         any(isinstance(ending, Stop) and ending.ref == end.ref for ending in _endings(side))
         or (end.tool, end.argument) in _taking(side, end.ref)
+        or (then and end.key and Ref(end.ref.variable, (*end.ref.path, end.key)) in _refs(side))
         or ((preferring or _called(side) > _called(other)) and any(_returned(other)))
     ):
         return holder
@@ -2910,6 +2917,45 @@ def _left(search: _Search, start: _State, program: Block) -> tuple[Fraction, ...
 
     count(program, dict(search.held(start)), Fraction(1), 0)
     return tuple(left)
+
+
+def _fits(search: _Search, start: _State, program: Block) -> bool:
+    """Return whether each value ``program`` uses lies in the cells its use takes, as they tell.
+
+    A call takes the cells of its argument's set and a return those of the goal, or of a goal a
+    stop is filled toward. A value the cells hold outside it leaves a link the verifier does not
+    prove, so a program that does not fit is not asked of it. A value tested for a key or against
+    members, whose sides no cells of it tell apart, is read as fitting past the test.
+    """
+    goal, after = search.goal, search.fallback
+    while after is not None:
+        goal, after = goal | after.goal, after.fallback
+
+    def fits(block: Block, held: dict[Ref, frozenset[int]]) -> bool:
+        for call in block.calls:
+            contract = search.contracts[call.tool]
+            for name, given in call.bindings:
+                if isinstance(given, Ref) and not held.get(given, frozenset()) <= search.taken(
+                    contract, contract.argument(name)
+                ):
+                    return False
+            if call.on_error is not None and not fits(call.on_error, held):
+                return False
+            held = held | {Ref(call.result, path): cells for path, cells in search.given(contract)}
+        end = block.end
+        if isinstance(end, Return):
+            return held.get(end.ref, frozenset()) <= goal
+        if not isinstance(end, Branch):
+            return True
+        inside = outside = frozenset[int]()
+        if end.tool:
+            contract, cells = search.contracts[end.tool], held.get(end.ref, frozenset())
+            taken = search.taken(contract, contract.argument(end.argument))
+            inside, outside = cells & taken, cells - taken
+        then, otherwise = held | {end.ref: inside}, held | {end.ref: outside}
+        return fits(end.then, then) and fits(end.otherwise, otherwise)
+
+    return fits(program, dict(search.held(start)))
 
 
 def _returned(block: Block) -> Iterator[str]:
@@ -3269,7 +3315,12 @@ def plan(
     changes = (
         _unpadded,
         partial(_unrepeated, search=search, start=start),
-        partial(_untested, left=left, preferring=bool(task.preferred)),
+        partial(
+            _untested,
+            left=left,
+            fits=partial(_fits, search, start),
+            preferring=bool(task.preferred),
+        ),
         _test_first,
     )
 

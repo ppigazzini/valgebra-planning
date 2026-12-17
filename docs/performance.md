@@ -352,8 +352,18 @@ unasked, and is named with the code that owns it.
   `test_a_plan_verifies_each_program_it_weighs_once`). The text is the key, since a test may list
   an array, which Python does not hash. A program no change moved is not tidied again either
   (`test_a_program_is_tidied_again_only_after_a_change`). Verifying and tidying at each change takes
-  1.21 times the instructions of `plan:bookings:0`, and 1.03 to 1.05 times those of the parcels'
+  1.28 times the instructions of `plan:bookings:0`, and 1.09 to 1.12 times those of the parcels'
   plans.
+- **A change the cells refuse is not verified.** A test goes where one side of it does for both, and
+  most sides rest on their test: they give the value to a tool that takes part of it, or read the
+  key tested. The search holds the cells of every value, so `_fits` in
+  `valgebra_planning/planner.py` walks the program without the test and asks whether each call and
+  each return takes every cell of what it is given, and the verifier is asked only of a program that
+  fits (`test_a_test_each_side_rests_on_is_kept_with_no_verification`,
+  `test_a_program_fits_where_the_cells_hold_each_value_it_uses`). The plans of the bookings and of
+  the parcels then ask it nothing. Asking it of each such program takes 1.14 times the instructions
+  of `plan:bookings:0`, and 1.36 times on a first call, where each refusal draws a witness; of
+  `plan:parcels:3`, 1.10 and 1.15 times.
 - **A flow rule reads an origin once a search.** Under a flow rule the memo's key
   holds, of each value, whether each rule holds its origin to it, and every field of one result has
   one origin: the key sets it beside the cells of each field, and each rule reads an origin once a
