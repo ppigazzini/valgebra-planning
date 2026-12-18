@@ -5,7 +5,7 @@
     valgebra-planning run LIBRARY --task NAME --inputs JSON --server SERVER [--depth N]
         [--timeout S] [--json]
     valgebra-planning check LIBRARY [--server SERVER] [--json]
-    valgebra-planning privileges OLD NEW [--json]
+    valgebra-planning privileges OLD NEW [--library LIBRARY] [--json]
     valgebra-planning stubs LIBRARY [--server SERVER]
     valgebra-planning proxy --server SERVER [--library LIBRARY] [--timeout S]
         [--http HOST:PORT --resource URL --issuer URL --verifier MODULE:NAME [--scope S]...
@@ -18,10 +18,12 @@ exits 1 when the program is not accepted. ``run`` plans a task and runs the prog
 live server, failing closed; it exits 1 when the run does not return a value inside the goal.
 ``check`` lists every specification that holds vacuously and exits 1 when it finds one.
 ``privileges`` compares two privilege policies in Progent's format and exits 1 unless the new one
-narrows the old for every tool it names. ``proxy`` serves an MCP server over stdio in front of
-``SERVER``, holding every call to the contracts and to the library's policies and flow rules;
-with ``--http`` it serves Streamable HTTP to every client holding a token issued for
-``--resource`` by ``--issuer``, which the verifier ``MODULE:NAME`` reads.
+narrows the old for every tool it names; it notes each call the new one allows that its author
+likely does not mean, with ``--library`` reading what the library's tools take. ``proxy``
+serves an MCP server over stdio in front of ``SERVER``, holding every call to the contracts and
+to the library's policies and flow rules; with ``--http`` it serves Streamable HTTP to every
+client holding a token issued for ``--resource`` by ``--issuer``, which the verifier
+``MODULE:NAME`` reads.
 ``stubs`` prints the tools as typed Python stubs, their schemas in their docstrings, for a model
 to write a program against.
 ``SERVER`` is a URL or a command starting a stdio server; its tools replace ``tools.json``, and
@@ -58,7 +60,7 @@ from valgebra_planning.library import (
 )
 from valgebra_planning.meaning import drifts, findings
 from valgebra_planning.planner import DEPTH, Plan, plan
-from valgebra_planning.privilege import describe, read_privileges, updates
+from valgebra_planning.privilege import describe, notes, read_privileges, updates
 from valgebra_planning.program import render
 from valgebra_planning.run import blame
 from valgebra_planning.vacuity import Finding, vacuities
@@ -318,17 +320,33 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
     return 1 if found else 0
 
 
-def _privileges(old: Path, new: Path, *, as_json: bool) -> int:
-    """Compare two privilege policies in Progent's format, tool by tool."""
-    found = updates(
-        read_privileges(json.loads(old.read_text(encoding="utf-8"))),
-        read_privileges(json.loads(new.read_text(encoding="utf-8"))),
-    )
+def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) -> int:
+    """Compare two privilege policies in Progent's format, tool by tool, and note the new one.
+
+    The notes read what ``library``'s tools take where it is given; a library refused is
+    named, and the exit status is then 2.
+    """
+    newer = read_privileges(json.loads(new.read_text(encoding="utf-8")))
+    found = updates(read_privileges(json.loads(old.read_text(encoding="utf-8"))), newer)
+    try:
+        tools = None if library is None else read_library(library).tools
+    except (TypeError, ValueError) as refused:
+        print(f"{library}: {refused}", file=sys.stderr)
+        return 2
+    noted = notes(newer, tools)
     if as_json:
-        rows = [{"tool": u.tool, "change": u.change, "witness": list(u.witness)} for u in found]
+        rows = [
+            {
+                "tool": u.tool,
+                "change": u.change,
+                "witness": list(u.witness),
+                "notes": [n.finding for n in noted if n.where == u.tool],
+            }
+            for u in found
+        ]
         print(json.dumps(rows, indent=2))
     else:
-        print("\n".join(map(describe, found)))
+        print("\n".join([*map(describe, found), *(f"note: {n.where}: {n.finding}" for n in noted)]))
     return 0 if all(u.change == "narrowing" for u in found) else 1
 
 
@@ -474,6 +492,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     privileged = commands.add_parser("privileges", help="compare two Progent privilege policies")
     privileged.add_argument("old", type=Path)
     privileged.add_argument("new", type=Path)
+    privileged.add_argument(
+        "--library",
+        type=Path,
+        help="a library whose tools say which arguments a call may leave out",
+    )
     privileged.add_argument("--json", action="store_true")
     stubbed = commands.add_parser("stubs", help="print typed Python stubs of a library's tools")
     stubbed.add_argument("library", type=Path)
@@ -496,7 +519,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"--depth is a positive integer, as a task's 'depth' is, not {args.depth}"
         )
     if args.command == "privileges":
-        return _privileges(args.old, args.new, as_json=args.json)
+        return _privileges(args.old, args.new, args.library, as_json=args.json)
     if args.command == "proxy":
         authority = (args.resource, args.issuer, args.verifier)
         given = any(authority) or args.scope or args.origin

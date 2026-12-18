@@ -140,7 +140,12 @@ reads two privilege policies written as Progent's code writes them, `{"tool": [[
 effect, condition, fallback], ...]}` (Shi et al. 2025, whose paper names the same four fields
 in an object), and prints for each tool the new one names whether it narrows the old one,
 expands it, with a call it newly allows, or is left undecided. The exit status is 0 only when
-every tool narrows. In Python, `valgebra_planning.privilege.as_policy` turns a policy into one the
+every tool narrows. Under them it notes each call the new policy allows that its author likely
+does not mean: a value an allowing rule's pattern matches only in part, a string restriction
+being matched from its start alone, so `kitchen|hall` allows `kitchenx`; and, with
+`--library LIBRARY`, a call leaving out an argument an allowing rule restricts, which the
+library's tool takes without it, as a condition reads only the arguments a call passes. A note
+changes no exit status, and with `--json` each tool's entry carries its `notes`. In Python, `valgebra_planning.privilege.as_policy` turns a policy into one the
 planner, the verifier and the runner hold a program to.
 
 ## A live server

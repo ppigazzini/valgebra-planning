@@ -706,8 +706,55 @@ def test_privileges_prints_each_tool_s_change_and_its_witness_as_json(
     assert row["witness"][0].get("to") != "ann"
     assert main(["privileges", str(new), str(old), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == [
-        {"tool": "send", "change": "narrowing", "witness": []}
+        {"tool": "send", "change": "narrowing", "witness": [], "notes": []}
     ]
+
+
+def test_privileges_notes_the_new_policy_reading_what_the_library_s_tools_take(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The notes are the new policy's alone: the old one's empty pattern, matched from the
+    # start, allows every place, and is not noted.
+    old, new, library = tmp_path / "old.json", tmp_path / "new.json", tmp_path / "library"
+    capped = [[1, 0, {"place": "kitchen|hall", "speed": {"maximum": 0.5}}, 0]]
+    old.write_text(json.dumps({"move": [[1, 0, {"place": ""}, 0]]}), encoding="utf-8")
+    new.write_text(json.dumps({"move": capped}), encoding="utf-8")
+    library.mkdir()
+    schema = {
+        "type": "object",
+        "properties": {"place": {"type": "string"}, "speed": {"type": "number"}},
+        "required": ["place"],
+    }
+    tools = {"tools": [{"name": "move", "inputSchema": schema}]}
+    (library / "tools.json").write_text(json.dumps(tools), encoding="utf-8")
+    in_part = 'allows {"place": "kitchenx"}, which the pattern of place matches only in part'
+    left_out = (
+        'allows {"place": "kitchen"}, which leaves out speed,'
+        " an argument an allowing rule restricts"
+    )
+    assert main(["privileges", str(old), str(new)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["move: narrowing", f"note: move: {in_part}"]
+    assert main(["privileges", str(old), str(new), "--library", str(library)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "move: narrowing",
+        f"note: move: {in_part}",
+        f"note: move: {left_out}",
+    ]
+    assert main(["privileges", str(old), str(new), "--library", str(library), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {"tool": "move", "change": "narrowing", "witness": [], "notes": [in_part, left_out]}
+    ]
+
+
+def test_privileges_names_a_library_it_cannot_read_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    policy, missing = tmp_path / "policy.json", tmp_path / "missing"
+    policy.write_text(json.dumps({"send": [[1, 0, {}, 0]]}), encoding="utf-8")
+    assert main(["privileges", str(policy), str(policy), "--library", str(missing)]) == 2
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.startswith(f"{missing}: ")
 
 
 def test_a_verifier_is_found_from_the_working_directory_put_on_the_import_path(
@@ -929,6 +976,10 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "privileges compare two Progent privilege policies",
         "stubs print typed Python stubs of a library's tools",
         "proxy serve an MCP proxy holding calls to the rules",
+    ],
+    ("privileges",): [
+        "usage: valgebra-planning privileges [-h] [--library LIBRARY] [--json] old new",
+        "--library LIBRARY a library whose tools say which arguments a call may leave out",
     ],
     ("plan",): [
         "usage: valgebra-planning plan [-h] [--task TASK] [--json] [--server SERVER]",

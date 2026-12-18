@@ -17,6 +17,10 @@ condition, minus the conditions of every rule tried before it, joined. Progent a
 solver whether an update narrows a policy, a tool at a time (Shi et al. 2025, §4.3); here the
 question is an inclusion between two such sets, which valgebra decides, refutes with a call
 that one policy allows and the other does not, or leaves undecided.
+
+`notes` names, beside them, a call a policy allows that its author likely does not mean: one a
+pattern matches only in part, as ``kitchen|hall`` matches ``kitchenx``, and one leaving out an
+argument an allowing rule restricts, which the tool takes without it.
 """
 
 from __future__ import annotations
@@ -28,18 +32,22 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from valgebra_planning._valgebra import (
+    JSON,
     Sampler,
     Unsupported,
     Validator,
     anything,
     compile_schema,
+    compile_with_fallbacks,
     complement,
     intersection,
     nothing,
     union,
 )
 from valgebra_planning.cells import EDGES
+from valgebra_planning.contracts import Contract
 from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.vacuity import Finding
 
 __all__ = [
     "Change",
@@ -48,6 +56,7 @@ __all__ = [
     "allowed",
     "as_policy",
     "describe",
+    "notes",
     "read_privileges",
     "read_rules",
     "updates",
@@ -183,3 +192,124 @@ def describe(update: Update) -> str:
     """Return an update as a line: the tool, the change, and the call showing an expansion."""
     shown = f", allowing {json.dumps(update.witness[0])}" if update.witness else ""
     return f"{update.tool}: {update.change}{shown}"
+
+
+def notes(
+    privileges: Mapping[str, Sequence[Rule]], tools: Mapping[str, Contract] | None = None
+) -> list[Finding]:
+    """Return, for each tool, calls its allowing rules allow that their author likely does not mean.
+
+    Each note names a call the policy allows:
+
+    - one whose argument an allowing rule's pattern matches only in part: a string restriction
+      is matched from its start alone and a schema's ``pattern`` searches, so ``kitchen|hall``
+      allows ``kitchenx``. The value is a string the pattern matches whole, with text after it;
+    - with ``tools``, one leaving out an argument an allowing rule restricts, which the tool
+      takes without it: a condition reads only the arguments a call passes, so a cap on a speed
+      holds no call that leaves the speed to the tool.
+
+    Each argument of a tool is noted once of each, for the first rule tried that shows it. A
+    pattern valgebra cannot read whole is not noted, nor a rule the sampler runs out of stack
+    on, as `updates` draws from none. A note decides nothing: `allowed` and `as_policy` read the
+    policy as written.
+    """
+    found: list[Finding] = []
+    for tool, rules in sorted(privileges.items()):
+        policy = allowed(rules)
+        contract = None if tools is None else tools.get(tool)
+        shown: set[tuple[str, str]] = set()
+        for rule in rules:
+            if rule.allows:
+                for name, kind, call in _noted(policy, rule, contract):
+                    if (name, kind) not in shown:
+                        shown.add((name, kind))
+                        found.append(
+                            Finding(tool, _NOTED[kind].format(json.dumps(call), name), "proven")
+                        )
+    return found
+
+
+#: What each kind of note says of the call it names and the argument.
+_NOTED = {
+    "part": "allows {}, which the pattern of {} matches only in part",
+    "left out": "allows {}, which leaves out {}, an argument an allowing rule restricts",
+}
+
+
+def _noted(
+    policy: Validator[Any], rule: Rule, contract: Contract | None
+) -> Iterable[tuple[str, str, dict[str, Any]]]:
+    """Yield each argument of an allowing rule a note names, the note's kind, and its call."""
+    matched = compile_schema(rule.condition)
+    for name in rule.condition["properties"]:
+        call = _in_part(policy, matched, rule, name)
+        if call is not None:
+            yield name, "part", call
+        call = None if contract is None else _left_out(policy, contract, rule, name)
+        if call is not None:
+            yield name, "left out", call
+
+
+#: What a note puts after a string a pattern matches whole, to show one it matches in part: a
+#: letter, a word after a space, and a line after a break.
+_PAST = ("x", " x", "\nx")
+
+#: How many tries a note draws a value from a set in, to find the call it names.
+_NOTE_DRAWS = 8
+
+
+def _draws(root: object, schema: object) -> list[Any]:
+    """Return the values a note draws from ``schema``, a reference in it read in ``root``."""
+    return Sampler(root, random.Random(0)).draw(schema, _NOTE_DRAWS)
+
+
+def _in_part(
+    policy: Validator[Any], matched: Validator[Any], rule: Rule, name: str
+) -> dict[str, Any] | None:
+    """Return a call the policy allows whose ``name`` the rule's pattern matches only in part.
+
+    ``matched`` holds the calls the rule's condition holds of. The pattern is read whole in the
+    condition, where a reference in it resolves as `allowed` resolves it.
+    """
+    properties = rule.condition["properties"]
+    restriction = properties[name]
+    if not isinstance(restriction, dict) or not isinstance(restriction.get("pattern"), str):
+        return None
+    whole = {**restriction, "pattern": f"^(?:{restriction['pattern']})$"}
+    condition = {**rule.condition, "properties": {**properties, name: whole}}
+    try:
+        within = compile_schema(condition)
+        drawn = _draws(condition, whole)
+    except (Unsupported, RecursionError):
+        return None
+    for text in drawn:
+        for past in _PAST if isinstance(text, str) else ():
+            call = {name: text + past}
+            if matched.is_valid(call) and not within.is_valid(call) and policy.is_valid(call):
+                return call
+    return None
+
+
+def _left_out(
+    policy: Validator[Any], contract: Contract, rule: Rule, name: str
+) -> dict[str, Any] | None:
+    """Return a call the policy allows and the tool takes, leaving out ``rule``'s ``name``.
+
+    The call is a record drawn from the tool's input schema with one drawn from the rule's
+    condition laid over it, each read in its own document, and ``name`` dropped. A restriction
+    every value meets restricts nothing a call could leave out.
+    """
+    _, restriction = compile_with_fallbacks(rule.condition, rule.condition["properties"][name])
+    if JSON.relation_to(restriction) == "subset":
+        return None
+    inputs = contract.schemas[0]
+    try:
+        taken, met = _draws(inputs, inputs), _draws(rule.condition, rule.condition)
+    except RecursionError:
+        return None
+    for record in taken:
+        for over in met:
+            call = {key: value for key, value in (record | over).items() if key != name}
+            if contract.accepts.is_valid(call) and policy.is_valid(call):
+                return call
+    return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import sys
 from typing import Any
 
@@ -13,10 +14,12 @@ from valgebra_planning.privilege import (
     allowed,
     as_policy,
     describe,
+    notes,
     read_privileges,
     read_rules,
     updates,
 )
+from valgebra_planning.vacuity import Finding
 from valgebra_planning.verify import verify
 
 ALICE = {"type": "string", "pattern": "^alice@"}
@@ -201,3 +204,172 @@ def test_an_expansion_names_a_call_one_of_the_rule_s_24_tries_draws(
     old = read_privileges({"t": [[1, 0, {"to": {"type": "string", "not": {"const": refused}}}, 0]]})
     new = read_privileges({"t": [[1, 0, {"to": "[a-z]{6}$"}, 0]]})
     assert [describe(update) for update in updates(old, new)] == [shown]
+
+
+#: A robot's move, whose speed a call may leave to the robot, and a rule capping it.
+MOVE: dict[str, Any] = {
+    "name": "move",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"place": {"type": "string"}, "speed": {"type": "number", "minimum": 0}},
+        "required": ["place"],
+    },
+}
+CAPPED: dict[str, Any] = {"move": [[1, 0, {"place": "kitchen|hall", "speed": {"maximum": 0.5}}, 0]]}
+IN_PART = "allows {}, which the pattern of {} matches only in part"
+LEFT_OUT = "allows {}, which leaves out {}, an argument an allowing rule restricts"
+
+
+def test_a_note_names_a_call_the_pattern_of_an_allowing_rule_matches_only_in_part() -> None:
+    # A string restriction is matched from its start, so `kitchen|hall` allows `kitchenx`.
+    assert notes(read_privileges(CAPPED)) == [
+        Finding("move", IN_PART.format('{"place": "kitchenx"}', "place"), "proven")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("restriction", "shown"),
+    [
+        ("kitchen$|hall", "hallx"),
+        ("[a-z]+", "eyd x"),
+        (".*", "rm\nx"),
+        ({"type": "string", "pattern": "kitchen"}, "kitchenx"),
+        ({"pattern": "kitchen"}, "kitchenx"),
+        ("(kitchen|hall)$", None),
+        ({"type": "string", "pattern": "^[a-z]+$"}, None),
+        ({"type": "string", "pattern": "^(?!x)(?=k)k"}, None),
+        ({"type": "string", "maxLength": 3}, None),
+        (5, None),
+    ],
+    ids=[
+        "one-branch-anchored",
+        "a-letter-after-is-matched-whole",
+        "a-dot-matches-no-line-break",
+        "a-schema-s-pattern-searches",
+        "a-draw-holding-no-string-is-passed-over",
+        "anchored",
+        "a-schema-s-pattern-anchored",
+        "read-whole-by-no-pattern-valgebra-reads",
+        "no-pattern",
+        "no-restriction-progent-reads",
+    ],
+)
+def test_a_note_shows_a_value_past_a_whole_match_of_the_pattern(
+    restriction: object, shown: str | None
+) -> None:
+    found = notes(read_privileges({"t": [[1, 0, {"a": restriction}, 0]]}))
+    noted = [] if shown is None else [IN_PART.format(json.dumps({"a": shown}), "a")]
+    assert [f.finding for f in found] == noted
+
+
+@pytest.mark.parametrize(
+    ("rules", "noted"),
+    [
+        # A forbidding rule tried first refuses `kitchenx`, and a line break after is allowed.
+        ([[1, 1, {"a": "kitchen."}, 0], [2, 0, {"a": "kitchen"}, 0]], ['"kitchen\\nx"']),
+        # The pattern of the first rule matches none of the values after it, which the second
+        # allows: no note names a value its rule's pattern does not match.
+        ([[1, 0, {"a": "(k)$"}, 0], [2, 0, {}, 0]], []),
+        # A forbidding rule tried after every call is allowed decides none, and is not noted.
+        ([[1, 0, {}, 0], [2, 1, {"a": "kitchen"}, 0]], []),
+        # An argument is noted once, for the first rule tried that shows it.
+        ([[1, 0, {"a": "kitchen"}, 0], [2, 0, {"a": "hall"}, 0]], ['"kitchenx"']),
+    ],
+    ids=["forbidden-first", "matched-by-another-rule", "forbidding", "once"],
+)
+def test_a_note_names_a_call_the_policy_allows_once_for_each_argument(
+    rules: list[list[Any]], noted: list[str]
+) -> None:
+    found = notes(read_privileges({"t": rules}))
+    assert [f.finding for f in found] == [IN_PART.format(f'{{"a": {v}}}', "a") for v in noted]
+
+
+def test_with_the_tools_a_note_names_a_call_leaving_out_what_an_allowing_rule_restricts() -> None:
+    # A condition reads only the arguments a call passes: the cap on speed holds no call that
+    # leaves the speed to the robot. Where the tool needs the speed, no call leaves it out.
+    move = read_contract(MOVE)
+    needing = read_contract(
+        MOVE | {"inputSchema": MOVE["inputSchema"] | {"required": ["place", "speed"]}}
+    )
+    in_part = Finding("move", IN_PART.format('{"place": "kitchenx"}', "place"), "proven")
+    left_out = Finding("move", LEFT_OUT.format('{"place": "kitchen"}', "speed"), "proven")
+    assert notes(read_privileges(CAPPED), {"move": move}) == [in_part, left_out]
+    assert notes(read_privileges(CAPPED), {"move": needing}) == [in_part]
+    assert notes(read_privileges(CAPPED), {}) == [in_part]
+
+
+@pytest.mark.parametrize(
+    ("rules", "noted"),
+    [
+        # A restriction every value meets restricts nothing a call could leave out.
+        ([[1, 0, {"place": {"const": "hall"}, "speed": {}}, 0]], []),
+        # A forbidding rule tried first refuses the kitchen, and the hall is left to show it.
+        (
+            [
+                [1, 1, {"place": {"const": "kitchen"}}, 0],
+                [2, 0, {"place": {"enum": ["hall", "kitchen"]}, "speed": {"maximum": 0.5}}, 0],
+            ],
+            ['{"place": "hall"}'],
+        ),
+    ],
+    ids=["restricting-nothing", "forbidden-first"],
+)
+def test_a_note_names_a_call_leaving_out_an_argument_only_where_it_shows_one(
+    rules: list[list[Any]], noted: list[str]
+) -> None:
+    found = notes(read_privileges({"move": rules}), {"move": read_contract(MOVE)})
+    assert [f.finding for f in found] == [LEFT_OUT.format(call, "speed") for call in noted]
+
+
+def test_a_rule_the_sampler_runs_out_of_stack_on_is_not_noted() -> None:
+    # As `updates` draws from no such rule, a note draws neither a value nor a call from it.
+    nested = "(" * 200 + "a" + ")" * 200
+    rules = read_privileges({"t": [[1, 0, {"to": nested}, 0]]})
+    schema = {"type": "object", "properties": {"to": {"type": "string"}}}
+    tools = {"t": read_contract({"name": "t", "inputSchema": schema})}
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 200)
+    try:
+        found = notes(rules, tools)
+    finally:
+        sys.setrecursionlimit(limit)
+    assert found == []
+    assert [f.finding for f in notes(rules, tools)] == [
+        IN_PART.format('{"to": "ax"}', "to"),
+        LEFT_OUT.format("{}", "to"),
+    ]
+
+
+def test_a_note_reads_each_reference_in_the_document_holding_it() -> None:
+    # The restriction of `to` reads `place`'s, a reference into the rule's own condition, and
+    # the tool's arguments read its `$defs`: each resolves where `allowed` and the tool do.
+    schema = {
+        "type": "object",
+        "$defs": {"text": {"type": "string"}},
+        "properties": {"place": {"$ref": "#/$defs/text"}, "to": {"$ref": "#/$defs/text"}},
+        "required": ["place"],
+    }
+    tools = {"go": read_contract({"name": "go", "inputSchema": schema})}
+    to = {"type": "string", "pattern": "kitchen", "allOf": [{"$ref": "#/properties/place"}]}
+    rules = {"go": [[1, 0, {"place": {"type": "string", "maxLength": 9}, "to": to}, 0]]}
+    assert [f.finding for f in notes(read_privileges(rules), tools)] == [
+        IN_PART.format('{"to": "kitchenx"}', "to"),
+        LEFT_OUT.format('{"place": "1fH._Z"}', "to"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("forbidden", "noted"),
+    [(7, ['"xzbvarx"']), (8, [])],
+    ids=["among-the-draws", "past-them"],
+)
+def test_a_note_names_a_value_one_of_the_eight_tries_draws(
+    forbidden: int, noted: list[str]
+) -> None:
+    # Of six letters, the fixed seed's eight tries draw these, and the ninth `tdwmgi`: with a
+    # forbidding rule tried first refusing each drawn and what follows it, the note names one
+    # past the eighth string drawn, or none past the eight.
+    drawn = ["eydtzi", "bzracx", "ckqpdj", "btvipc", "gvsnsi", "lzfknb", "tsdmcl", "xzbvar"]
+    rules = [[1, 1, {"a": "|".join(drawn[:forbidden])}, 0], [2, 0, {"a": "[a-z]{6}"}, 0]]
+    found = notes(read_privileges({"t": rules}))
+    assert [f.finding for f in found] == [IN_PART.format(f'{{"a": {v}}}', "a") for v in noted]

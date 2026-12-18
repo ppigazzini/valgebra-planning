@@ -433,6 +433,38 @@ program to a policy as the planner, the verifier and the runner hold any other.
 leaving `amount_cents` out meets every bound on it. A rule asking the user, fallback `2`, is
 read as denied, and so is every call to a tool a policy names no rule for.
 
+`privilege.notes` names a call a policy allows that its author likely does not mean: one an
+allowing rule's pattern matches only in part, a string restriction being matched from its start
+alone, and, given the tools, one leaving out an argument an allowing rule restricts, which the
+tool takes without it:
+
+```python
+from valgebra_planning.contracts import read_contract
+from valgebra_planning.privilege import notes, read_privileges
+
+MOVE = read_contract(
+    {
+        "name": "move",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"place": {"type": "string"}, "speed": {"type": "number"}},
+            "required": ["place"],
+        },
+    }
+)
+POLICY = {"move": [[1, 0, {"place": "kitchen|hall", "speed": {"maximum": 0.5}}, 0]]}
+for note in notes(read_privileges(POLICY), {"move": MOVE}):
+    print(f"{note.where}: {note.finding}")
+```
+
+```text
+move: allows {"place": "kitchenx"}, which the pattern of place matches only in part
+move: allows {"place": "kitchen"}, which leaves out speed, an argument an allowing rule restricts
+```
+
+`valgebra-planning privileges` prints the new policy's notes under its lines, reading the tools
+of `--library`.
+
 ## A policy that cannot fire
 
 A policy whose transition names a tool the library does not hold is never violated, so every

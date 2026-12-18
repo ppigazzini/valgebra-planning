@@ -511,6 +511,9 @@ verifier, which adds a link for it.
   narrows a policy is an inclusion between two such sets, which valgebra decides or refutes with a
   call one allows and the other does not, every rule and argument at once. As an automaton whose
   bad state a call outside its tool's set reaches, the policy holds a program like any other.
+  `notes` names a call a policy allows that its author likely does not mean: a value an
+  allowing rule's pattern matches only in part, and a call leaving out an argument an allowing
+  rule restricts, which the tool takes without it.
 
 ## The critic
 

@@ -8,6 +8,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `privileges` notes each call the new policy allows that its author likely does not mean, and
+  `privilege.notes` returns them. A string restriction is matched from its start alone, as
+  Progent's check matches it, so an allowing rule `{"place": "kitchen|hall"}` allows
+  `kitchenette` and `hall_of_the_stairs`; and a condition reads only the arguments a call
+  passes, so a cap on `speed` holds no call that leaves the speed to the tool. Both passed in
+  silence. `privileges` now says
+  `note: move: allows {"place": "kitchenx"}, which the pattern of place matches only in part`,
+  and with `--library`, reading which arguments each tool takes without,
+  `note: move: allows {"place": "kitchen"}, which leaves out speed, an argument an allowing rule restricts`.
+  Each note names a call the policy allows; it changes no exit status, and the policy is read
+  as written. On a policy of three tools the notes take 11.4 M instructions beside the
+  comparison's 11.0 M, and a first run of the command, its imports among it, 1.036 of one
+  without them.
 - `check` notes a policy naming no `per` two of whose tools take an argument of one name. Such
   a policy is one instance for the whole program, so a call on one value of the argument steps it
   for a call on any other: under a yes before a grasp, a plan for a label any text fills detected
