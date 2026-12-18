@@ -79,12 +79,52 @@ def test_an_argument_a_format_alone_types_takes_every_string(
         ({"type": "number", "minimum": 0}, ["upper"]),
         ({"type": "integer", "maximum": 9}, ["lower"]),
         ({"type": "number", "minimum": 0.2, "maximum": 0.6}, []),
+        ({"type": "number", "maximun": 0.5}, ["lower", "upper"]),
+        ({"type": "number", "maximum": 0.5, "x-unit": "m/s"}, ["lower"]),
+        ({"type": ["number", "null"]}, ["lower", "upper"]),
+        ({"type": ["integer", "null"], "maximum": 9}, ["lower"]),
+        ({"type": ["string", "null"]}, []),
+        ({"anyOf": [{"type": "number"}, {"type": "null"}], "default": None}, ["lower", "upper"]),
+        ({"anyOf": [{"type": "number", "maximum": 1.0}, {"type": "null"}]}, ["lower"]),
+        (
+            {"anyOf": [{"type": "number", "maximum": 0}, {"minimum": 9, "type": "integer"}]},
+            [
+                "lower",
+                "upper",
+            ],
+        ),
+        ({"anyOf": [{"type": "number"}, {"type": "null"}], "maximum": 5}, []),
+        ({"oneOf": [{"type": "number"}, {"type": "number", "minimum": 0}]}, []),
+        ({"type": "number", "enum": [1, 2]}, []),
+        (True, []),
     ],
-    ids=["neither", "upper", "lower", "both-bound"],
+    ids=[
+        "neither",
+        "upper",
+        "lower",
+        "both-bound",
+        "a-bound-misspelled",
+        "an-annotation-beside",
+        "a-type-list",
+        "an-integer-type-list",
+        "a-type-list-of-no-number",
+        "an-optional-number",
+        "an-optional-number-capped",
+        "two-ranges-each-open-on-a-side",
+        "a-bound-beside-the-branches",
+        "one-of",
+        "a-number-listed",
+        "any-value",
+    ],
 )
 def test_a_numeric_argument_s_open_side_is_found(
     argument: dict[str, Any], sides: list[str]
 ) -> None:
+    """A side is open where a number the schema's spelling admits passes every bound there: a
+    keyword no vocabulary names is an annotation, a `type` list and an `anyOf` beside annotations
+    alone, as pydantic writes an optional number, are read by their numbers. A bound beside the
+    branches, a `oneOf`, whose branches open on one side may close it, a number the companion
+    reads as no range, and a schema of no `type` are not read."""
     listing = [DETECT, _tool("move", {"meters": argument}, {"ok": {"type": "boolean"}}, None)]
     open_sides = {
         side
@@ -92,6 +132,86 @@ def test_a_numeric_argument_s_open_side_is_found(
         if f"tool move: move.meters has no {side} bound" in _found(listing)
     }
     assert open_sides == set(sides)
+
+
+@pytest.mark.parametrize(
+    ("speed", "noted"),
+    [
+        ({"type": "number", "maximun": 0.5}, "`maximun` at /properties/speed asserts nothing: its"),
+        ({"Maximum": 0.5}, "`Maximum` at /properties/speed asserts nothing: its"),
+        ({"type": "number", "x-maximum": 0.5}, None),
+        ({"type": "number", "description": "m/s", "units": "m/s"}, None),
+        ({"anyOf": [{"type": "number"}, {"type": "null"}], "discriminator": {}}, None),
+        ({"type": "string", "fromat": "uuid"}, None),
+    ],
+    ids=[
+        "a-bound",
+        "a-capital",
+        "an-extension",
+        "an-annotation-far-from-any",
+        "pydantic-s-tag",
+        "a-format-not-asserted",
+    ],
+)
+def test_a_keyword_that_likely_misspells_one_that_asserts_is_noted(
+    speed: dict[str, Any], noted: str | None
+) -> None:
+    """A keyword no vocabulary names is an annotation and asserts nothing; it is noted where it
+    comes near a keyword that asserts, beside that one, and not where it is an extension's,
+    spelled `x-`, or far from every one, as the annotations generators write are."""
+    listing = [DETECT, _tool("walk", {"speed": speed}, {"ok": {"type": "boolean"}}, None)]
+    found = [finding for finding in _found(listing) if "asserts nothing" in finding]
+    said = f"tool walk: the input schema's {noted} draft names no such keyword (maximum?)"
+    assert found == ([] if noted is None else [said])
+
+
+def test_a_keyword_misspelled_is_noted_in_either_schema_at_every_place_one_asserts() -> None:
+    """The input schema's root, an item, a branch, a definition and a dependency are each read,
+    and the output schema too, past an extension's keyword; a `format` misspelled is noted where
+    the library asserts it. A keyword's value no vocabulary names is no schema, nor is a value an
+    `enum`, a `const`, a `default` or an `examples` holds, so nothing inside them is noted. Each
+    note is proven: the keyword asserts nothing whatever it means. A contract walks its schemas
+    once, and a second asking returns what the first found."""
+    root = {
+        "x-owner": "ops",
+        "type": "object",
+        "properties": {
+            "tags": {"type": "array", "items": {"type": "string", "maxLenght": 9}},
+            "at": {"anyOf": [{"$ref": "#/$defs/when"}, {"type": "string", "minLenght": 1}]},
+            "id": {"type": "string", "fromat": "uuid", "examples": [{"requried": ["id"]}]},
+            "mode": {"enum": [{"maximun": 1}], "default": {"a": {"maximun": 1}}},
+            "kind": {"const": {"a": {"minimun": 1}}},
+        },
+        "requried": ["tags"],
+        "dependencies": {"tags": ["id"], "at": {"minProperites": 2}},
+        "propertis": {"x": {"maximun": 1}},
+        "$defs": {"when": {"type": "string", "patern": "^[0-9]+$"}},
+    }
+    tool = {
+        "name": "tag",
+        "inputSchema": root,
+        "outputSchema": {"type": "object", "properties": {"n": {"type": "integer", "minimun": 0}}},
+    }
+    said = "asserts nothing: its draft names no such keyword"
+    noted = {
+        f"tool tag: the input schema's `maxLenght` at /properties/tags/items {said} (maxLength?)",
+        f"tool tag: the input schema's `minLenght` at /properties/at/anyOf/1 {said} (minLength?)",
+        f"tool tag: the input schema's `requried` at / {said} (required?)",
+        f"tool tag: the input schema's `minProperites` at /dependencies/at {said} (minProperties?)",
+        f"tool tag: the input schema's `propertis` at / {said} (properties?)",
+        f"tool tag: the input schema's `patern` at /$defs/when {said} (pattern?)",
+        f"tool tag: the output schema's `minimun` at /properties/n {said} (minimum?)",
+    }
+    formatted = f"tool tag: the input schema's `fromat` at /properties/id {said} (format?)"
+    assert {f for f in _found([DETECT, tool]) if said in f} == noted
+    library = Library({"tag": read_contract(tool)}, (), {})
+    assert {f.certainty for f in findings(library) if said in f.finding} == {"proven"}
+    once = read_contract(tool)
+    assert once.unread() is once.unread()
+    assert {f for f in _found([DETECT, tool], assert_format=True) if said in f} == {
+        *noted,
+        formatted,
+    }
 
 
 def test_a_const_with_no_type_beside_it_is_found_where_it_is() -> None:

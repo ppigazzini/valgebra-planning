@@ -8,6 +8,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `check` notes a keyword of an input or an output schema that asserts nothing, as its draft names
+  no such keyword, and that comes near one that does: `{"type": "number", "maximun": 0.5}` caps
+  nothing, a JSON Schema annotation, so a walk at speed 9 passed every check in silence; `check`
+  says `the input schema's `maximun` at /properties/speed asserts nothing: its draft names no
+  such keyword (maximum?)`. A keyword spelled `x-`, as MCP's `x-mcp-header`, or far from every
+  keyword, as pydantic's `discriminator`, is an annotation its author means, and is not noted.
 - `check` names a policy guard that every argument record or every result of its tool meets,
   where some JSON value fails it, and exits on it: the transition takes every call as one with no
   guard does. A consent guard reading `statu` for `status` over a closed result passed `check`,
@@ -137,6 +143,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `check` notes a numeric argument's open side where a keyword no vocabulary names sits beside
+  its bounds, as `x-unit` or a misspelled `maximun`, where its `type` is a list, as `["number",
+  "null"]`, and where it is an `anyOf` of a number and `null`, as pydantic writes an optional
+  number: each was read as no range, and the note that the argument takes a number past any
+  bound was dropped.
 - A plan calls no tool whose result valgebra proves holds no value. Over `h`, whose output schema
   requires a field of no value, a plan was `c1 = h(); return c1.n`, strong, and its verification
   proved it, though no call of `h` returns. The verification refutes the link `h returns a value`

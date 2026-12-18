@@ -592,9 +592,15 @@ inhabited; valgebra is asked only where none is, and a question it leaves undeci
 as undecided.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
-notes eight such readings: an argument a `format` alone types, which takes every string where the
+notes nine such readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`; a numeric argument a side of which no bound closes, read by
-the companion's `interval`; a `const` with no `type` beside it in an input schema; and a tool
+the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
+it is, a `type` list by its numbers and an `anyOf` beside annotations alone by its branches, as
+pydantic writes an optional number; a keyword that asserts nothing, as its draft names no such
+keyword (JSON Schema 2020-12 Core, §4.3.1), and that comes near one that does, named beside it:
+`"maximun": 0.5` caps nothing, and `check` says `maximun ... (maximum?)`, where a keyword far
+from every one, as pydantic's `discriminator`, or spelled `x-`, as MCP's `x-mcp-header`, is an
+annotation its author means; a `const` with no `type` beside it in an input schema; and a tool
 marked destructive, or left unmarked, whose results meet only arguments taking one value or a
 boolean and no task's goal, which a plan calls only to fill a gate; and a whole result, read as
 declared, that meets an argument or a goal only through keys its output schema does not

@@ -11,6 +11,9 @@ which `check` reports beside the vacuous specifications:
   author meant, infinity among them where it is a number;
 - a `const` with no `type` beside it in an input schema, which a template showing a model the
   schema with `const` dropped shows as any value;
+- a keyword of an input or an output schema that asserts nothing, as no draft of it names it,
+  and that likely misspells one that does: `"maximun": 0.5` caps nothing, an annotation (JSON
+  Schema 2020-12 Core, §4.3.1);
 - a tool marked destructive, or left unmarked as MCP defaults to, whose results meet only
   arguments taking one value or a boolean and no task's goal: a plan calls it only to fill a
   gate, a motion made to answer a confirmation;
@@ -35,10 +38,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from difflib import get_close_matches
 from typing import Any
 
 from valgebra_planning._valgebra import (
+    ANNOTATIONS,
     JSON,
+    SUPPORTED,
     Compiler,
     Unsupported,
     Validator,
@@ -49,7 +55,7 @@ from valgebra_planning._valgebra import (
     json_key,
     union,
 )
-from valgebra_planning.contracts import Contract, Slot, meet
+from valgebra_planning.contracts import READ_KEYWORDS, Contract, Slot, meet
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
 from valgebra_planning.program import member, place
@@ -59,6 +65,12 @@ __all__ = ["findings"]
 
 #: The keywords whose value maps names to schemas, each of a part of the instance or of it.
 _NAMED = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+#: How near a keyword outside them comes to one that asserts for the note to take it for a slip
+#: of that one: `maximun`, `requried` and `tpye` read 0.86, 0.88 and 0.75, and the annotations
+#: generators write read below, pydantic's `discriminator` 0.44 and `propertyOrder` 0.70.
+_SLIP = 0.75
+#: What an `anyOf` may hold beside its branches for a number to be read through them.
+_BESIDE_BRANCHES = ANNOTATIONS | {"anyOf"}
 
 _STRINGS: Validator[Any] = compile_schema({"type": "string"})
 
@@ -217,13 +229,60 @@ def _either(branches: list[_Places]) -> _Places:
 
 
 def _open_sides(slot: Slot) -> list[str]:
-    """Return the sides of the range ``slot`` takes that no bound closes, where it is one."""
-    reading = interval(slot.schema)
-    if reading is None:
-        return []
-    return [
-        side for side, bound in (("lower", reading.low), ("upper", reading.high)) if bound is None
-    ]
+    """Return the sides of the numbers ``slot`` takes that no bound closes, where it reads them."""
+    low, high = _open(slot.schema)
+    return [side for side, is_open in (("lower", low), ("upper", high)) if is_open]
+
+
+def _open(schema: object) -> tuple[bool, bool]:
+    """Return whether the numbers ``schema`` admits pass every lower bound, and every upper one.
+
+    It is read as the companion's `interval` reads a range once each keyword outside its
+    vocabularies is dropped, an annotation (`READ_KEYWORDS`); a ``type`` list by its numbers, since
+    a bound holds of numbers alone (JSON Schema 2020-12 Validation, §6.1.1, §6.2); and an
+    ``anyOf`` beside annotations alone by each branch, a value meeting one meeting it (JSON
+    Schema 2020-12 Core, §10.2.1.2), as pydantic writes an optional number. A ``oneOf`` is not
+    read: branches open on one side may close it, a value past both meeting two. Any other
+    schema passes neither, as one admitting no number does, so a side is open only where a
+    number of the schema's own spelling passes it.
+    """
+    if not isinstance(schema, dict):
+        return False, False
+    kinds = schema.get("type")
+    if isinstance(kinds, list):
+        # Read as numbers, an integer type list too: its sides are those of its numbers.
+        kinds = "number" if "number" in kinds or "integer" in kinds else None
+    if kinds in ("integer", "number"):
+        kept = {keyword: value for keyword, value in schema.items() if keyword in READ_KEYWORDS}
+        kept["type"] = kinds
+        reading = interval(kept)
+        return (False, False) if reading is None else (reading.low is None, reading.high is None)
+    branches = schema.get("anyOf")
+    if not isinstance(branches, list) or not _BESIDE_BRANCHES.issuperset(
+        schema.keys() & READ_KEYWORDS
+    ):
+        return False, False
+    sides = [_open(branch) for branch in branches]
+    return any(low for low, _ in sides), any(high for _, high in sides)
+
+
+def _slips(contract: Contract) -> Iterator[tuple[str, str, str, str]]:
+    """Yield each keyword of a contract's schemas that asserts nothing and likely misspells one.
+
+    A keyword outside the companion's vocabularies is an annotation, so `"maximun": 0.5` caps
+    nothing, and where it comes within `_SLIP` of a keyword that asserts, `format` among them
+    where the library asserts it, it likely misspells that one. One spelled ``x-`` is an
+    extension's, as MCP spells `x-mcp-header` in an input schema (MCP 2026-07-28, Tools), and
+    is not read. Each is yielded with its schema, its place, and the keyword it likely means.
+    """
+    asserting = (SUPPORTED | {"format"}) if contract.asserted else SUPPORTED
+    for which, at, keyword in contract.unread():
+        if keyword.startswith("x-"):
+            continue
+        # The best match is first.
+        near = get_close_matches(keyword, asserting, cutoff=_SLIP)
+        if near:
+            yield which, at, keyword, near[0]
 
 
 def _untyped_consts(schema: object, path: str = "") -> Iterator[str]:
@@ -342,6 +401,15 @@ def findings(library: Library) -> list[Finding]:
                 )
                 for at in _untyped_consts(contract.arguments[0].root)
             ]
+        found += [
+            Finding(
+                where,
+                f"the {which} schema's `{keyword}` at {at} asserts nothing: its draft names no such"
+                f" keyword ({near}?)",
+                "proven",
+            )
+            for which, at, keyword, near in _slips(contract)
+        ]
         found += [
             Finding(
                 where,

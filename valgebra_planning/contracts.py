@@ -26,6 +26,8 @@ from typing import Any, NamedTuple
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
     OBJECT,
+    REFUSED,
+    SUPPORTED,
     Compiler,
     Sampler,
     Unsupported,
@@ -110,6 +112,36 @@ _PLAIN = frozenset({"type", "properties", "required", "additionalProperties"}) |
 
 #: Keywords that name or hold subschemas without asserting anything about the instance.
 _HOLDERS = frozenset({"$defs", "definitions", "$id", "$anchor"})
+
+#: Every keyword the companion reads, by a handler or as asserting nothing. Any other is outside
+#: its vocabularies, an annotation where no `Keyword` registers it (JSON Schema 2020-12 Core,
+#: §4.3.1, §6.5), and a library registers none.
+READ_KEYWORDS = SUPPORTED | ANNOTATIONS | REFUSED
+#: The keywords holding one schema, those holding a list of them, and those mapping names to
+#: them, ``dependencies`` mapping a name to a schema or to names: every place a schema object of
+#: a contract asserts at.
+_SCHEMA_ONE = frozenset(
+    {
+        "additionalProperties",
+        "items",
+        "contains",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+_SCHEMA_LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_SCHEMA_MAPS = frozenset(
+    {"properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"}
+)
+#: Each of them by what its value holds, one lookup where three sets would take three.
+_SCHEMA_PLACES: Mapping[str, type] = (
+    dict.fromkeys(_SCHEMA_ONE, object) | dict.fromkeys(_SCHEMA_LISTS, list)
+) | dict.fromkeys(_SCHEMA_MAPS, dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +371,10 @@ class Contract:
     )
     #: What `empty` found, in a tuple of one, kept from its first call.
     _empty: tuple[bool, ...] = field(default=(), init=False, repr=False, compare=False)
+    #: What `unread` found, in a tuple of one, kept from its first call.
+    _unread: tuple[tuple[tuple[str, str, str], ...], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
     #: Whether a value may pass every test at some paths and fail others (`carries`), by the tests
     #: passed and the tests failed.
     _carries: dict[tuple[_Kept, _Kept], bool] = field(
@@ -437,6 +473,23 @@ class Contract:
                         pending.append((tested.narrowed, *tested.opened))
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
+
+    def unread(self) -> tuple[tuple[str, str, str], ...]:
+        """Return each keyword of the input and the output schema the companion does not read.
+
+        Each is an annotation and asserts nothing (`READ_KEYWORDS`), and is returned with its
+        schema, ``input`` or ``output``, and its place there, each schema read as the contract
+        reads it, an older draft upgraded, which copies such a keyword as it stands.
+        """
+        if not self._unread:
+            given, returned = self.schemas
+            found = tuple(
+                (which, at, keyword)
+                for which, schema in (("input", given), ("output", returned))
+                for at, keyword in _unread_keywords(schema)
+            )
+            object.__setattr__(self, "_unread", (found,))
+        return self._unread[0]
 
     def carries(
         self,
@@ -1845,6 +1898,28 @@ def _built(slots: Sequence[Slot]) -> Any:
             return _UNKNOWN
         built = placed(built, slot.path, known[0])
     return built
+
+
+def _unread_keywords(schema: object, at: str = "") -> Iterator[tuple[str, str]]:
+    """Yield the place and the name of each keyword of ``schema`` outside the companion's.
+
+    Each schema object a keyword asserts by is read (`_SCHEMA_PLACES`); the value of a keyword
+    outside them is an annotation's, so no schema of it asserts, and is not read.
+    """
+    if not isinstance(schema, dict):
+        return
+    if not READ_KEYWORDS.issuperset(schema):
+        yield from ((at or "/", word) for word in schema if word not in READ_KEYWORDS)
+    for word, value in schema.items():
+        holds = _SCHEMA_PLACES.get(word)
+        if holds is object:
+            yield from _unread_keywords(value, f"{at}/{word}")
+        elif holds is list and isinstance(value, list):
+            for index, part in enumerate(value):
+                yield from _unread_keywords(part, f"{at}/{word}/{index}")
+        elif holds is dict and isinstance(value, dict):
+            for name, part in value.items():
+                yield from _unread_keywords(part, f"{at}/{word}/{name}")
 
 
 def placed(value: Any, path: tuple[str, ...], held: Any) -> Any:
