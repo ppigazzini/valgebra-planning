@@ -290,6 +290,10 @@ def _bindable(node: ast.AST, name: str) -> str:
 def _call(statement: ast.Assign) -> Call:
     if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
         raise _fail(statement, "a call's result is bound to one name")
+    # Python's compiler refuses the name before it reads the value.
+    result = statement.targets[0].id
+    if result == "__debug__":
+        _bindable(statement, result)
     value = statement.value
     if isinstance(value, ast.Await):
         value = _awaited(value)
@@ -303,12 +307,27 @@ def _call(statement: ast.Assign) -> Call:
         value = value.args[0]
         if isinstance(value, ast.Await):
             value = _awaited(value)
-    if not isinstance(value, ast.Call) or value.args:
+    if not isinstance(value, ast.Call):
+        raise _fail(statement, _assigned(result, value))
+    if value.args:
         raise _fail(statement, "a call passes every argument by name")
-    result = statement.targets[0].id
-    if result == "__debug__":
-        _bindable(statement, result)
     return Call(_tool(value.func), _bindings(value), result, retry=retry, line=_line(statement))
+
+
+def _assigned(name: str, value: ast.expr) -> str:
+    """Return the rule a line binding ``name`` to ``value``, no call, breaks, and what to write.
+
+    A name holds a call's result, so a value an argument may be, one the program holds, a field
+    of one or a JSON constant, is written where the name is read, and the answer says so: a
+    refusal naming what to write in place is what most helps a model repair its program, where
+    the place and the value alone help little (Ray and Goyal 2026, §4.2).
+    """
+    rule = "an assignment binds a call's result alone"
+    try:
+        _argument(value)
+    except ProgramError:
+        return rule
+    return f"{rule}: write `{ast.unparse(value)}` where `{name}` is read"
 
 
 def _bindings(call: ast.Call) -> tuple[tuple[str, Ref | Const], ...]:

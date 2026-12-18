@@ -42,7 +42,11 @@ nothing else names `e`. A program the reader does not read is refused naming the
 the form it reads there. A call left unbound, awaited or not, is answered with the assignment to
 write, `c2 = notify(...)`, and a call returned or stopped on with the assignment and the `return c2`
 or `stop(c2)` after it; the name is numbered past every `c<n>` the program writes, so it binds no
-name twice. The stubs handed back as a program are answered with the line to leave out. A constant
+name twice. A line binding a name to a value that is no call, `x = c1.object_id`, is answered with
+the value to write where the name is read, ``an assignment binds a call's result alone: write
+`c1.object_id` where `x` is read``, where the value is one an argument may be, and with the rule
+alone where it is not, as `c1.n + 1`; a call passing an argument by position is told that a call
+passes every argument by name. The stubs handed back as a program are answered with the line to leave out. A constant
 is named as Python reads it: `1e400`, a finite number in JSON (JSON Schema 2020-12 Core, §4.2.1), is
 Python's `inf`, no JSON value, and is refused naming `inf`, and `...` is refused naming itself. A
 program, or a side of a test, holding `pass` alone is refused at the line of the statement holding
@@ -228,6 +232,11 @@ answer within what its library names under `"forwardsElicitation"` ([limits](met
   the program holds ([the verifier](method.md#the-verifier)); a fixed number of pages, each a
   constant, plans, and a listing that returns its next page as a field gives a program a held
   value to pass.
+- **A name holds a call's result.** A line `x = c1.object_id` binds no new value: the program
+  writes `c1.object_id` where `x` would be read, and the critic says so at the line (`_assigned`
+  in `valgebra_planning/critic.py`). Read as an alias, it would add a binding the program's
+  blocks and the verifier's environment hold beside the calls' results and the loops' items, for
+  no value a program cannot already write in place.
 - **A loop runs over every item.** A loop's body ends each iteration where it ends, so a program
   reads no `continue` and no `break`, and the critic names either where it stands (`_unread` in
   `valgebra_planning/critic.py`): an item is passed over under a test's other side, and a path

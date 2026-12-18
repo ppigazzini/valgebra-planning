@@ -825,6 +825,18 @@ IMPLEMENTED-BY: codemode.py
 
 HELD-BY: test_a_model_s_program_is_repaired_by_the_critique_it_is_handed, test_the_rounds_run_out_on_a_program_never_mended, test_a_program_the_reader_refuses_is_handed_back_as_the_reason, test_a_model_handed_the_key_test_writes_a_program_the_critic_accepts
 
+**A refusal of a line says what to write in its place.** Handed back after a validator refuses a
+candidate, feedback naming the admissible alternatives raises a model's success by 36 and 40 points
+over feedback naming the place and the observed value alone, which stays near a raw diagnostic
+(Ray and Goyal 2026, §4.2). So a line binding a name to a value that is no call is answered with the
+rule it breaks and, where the value is one an argument may be, the text to write where the name is
+read, which the reader admits there; a value no argument holds is answered with the rule alone.
+**[LOAD-BEARING: refusals-name-what-to-write]**
+
+IMPLEMENTED-BY: critic.py::_assigned
+
+HELD-BY: test_an_assignment_of_no_call_is_answered_with_what_to_write_where_its_name_is_read, test_an_assignment_no_argument_writes_is_told_the_rule_alone
+
 **A negated test is the test of its negation.** Python reads `x not in s` as the negation of
 `x in s` and `not` as the negation of its operand (The Python Language Reference, 3.15,
 §6.10.2, §6.11), so the reader reads `not x in s` as `x not in s`, and two `not`s as none, as a

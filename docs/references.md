@@ -189,6 +189,9 @@ directions.
   how recovery hints enable authorization bypass in LLM agents.
   [arXiv:2611.37500v3](https://arxiv.org/abs/2611.37500v3), 2026. Why a policy's refusal names a
   call only where it leads to the refused one.
+- **Ray and Goyal 2026.** J. Ray, A. Goyal. Structured feedback improves repair in an LLM agent
+  loop. [arXiv:2607.14167v1](https://arxiv.org/abs/2607.14167v1), 2026. Why the critic answers a
+  line it refuses with what to write in its place.
 - **Sikaroudi 2026.** M. Sikaroudi. Concordat: typed sessions for LLM agents.
   [arXiv:2610.37461v2](https://arxiv.org/abs/2610.37461v2), 2026. A protocol every state of which
   is reached and reaches an end, as the check of a library asks of a policy.

@@ -182,6 +182,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A line binding a name to a value that is no call, as `x = c1.object_id`, is answered with the
+  rule it breaks and what to write: ``an assignment binds a call's result alone: write
+  `c1.object_id` where `x` is read``. It was told that a call passes every argument by name, a
+  rule the line keeps, so a model handed the critique found nothing on the line to change. A value
+  no argument holds, as `c1.n + 1`, is answered with the rule alone, and `__debug__` bound is
+  refused as Python's compiler refuses it, before the value is read.
 - A proxy given a library leaves out a tool whose library schema holds a number past the float
   range, as `"maximum": 1e999`, with a warning naming where as a JSON pointer. It listed the
   tool, and the SDK wrote the infinity Python reads as `null`: the client read

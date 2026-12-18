@@ -1713,6 +1713,44 @@ def test_a_loop_a_value_or_a_call_python_would_read_otherwise_is_refused_at_its_
     assert str(raised.value) == refused
 
 
+@pytest.mark.parametrize(
+    ("value", "written"),
+    [
+        ("c1.object_id", "c1.object_id"),
+        ("c1", "c1"),
+        ("'obj_1'", "'obj_1'"),
+        ('c1["from"]', "c1['from']"),
+        ('{"a": [1, None]}', "{'a': [1, None]}"),
+        ("retry(c1.object_id)", "c1.object_id"),
+    ],
+)
+def test_an_assignment_of_no_call_is_answered_with_what_to_write_where_its_name_is_read(
+    value: str, written: str
+) -> None:
+    told = f"line 2: an assignment binds a call's result alone: write `{written}` where `x` is read"
+    with pytest.raises(ProgramError, match=f"^{re.escape(told)}$"):
+        read_program(f"c1 = detect()\nx = {value}\nc2 = grasp(object_id=x)\nreturn c2\n")
+    # Written where the name is read, the value reads: what the answer says to write is admitted.
+    read_program(f"c1 = detect()\nc2 = grasp(object_id={written})\nreturn c2\n")
+
+
+@pytest.mark.parametrize(
+    ("line", "told"),
+    [
+        ("x = c1.object_id + 1", "line 2: an assignment binds a call's result alone"),
+        ("x = 1e400", "line 2: an assignment binds a call's result alone"),
+        ("c2 = grasp(c1.object_id)", "line 2: a call passes every argument by name"),
+        ("__debug__ = c1.object_id", "line 2: cannot assign to __debug__"),
+        ("__debug__ = grasp(object_id=c1.object_id)", "line 2: cannot assign to __debug__"),
+    ],
+    ids=["arithmetic", "no-json-value", "by-position", "debug-no-call", "debug-call"],
+)
+def test_an_assignment_no_argument_writes_is_told_the_rule_alone(line: str, told: str) -> None:
+    # Python's compiler refuses binding `__debug__` before it reads the value bound.
+    with pytest.raises(ProgramError, match=f"^{re.escape(told)}$"):
+        read_program(f"c1 = detect()\n{line}\nreturn c1\n")
+
+
 def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_level() -> None:
     """The witness a refuted link names is shrunk from the values tried, the examples given
     among them, so an example moves it; a stop at no branch is placed at the top."""
