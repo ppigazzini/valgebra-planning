@@ -100,6 +100,10 @@ directions.
   7 (ICFP), 2023, article 196. [doi:10.1145/3607838](https://doi.org/10.1145/3607838).
   Selection of a field the record's type proves defined, and the projection that types it;
   open and closed record types.
+- **Castagna et al. 2022.** G. Castagna, M. Laurent, K. Nguyễn, M. Lutze. On type-cases, union
+  elimination, and occurrence typing. Proc. ACM Program. Lang. 6 (POPL), 2022, article 13.
+  [doi:10.1145/3498674](https://doi.org/10.1145/3498674). A test that a value is of a type refines
+  the value in each branch: of the type in one, of the rest of its annotation in the other.
 - **Castagna and Duboc 2024.** G. Castagna, G. Duboc. Guard analysis and safe erasure gradual
   typing: a type system for Elixir. [arXiv:2408.14345v6](https://arxiv.org/abs/2408.14345v6),
   2024. A guard compiled to a type test, a negated guard to the test of its negation (Fig.

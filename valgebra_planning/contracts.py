@@ -50,6 +50,7 @@ from valgebra_planning.program import LANGUAGE, member, place, spelled
 __all__ = [
     "Contract",
     "Failure",
+    "Opening",
     "Postcondition",
     "Slot",
     "Task",
@@ -262,6 +263,27 @@ class Slot:
         return self._elements[0]
 
 
+class Opening(NamedTuple):
+    """A test of a value a tool's result holds, and the fields the side it is met on opens.
+
+    A key test asks whether the object ``record`` carries a key, and opens the key's field first.
+    A test of ``members`` asks whether the value ``record`` holds is one of them, the values its
+    schema lists that are no object: valgebra proves every other value of it an object, so past
+    the test the value lies in ``narrowed``, and the test opens each field every such value
+    carries.
+    """
+
+    record: Slot
+    opened: tuple[Slot, ...]
+    members: tuple[Any, ...] = ()
+    narrowed: Slot | None = None
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        """Return the path the test reads: the key's field, or the value tested on members."""
+        return self.record.path if self.members else self.opened[0].path
+
+
 @dataclass(frozen=True, slots=True)
 class Contract:
     """A tool's slots, with its whole input set and whether its arguments are independent.
@@ -309,11 +331,11 @@ class Contract:
     #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
     #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
-    _optional: tuple[Sequence[tuple[Slot, tuple[Slot, ...]]], ...] = field(
+    _optional: tuple[Sequence[Opening], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
-    #: Whether a value may carry every key at some paths (`carries`), by the paths.
-    _carries: dict[tuple[tuple[str, ...], ...], bool] = field(
+    #: Whether a value may pass every test at some paths (`carries`), by the tests.
+    _carries: dict[tuple[tuple[tuple[str, ...], str], ...], bool] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     #: Whether the absence of a key shows a field (`absence`), by the record's path, the key and
@@ -356,18 +378,22 @@ class Contract:
                 if key not in found and (known := _members_of(whole, key)):
                     yield {**found, key: known[0]}
 
-    def optional(self) -> Sequence[tuple[Slot, tuple[Slot, ...]]]:
-        """Return each record of the result with what each key it declares and may lack opens.
+    def optional(self) -> Sequence[Opening]:
+        """Return each test of a value of the result that opens fields, the outer first.
 
-        A test of the key narrows the record to the values carrying it (Bertoli et al. 2006, Def.
-        3.4), and a program may select there the key's field, which comes first, and each field
-        below it valgebra proves that one carries (Castagna 2023, §3.2.2). The records of the
-        result come first, then those among what each key opens, as deep as a result is read
-        (`RESULT_DEPTH`). A key is read of a value valgebra proves an object (`is_record`), and
-        the result's own keys through every branch of its schema (`branch_slots`).
+        A test of a key a record declares and may lack narrows the record to the values carrying
+        it (Bertoli et al. 2006, Def. 3.4), and a program may select there the key's field, which
+        comes first, and each field below it valgebra proves that one carries (Castagna 2023,
+        §3.2.2). A value that may be no object is tested on the members its schema lists that are
+        none, where valgebra proves every other value of it one (`_unlisted`): past the test the
+        value is an object (Castagna et al. 2022, §1), and the test opens the fields it carries.
+        The records of the result come first, then those among what each test opens, as deep as
+        a result is read (`RESULT_DEPTH`). A key is read of a value valgebra proves an object
+        (`is_record`), and the result's own keys through every branch of its schema
+        (`branch_slots`).
         """
         if not self._optional:
-            found: list[tuple[Slot, tuple[Slot, ...]]] = []
+            found: list[Opening] = []
             pending = deque([self.results])
             while pending:
                 records = pending.popleft()
@@ -379,21 +405,31 @@ class Contract:
                     branches = [(one,) for one in branch_slots(record)]
                     if (lacked or branches) and is_record(record):
                         opened = [_opened(record, key) for key in lacked]
-                        found += [(record, slots) for slots in (*opened, *branches) if slots]
+                        found += [Opening(record, one) for one in (*opened, *branches) if one]
                         pending += opened
+                    elif (tested := _unlisted(record)) is not None and tested.narrowed is not None:
+                        found.append(tested)
+                        pending.append((tested.narrowed, *tested.opened))
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
 
-    def carries(self, paths: tuple[tuple[str, ...], ...]) -> bool:
-        """Return whether valgebra leaves open that a result carries a key at each of ``paths``.
+    def carries(self, tests: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]) -> bool:
+        """Return whether valgebra leaves open that a result passes each of ``tests`` one way.
 
-        Each answer is kept, so a library's plans ask it once.
+        A test is a path with the members a value there is tested on, none for a key test: a
+        value passing it carries the key at the path, or a value outside the members there. Each
+        answer is kept, so a library's plans ask it once.
         """
-        if paths not in self._carries:
-            keys = [selecting(path, anything) for path in paths]
+        # A member may be an array, kept by its JSON text, which tells 1 from true.
+        kept = tuple((path, json.dumps(members)) for path, members in tests)
+        if kept not in self._carries:
+            keys = [
+                selecting(path, complement(listed(list(members))) if members else anything)
+                for path, members in tests
+            ]
             empty = emptiness(intersection(self.result().values, *keys))
-            self._carries[paths] = empty != "subset"
-        return self._carries[paths]
+            self._carries[kept] = empty != "subset"
+        return self._carries[kept]
 
     def absence(self, record: Slot, key: str, heads: Sequence[Slot]) -> tuple[Slot, ...]:
         """Return each of ``heads``, fields of ``record``, that every value lacking ``key`` carries.
@@ -426,7 +462,9 @@ class Contract:
         way to ``path`` opens.
         """
         ways = [
-            shown for _, shown in self.optional() if path[: len(shown[0].path)] == shown[0].path
+            (*([] if one.narrowed is None else [one.narrowed]), *one.opened)
+            for one in self.optional()
+            if path[: len(one.path)] == one.path
         ]
         found = _built([*self.results, *(slot for shown in ways for slot in shown)])
         return None if found is _UNKNOWN else found
@@ -896,6 +934,68 @@ def _opened(record: Slot, key: str) -> tuple[Slot, ...]:
         return ()
     compiler = Compiler(record.root, assert_format=record.asserted)
     return (slot, *_guaranteed(record.tool, compiler, slot.schema, slot.values, slot.path)[1:])
+
+
+def _unlisted(slot: Slot) -> Opening | None:
+    """Return the test of a value on the members its schema lists that are no object, or None.
+
+    It is read where valgebra proves every other value of the slot an object and the rest not
+    empty: a test that a value is of a type refines it in each branch (Castagna et al. 2022, §1),
+    so past the test the value is an object, read through the one branch of each `anyOf` or
+    `oneOf` admitting one (`_object_branches`), and the test opens each field valgebra proves
+    every such value carries. None where the schema lists no such member, or all of its values,
+    or the companion refuses the reading, as a reference one object holds under two bases.
+    """
+    try:
+        named, every = slot.alternatives()
+        members = tuple(one for one in written(named) if not isinstance(one, dict))
+        if every or not members:
+            return None
+        rest = intersection(slot.values, complement(listed(list(members))))
+        if inside(rest, OBJECT) != "subset" or emptiness(rest) == "subset":
+            return None
+        compiler = Compiler(slot.root, assert_format=slot.asserted)
+        schema = _object_branches(compiler, slot.schema)
+        found = _guaranteed(slot.tool, compiler, schema, rest, slot.path)
+    except Unsupported:
+        return None
+    narrowed = replace(slot, schema=schema, values=rest)
+    return Opening(slot, found[1:], members, narrowed)
+
+
+def written(members: Sequence[Any]) -> tuple[Any, ...]:
+    """Return the members a program's test writes: every one that holds no infinity.
+
+    A listing may hold a number past the float range, which `json.loads` reads as an infinity:
+    no JSON text of a program's constant holds one, and a test without it is the narrower set.
+    """
+    kept = []
+    for one in members:
+        try:
+            json.dumps(one, allow_nan=False)
+        except ValueError:
+            continue
+        kept.append(one)
+    return tuple(kept)
+
+
+def _object_branches(compiler: Compiler, schema: object) -> object:
+    """Return ``schema`` meeting the one branch of each `anyOf` or `oneOf` that admits an object.
+
+    An object ``schema`` admits meets some branch of each (Core, sections 10.2.1.2 and
+    10.2.1.3), and a branch valgebra proves to admit none holds no object, so where one branch
+    is left every object lies in it: the meet admits the same objects, and its fields are read
+    as `_objects` reads none of a branch's. A keyword leaving several branches is read as
+    written.
+    """
+    picked = []
+    for node in _objects(compiler, schema):
+        for applying in ("anyOf", "oneOf"):
+            branches = node.get(applying)
+            if isinstance(branches, list):
+                left = [one for one in branches if not apart(compiled(compiler, one), OBJECT)]
+                picked += left if len(left) == 1 else []
+    return {"allOf": [schema, *picked]} if picked else schema
 
 
 def relates(record: Slot) -> bool:

@@ -8,6 +8,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A plan reads a field of a record a `null` may stand for, past a test that the record is no
+  `null`. Over `{"r": {"anyOf": [{"$ref": "#/$defs/Order"}, {"type": "null"}]}}`, `"type": ["object",
+  "null"]` or a `oneOf`, it wrote no test, `in` reading no `null`, and found no program toward
+  `r.label`; it writes `if c1.r not in (None,): return c1.r.label else: stop(c1.r)`, verified, and
+  passes `c1.r` past it where an argument asks for the record. Where a tool takes the `null`, the
+  side among the members calls it, and a strong search finds the program. Any non-object member is
+  tested so, as a `false` or an empty list standing for no record; a value that may be a record or a
+  string is tested on none.
 - A plan reads a field a record may lack wherever the record lies in a result. It tested a key of
   the call's whole result alone, so over `{"parcel": {...}}` with `parcel` optional, or with a field
   of it optional, it found no program. A test shows the field and each one below it every such value

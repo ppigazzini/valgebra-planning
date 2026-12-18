@@ -7,12 +7,13 @@ from typing import Any
 
 import pytest
 
+from valgebra_planning._valgebra import Compiler
 from valgebra_planning.cells import abstract
-from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.contracts import Contract, compiled, read_contract, read_task
 from valgebra_planning.critic import critique
 from valgebra_planning.flows import read_flow
-from valgebra_planning.planner import Plan, _Search, _State, plan, predicates
-from valgebra_planning.program import render
+from valgebra_planning.planner import Plan, _holding, _Search, _State, plan, predicates
+from valgebra_planning.program import Ref, render
 from valgebra_planning.verify import verify
 
 COUNT = {"type": "integer"}
@@ -243,9 +244,10 @@ def test_a_key_no_value_carries_is_tested_on_no_path() -> None:
 
 
 def test_a_key_on_a_value_shown_that_may_be_no_object_is_not_tested() -> None:
-    """Python ends a test of a key of a null in an error, so past a test showing a value that may
-    be one the search stops, and the reason names the field."""
-    maybe = _record({"a": COUNT}) | {"type": ["object", "null"]}
+    """Python reads a test of a key of a string as a test of its text, and no test of members
+    tells an object from a string, so past a test showing a value that may be one the search
+    stops, and the reason names the field."""
+    maybe = _record({"a": COUNT}) | {"type": ["object", "string"]}
     found = _planned([_tool("f", _record({"r": maybe}))], COUNT)
     assert found.program is None
     assert found.reason is not None
@@ -375,22 +377,22 @@ def test_whether_a_result_carries_a_key_is_kept_and_asked_only_of_a_key_a_progra
     asked = []
     carries = Contract.carries
 
-    def counted(self: Contract, paths: tuple[tuple[str, ...], ...]) -> bool:
-        asked.append(paths)
-        return carries(self, paths)
+    def counted(self: Contract, tests: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]) -> bool:
+        asked.append(tests)
+        return carries(self, tests)
 
     monkeypatch.setattr(Contract, "carries", counted)
     f = _tool("f", _record({"a": OPEN, "z": COUNT}))
     named, task = {"f": f}, read_task("t", {}, OPEN)
     plan(named, task)
     plan(named, task)
-    assert asked == [(("a",),), (("a",),)]
-    assert f._carries == {(("a",),): True}
+    assert asked == [((("a",), ()),), ((("a",), ()),)]
+    assert f._carries == {((("a",), "[]"),): True}
 
 
 def test_the_key_tests_of_a_result_are_read_once() -> None:
     get = _tool("f", _record({"r": _record({"a": COUNT, "s": _record({"b": COUNT})})}))
-    assert [(record.path, [slot.path for slot in shown]) for record, shown in get.optional()] == [
+    assert [(one.record.path, [slot.path for slot in one.opened]) for one in get.optional()] == [
         ((), [("r",)]),
         (("r",), [("r", "a")]),
         (("r",), [("r", "s")]),
@@ -403,7 +405,7 @@ def test_the_key_tests_of_a_result_are_read_once() -> None:
     # A record as deep as a result is read opens nothing, and one after it is read all the same.
     inner = _record({"k": COUNT})
     deep = _record({"a": _record({"b": _record({"c": inner}, "c")}, "b"), "u": inner}, "a", "u")
-    assert [record.path for record, _ in _tool("f", deep).optional()] == [("u",)]
+    assert [one.record.path for one in _tool("f", deep).optional()] == [("u",)]
     bare = read_contract({"name": "f", "inputSchema": {"type": "object"}})
     assert bare.optional() == ()
 
@@ -700,3 +702,190 @@ def test_what_a_key_s_absence_shows_is_asked_once_a_search_and_of_the_other_keys
     f = _tool("f", _record({"a": OPEN, "b": _kind("b")}) | EITHER)
     assert _planned([f, _tool("g", OPEN, b=_kind("b"))], OPEN).strong
     assert asked == [("a", [("b",)])]
+
+
+#: A record whose `label` is the goal, and the value that may stand for no record.
+_LABELED, _NULL = _record({"label": OPEN}, "label"), {"type": "null"}
+#: The program reading `label` past a test that `r` is no null, stopping on the null.
+_PAST_NULL = "c1 = f()\nif c1.r not in (None,):\n    return c1.r.label\nelse:\n    stop(c1.r)"
+
+
+@pytest.mark.parametrize(
+    "nullable",
+    [
+        _LABELED | {"type": ["object", "null"]},
+        {"anyOf": [_LABELED, _NULL]},
+        {"oneOf": [_NULL, _LABELED]},
+        {"anyOf": [{"$ref": "#/$defs/R"}, _NULL], "default": None},
+    ],
+    ids=["a-type-list", "an-anyOf", "a-oneOf", "a-reference"],
+)
+def test_a_field_of_a_value_that_may_be_null_is_read_past_a_test_that_it_is_none(
+    nullable: dict[str, Any],
+) -> None:
+    """Past a test that ``r`` is no null, the annotation leaves it the record (Castagna et al. 2022,
+    §1), as each spelling of an optional record writes it; the stop is on the null."""
+    output = _record({"r": nullable}, "r") | {"$defs": {"R": _LABELED}}
+    found = _planned([_tool("f", output)], OPEN)
+    assert _rendered(found) == _PAST_NULL
+    assert [(gap.where, gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("else", "c1.r", (None,))
+    ]
+
+
+def test_a_null_test_is_written_with_the_tests_around_it() -> None:
+    """A result that may be null, a record that may lack the key, and one below a key: each test
+    in its place, the outer first."""
+    maybe = {"anyOf": [_LABELED, _NULL]}
+    assert _rendered(_planned([_tool("f", maybe)], OPEN)) == (
+        "c1 = f()\nif c1 not in (None,):\n    return c1.label\nelse:\n    stop(c1)"
+    )
+    lacking = {"anyOf": [_record({"label": OPEN}), _NULL]}
+    assert _rendered(_planned([_tool("f", _record({"r": lacking}, "r"))], OPEN)) == (
+        'c1 = f()\nif c1.r not in (None,):\n    if "label" in c1.r:\n        return c1.r.label\n'
+        "    else:\n        stop(c1.r)\nelse:\n    stop(c1.r)"
+    )
+    assert _rendered(_planned([_tool("f", _record({"r": maybe}))], OPEN)) == (
+        'c1 = f()\nif "r" in c1:\n    if c1.r not in (None,):\n        return c1.r.label\n'
+        "    else:\n        stop(c1.r)\nelse:\n    stop(c1)"
+    )
+
+
+def test_a_value_past_a_null_test_is_held_narrowed_and_passed_whole() -> None:
+    """`g` takes the record, no null, and its label: past the test `c1.r` lies inside its argument
+    and its label is held, and the side where it is null stops on it."""
+    ok = {"const": "ok"}
+    output = _record({"r": {"anyOf": [_LABELED, _NULL]}}, "r")
+    given = [_tool("f", output), _tool("g", _record({"ok": ok}, "ok"), r=_LABELED, n=OPEN)]
+    found = _planned(given, ok)
+    assert _rendered(found) == (
+        "c1 = f()\nif c1.r not in (None,):\n    c2 = g(r=c1.r, n=c1.r.label)\n    return c2.ok\n"
+        "else:\n    stop(c1.r)"
+    )
+    assert [(gap.where, gap.ref, gap.examples) for gap in found.uncovered] == [
+        ("else", "c1.r", (None,))
+    ]
+
+
+def test_a_value_its_schema_lists_beside_a_record_is_the_member_tested() -> None:
+    """A `false` or an empty list standing for no record is tested as a null is; an object the
+    schema lists stays on the record's side, and an infinity, which no program writes, leaves
+    no test."""
+    for member, written in [(False, "False"), ([], "[]")]:
+        output = _record({"r": {"anyOf": [_LABELED, {"const": member}]}}, "r")
+        found = _planned([_tool("f", output)], OPEN)
+        assert _rendered(found) == _PAST_NULL.replace("None", written)
+    listing = {"anyOf": [_LABELED, {"const": {"label": "open"}}, _NULL]}
+    assert [one.members for one in _tool("f", _record({"r": listing}, "r")).optional()] == [(None,)]
+    for infinite in ({"const": float("inf")}, {"enum": [None, float("-inf")]}):
+        output = _record({"r": {"anyOf": [_LABELED, infinite]}}, "r")
+        assert _tool("f", output).optional() == ()
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {"anyOf": [_LABELED, {"type": "string"}, _NULL]},
+        {"enum": [None, {"label": "open"}]},
+        {"oneOf": [_NULL, _record({"label": False}, "label")]},
+    ],
+    ids=["a-string-beside", "a-listing-of-every-value", "an-empty-record"],
+)
+def test_no_member_test_is_read_where_the_rest_may_be_no_record(shape: dict[str, Any]) -> None:
+    """A value that may be a string past the members is no record; one whose schema lists every
+    value is told by a test of its members into the goal; one always null leaves nothing."""
+    f = _tool("f", _record({"r": shape}, "r"))
+    assert f.optional() == ()
+    found = plan({"f": f}, read_task("t", {}, OPEN))
+    assert found.program is None
+
+
+def test_a_record_past_a_null_test_is_read_through_its_one_object_branch() -> None:
+    """Past the test the value is the one branch admitting an object, whose schema admits the
+    objects the value may be: two such branches are read as written, which opens no field."""
+    two = {"anyOf": [_LABELED, _record({"label": SHUT}, "label"), _NULL]}
+    for shape, opened in [({"anyOf": [_LABELED, _NULL]}, [("r", "label")]), (two, [])]:
+        f = _tool("f", _record({"r": shape}, "r"))
+        (one,) = f.optional()
+        assert [slot.path for slot in one.opened] == opened
+        assert one.narrowed is not None
+        read = compiled(Compiler(one.narrowed.root), one.narrowed.schema)
+        assert one.narrowed.values.relation_to(read) in {"subset", "equal"}
+    assert _planned([_tool("f", _record({"r": two}, "r"))], OPEN).program is None
+
+
+@pytest.mark.parametrize(
+    "nullable",
+    [{"anyOf": [_LABELED, _NULL]}, _LABELED | {"type": ["object", "null"]}],
+    ids=["an-anyOf", "a-type-list"],
+)
+def test_a_side_among_the_members_holds_the_value_narrowed_into_a_strong_program(
+    nullable: dict[str, Any],
+) -> None:
+    """`h` takes the null: the side where `r` is null calls it, and the program is strong."""
+    output = _record({"r": nullable}, "r")
+    given = [_tool("f", output), _tool("h", _LABELED, r=_NULL)]
+    found = _planned(given, OPEN)
+    assert found.strong
+    assert _rendered(found) == (
+        "c1 = f()\nif c1.r not in (None,):\n    return c1.r.label\nelse:\n"
+        "    c2 = h(r=c1.r)\n    return c2.label"
+    )
+
+
+def test_a_value_a_test_narrows_is_held_in_the_cells_both_leave_it() -> None:
+    """What a path knows of a value stays known (Bonet and Geffner 2011, Prop. 3): a test of a
+    value the path holds narrows it to the cells it had and the test leaves, and holds a field
+    it did not hold beside the rest."""
+    r, s, t = Ref("c1", ("r",)), Ref("c1", ("s",)), Ref("c1", ("t",))
+    state = _State(((r, frozenset({1, 2})), (s, frozenset({5}))), frozenset(), 1)
+    held = _holding(state, [(r, frozenset({2, 3})), (t, frozenset({4}))])
+    assert held.refs == ((r, frozenset({2})), (s, frozenset({5})), (t, frozenset({4})))
+
+
+def test_a_null_test_the_companion_cannot_read_is_not_written() -> None:
+    """A reference one object holds under two bases is refused read apart: no test is read."""
+    shared: dict[str, Any] = {"$ref": "#/$defs/U"}
+    resources = [
+        {
+            "$id": f"https://example.com/{name}",
+            "$defs": {"U": _LABELED},
+            "type": "object",
+            "properties": {"k": {"anyOf": [shared, _NULL]}},
+            "required": ["k"],
+        }
+        for name in ("one", "two")
+    ]
+    output = {
+        "$id": "https://example.com/root",
+        "type": "object",
+        "properties": {"a": resources[0], "b": resources[1]},
+        "required": ["a"],
+    }
+    get = _tool("f", output)
+    assert ("a", "k") in [slot.path for slot in get.results]
+    assert [one.path for one in get.optional() if one.members] == []
+
+
+def test_a_null_test_and_a_key_no_value_carries_with_it_clash() -> None:
+    """A value carrying `a` has a null `r`: no value passes the key test and the null test."""
+    output = {
+        "type": "object",
+        "properties": {"a": COUNT, "r": {"anyOf": [_LABELED, _NULL]}},
+        "required": ["r"],
+        "oneOf": [{"required": ["a"], "properties": {"r": _NULL}}, {"not": {"required": ["a"]}}],
+    }
+    f = _tool("f", output)
+    assert f.carries(((("a",), ()), (("r",), (None,)))) is False
+    assert f.carries(((("r",), (None,)),)) is True
+    assert f.carries(((("a",), ()),)) is True
+
+
+def test_a_field_a_null_test_opens_is_named_by_no_reason_saying_none_is_written() -> None:
+    """Within a bound too short for the test, the reason claims no field a test of members tells
+    apart is beyond the search."""
+    output = _record({"r": _LABELED | {"type": ["object", "null"]}}, "r")
+    found = _planned([_tool("f", output)], OPEN, depth=1)
+    assert found.program is None
+    assert found.reason is not None
+    assert "may be no object" not in found.reason

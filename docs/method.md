@@ -214,7 +214,14 @@ the other takes a strong program from there or stops. A weak search writes that 
 searching past the call. It reads a field a record may lack under a test of its key, on the result
 or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
 every parcel carries, and reads another a parcel may lack under a second test. The other side takes
-a strong program from there or stops on the record, and the plan names the key it lacks. A key
+a strong program from there or stops on the record, and the plan names the key it lacks. A record
+written beside a `null`, as `{"anyOf": [{"$ref": "#/$defs/Parcel"}, {"type": "null"}]}` or
+`"type": ["object", "null"]`, is tested on the null, `if c1.parcel not in (None,):`, and past it the
+program holds each field every parcel carries and passes `c1.parcel` where a parcel is asked; the
+other side stops on `c1.parcel`, uncovered at `None`, or passes it where a `null` is asked, and a
+strong search writes the test there. A `false` or an empty list standing for no record is tested so,
+an object the schema lists stays on the record's side, a record beside a string is tested on no
+member, and past a test of one beside a second record no field is read. A key
 valgebra proves no value carries, as one a `not` requires, is tested on no path. A field a test
 opens fills an argument as one guaranteed does, `c2 = approve_freight(parcel_id=c1.parcel.id)`,
 searched for where no program reads one into the goal, and where valgebra proves that no value
@@ -739,8 +746,10 @@ ones.
   A program written elsewhere may do
   each, and each is checked like any value. Where the search finds no program and a field past those
   levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an
-  object, since `in` reads an array's items, a string's text and no null, and the reason names a
-  field of any other that meets the goal. A task fixes the constants its
+  object, since `in` reads an array's items, a string's text and no null, and of a value whose schema
+  lists members beside an object, the members alone, where valgebra proves every other value an
+  object: a value that may be a record or a string is tested on neither, and the reason names a
+  field of it that meets the goal. A task fixes the constants its
   intent gives in `constants`, as the action a confirmation asks about: the planner writes each
   where its argument is, required or not, the verifier holds every call to the tool to it as
   JSON values, a literal `1.0` holding a constant `1`, and refutes one leaving it out, since the

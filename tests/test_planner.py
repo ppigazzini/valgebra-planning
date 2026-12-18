@@ -25,6 +25,7 @@ from valgebra_planning.contracts import (
     read_contract,
     read_postcondition,
     read_task,
+    written,
 )
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
@@ -35,11 +36,14 @@ from valgebra_planning.planner import (
     Uncovered,
     _alike,
     _alone,
+    _among,
     _assumed,
+    _branch,
     _called,
     _carry,
     _changed,
     _guards,
+    _Known,
     _left,
     _literal,
     _named,
@@ -47,6 +51,7 @@ from valgebra_planning.planner import (
     _pair_stops,
     _prune,
     _rank,
+    _read_once,
     _returned,
     _sinkable,
     _sunk,
@@ -54,7 +59,6 @@ from valgebra_planning.planner import (
     _unread,
     _untested,
     _without,
-    _written,
     plan,
     predicates,
 )
@@ -969,6 +973,31 @@ def test_a_weak_program_is_planned_only_where_valgebra_proves_a_return_reached()
     assert found.reason == _NO_B_REASON
 
 
+def test_a_reason_names_each_reference_a_test_on_the_way_to_the_return_narrowed() -> None:
+    """`r` holds null or a record whose `y` is not `"b"`: the return past the test of `r`'s members
+    and of `y`'s is reached by no value, and the reason names both tests."""
+    inner = {
+        "type": "object",
+        "properties": {"y": {"enum": ["a", "b"]}},
+        "required": ["y"],
+        "additionalProperties": False,
+    }
+    output = {
+        "type": "object",
+        "properties": {"r": {"anyOf": [{"type": "null"}, inner]}},
+        "required": ["r"],
+        "additionalProperties": False,
+        "not": {"properties": {"r": {"type": "object", "properties": {"y": {"const": "b"}}}}},
+    }
+    found = plan({"f": _reading("f", output)}, read_task("a letter", {}, {"enum": ["b", "c"]}))
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; one it writes returns c1.r.y past the tests of c1.r, c1.r.y, which valgebra proves no "
+        "value meets"
+    )
+
+
 def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
     """Every branch of `w`'s exclusive union requires `u`, which valgebra does not prove; a test of
     `u` is written, and valgebra proves neither that a value of `w` meets it nor that none does."""
@@ -1028,15 +1057,16 @@ def test_a_key_of_a_result_is_tested_into_the_goal() -> None:
 
 @pytest.mark.parametrize(
     "kind",
-    [{}, {"type": ["object", "null"]}, {"type": ["array", "object"]}],
-    ids=["untyped", "nullable", "array"],
+    [{}, {"type": ["object", "string"]}, {"type": ["array", "object"]}],
+    ids=["untyped", "string", "array"],
 )
 @pytest.mark.parametrize("below", [False, True], ids=["the-result", "a-field"])
 def test_no_key_is_tested_of_a_value_that_may_be_no_object(
     kind: dict[str, Any], *, below: bool
 ) -> None:
     # Python reads `in` on an array as membership, on a string as a substring and on a null as an
-    # error, so a program testing a key of one is refuted: the reason names the field in its place.
+    # error, so a program testing a key of one is refuted, and no test of members tells an object
+    # from a string or an array: the reason names the field in its place.
     count = {"type": "integer"}
     output = {"properties": {"a": count}, **kind}
     if below:
@@ -2303,7 +2333,9 @@ def test_a_field_is_tested_into_the_goal_on_the_members_beside_it(shape: Any, te
     assert [link.verdict for link in checked.links] == ["proven"]
     # The stop is named where the program writes it, as the verifier names it.
     assert [(gap.where, gap.ref) for gap in checked.gaps] == [("else", "c1.order")]
-    assert [(gap.where, gap.ref) for gap in found.uncovered] == [("else", "c1.order")]
+    assert [(gap.where, gap.ref, gap.undecided) for gap in found.uncovered] == [
+        ("else", "c1.order", 0)
+    ]
     # A bound of one call leaves no step for the test, and says so.
     assert plan(tools, task, depth=1).cut
 
@@ -2392,7 +2424,7 @@ def test_a_plan_reads_again_only_past_a_call_that_may_act(*, errors: bool) -> No
         assert found.program is not None
         text = render(found.program)
         assert (text.count("find("), text.count("halt("), text.count("stop(")) == (1, 0, 1)
-        assert [gap.examples for gap in found.uncovered] == [(None,)]
+        assert [(gap.examples, gap.undecided) for gap in found.uncovered] == [((None,), 0)]
 
 
 @pytest.mark.parametrize(
@@ -5445,6 +5477,39 @@ def test_a_call_whose_error_ends_the_run_counts_its_share_past_the_errors_on_the
     assert [str(share) for share in _left(search, start, blocked)] == ["0", "0", "1"]
 
 
+def test_a_stop_among_members_is_named_at_them_only_past_a_member_test_on_its_value() -> None:
+    """The members are examples of a stop on the value tested, on the side among them, past no
+    call: not past a key test or an argument's, nor a side calling on first."""
+    held, other = Ref("c1", ("o",)), Block((), Return(Ref("c1")))
+    stopped = Block((), Stop(held))
+    among = Branch(held, "", "", stopped, other, (None,))
+    assert _among(among, "then") == Uncovered("then", "c1.o", (None,), 0)
+    assert _among(Branch(held, "", "", stopped, other, key="a"), "then") is None
+    assert _among(Branch(held, "f", "p", stopped, other), "then") is None
+    called = Block((Call("f", (), "c2"),), Stop(held))
+    assert _among(Branch(held, "", "", called, other, (None,)), "then") is None
+
+
+def test_a_test_of_members_written_negated_tells_the_same_test_written_plain() -> None:
+    """Past `c1.o not in (None,)`, the side where it fails knows `c1.o in (None,)` holds: the two
+    are one test, written each way."""
+    record = {"type": "object", "properties": {"a": _starting("^x")}, "required": ["a"]}
+    either = {"anyOf": [{"type": "null"}, record]}
+    output = {"type": "object", "properties": {"o": either}, "required": ["o"]}
+    spec = {"name": "f", "inputSchema": {"type": "object"}, "outputSchema": output}
+    tools = {"f": read_contract(spec)}
+    search, start = _searched(tools, read_task("t", {}, _starting("^x")))
+    test = next(one for one in search.openings(tools["f"]) if one.members)
+    held, field = Ref("c1", ("o",)), Ref("c1", ("o", "a"))
+    returned = Block((), Return(field))
+    plain = Block((), Branch(held, "", "", Block((), Stop(held)), returned, (None,)))
+    program = Block((Call("f", (), "c1"),), _branch(test, held, returned, plain))
+    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}), search)
+    assert render(once) == (
+        "c1 = f()\nif c1.o not in (None,):\n    return c1.o.a\nelse:\n    stop(c1.o)"
+    )
+
+
 def test_a_program_stopping_on_part_of_what_another_stops_on_is_returned() -> None:
     """`rate` takes a ref starting with c, and `find` one starting with e, for what `rate` may
     take. The program looking the ref up stops on every ref the one testing it for `rate` alone
@@ -5736,7 +5801,7 @@ def test_a_failure_under_mined_types_is_not_taken_for_a_state_holding_an_input_f
 
 
 def test_a_test_writes_each_listed_member_but_an_infinity() -> None:
-    assert _written([float("inf"), 1, float("-inf"), "a"]) == (1, "a")
+    assert written([float("inf"), 1, float("-inf"), "a"]) == (1, "a")
 
 
 def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_past_the_levels() -> (

@@ -49,6 +49,7 @@ from valgebra_planning.cells import Abstraction, Predicate, abstract, gather
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
+    Opening,
     Postcondition,
     Slot,
     Task,
@@ -62,6 +63,7 @@ from valgebra_planning.contracts import (
     record_of,
     relates,
     retry_assumptions,
+    written,
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
@@ -143,7 +145,7 @@ def _telling(slot: Slot, goal: Validator[Any]) -> tuple[tuple[Any, ...], bool] |
     is asked of a slot meeting the goal.
     """
     named, every = slot.alternatives()
-    members = _written(named)
+    members = written(named)
     if every:
         inside = tuple(value for value in members if goal.is_valid(value))
         return (inside, False) if inside else None
@@ -154,22 +156,6 @@ def _telling(slot: Slot, goal: Validator[Any]) -> tuple[tuple[Any, ...], bool] |
     return (outside, True) if slot.values.relation_to(beside) == "subset" else None
 
 
-def _written(members: Sequence[Any]) -> tuple[Any, ...]:
-    """Return the members a program's test writes: every one that holds no infinity.
-
-    A listing may hold a number past the float range, which `json.loads` reads as an infinity:
-    no JSON text of a program's constant holds one, and a test without it is the narrower set.
-    """
-    written = []
-    for member in members:
-        try:
-            json.dumps(member, allow_nan=False)
-        except ValueError:
-            continue
-        written.append(member)
-    return tuple(written)
-
-
 def _guards(policies: Sequence[Policy]) -> dict[str, tuple[_Guard, ...]]:
     """Return, by tool, each guard a policy's transition reads off its result and a test can."""
     found: dict[str, list[_Guard]] = {}
@@ -178,7 +164,7 @@ def _guards(policies: Sequence[Policy]) -> dict[str, tuple[_Guard, ...]]:
             read = _listings(transition.result_schema)
             if transition.result is None or not transition.tool or read is None:
                 continue
-            tests = tuple((path, _written(members)) for path, members in read)
+            tests = tuple((path, written(members)) for path, members in read)
             if all(values for _, values in tests):
                 # Several transitions may read one guard, whose sides are then searched once.
                 guard, held = (
@@ -1376,18 +1362,20 @@ class _Search:
         return None
 
     def shows(self, after: _State, contract: Contract, result: str, depth: int) -> Block | None:
-        """Return a strong program past a test of a key whose absence shows another field.
+        """Return a strong program past a test whose other side holds more than the path did.
 
         Where the schema relates two keys, as an `anyOf` requiring one or the other, a value
         lacking one carries the other (Muise et al. 2014, Def. 2), so the side lacking the key
         holds a field it did not hold before the test, and a program strong on both sides is
-        strong past it (Cimatti et al. 2003, Def. 2.10). A key whose absence shows nothing is not
-        tested: the side lacking it holds what the path held before.
+        strong past it (Cimatti et al. 2003, Def. 2.10). A member test narrows the value it tests
+        on each side (Castagna et al. 2022, §1), so where the path holds that value, its side among
+        the members holds it narrowed. Past any other test that side holds what the path held
+        before, and a program strong there is strong without the test, which is not written.
         """
         if depth < _GUARD:
             return None
         for test in self.openings(contract):
-            if test.after or not relates(test.record):
+            if test.after or not (test.members or relates(test.record)):
                 continue
             marked = self.testing(after, contract.name)
             then = self.solve(self.opened_by([test], marked, result), depth - _GUARD, weak=False)
@@ -1395,22 +1383,27 @@ class _Search:
                 continue
             otherwise = self.solve(self.lacked(test, marked, result), depth - _GUARD, weak=False)
             if otherwise is not None and not self.clashing(contract, [test]):
-                end = Branch(self.ref(result, test.record.path), "", "", then, otherwise)
-                return Block((), replace(end, key=test.path[-1]))
+                ref = self.ref(result, test.record.path)
+                return Block((), _branch(test, ref, then, otherwise))
         return None
 
     def lacked(self, test: _KeyTest, state: _State, result: str) -> _State:
-        """Return ``state`` holding what the absence of a key ``test`` reads shows (`absent`)."""
+        """Return ``state`` holding what the absence of a key ``test`` reads shows (`absent`).
+
+        Past a member test it is the value tested, held where it lies among the members.
+        """
         held = [(self.ref(result, slot.path), cells) for slot, cells in self.absent(test)]
-        return state._replace(refs=(*state.refs, *held))
+        return _holding(state, held)
 
     def absent(self, test: _KeyTest) -> _Fields:
         """Return the fields the side lacking the key ``test`` reads holds, each asked once.
 
         They are the first field each other test of the record shows, where valgebra proves every
         value lacking the key carries it (`Contract.absence`), and only a search past that side
-        asks.
+        asks. Outside a member test the value tested lies among the members, where it is held.
         """
+        if test.members:
+            return test.missed
         kept = (test.record.tool, test.path)
         if kept not in self.absents:
             contract = self.contracts[test.record.tool]
@@ -1420,15 +1413,20 @@ class _Search:
                 if other.record.path == test.record.path
                 and other.path != test.path
                 and other.fields
+                and not other.members
             ]
             shown = contract.absence(test.record, test.path[-1], [slot for slot, _ in heads])
             self.absents[kept] = [one for one in heads if one[0] in shown]
         return self.absents[kept]
 
-    def opened_by(self, tests: Iterable[_KeyTest], state: _State, result: str) -> _State:
-        """Return ``state`` holding the fields of a call's result each of ``tests`` opens."""
+    def opened_by(self, tests: Sequence[_KeyTest], state: _State, result: str) -> _State:
+        """Return ``state`` holding the fields of a call's result each of ``tests`` opens.
+
+        A member test narrows a value the state may hold already, which is held narrowed
+        (`_holding`).
+        """
         held = [(self.ref(result, slot.path), c) for test in tests for slot, c in test.fields]
-        return state._replace(refs=(*state.refs, *held))
+        return _holding(state, held)
 
     def under(
         self, tests: Sequence[_KeyTest], then: Block, after: _State, result: str, depth: int
@@ -1441,11 +1439,11 @@ class _Search:
         """
         for nth, test in reversed([*enumerate(tests, start=1)]):
             held = self.lacked(test, self.opened_by(tests[: nth - 1], after, result), result)
-            otherwise = self.lacking(held, self.ref(result, test.record.path), depth - 1 - nth)
+            ref = self.ref(result, test.record.path)
+            otherwise = self.lacking(held, ref, depth - 1 - nth)
             if otherwise is None:
                 return None
-            end = Branch(self.ref(result, test.record.path), "", "", then, otherwise)
-            then = Block((), replace(end, key=test.path[-1]))
+            then = Block((), _branch(test, ref, then, otherwise))
         return then
 
     def lacking(self, state: _State, record: Ref, depth: int) -> Block | None:
@@ -1459,15 +1457,36 @@ class _Search:
         return program or self.solve(state, depth, weak=True)
 
     def openings(self, contract: Contract) -> Sequence[_KeyTest]:
-        """Return each test of a key a record of a tool's result may lack, the outer first."""
+        """Return each test of a tool's result that opens fields, the outer first.
+
+        A key test opens a field a record may lack, and a member test the fields of a value that
+        may be no object, past a test of the members it lists that are none
+        (`valgebra_planning.contracts.Opening`): the value itself, held, is held outside them.
+        """
         if contract.name not in self.opens:
             found: list[_KeyTest] = []
-            for record, opened in contract.optional():
-                path = opened[0].path
+            for opening in contract.optional():
+                path, fields = opening.path, self.read_of(opening.opened)
+                outside, inside = self.tested_on(opening)
                 after = sum(path[: len(test.path)] == test.path for test in found)
-                found.append(_KeyTest(record, path, self.read_of(opened), after))
+                test = _KeyTest(opening.record, path, [*outside, *fields], after, opening.members)
+                found.append(test._replace(missed=inside))
             self.opens[contract.name] = found
         return self.opens[contract.name]
+
+    def tested_on(self, opening: Opening) -> tuple[_Fields, _Fields]:
+        """Return the value a member test reads with its cells outside the members, and inside.
+
+        A cell valgebra does not prove inside the members lies outside them, as some value of it
+        may. Outside, the value is the test's narrowed one. None is held where the cells hold no
+        value the value tested may be, as where no argument and no goal reads it.
+        """
+        name = _result_name(opening.record)
+        if opening.narrowed is None or not self.holds(name):
+            return [], []
+        cells = self.cells_of(name)
+        inside = frozenset(cell for cell in cells if self._inside(cell, opening.members))
+        return [(opening.narrowed, cells - inside)], [(opening.record, inside)]
 
     def clashing(self, contract: Contract, tests: Sequence[_KeyTest]) -> bool:
         """Return whether valgebra proves that no value of a tool's result carries every key tested.
@@ -1478,7 +1497,7 @@ class _Search:
         value is held, and no program the path leads to runs. It is asked only of tests a program
         is about to be written under.
         """
-        return not contract.carries(tuple(test.path for test in tests))
+        return not contract.carries(tuple((test.path, test.members) for test in tests))
 
     def testing(self, state: _State, tool: str) -> _State:
         """Return the state past a test of a key of ``tool``'s result, on either side of it.
@@ -2280,16 +2299,19 @@ def _beyond(listed: Mapping[str, Contract], task: Task) -> tuple[list[str], list
 
     First those past `RESULT_DEPTH`, below a field a result guarantees or a test of a key opens,
     then those a value that may be no object declares, which no key is tested of
-    (`valgebra_planning.contracts.is_record`).
+    (`valgebra_planning.contracts.is_record`) and no test of its members tells from one.
     """
     found: dict[str, list[tuple[str, bool]]] = {}
     for name, contract in listed.items():
         guaranteed = {slot.path for slot in contract.results}
-        opened = [slot for _, slots in contract.optional() for slot in slots]
+        openings = contract.optional()
+        opened = [slot for opening in openings for slot in opening.opened]
+        told = {opening.path for opening in openings if opening.members}
         fields = [
             (place(field.tool, field.path), deep)
             for slot in (*contract.results, *opened)
-            if (deep := len(slot.path) == RESULT_DEPTH) or not is_record(slot)
+            if (deep := len(slot.path) == RESULT_DEPTH)
+            or not (is_record(slot) or slot.path in told)
             for key in slot.declared()
             if (*slot.path, key) not in guaranteed
             and (field := declared_slot(slot, key)) is not None
@@ -3575,7 +3597,10 @@ def _ending_uncovered(
         otherwise = f"{where}.{named[False]}" if where else named[False]
         lacking = _lacking(end, search, made, otherwise)
         rest = [lacking] if lacking else _uncovered(end.otherwise, search, otherwise, made)
-        return _uncovered(end.then, search, then, made) + rest
+        among = _among(end, then)
+        first = [among] if among else _uncovered(end.then, search, then, made)
+        # The stops come in the order the program writes the sides.
+        return [*rest, *first] if end.negated else [*first, *rest]
     if not isinstance(end, Stop):
         return []
     cells = search.stops.get(id(end), frozenset())
@@ -3600,6 +3625,24 @@ def _lacking(end: Branch, search: _Search, made: Mapping[str, str], where: str) 
     lacking = (one for one in (_at(whole, path) for whole in wholes) if isinstance(one, dict))
     examples = tuple(itertools.islice((one for one in lacking if end.key not in one), 1))
     return Uncovered(where, str(side.end.ref), examples, 0, lacks=end.key)
+
+
+def _among(end: Branch, where: str) -> Uncovered | None:
+    """Return the stop of a member test's side among its members, uncovered at them, or None.
+
+    There the value tested is one of the members, each a value its slot admits, so they are its
+    examples where no cell holds the value, as none holds one no argument and no goal reads.
+    """
+    side = end.then
+    if (
+        end.key
+        or end.tool
+        or side.calls
+        or not isinstance(side.end, Stop)
+        or side.end.ref != end.ref
+    ):
+        return None
+    return Uncovered(where, str(end.ref), end.values, 0)
 
 
 def _at(value: Any, path: tuple[str, ...]) -> Any:
@@ -3634,20 +3677,43 @@ def _checked_key(post: Postcondition) -> str | None:
 
 
 class _KeyTest(NamedTuple):
-    """A test of a key a record of a tool's result may lack."""
+    """A test of a key a record of a tool's result may lack, or of a value on members it lists."""
 
     record: Slot
-    #: The path of the key's field, and the fields the test opens that some argument or the goal
-    #: may take, with their cells: the key's and each one every value of it carries.
+    #: The path of the key's field, or of the value a member test reads, and the fields the test
+    #: opens that some argument or the goal may take, with their cells: the key's and each one
+    #: every value of it carries, or the value outside the members and each one it carries.
     path: tuple[str, ...]
     fields: _Fields
     #: How many tests the path takes before it: none where the result guarantees the record.
     after: int
+    #: The members a member test names, none for a key test, and the value it reads with its
+    #: cells inside them, held on the side the test fails.
+    members: tuple[Any, ...] = ()
+    missed: _Fields = ()
+
+
+def _branch(test: _KeyTest, ref: Ref, then: Block, otherwise: Block) -> Branch:
+    """Return the test ``test`` makes of ``ref``, ``then`` where it opens its fields.
+
+    A key test is ``"key" in ref``; a member test is written negated, ``ref not in (None,)``, so
+    the side holding the fields comes first, as a key test's does.
+    """
+    if test.members:
+        return Branch(ref, "", "", otherwise, then, test.members, negated=True)
+    return Branch(ref, "", "", then, otherwise, key=test.path[-1])
+
+
+def _holding(state: _State, held: Sequence[tuple[Ref, frozenset[int]]]) -> _State:
+    """Return ``state`` holding each of ``held``: a reference it holds narrowed, another added."""
+    new = dict(held)
+    refs = tuple((ref, cells & new.pop(ref) if ref in new else cells) for ref, cells in state.refs)
+    return state._replace(refs=(*refs, *new.items()))
 
 
 def _opening(contract: Contract) -> list[Slot]:
-    """Return each field a test of a key of a tool's result opens."""
-    return [slot for _, opened in contract.optional() for slot in opened]
+    """Return each field a test of a tool's result opens."""
+    return [slot for opening in contract.optional() for slot in opening.opened]
 
 
 def _opened(

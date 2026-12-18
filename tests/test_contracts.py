@@ -2046,7 +2046,7 @@ def test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack(
         (("b",), True),
     ]
     assert [slot.values.is_valid(1) for slot in branch_slots(either.result())] == [True, True]
-    assert [[slot.path for slot in slots] for _, slots in either.optional()] == [[("a",)], [("b",)]]
+    assert [[slot.path for slot in one.opened] for one in either.optional()] == [[("a",)], [("b",)]]
     both = _returning({"type": "object", "anyOf": [one, _record_schema(a=TOTAL, b=TOTAL)]})
     assert [slot.path for slot in branch_slots(both.result())] == [("b",)]
     plain = _returning(one)
@@ -2054,12 +2054,12 @@ def test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack(
     assert branch_slots(plain.result()) == ()
     monkeypatch.undo()
     below = _returning({"type": "object", "properties": {"r": {"anyOf": [one, two]}}})
-    assert [[slot.path for slot in slots] for _, slots in below.optional()] == [[("r",)]]
+    assert [[slot.path for slot in one.opened] for one in below.optional()] == [[("r",)]]
     inner = {"type": "object", "properties": {"a": TOTAL}}
     rooted = {"type": "object", "properties": {"r": inner, "s": TOTAL}, "anyOf": [one, two]}
     assert [
-        (record.path, [slot.path for slot in slots])
-        for record, slots in _returning(rooted).optional()
+        (one.record.path, [slot.path for slot in one.opened])
+        for one in _returning(rooted).optional()
     ] == [((), [("r",)]), ((), [("s",)]), ((), [("a",)]), ((), [("b",)]), (("r",), [("r", "a")])]
     defs = PAST_LIMIT["$defs"]
     past = {"type": "object", "properties": {"c": TOTAL}, "$ref": "#/$defs/D13", "$defs": defs}
@@ -2075,7 +2075,7 @@ def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_car
     either = {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
     two = _returning(_record_schema(a=TOTAL, b=TOTAL) | shut | either)
     record = two.result()
-    heads = [slots[0] for _, slots in two.optional()]
+    heads = [one.opened[0] for one in two.optional()]
     assert [slot.path for slot in two.absence(record, "a", heads)] == [("b",)]
     assert two._absence == {((), "a", ("a",)): False, ((), "a", ("b",)): True}
     monkeypatch.setattr(contracts_module, "inside", None)
@@ -2084,11 +2084,69 @@ def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_car
     keys = {"a": TOTAL, "b": TOTAL, "c": TOTAL}
     one = {"oneOf": [{"required": [key]} for key in keys]}
     three = _returning(_record_schema(**keys) | shut | one)
-    heads = [slots[0] for _, slots in three.optional()]
+    heads = [one.opened[0] for one in three.optional()]
     assert three.absence(three.result(), "a", heads[1:]) == ()
     plain = _returning(_record_schema(**keys) | shut)
     assert plain.absence(plain.result(), "a", heads[1:]) == ()
     assert plain._absence == {}
+
+
+_EMAIL = {"type": "string", "format": "email"}
+
+
+def _opened_paths(contract: Contract) -> list[list[tuple[str, ...]]]:
+    return [[slot.path for slot in one.opened] for one in contract.optional()]
+
+
+def test_a_key_test_opens_a_field_the_record_s_own_keywords_make_its_value_carry() -> None:
+    """`a` alone leaves `x` optional; the record's `allOf` requires it of every `a` it holds."""
+    bound = {"allOf": [{"properties": {"a": {"required": ["x"]}}}]}
+    field = {"type": "object", "properties": {"x": TOTAL}}
+    assert _opened_paths(_returning({"type": "object", "properties": {"a": field}} | bound)) == [
+        [("a",), ("a", "x")]
+    ]
+
+
+def test_each_field_a_test_opens_reads_a_format_as_its_contract_does() -> None:
+    """A key test, a test of a value's listed members and a key a branch alone names each read the
+    field the contract does, a format asserted where the contract asserts it."""
+    member = {"type": "object", "properties": {"e": _EMAIL}, "required": ["e"]}
+    tagged = [
+        {"properties": {"k": _EMAIL, "t": {"const": tag}}, "required": ["t"]} for tag in (1, 2)
+    ]
+    schemas = [
+        {"type": "object", "properties": {"a": member}},
+        {
+            "type": "object",
+            "properties": {"o": {"anyOf": [{"type": "null"}, member]}},
+            "required": ["o"],
+        },
+        {"type": "object", "oneOf": tagged},
+    ]
+    for schema in schemas:
+        for asserted in (False, True):
+            spec = {"name": "f", "inputSchema": {"type": "object"}, "outputSchema": schema}
+            contract = read_contract(spec, assert_format=asserted)
+            last = [one.opened[-1] for one in contract.optional()]
+            assert [slot.values.is_valid("x") for slot in last] == [not asserted]
+
+
+def test_a_test_of_listed_members_opens_the_fields_of_each_keyword_leaving_one_object() -> None:
+    """Past the null test each value meets the object branch of the `anyOf` and of the `oneOf`,
+    one reached through a reference, and carries both fields."""
+    either = [{"type": "null"}, {"type": "object", "properties": {"a": TOTAL}, "required": ["a"]}]
+    other = [{"type": "null"}, {"type": "object", "properties": {"b": TOTAL}, "required": ["b"]}]
+    field = {"$ref": "#/$defs/o"}
+    schema = {"type": "object", "$defs": {"o": {"anyOf": either, "oneOf": other}}}
+    contract = _returning(schema | {"properties": {"o": field}, "required": ["o"]})
+    assert _opened_paths(contract) == [[("o", "a"), ("o", "b")]]
+
+
+def test_a_value_carrying_a_field_past_a_null_test_holds_an_object_there() -> None:
+    """No field is guaranteed past the test, so the value is built of the narrowed slot alone."""
+    loose = {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"a": TOTAL}}]}
+    contract = _returning({"type": "object", "properties": {"o": loose}, "required": ["o"]})
+    assert contract.carrying(("o",)) == {"o": {}}
 
 
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:
