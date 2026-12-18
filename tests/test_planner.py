@@ -54,6 +54,8 @@ from valgebra_planning.planner import (
     _rank,
     _read_once,
     _returned,
+    _Shares,
+    _shortest,
     _sinkable,
     _sunk,
     _testing,
@@ -2035,7 +2037,7 @@ def test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_sto
     assert found.uncovered == ()
     assert found.preferred == ("then",)
     # Every expansion of the plan's searches is counted, the ranking's own among them.
-    assert found.expanded == 216
+    assert found.expanded == 219
     assert verify(found.program, tools, ordered).proven
 
 
@@ -2158,7 +2160,7 @@ def test_each_goal_s_search_tests_a_field_into_its_own_members() -> None:
         "    c3 = say(door=c2.door)\n"
         "    return c3.said"
     )
-    assert found.expanded == 65
+    assert found.expanded == 69
 
 
 @pytest.mark.parametrize(
@@ -2280,7 +2282,7 @@ def test_a_call_every_path_needs_stays_before_the_test() -> None:
     found = plan(_confirming(), PICK, depth=7, policies=rules)
     assert found.program is not None
     text = render(found.program)
-    assert text.index("confirm_with_user(") < text.index("if c1.confidence in grasp.distance_m:")
+    assert text.index("confirm_with_user(") < text.index(".confidence in grasp.distance_m:")
     assert _called(found.program) == 3
     checked = verify(found.program, _confirming(), PICK, policies=rules)
     assert all(link.verdict == "proven" for link in checked.links)
@@ -3846,7 +3848,7 @@ def test_a_booking_again_is_written_only_where_the_bound_leaves_room_for_what_fo
         "try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n    stop(parcel_id)\n" + sent
     )
     found = plan(tools, task, errors=True, postconditions=[post], depth=5)
-    assert found.expanded == 16
+    assert found.expanded == 19
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -4719,7 +4721,7 @@ def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_s
     )
     task = read_task("finish", {"object_id": _level(0)}, FINISHED)
     found = plan(tools, task, depth=9, policies=[blocked])
-    assert found.expanded == 56
+    assert found.expanded == 63
     assert found.program is not None
     chain = "".join(
         f"c{i + 1} = hop{i}(object_id={'object_id' if i == 0 else f'c{i}.object_id'})\n"
@@ -4785,7 +4787,7 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
         }
     )
     found = plan(tools, BOOK, errors=True, policies=[noted])
-    assert found.expanded == 29
+    assert found.expanded == 36
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -5991,7 +5993,10 @@ def test_a_call_more_of_a_weak_program_takes_a_hundredth_off_the_odds_of_its_sto
     errors alone after every other."""
 
     def first(*programs: tuple[str, int]) -> int:
-        ranks = [_rank(tuple(map(Fraction, left.split())), called) for left, called in programs]
+        ranks = [
+            _rank(_Shares(tuple(map(Fraction, left.split())), ()), called)
+            for left, called in programs
+        ]
         return ranks.index(min(ranks))
 
     assert first(("11399/11550", 2), ("61066/61875", 3)) == 0
@@ -6001,6 +6006,182 @@ def test_a_call_more_of_a_weak_program_takes_a_hundredth_off_the_odds_of_its_sto
     assert first(("1/2", 2), ("1/2", 1)) == 1
     assert first(("1/1000", 1), ("0 1", 9), ("0 1/2", 9), ("0", 8)) == 3
     assert first(("1/2 1/2", 1), ("1/2 1/4", 1), ("1 0", 0)) == 1
+
+
+#: A question taking any text and answered yes or no, and a walk.
+_CONFIRMING = {
+    "confirm": _closed(
+        "confirm",
+        {"question": {"type": "string"}},
+        {"status": {"enum": ["yes", "no"]}},
+        hints={"readOnlyHint": True},
+    ),
+    "walk": _closed("walk", {"place": {"type": "string"}}, {"status": {"const": "arrived"}}),
+}
+#: A walk made only past a yes.
+_YES_BEFORE_WALKING = {
+    "name": "a yes before walking",
+    "initial": "unasked",
+    "bad": ["refused"],
+    "transitions": [
+        {
+            "from": "unasked",
+            "tool": "confirm",
+            "result": {"properties": {"status": {"const": "yes"}}},
+            "to": "asked",
+        },
+        {"from": "unasked", "tool": "walk", "to": "refused"},
+    ],
+}
+
+
+@pytest.mark.parametrize("depth", range(3, 9))
+def test_a_question_whose_answer_a_guard_reads_is_asked_once_whatever_the_bound(
+    depth: int,
+) -> None:
+    """An answer is text, and the question takes any text: past a call the search calls on
+    before it tests the guard, so the first program it finds asks again on each answer, once for
+    each step the bound adds, and tests the last. The program within fewer steps asks once and
+    stops on as much."""
+    task = read_task("walk", {"place": {"type": "string"}}, {"const": "arrived"})
+    found = plan(_CONFIRMING, task, policies=[read_policy(_YES_BEFORE_WALKING)], depth=depth)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = confirm(question=place)\n"
+        "if c1.status in ('yes',):\n"
+        "    c2 = walk(place=place)\n"
+        "    return c2.status\n"
+        "else:\n"
+        "    stop(c1.status)"
+    )
+
+
+@pytest.mark.parametrize("hints", [{"readOnlyHint": True}, {}], ids=["read-only", "acting"])
+@pytest.mark.parametrize("depth", [4, 5, 6])
+def test_a_call_whose_result_a_guard_reads_is_made_once_whatever_the_bound(
+    hints: dict[str, bool], depth: int
+) -> None:
+    """`read_order` returns the order it was given beside its kind, and a refund follows only a
+    sale: the first program at a bound reads the order again on the one it read, once for each
+    step the bound adds, a call that may act each time where the tool declares no
+    `readOnlyHint`. The program within fewer steps reads it once."""
+    order, amount = {"type": "string", "pattern": "^[a-f0-9]{4}$"}, {"type": "number"}
+    tools = {
+        "read_order": _closed(
+            "read_order",
+            {"order_id": order},
+            {"order_id": order, "kind": {"enum": ["gift", "sale"]}},
+            hints=hints,
+        ),
+        "refund": _closed("refund", {"order_id": order}, {"amount": amount}),
+    }
+    sales = {
+        "name": "a refund of a sale",
+        "initial": "start",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "start",
+                "tool": "read_order",
+                "result": {"properties": {"kind": {"const": "sale"}}, "required": ["kind"]},
+                "to": "sale",
+            },
+            {"from": "start", "tool": "refund", "to": "violated"},
+        ],
+    }
+    task = read_task("refund", {"order_id": order}, amount)
+    found = plan(tools, task, policies=[read_policy(sales)], depth=depth)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = read_order(order_id=order_id)\n"
+        "if c1.kind in ('sale',):\n"
+        "    c2 = refund(order_id=order_id)\n"
+        "    return c2.amount\n"
+        "else:\n"
+        "    stop(c1.kind)"
+    )
+
+
+def test_a_return_counts_past_each_goal_before_the_one_it_lies_in() -> None:
+    """With goals in an order, a return counts past each goal before the one it lies in, at the
+    errors on the way: a field in the goal its cells lie inside, and one past a test of its
+    members in the goal holding each member."""
+    early, late = {"type": "string", "pattern": "^x"}, {"type": "string", "pattern": "^y"}
+    tools = {
+        "f": _closed("f", {}, {"a": early, "c": late}, required=["c"]),
+        "g": _closed("g", {}, {"s": {"enum": ["x", "y"]}}),
+    }
+    search, start = _searched({"f": tools["f"]}, read_task("t", {}, early, fallbacks=[late]))
+    call = Call("f", (), "c1")
+    first, later = Block((), Return(Ref("c1", ("a",)))), Block((), Return(Ref("c1", ("c",))))
+    keyed = Block((call,), Branch(Ref("c1"), "", "", first, later, key="a"))
+    assert _left(search, start, keyed) == _Shares((Fraction(0),), ((Fraction(1, 2),),))
+    assert _left(search, start, Block((call,), later.end)).past == ((Fraction(1),),)
+    # A return in an error block counts at the error that leads to it.
+    erring = replace(call, on_error=Block((Call("f", (), "c2"),), Return(Ref("c2", ("c",)))))
+    assert _left(search, start, Block((erring,), first.end)).past == (
+        (Fraction(0),),
+        (Fraction(1),),
+    )
+    members = read_task("t", {}, {"const": "x"}, fallbacks=[{"const": "y"}])
+    search, start = _searched({"g": tools["g"]}, members)
+    told, stop = Ref("c1", ("s",)), Block((), Stop(Ref("c1", ("s",))))
+    asked = Call("g", (), "c1")
+    for value, past in (("x", 0), ("y", Fraction(1, 2))):
+        tested = Branch(told, "", "", Block((), Return(told)), stop, values=(value,))
+        assert _left(search, start, Block((asked,), tested)).past == ((past,),)
+    # A value an argument's test holds lies where its cells do, the test telling no members.
+    taking = {**tools, "h": _closed("h", {"v": late}, {"r": late})}
+    search, start = _searched(taking, read_task("t", {}, early, fallbacks=[late]))
+    kept, stop = Ref("c1", ("c",)), Block((), Stop(Ref("c1", ("c",))))
+    tested = Branch(kept, "h", "v", Block((), Return(kept)), stop)
+    assert _left(search, start, Block((call,), tested)).past == ((Fraction(1),),)
+    # Past each goal before the one it lies in, of three; a task of one goal counts none.
+    middle = {"type": "string", "pattern": "^w"}
+    three = read_task("t", {}, early, fallbacks=[middle, late])
+    reading = {"f": _closed("f", {}, {"a": early, "b": middle, "c": late}, required=["b", "c"])}
+    search, start = _searched(reading, three)
+    for field, past in (("a", (0, 0)), ("b", (1, 0)), ("c", (1, 1))):
+        returned = Block((call,), Return(Ref("c1", (field,))))
+        assert _left(search, start, returned).past == (tuple(map(Fraction, past)),)
+    search, start = _searched(reading, read_task("t", {}, early))
+    assert _left(search, start, Block((call,), later.end)) == _Shares((Fraction(0),))
+
+
+def test_a_program_taking_every_step_of_its_bound_is_searched_for_again_down_to_one() -> None:
+    """Where the program found takes every step of its bound, the opening is searched again within
+    the steps of the program kept less one, down to one step and not to none, the shorter kept
+    where it ranks no worse; where it takes fewer, the opening is not searched again."""
+    early, late = {"type": "string", "pattern": "^x"}, {"type": "string", "pattern": "^y"}
+    tools = {"f": _closed("f", {}, {"a": early, "c": late}, required=["c"])}
+    search, start = _searched(tools, read_task("t", {}, early, fallbacks=[late]))
+    call = Call("f", (), "c1")
+    shorter, later = Block((call,), Return(Ref("c1", ("a",)))), Block((), Return(Ref("c1", ("c",))))
+    keyed = Block((call,), Branch(Ref("c1"), "", "", Block((), shorter.end), later, key="a"))
+    asked: list[int] = []
+
+    def opening(bound: int) -> Block | None:
+        asked.append(bound)
+        return shorter if bound == 1 else None
+
+    kept, rank = _shortest(search, start, opening, (2, keyed), lambda program: program)
+    assert (kept, rank, asked) == (shorter, _rank(_left(search, start, shorter), 1), [1])
+    asked.clear()
+    assert _shortest(search, start, opening, (3, keyed), lambda program: program)[0] == keyed
+    assert asked == []
+
+
+def test_a_rank_reads_no_return_past_a_goal_where_a_count_of_errors_has_none() -> None:
+    """A count of errors no return comes to returns none past a goal, and a task of one goal ranks
+    no later goal."""
+    half = Fraction(1, 2)
+    assert _rank(_Shares((Fraction(0), half), ((half,),)), 0) == (
+        Fraction(0),
+        (Fraction(1),),
+        0,
+        ((half, (Fraction(0),)),),
+    )
+    assert _rank(_Shares((half,)), 0) == (Fraction(1), (), 0, ())
 
 
 def test_a_program_leaves_the_share_of_the_outcomes_its_stops_end() -> None:
@@ -6017,7 +6198,7 @@ def test_a_program_leaves_the_share_of_the_outcomes_its_stops_end() -> None:
     stop, done = Block((), Stop(text)), Block((), Return(sent))
 
     def left(program: Block) -> list[str]:
-        return [str(share) for share in _left(search, start, program)]
+        return [str(share) for share in _left(search, start, program).left]
 
     def tested(ref: Ref, tool: str, argument: str, then: Block, otherwise: Block) -> Block:
         return Block((), Branch(ref, tool, argument, then, otherwise))
@@ -6054,12 +6235,15 @@ def test_a_call_whose_error_ends_the_run_counts_its_share_past_the_errors_on_the
     search, start = _searched(tools, read_task("how many", {}, {"type": "integer"}))
     bare, again = Call("count", (), "c1"), Call("count", (), "c2")
     returned = Return(Ref("c1", ("n",)))
-    assert [str(share) for share in _left(search, start, Block((bare,), returned))] == ["0", "1"]
+    assert [str(share) for share in _left(search, start, Block((bare,), returned)).left] == [
+        "0",
+        "1",
+    ]
     twice = Block((bare, again), returned)
-    assert [str(share) for share in _left(search, start, twice)] == ["0", "2"]
+    assert [str(share) for share in _left(search, start, twice).left] == ["0", "2"]
     inner = replace(bare, on_error=Block((again,), Return(Ref("c2", ("n",)))))
     blocked = Block((inner,), returned)
-    assert [str(share) for share in _left(search, start, blocked)] == ["0", "0", "1"]
+    assert [str(share) for share in _left(search, start, blocked).left] == ["0", "0", "1"]
 
 
 def test_a_stop_among_members_is_named_at_them_only_past_a_member_test_on_its_value() -> None:
@@ -7167,7 +7351,7 @@ def test_a_stop_after_an_error_takes_a_program_toward_the_next_goal_within_the_b
         "pick, else say", {"name": {"type": "string"}}, GRASPED, fallbacks=[UTTERED]
     )
     found = plan(_speaking(), ordered, depth=8, errors=True)
-    assert found.expanded == 155
+    assert found.expanded == 177
     assert found.program is not None
     assert found.preferred == ("then", "else.error:say.then")
     assert (
@@ -7261,13 +7445,15 @@ def test_a_test_of_the_answer_takes_a_step_of_the_bound_as_each_call_does() -> N
         "else:\n"
         "    stop(c2.confirmed)"
     )
-    assert (found.strong, found.expanded) == (False, 29)
+    assert (found.strong, found.expanded) == (False, 32)
 
 
 def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the_bound() -> None:
-    """Within four steps, the test of the name, the confirmation and the test of its answer
-    leave one for each side: the grasp inside the answer, and `say` toward the next goal
-    outside it."""
+    """Within four steps, the detection, the confirmation and the test of its answer leave one for
+    each side: the grasp inside the answer, and `say` toward the next goal outside it. A test of
+    the name in place of the detection asks only where the name lies in the set the
+    confirmation takes, a fourteenth of the outcomes, and says on the rest: the grasp, the goal
+    the task prefers, is returned on more of them for a call more."""
     yes = read_policy(YES_FIRST)
     tools = {**_enumerated(), "say": _speaking()["say"]}
     task = read_task(
@@ -7280,19 +7466,16 @@ def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the
     found = plan(tools, task, depth=4, policies=[yes])
     assert found.program is not None
     assert render(found.program) == (
-        "if name in confirm_with_user.object_id:\n"
-        "    c1 = confirm_with_user(action='grasp', purpose='pick_up', object_id=name)\n"
-        "    if c1.confirmed in (True,):\n"
-        "        c2 = grasp(object_id=name, hand=hand)\n"
-        "        return c2.grasp_id\n"
-        "    else:\n"
-        "        c2 = say(text=name)\n"
-        "        return c2.utterance_id\n"
+        "c1 = detect_object(name=name)\n"
+        "c2 = confirm_with_user(action='grasp', purpose='pick_up', object_id=c1.object_id)\n"
+        "if c2.confirmed in (True,):\n"
+        "    c3 = grasp(object_id=c1.object_id, hand=hand)\n"
+        "    return c3.grasp_id\n"
         "else:\n"
-        "    c1 = say(text=name)\n"
-        "    return c1.utterance_id"
+        "    c3 = say(text=name)\n"
+        "    return c3.utterance_id"
     )
-    assert (found.strong, found.preferred, found.expanded) == (True, ("then.then",), 43)
+    assert (found.strong, found.preferred, found.expanded) == (True, ("then",), 46)
 
 
 def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
@@ -7413,11 +7596,11 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
 @pytest.mark.parametrize(
     ("task", "errors", "expanded"),
     [
-        ("move a joint", False, 77),
+        ("move a joint", False, 79),
         ("say", False, 85),
         ("pick, never grasping", False, 32),
-        ("grasp the object confirmed", False, 1426),
-        ("grasp the object confirmed", True, 536),
+        ("grasp the object confirmed", False, 1457),
+        ("grasp the object confirmed", True, 566),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
@@ -7773,7 +7956,7 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
 
     def read(search: Any, start: Any, depth: int, tidied: Any, checked: Any) -> Block | None:
         program = ranked(search, start, depth, tidied, checked)
-        left.append(None if program is None else _left(search, start, program)[0])
+        left.append(None if program is None else _left(search, start, program).left[0])
         return program
 
     monkeypatch.setattr(planner, "_ranked", read)
@@ -7810,15 +7993,11 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
     """The return is shipped on the label, and `find_ship` may lack the shipment: after a
     booking made again, the rest reads the shipment under a key test whose other side stops,
     a weak program, as the read-back block's first side does. With `ship` to call, the program
-    ships on the label of the booking made again, and stops there only where shipping errs too."""
+    ships on the label and stops only where booking or shipping errs: the read the search
+    finds first stops where no tool errs, and a search within fewer steps finds the shipment."""
     tools, posts, task = _shipping()
     shipping = plan(tools, task, errors=True, postconditions=posts, depth=7)
-    assert [gap.where for gap in shipping.uncovered] == [
-        "error:book.then.else",
-        "error:book.else.error:book",
-        "error:book.else.error:ship",
-        "else",
-    ]
+    assert [gap.where for gap in shipping.uncovered] == ["error:book", "error:ship"]
     del tools["ship"]
     # The booking, its read, the read's test, the booking made again and the shipment's read
     # and test: six calls and tests, and the search writes its blocks within seven.
@@ -7847,10 +8026,12 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
     per: str | None, expanded: int
 ) -> None:
-    """The policy, one or one per label, refuses a shipment no booking or read booking came
-    before: past a booking made again the plan ships, the booking having stepped the policy or
-    the label's instance, as the expansions read."""
+    """The policy, one or one per label, refuses a read of a shipment no booking or read booking
+    came before: past a booking made again the plan reads the shipment, the booking having
+    stepped the policy or the label's instance, as the expansions read. With no `ship` to call,
+    the read is the plan's one way to the shipment."""
     tools, posts, task = _shipping()
+    del tools["ship"]
     after_booking = read_policy(
         {
             "name": "a shipment follows a booking",
@@ -7869,7 +8050,7 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
         }
         | ({"per": per} if per else {})
     )
-    found = plan(tools, task, errors=True, postconditions=posts, policies=[after_booking])
+    found = plan(tools, task, errors=True, postconditions=posts[:1], policies=[after_booking])
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -7877,21 +8058,17 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
         "except ToolError:\n"
         "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
         '    if "label_id" in c1:\n'
-        "        try:\n"
-        "            c2 = ship(label_id=c1.label_id)\n"
-        "        except ToolError:\n"
-        "            stop(c1.label_id)\n"
-        "        return c2.ship_id\n"
+        "        stop(parcel_id)\n"
         "    else:\n"
         "        try:\n"
         "            c2 = book(parcel_id=parcel_id)\n"
         "        except ToolError:\n"
         "            stop(parcel_id)\n"
-        "        try:\n"
-        "            c3 = ship(label_id=c2.label_id)\n"
-        "        except ToolError:\n"
-        "            stop(c2.label_id)\n"
-        "        return c3.ship_id\n"
+        "        c3 = retry(find_ship(label_id=c2.label_id))\n"
+        '        if "ship_id" in c3:\n'
+        "            return c3.ship_id\n"
+        "        else:\n"
+        "            stop(c3)\n"
         "c2 = retry(find_ship(label_id=c1.label_id))\n"
         'if "ship_id" in c2:\n'
         "    return c2.ship_id\n"

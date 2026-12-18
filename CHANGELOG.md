@@ -173,6 +173,21 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A weak program asks a question a policy's guard reads once, whatever the bound. Past a call the
+  search searches on before it tests the guard, so it reached the test only where no further call
+  fit: a consent library's plan asked `c1 = confirm(question=place)`, then `c2 =
+  confirm(question=c1.status)` and on to `c4`, and tested the last, and a `read_order` declaring
+  no `readOnlyHint`, a call MCP reads as one that may act, was made four times at a depth of 6
+  where one call is the program. Where the program an opening finds takes every step of its
+  bound, the opening is searched again within the steps of its program less one, and the
+  shorter kept where it ranks no worse; both plan one call now. Where a task names goals in an
+  order, a weak program counts the share it returns past each goal, so of two stopping on as
+  much the one returning in an earlier goal on more of its outcomes ranks first: a pick, else
+  say, detects the object before it asks and grasps on half of the outcomes, where it tested the
+  name against what the confirmation takes and grasped on a fourteenth. A plan takes 1.005 of the
+  instructions of one searching each opening once on `plan:bookings:0`, 1.000 on
+  `plan:parcels:3` and 1.016 on `plan:robot-skills:9`, where three openings keep a program a step
+  shorter (`tools/perf.py`).
 - A proxy given a library lists and holds the library's tools: its schemas, title, description
   and annotations, for each tool `tools.json` and the server both list, where it held the
   server's listing. A server listing a walk capped at 9 m/s and a status `fell` made a walk at

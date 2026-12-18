@@ -786,7 +786,9 @@ def test_the_planner_writes_no_block_a_postcondition_does_not_license(
 def test_the_planner_keeps_a_read_whose_result_meets_no_goal_for_its_block() -> None:
     status = _spec("booking_status", {"parcel_id": PARCEL}, {"booked": {"type": "boolean"}}, SEEING)
     del status["outputSchema"]["required"]
+    # `find_booking` would show the label itself, a read stopping on less.
     tools = {**BOOKING, "booking_status": read_contract(status)}
+    del tools["find_booking"]
     post = read_postcondition(
         BOOKED | {"read": "booking_status", "shows": {"required": ["booked"]}}, tools
     )
@@ -1222,7 +1224,7 @@ def test_a_booking_made_again_takes_the_next_goal_on_its_error_within_the_bound_
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.then", "error:book.else", ""),
-        25,
+        32,
     )
 
 
@@ -1260,7 +1262,7 @@ def test_a_read_showing_the_call_acted_holds_no_goal_and_takes_the_next_goal() -
     assert (found.strong, found.preferred, found.expanded) == (
         True,
         ("error:book.else", ""),
-        27,
+        36,
     )
 
 

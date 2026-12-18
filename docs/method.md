@@ -272,8 +272,13 @@ test of a value the task holds that splits its cells, an observation each side o
 itself or, where nothing reaches the goal from it, stops (Bertoli et al. 2006, Def. 3.6), until
 `RANKING` (`valgebra_planning/planner.py`) expansions past the first found. A value of a set no one
 argument names is tested so, as one lying in the sets of two arguments at once, and a value that
-fails one tool's test goes to another. No program a test opens returns a value the task gave. Of the
-first program each reaches, the one stopping on the smallest share of its outcomes is returned. A
+fails one tool's test goes to another. No program a test opens returns a value the task gave. The
+search returns the first program it finds, and past a call it searches on before it tests a guard a
+policy reads off the result, so the first program may ask a question again on the answer before it,
+once for each step of the bound, and take every step of it. Where a program takes every step of its
+bound, it is searched for again within its steps less one, and the shorter kept where it ranks no
+worse, until none is found, one ranks worse or one takes fewer steps than its bound. Of the program
+each keeps, the one stopping on the smallest share of its outcomes is returned. A
 program counts only where its verification proves some execution reaches one of its returns
 (`Verification.returns`): the cells keep each part of a set valgebra does not prove empty, so a
 path through them to a return shows no execution (Godefroid 2014, §7), and a test of a field into
@@ -283,8 +288,11 @@ test for an argument parts a value's cells, and its sides take the outcomes in t
 cells each holds; a test of a result's key or members parts them in half. So a program that looks a
 value up where another stops on it leaves less than the other, whatever its own second stop names.
 The share no error leads to is compared first, as the odds of a stop, a call more where no tool errs
-having to take a hundredth off them, since a count of cells is an estimate; then those calls, then
-the share one error leads to, the one two lead to, and so on, and a tie goes to the earlier name. A
+having to take a hundredth off them, since a count of cells is an estimate; where the task names
+goals in an order, then, for each goal but the last, the odds of a stop or of a value returned in a
+goal after it, a call more taking a hundredth off them alike; then those calls, then the share one
+error leads to, the one two lead to, and so on, each with the share it returns past each goal, and a
+tie goes to the earlier name. A
 strong program is searched for each tool the start may call first, within the bound the first is
 found in and until `RANKING` expansions are spent. The one returned makes the fewest calls that may
 act on its worst path (Aineto and Scala 2025, Def. 6), so a value a tool marked `readOnlyHint` gives
@@ -825,9 +833,11 @@ difference.
   in cells of sets fixed before it starts, among which no postcondition's `shows` is, so a
   program resting on one, a read after a walk that arrived, is written, by hand or by a model in
   code mode, and proven by the critic.
-- **The ranking weighs one program a first call.** From each tool the start may call first, the
-  first weak program the search finds is the one compared, so another from the same first call
-  whose stops leave fewer cells uncovered is never weighed: the order the search tries calls and
+- **The ranking weighs one program a first call and a bound.** From each tool the start may call
+  first, the first weak program the search finds within the bound is compared, and where it takes
+  every step of the bound, the first within each fewer steps while that ranks no worse, so another
+  within the same bound whose stops leave fewer cells uncovered is never weighed, nor a shorter
+  one where the program takes fewer steps than its bound: the order the search tries calls and
   tests in decides it, as it decides which strong program comes first. A program stopping on
   fewer values, written by hand or in code mode, is checked by the critic like any other.
 - **A stop is not a question.** Each weak plan of the parcel library stops on a value a tool

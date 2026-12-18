@@ -31,7 +31,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
@@ -86,6 +86,7 @@ from valgebra_planning.program import (
     render,
     renumber,
     sided,
+    steps,
 )
 from valgebra_planning.verify import Verification, verify
 
@@ -3359,7 +3360,7 @@ def _test_first(program: Block, reading: Callable[[Block], object]) -> Block:
 def _untested(
     program: Block,
     reading: Callable[[Block], _Read],
-    left: Callable[[Block], tuple[Fraction, ...]],
+    left: Callable[[Block], _Shares],
     fits: Callable[[Block], bool],
     *,
     preferring: bool,
@@ -3376,12 +3377,12 @@ def _untested(
     return in the one preferred.
     """
     while tests := _testing(program):
-        share = left(program)
+        share = left(program).left
         for at, then in itertools.product(tests, (True, False)):
             smaller = _changed(program, at, partial(_alone, then=then, preferring=preferring))
             if (
                 smaller != program
-                and left(smaller) <= share
+                and left(smaller).left <= share
                 and fits(smaller)
                 and reading(smaller)[0] == reading(program)[0]
             ):
@@ -3668,22 +3669,50 @@ def _preferred(program: Block, contracts: Mapping[str, Contract], task: Task) ->
     )
 
 
-def _left(search: _Search, start: _State, program: Block) -> tuple[Fraction, ...]:
-    """Return the share of its outcomes ``program`` stops on, by the errors on the way: none first.
+class _Shares(NamedTuple):
+    """What the outcomes of a weak program come to, as `_left` counts them."""
+
+    #: The share stopping, by the errors on the way: none first.
+    left: tuple[Fraction, ...]
+    #: By the errors on the way, none first, and for each goal of a task naming them in an order
+    #: but the last, the share returning in none of the goals up to it: none for a task naming
+    #: one goal.
+    past: tuple[tuple[Fraction, ...], ...] = ()
+
+
+def _left(search: _Search, start: _State, program: Block) -> _Shares:
+    """Return the shares of its outcomes ``program`` stops on and returns past each goal on.
 
     A test for an argument parts a value's cells, and its sides take the outcomes in the shares of
     the cells each holds, a cell counted as any other. A test of a result's key or of its members
     parts them in half. A stop ends a leaf of the program's belief execution tree (Bertoli et al.
     2006, Def. 3.6) and takes the share of the outcomes that come to it, so a program that stops on
     part of what another stops on, and on nothing else, leaves a smaller share than it, where a
-    count of the cells each stop names reads a second test as a second stop's worth.
-    """
-    left = [Fraction(0)]
+    count of the cells each stop names reads a second test as a second stop's worth. Stopped
+    shares are counted by the errors on the way, none first.
 
-    def count(block: Block, held: dict[Ref, frozenset[int]], share: Fraction, errors: int) -> None:
+    A return lies in the first goal, in the task's order, that holds it, as the search writes it
+    (`_Search.returnable`): a value past a test of its members in the goal holding each member
+    (`_Search.observed`), any other in the goal its cells lie inside. A value tested for a key, or
+    against members, whose sides no cells of it tell apart, is read as lying in the first, as
+    `_fits` reads it fitting.
+    """
+    goals, one = [search], search.fallback
+    while one is not None:
+        goals.append(one)
+        one = one.fallback
+    left, past = [Fraction(0)], list[list[Fraction]]()
+
+    def count(
+        block: Block,
+        held: dict[Ref, frozenset[int]],
+        told: dict[Ref, tuple[Any, ...]],
+        share: Fraction,
+        errors: int,
+    ) -> None:
         for call in block.calls:
             if call.on_error is not None:
-                count(call.on_error, held, share, errors + 1)
+                count(call.on_error, held, told, share, errors + 1)
             elif search.ending(call):
                 left.extend([Fraction(0)] * (errors + 2 - len(left)))
                 left[errors + 1] += share
@@ -3693,18 +3722,55 @@ def _left(search: _Search, start: _State, program: Block) -> tuple[Fraction, ...
         if isinstance(end, Stop):
             left.extend([Fraction(0)] * (errors + 1 - len(left)))
             left[errors] += share
+        elif isinstance(end, Return) and len(goals) > 1:
+            past.extend([Fraction(0)] * (len(goals) - 1) for _ in range(errors + 1 - len(past)))
+            for at in range(_lying(goals, end.ref, held, told)):
+                past[errors][at] += share
         elif isinstance(end, Branch):
-            cells, inside = held.get(end.ref, frozenset()), frozenset[int]()
-            part = Fraction(1, 2)
-            if cells and end.tool:
-                contract = search.contracts[end.tool]
-                inside = cells & search.taken(contract, contract.argument(end.argument))
-                part = Fraction(len(inside), len(cells))
-            count(end.then, held | {end.ref: inside}, share * part, errors)
-            count(end.otherwise, held | {end.ref: cells - inside}, share * (1 - part), errors)
+            cells, (inside, part) = held.get(end.ref, frozenset()), _parted(search, end, held)
+            members = told | {end.ref: end.values} if end.values else told
+            count(end.then, held | {end.ref: inside}, members, share * part, errors)
+            count(end.otherwise, held | {end.ref: cells - inside}, told, share * (1 - part), errors)
 
-    count(program, dict(search.held(start)), Fraction(1), 0)
-    return tuple(left)
+    count(program, dict(search.held(start)), {}, Fraction(1), 0)
+    return _Shares(tuple(left), tuple(map(tuple, past)))
+
+
+def _parted(
+    search: _Search, end: Branch, held: Mapping[Ref, frozenset[int]]
+) -> tuple[frozenset[int], Fraction]:
+    """Return the cells of the value a test reads that its ``then`` side holds, and its share.
+
+    A test for an argument parts the value's cells, and a test of a key or of members, whose
+    sides no cells tell apart, parts the outcomes in half and holds no cell on its ``then`` side.
+    """
+    cells = held.get(end.ref)
+    if not (cells and end.tool):
+        return frozenset(), Fraction(1, 2)
+    contract = search.contracts[end.tool]
+    inside = cells & search.taken(contract, contract.argument(end.argument))
+    return inside, Fraction(len(inside), len(cells))
+
+
+def _lying(
+    goals: Sequence[_Search],
+    ref: Ref,
+    held: Mapping[Ref, frozenset[int]],
+    told: Mapping[Ref, tuple[Any, ...]],
+) -> int:
+    """Return the first of ``goals`` a return of ``ref`` lies in, as `_left` reads it.
+
+    It is the last where no goal before it holds the return, as a stop filled toward it returns
+    there.
+    """
+    listed = told.get(ref)
+    for at, goal in enumerate(goals[:-1]):
+        if listed is None:
+            if held.get(ref, frozenset()) <= goal.goal:
+                return at
+        elif all(goal.goal_values.is_valid(value) for value in listed):
+            return at
+    return len(goals) - 1
 
 
 def _fits(search: _Search, start: _State, program: Block) -> bool:
@@ -3764,15 +3830,51 @@ def _called(block: Block) -> int:
     return len(block.calls) + max(map(_called, sides), default=0)
 
 
-def _rank(left: tuple[Fraction, ...], called: int) -> tuple[object, ...]:
-    """Return what ranks a weak program stopping on the shares ``left`` past ``called`` calls.
+#: What ranks a weak program, the least first (`_rank`).
+_Rank = tuple[
+    Fraction | float,
+    tuple[Fraction | float, ...],
+    int,
+    tuple[tuple[Fraction, tuple[Fraction, ...]], ...],
+]
 
-    The odds of a stop where no tool errs, each call weighed as `_WORTH` of them, then the calls,
-    then the share each count of errors leads to.
+
+def _rank(shares: _Shares, called: int) -> _Rank:
+    """Return what ranks a weak program whose outcomes come to ``shares`` past ``called`` calls.
+
+    The odds of a stop where no tool errs, each call weighed as `_WORTH` of them; then, where the
+    task names goals in an order, for each goal but the last the odds of a stop or of a value
+    returned in none of the goals up to it, weighed alike; then the calls; then for each count of
+    errors the share stopping and the share returned past each goal.
     """
-    stops, returns = left[0], 1 - left[0]
-    odds = stops / returns / (1 - _WORTH) ** called if returns else math.inf
-    return odds, called, left[1:]
+    left, past = shares.left, shares.past
+    width = len(past[0]) if past else 0
+    sides = [
+        (
+            left[at] if at < len(left) else Fraction(0),
+            past[at] if at < len(past) else (Fraction(0),) * width,
+        )
+        for at in range(max(len(left), len(past)))
+    ]
+    stops, beyond = sides[0]
+    later = tuple(_odds(stops + share, called) for share in beyond)
+    return _odds(stops, called), later, called, tuple(sides[1:])
+
+
+def _odds(share: Fraction, called: int) -> Fraction | float:
+    """Return the odds of the outcomes ``share`` of them against the rest, past ``called`` calls.
+
+    Each call is weighed as `_WORTH` of them: a count of cells is an estimate, so a call more is
+    to take a hundredth off the odds.
+    """
+    rest = 1 - share
+    return share / rest / _weight(called) if rest else math.inf
+
+
+@cache
+def _weight(called: int) -> Fraction:
+    """Return what ``called`` calls leave of the odds they weigh, each `_WORTH` of them."""
+    return (1 - _WORTH) ** called
 
 
 def _ranked(
@@ -3786,18 +3888,23 @@ def _ranked(
 
     The search returns the first weak program it finds, which the tools' order decides, so each tool
     the start may call first is tried for its own, then each test of a value it holds
-    (`_Search.opened`); once one is found, the others are tried until `RANKING` more expansions are
-    spent. A weak plan for a goal is one some execution reaches it on (Cimatti et al. 2003, Def.
-    2.10), and of two such, the one stopping on less of what its values may hold (`_left`) covers
-    more of it. What no tool's error leads to is counted first: a program stopping only in error
-    blocks reaches the goal on every outcome of the calls that answer, strong over the domain with
-    no error (Cimatti et al. 2003, Def. 2.1), where one stopping on a path no error took leaves
-    inputs uncovered whatever the tools do, as a read of a booking that may not exist does in place
-    of the booking. A run makes the calls of that path whether or not one errs, so a call more is to
-    lower the odds of a stop there by a hundredth (`_rank`), and of two leaving as much the one
-    making fewer ranks first: none is made for a second value to try again with. Then what one error
-    leads to is counted before what two lead to, and so on: a program that calls another tool where
-    the first errs stops only where both do. A tie goes to the earlier opening, a call before a test
+    (`_Search.opened`), each searched again within fewer steps where its program takes every step of
+    the bound, while the shorter ranks no worse (`_shortest`); once one is found, the others are
+    tried until `RANKING` more expansions are spent. A weak plan for a goal is one some execution
+    reaches it on (Cimatti et al. 2003, Def. 2.10), and of two such, the one stopping on less of
+    what its values may hold (`_left`) covers more of it. What no tool's error leads to is counted
+    first: a program stopping only in error blocks reaches the goal on every outcome of the calls
+    that answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), where one
+    stopping on a path no error took leaves inputs uncovered whatever the tools do, as a read of a
+    booking that may not exist does in place of the booking. A run makes the calls of that path
+    whether or not one errs, so a call more is to lower the odds of a stop there by a hundredth
+    (`_rank`), and of two leaving as much the one making fewer ranks first: none is made for a
+    second value to try again with. Then what one error leads to is counted before what two lead to,
+    and so on: a program that calls another tool where the first errs stops only where both do.
+    Where the task names goals in an order, each share stopping is followed by the share returned
+    past each goal, as a strategy wins the goal it can be sure of before it keeps a better one open
+    (De Giacomo et al. 2025, Def. 4): a stop filled toward a later goal leaves no stop, and a return
+    in an earlier goal keeps the better one. A tie goes to the earlier opening, a call before a test
     and an earlier tool by name before a later one. The first in that order whose verification
     proves a return reached is returned (`_returning`).
     """
@@ -3810,23 +3917,60 @@ def _ranked(
     ranked: dict[tuple[Any, ...], Block] = {}
     budget: int | None = None
     openings = itertools.chain(
-        (partial(search.call, start, it, depth, weak=True) for it in search.contracts.values()),
-        (partial(search.opened, start, *test, depth) for test in search.splits(start)),
+        (partial(search.call, start, it, weak=True) for it in search.contracts.values()),
+        (partial(search.opened, start, *test) for test in search.splits(start)),
     )
     for order, opening in enumerate(openings):
         if budget is not None and search.expanded >= budget:
             break
-        found = opening()
+        found = opening(depth)
         if found is None:
             continue
-        program = tidied(found)
-        left = _left(search, start, program)
-        ranked[*_rank(left, _called(program)), order] = program
+        program, rank = _shortest(search, start, opening, (depth, found), tidied)
+        ranked[*rank, order] = program
         if budget is None:
             budget = search.expanded + RANKING
     # Verify in the ranking's order, so a plan whose first program counts verifies one.
     kept = (ranked[key] for key in sorted(ranked) if _returning(search, ranked[key], checked))
     return next(kept, None)
+
+
+def _shortest(
+    search: _Search,
+    start: _State,
+    opening: Callable[[int], Block | None],
+    reached: tuple[int, Block],
+    tidied: Callable[[Block], Block],
+) -> tuple[Block, _Rank]:
+    """Return the shortest program ``opening`` reaches that ranks no worse than the one ``reached``.
+
+    ``reached`` is the bound and the program the search found within it. The search returns the
+    first program it finds, and past a call it searches on before it tests the guard a policy
+    reads off the result (`_Search.rest`), so it reaches the test only where no further call fits:
+    a question is asked again on the answer before it, once for each step of the bound, and the
+    program found takes every step of it. A weak plan has no length (Cimatti et al. 2003, Def.
+    2.10), and a call more is to lower the odds of a stop by a hundredth (`_rank`), so where the
+    program found takes every step of its bound, the opening is searched again within the steps
+    of the program kept less one, and the shorter kept where it ranks no worse, until none is
+    found, one ranks worse or one takes fewer steps than its bound. The paths those searches cut
+    are no paths the plan's bound cut, so the count of those stays the first search's. The rank
+    is returned beside it.
+    """
+    bound, found = reached
+    program = tidied(found)
+    rank = _rank(_left(search, start, program), _called(program))
+    cut = search.cut
+    while steps(found) == bound and (bound := min(bound, steps(program)) - 1) > 0:
+        again = opening(bound)
+        if again is None:
+            break
+        found, shorter = again, tidied(again)
+        ranked = _rank(_left(search, start, shorter), _called(shorter))
+        if ranked > rank:
+            break
+        program, rank = shorter, ranked
+    search.cut = cut
+    return program, rank
 
 
 def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[str, Block]:

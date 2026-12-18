@@ -343,7 +343,7 @@ unasked, and is named with the code that owns it.
   `test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals`,
   `test_a_strong_program_is_found_wherever_a_goal_or_a_filled_stop_has_one`). On the pick that no
   say may take the place of, within eight calls and tests, it expands 97 states where ranking the
-  weak programs too expands 237. A plan that finds a program toward the first goal pays for the
+  weak programs too expands 142. A plan that finds a program toward the first goal pays for the
   union's search, up to the bound its program is in.
 - **A failure is compared by the calls that may lead to a return.** Under a policy a failure
   answers a state only where the state can make no call the failure could not. A call past which no
