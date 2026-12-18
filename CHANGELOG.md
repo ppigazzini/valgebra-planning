@@ -63,6 +63,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- The critic's note on an error no block handles offers only what can be written there. It advised a
+  `try:`/`except ToolError:` block or a `retry(...)` for every such call, where a block stops only
+  on a value the program holds and a bare retry of a tool that refuses is refused again, so over a
+  tool that refuses, called where the program holds no value, neither could be written. It names a
+  block stopping on a value only where the program holds one, a bare retry only of a tool that does
+  not refuse, and otherwise a block calling on toward the goal; `Gap.held` says whether the program
+  holds a value at the gap.
 - The reason of a plan that finds no program claims none but of those the search writes: it opens
   `no program the search writes`, and under `weak=False` `no strong program the search writes`. It
   opened `no program`, false where a program the search does not write reaches the goal, as one

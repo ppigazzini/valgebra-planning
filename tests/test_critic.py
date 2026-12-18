@@ -526,7 +526,10 @@ def test_an_error_nothing_handles_names_the_block_to_add() -> None:
     checked = critique(DIRECT_NOTICE, TOOLS, TASKS["notify a parcel's contact"], errors=True)
     assert not checked.accepted
     assert any(
-        note.startswith("uncovered: an error of notify; give the call a `try:`")
+        note.startswith(
+            "uncovered: an error of notify; give the call a `try:`/`except ToolError:` block, or "
+            "`retry(...)` a read-only or idempotent tool"
+        )
         for note in checked.notes
     )
     retried = DIRECT_NOTICE.replace("notify(email", "retry(notify(email").replace(
@@ -536,6 +539,64 @@ def test_an_error_nothing_handles_names_the_block_to_add() -> None:
     assert any(
         note.startswith("refuted: notify may be retried; retry only a read-only")
         for note in checked.notes
+    )
+
+
+def _tally(name: str, *, refuses: bool) -> Contract:
+    """Return a tool of no argument returning a number, refusing some calls where ``refuses``."""
+    number = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    spec = {"name": name, "inputSchema": {"type": "object"}, "outputSchema": number}
+    return read_contract(spec, refuses=refuses)
+
+
+@pytest.mark.parametrize(
+    ("refuses", "cover"),
+    [
+        (
+            True,
+            (
+                "no value is held there for a block to stop on, and count refuses, so a bare retry "
+                "is refused again: only a block calling on toward the goal covers it"
+            ),
+        ),
+        (
+            False,
+            (
+                "no value is held there for a block to stop on: `retry(...)` a read-only or "
+                "idempotent tool, or give the call a block calling on toward the goal"
+            ),
+        ),
+    ],
+)
+def test_an_error_where_no_value_is_held_names_no_block_stopping_on_one(
+    *, refuses: bool, cover: str
+) -> None:
+    # The planner leaves the call bare: the program holds no value a block could stop on there.
+    tools = {"count": _tally("count", refuses=refuses)}
+    task = read_task("how many", {}, {"type": "integer"})
+    found = plan(tools, task, errors=True)
+    assert found.program is not None
+    source = render(found.program)
+    assert source == "c1 = count()\nreturn c1.n"
+    note = f"uncovered: an error of count; {cover} (at top)"
+    assert critique(source, tools, task, errors=True).notes == (note,)
+
+
+@pytest.mark.parametrize(
+    ("inputs", "source"),
+    [
+        ({"k": {"type": "string"}}, "c1 = count()\nreturn c1.n\n"),
+        ({}, "c1 = look()\nc2 = count()\nreturn c2.n\n"),
+    ],
+)
+def test_an_error_of_a_tool_that_refuses_names_a_block_and_no_bare_retry(
+    inputs: dict[str, Any], source: str
+) -> None:
+    tools = {"count": _tally("count", refuses=True), "look": _tally("look", refuses=False)}
+    notes = critique(source, tools, read_task("how many", inputs, {"type": "integer"})).notes
+    assert notes[-1] == (
+        "uncovered: an error of count; give the call a `try:`/`except ToolError:` block; count "
+        "refuses, so a bare retry is refused again (at top)"
     )
 
 

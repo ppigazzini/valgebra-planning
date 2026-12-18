@@ -666,6 +666,25 @@ def test_a_tool_that_refuses_arguments_it_admits_is_never_retried() -> None:
     ).proven
 
 
+def test_a_gap_says_whether_the_program_holds_a_value_there() -> None:
+    # A stop names a value the program holds; an error no block handles ends a path that holds
+    # one only where the task gave an input or a call returned before.
+    number = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    count = read_contract(
+        {"name": "count", "inputSchema": {"type": "object"}, "outputSchema": number}, refuses=True
+    )
+    source = 'c1 = count()\nif "n" in c1:\n    return c1.n\nelse:\n    stop(c1)\n'
+    found = []
+    for inputs in ({}, {"k": {"type": "string"}}):
+        task = read_task("how many", inputs, {"type": "integer"})
+        checked = verify(read_program(source), {"count": count}, task)
+        found.append(sorted((gap.ref, gap.held) for gap in checked.gaps))
+    assert found == [
+        [("an error of count", False), ("c1", True)],
+        [("an error of count", True), ("c1", True)],
+    ]
+
+
 def test_a_record_lacking_a_field_is_shrunk_before_it_is_shown() -> None:
     """A record a program reads a field it lacks from is shrunk as a link's witness is: while
     it stays one the output's declared set holds and the call may return, and lacks the field,

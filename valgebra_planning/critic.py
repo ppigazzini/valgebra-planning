@@ -58,7 +58,7 @@ from valgebra_planning.program import (
     quoted,
     slot,
 )
-from valgebra_planning.verify import Link, Verification, verify
+from valgebra_planning.verify import Gap, Link, Verification, verify
 
 __all__ = ["Critique", "ProgramError", "critique", "read_program"]
 
@@ -1333,10 +1333,8 @@ _EXPLICIT = (
 _RETRY = (
     "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block"
 )
-_UNHANDLED = (
-    "give the call a `try:`/`except ToolError:` block, or `retry(...)` a read-only or "
-    "idempotent tool"
-)
+#: What the gap of an error no block handles is named for.
+_ERROR = "an error of "
 
 
 #: The claim of a link reading a reference the program may not hold there.
@@ -1545,10 +1543,35 @@ def _crossed(block: Block, made: dict[str, str], types: Types, inputs: frozenset
     return notes
 
 
-def _gap(ref: str) -> str:
-    if ref.startswith("an error of "):
-        return f"uncovered: {ref}; {_UNHANDLED}"
-    return f"uncovered: {ref}"
+def _gap(gap: Gap, contracts: Mapping[str, Contract]) -> str:
+    """Return the note on what a path leaves uncovered, and for an error, what covers it.
+
+    A block after an error stops only on a value the program holds there, and a bare retry of a
+    tool that refuses is refused again, as the same arguments are, so the note offers each only
+    where it can be written; a block calling on toward the goal always can.
+    """
+    if not gap.ref.startswith(_ERROR):
+        return f"uncovered: {gap.ref}"
+    tool = gap.ref.removeprefix(_ERROR)
+    refused = f"{tool} refuses, so a bare retry is refused again"
+    if gap.held and contracts[tool].refuses:
+        cover = f"give the call a `try:`/`except ToolError:` block; {refused}"
+    elif gap.held:
+        cover = (
+            "give the call a `try:`/`except ToolError:` block, or `retry(...)` a read-only or "
+            "idempotent tool"
+        )
+    elif contracts[tool].refuses:
+        cover = (
+            f"no value is held there for a block to stop on, and {refused}: only a block "
+            "calling on toward the goal covers it"
+        )
+    else:
+        cover = (
+            "no value is held there for a block to stop on: `retry(...)` a read-only or "
+            "idempotent tool, or give the call a block calling on toward the goal"
+        )
+    return f"uncovered: {gap.ref}; {cover}"
 
 
 def _compared_alike(checked: Verification) -> None:
@@ -1643,7 +1666,8 @@ def critique(
     for (_, _, test), (at, first, reads, lines) in keyed.items():
         notes[at] = _key_note(first, test, reads, lines)
     notes += [
-        f"{_gap(gap.ref)} (at {gap.where or 'top'})" + ("; the task tolerates it" * gap.tolerated)
+        f"{_gap(gap, contracts)} (at {gap.where or 'top'})"
+        + ("; the task tolerates it" * gap.tolerated)
         for gap in checked.gaps
     ]
     # A return no execution reaches holds its link vacuously: it is noted, and refutes nothing.

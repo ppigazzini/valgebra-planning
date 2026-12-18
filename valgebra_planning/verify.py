@@ -148,6 +148,9 @@ class Gap:
     ref: str
     #: Whether valgebra proves the value stopped on inside a set the task tolerates there.
     tolerated: bool = False
+    #: Whether the program holds a value there a stop could name: not where an error no block
+    #: handles ends a path holding none.
+    held: bool = True
 
 
 class Tie(NamedTuple):
@@ -1728,7 +1731,7 @@ class _Walk:
             # The result is never bound on this path, so the block reads what the call read.
             self.block(call.on_error, env, _join(where, f"error:{call.tool}"), path)
         elif ends:
-            self.gaps.append(Gap(where, f"an error of {call.tool}"))
+            self.gaps.append(Gap(where, f"an error of {call.tool}", held=bool(env)))
             self.obeyed(_join(where, f"error:{call.tool}"), path, owing=True)
 
     def record(
