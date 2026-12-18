@@ -67,6 +67,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   it. No program moves. The robot's
   confirmed grasp expands 1,426 states where it expanded 1,558, in 0.90 of the instructions, and the
   bookings take 0.94, counted by `tools/perf.py plan:robot-skills:9` and `plan:bookings:0`.
+- The critic proves a return reached past tests below a record whose keys are all optional. Where
+  valgebra leaves a return's belief open, a value drawn from the result's schema is met with the
+  tests on the way, each field a test narrowed taking a value its schema names, and such a record
+  names none but the empty record: met before the field below it, it carried none, so `if "s" in
+  c1.w: if c1.w.s in ("0",): return c1.w.s` below an exclusive union was noted unproven. The fields
+  are met deepest first, and one no named value meets takes one drawn from its own schema.
 
 ### Fixed
 

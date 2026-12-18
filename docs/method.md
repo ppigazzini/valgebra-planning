@@ -545,7 +545,9 @@ its tests, a loop's item with its holder, whose own tests are read with it. A va
 shows proves one, and so does valgebra proving the belief not empty; where it leaves the belief
 open, a value drawn from the value's schema, met with the tests and checked by membership,
 proves one too, as a key only one side of an exclusive union requires is one no value shown
-carries. A return under tests on an item "a" and on a holder no result with an item "a" holds
+carries. The fields a test narrowed are met deepest first, each taking a value its schema names
+or, where none meets the tests, one drawn from its own schema: a record whose keys are all
+optional names no record but the empty one, and keeps what its field below took. A return under tests on an item "a" and on a holder no result with an item "a" holds
 is reached on no execution, read as one value. A return proven neither way is noted unproven, counts toward no
 weak program, and leaves every link's verdict as it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported

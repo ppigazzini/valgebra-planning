@@ -25,6 +25,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import (
     Contract,
+    Slot,
     emptiness,
     inside,
     listed,
@@ -50,7 +51,17 @@ from valgebra_planning.program import (
     steps,
 )
 from valgebra_planning.run import run
-from valgebra_planning.verify import Link, Tie, Unproven, Unreached, _smaller, verify
+from valgebra_planning.verify import (
+    _NONE,
+    DRAWS,
+    Link,
+    Tie,
+    Unproven,
+    Unreached,
+    _meeting,
+    _smaller,
+    verify,
+)
 
 
 def _caller() -> str:
@@ -996,6 +1007,61 @@ def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     one_of = [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]
     assert verify(program, _looked({**_LOOKED, "oneOf": one_of}), task).unproven == ()
     assert set(drawn) == {"c1"}
+
+
+def _exclusive(w: dict[str, Any]) -> dict[str, Any]:
+    """Return a record holding `w` under an exclusive union valgebra leaves open where a program
+    tests a key of `w`."""
+    return {
+        "type": "object",
+        "properties": {"u": {}, "v": {}, "w": w},
+        "additionalProperties": False,
+        "oneOf": [{"required": ["v"]}, {"required": ["u", "v"]}, {"required": ["u", "v"]}],
+    }
+
+
+def test_a_field_no_member_meets_is_drawn_from_its_own_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`w` lists no values, so its members are edges, whose one record lacks `s`: only a value
+    drawn from `w`'s schema, carrying `s`, shows the return reached. Without the union valgebra
+    proves the belief holds a value, and nothing is drawn for `w`."""
+    streamed: list[tuple[str, ...]] = []
+    stream = Slot.stream
+    monkeypatch.setattr(
+        Slot, "stream", lambda self, *a: streamed.append(self.path) or stream(self, *a)
+    )
+    w = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^r[0-9]+$"}}}
+    schema = _exclusive(w)
+    program = read_program(
+        'c1 = look()\nif "w" in c1:\n    if "s" in c1.w:\n        return c1.w.s\n'
+        "    stop(c1.w)\nstop(c1)\n"
+    )
+    task = read_task("look", {}, True)
+    verification = verify(program, _looked(schema), task)
+    assert verification.verified
+    assert verification.returns == ("then.then",)
+    assert verification.unproven == ()
+    assert ("w",) in streamed
+    streamed.clear()
+    plain = {key: value for key, value in schema.items() if key != "oneOf"}
+    assert verify(program, _looked(plain), task).returns == ("then.then",)
+    assert ("w",) not in streamed
+
+
+def test_a_field_below_a_record_is_met_before_the_record() -> None:
+    """The member `"0"` that `c1.w.s`'s test names lies among a string's edges and in no value
+    drawn; met first, `w` finds no member carrying it, so `s` is met first and `w` keeps it."""
+    w = {"type": "object", "properties": {"s": {"type": "string"}}}
+    schema = _exclusive(w)
+    program = read_program(
+        'c1 = look()\nif "w" in c1:\n    if "s" in c1.w:\n        if c1.w.s in ("0",):\n'
+        "            return c1.w.s\n        stop(c1.w.s)\n    stop(c1.w)\nstop(c1)\n"
+    )
+    verification = verify(program, _looked(schema), read_task("look", {}, True))
+    assert verification.verified
+    assert verification.returns == ("then.then.then",)
+    assert verification.unproven == ()
 
 
 #: `_LOOKED`'s statuses over an array of items, where each status but `lost` needs `more`.
@@ -3719,3 +3785,20 @@ def test_a_case_valgebra_proves_empty_is_walked_on_no_path() -> None:
         ("case:c1:1", "return c1.v <= goal", "proven"),
         ("case:c1:1", "policy a value is read holds", "proven"),
     ]
+
+
+def test_a_field_is_met_by_the_first_member_or_seeded_draw_inside_its_narrowed_set() -> None:
+    """`s` lists `r82` alone, outside the test's set of three digits or more: with a seed the
+    field takes the first value that seed's stream draws inside it, and with none, no value."""
+
+    def results(field: dict[str, Any]) -> Slot:
+        output = {"type": "object", "properties": {"s": field}, "required": ["s"]}
+        spec = {"name": "f", "inputSchema": {"type": "object"}, "outputSchema": output}
+        return read_contract(spec).results[-1]
+
+    origin = results({"type": "string", "pattern": "^r[0-9]+$"})
+    narrowed = results({"type": "string", "pattern": "^r[0-9]{3,}$"}).values
+    assert origin.members() == ("r82",)
+    assert _meeting({}, ("s",), origin, [((), narrowed)]) is _NONE
+    drawn = next(filter(narrowed.is_valid, origin.stream(0, DRAWS)[0]))
+    assert _meeting({}, ("s",), origin, [((), narrowed)], 0) == {"s": drawn}

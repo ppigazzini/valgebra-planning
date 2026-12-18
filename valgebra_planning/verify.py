@@ -1135,10 +1135,12 @@ class _Walk:
         Each value the contract shows (`Contract.shown`), or with ``drawn`` each value the walk
         draws for its slot (`_Walk.draws`), is tried with those given, and with a known member at
         each field a test narrowed, and lies in the belief where valgebra holds it in the value's
-        own set and each such field in the set the tests left it (Bertoli et al. 2006, Def. 3.4). A
-        field is met with a member carrying each field a test narrowed below it inside its narrowed
-        set, as every value of the belief does (`selecting`), so a field met after one above it
-        keeps what that one carries, and one met before is met again with it. Where the program
+        own set and each such field in the set the tests left it (Bertoli et al. 2006, Def. 3.4).
+        The fields are met deepest first: a field keeps what it holds where that carries each field
+        a test narrowed below it inside its narrowed set, as every value of the belief does
+        (`selecting`), and is otherwise met with a member that does, so a field above another keeps
+        the member placed below it wherever its own set allows. With ``drawn``, a field no member
+        meets so is met with a value drawn from its own schema (`_meeting`). Where the program
         holds an item of one of its arrays, the value found is asked of the whole belief, which
         holds an item of the item's belief there.
         """
@@ -1152,6 +1154,10 @@ class _Walk:
             for ref, held in env.items()
             if ref.variable == variable and ref.path and held.values is not held.origin.values
         ]
+        # Meet the deepest field first: a record of optional keys met before a field below it
+        # finds no member carrying that field, its members being edges, so a member the test
+        # below names, as a string's `"0"`, would never be placed.
+        fields.sort(key=lambda each: -len(each[0]))
         for value in self.draws(variable, root) if drawn else contract.shown():
             found = value
             for path, one in given:
@@ -1162,7 +1168,7 @@ class _Walk:
                     for inner, below in fields
                     if inner[: len(path)] == path
                 ]
-                found = _meeting(found, path, held.origin, narrowed)
+                found = _meeting(found, path, held.origin, narrowed, self.seed if drawn else None)
                 if found is _NONE:
                     break
             if found is _NONE or any(_at(found, path) is not one for path, one in given):
@@ -2895,12 +2901,14 @@ def _meeting(
     path: tuple[str, ...],
     origin: Slot,
     narrowed: Sequence[tuple[tuple[str, ...], Validator[Any]]],
+    seed: int | None = None,
 ) -> Any:
     """Return ``value`` with its field at ``path`` carrying each field ``narrowed``, or `_NONE`.
 
     Each field narrowed is given at its path below ``path`` with its narrowed set, the field's
     own at the empty path. The field is kept where it carries each inside its set, and is
-    otherwise the first member of ``origin`` that does.
+    otherwise the first member of ``origin`` that does, or, with a ``seed``, the first value
+    drawn from ``origin``'s schema that does where no member does.
     """
     fits: Callable[[Any], bool]
     if len(narrowed) == 1:
@@ -2918,7 +2926,15 @@ def _meeting(
     at = _at(value, path)
     if at is not _NONE and fits(at):
         return value
-    member = next(filter(fits, origin.members()), _NONE)
+    members = origin.members()
+    if seed is not None:
+        # A record of optional keys lists none of its values, so its members are edges
+        # (`Slot.members`), whose one record is empty: a field tested for a key is met only by a
+        # value drawn. Join the draws into one tuple, which `filter` walks with no Python frame: a
+        # generator yielding them after the members costs every search of the members one. The
+        # slot keeps its draw, so a field met again joins two tuples.
+        members = (*members, *origin.stream(seed, DRAWS)[0])
+    member = next(filter(fits, members), _NONE)
     return _NONE if member is _NONE else placed(value, path, member)
 
 
