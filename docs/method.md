@@ -715,7 +715,13 @@ refused,
 or, with `spell_out`, each input schema written with `type` and a one-value `enum` for each
 `const` and a description for each `pattern`, for a chat template that drops either: a tool is
 listed so only where valgebra proves the two input sets equal, and the gate reads the published
-ones.
+ones. Given a library, as `proxy --library` gives it, the proxy lists and holds the library's
+tools instead, each one the server lists too, with the library's schemas, words and annotations:
+the library is the copy of each tool a defense against a rug pull stores to compare a later
+listing with (Shaikh and Montaruli 2026, §7.3), and where the server's parts from it, the proxy
+holds the copy and names each difference when it starts, compared as sets
+(`valgebra_planning.meaning.drifts`), so a schema spelled anew around the same set is no
+difference.
 
 ## Limits
 
@@ -882,6 +888,14 @@ ones.
   error. A form's answer is the client's to give, and no text of MCP keeps a client's model from
   giving it; a URL keeps the answer off the client and the proxy alike, so a consent no steered
   model may give is asked by URL.
+- **A proxy given a library holds the library's input alone.** A call the library admits and
+  the server's listing refuses is sent, and the server, which MCP has validate every tool input
+  (MCP 2026-07-28, Tools, Security Considerations), answers it with an error, which leaves each
+  policy in the states before and after the call. Holding the meet of the two inputs would
+  refuse such a call at the gate, with a reason naming a keyword of a document no plan read, and
+  would let a listing read at the start, the thing a rug pull changes, shape what the gate
+  admits. The proxy names each such tool when it starts, with a value the server's listing
+  refuses, and so does `check --server`.
 - **A proxy over HTTP is one gate for every client holding a token.** `valgebra-planning proxy`
   serves the agent that starts it over stdio, and with `--http` every client holding a token
   issued for it over Streamable HTTP, through one gate: a policy reads the calls of all of them,

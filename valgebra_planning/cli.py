@@ -56,12 +56,12 @@ from valgebra_planning.library import (
     reads_closed,
     refusal_texts,
 )
-from valgebra_planning.meaning import findings
+from valgebra_planning.meaning import drifts, findings
 from valgebra_planning.planner import DEPTH, Plan, plan
 from valgebra_planning.privilege import describe, read_privileges, updates
 from valgebra_planning.program import render
 from valgebra_planning.run import blame
-from valgebra_planning.vacuity import vacuities
+from valgebra_planning.vacuity import Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
 
@@ -285,10 +285,11 @@ def _run(
     return 0 if row.get("ok") else 1
 
 
-def _check(library: Library, *, as_json: bool) -> int:
+def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) -> int:
     """Print the vacuous specifications, then the contracts wider than their keywords.
 
-    The exit status reads the first alone: a wide contract is a note, the author's to keep.
+    Then, as notes too, where a server's listing parts from the library's, ``drifted``. The exit
+    status reads the first alone: a wide contract is a note, the author's to keep.
     """
     found = vacuities(library)
     wide = findings(library)
@@ -297,7 +298,7 @@ def _check(library: Library, *, as_json: bool) -> int:
             json.dumps(
                 [
                     {"where": f.where, "finding": f.finding, "certainty": f.certainty, "kind": kind}
-                    for kind, listed in (("vacuous", found), ("wide", wide))
+                    for kind, listed in (("vacuous", found), ("wide", wide), ("drift", drifted))
                     for f in listed
                 ],
                 indent=2,
@@ -309,7 +310,7 @@ def _check(library: Library, *, as_json: bool) -> int:
             for f in found
         ]
         print("\n".join(lines) if lines else "no specification holds vacuously")
-        for f in wide:
+        for f in (*wide, *drifted):
             print(
                 f"note: {f.where}: {f.finding}"
                 + ("" if f.certainty == "proven" else " (undecided)")
@@ -363,15 +364,16 @@ def _address(given: str) -> tuple[str, int]:
 
 
 def _held(directory: Path | None) -> dict[str, Any]:
-    """Return what a proxy takes from a library: its rules, and how it reads the server's tools.
+    """Return what a proxy takes from a library: its contracts, rules and reading of tools.
 
     Without a library it takes nothing, and `valgebra_planning.proxy.serve` holds no rule and
-    reads each tool as published.
+    each tool as published.
     """
     if directory is None:
         return {}
     library = read_library(directory, every_rule=True)
     return {
+        "library": library.tools,
         "policies": tuple(library.policies.values()),
         "flows": tuple(library.flows.values()),
         # The server's tools are read as the library reads its own listing.
@@ -531,7 +533,8 @@ def _on_library(args: argparse.Namespace) -> int:
     if args.command == "plan":
         return _plan(library, args.task, args.depth, as_json=args.json)
     if args.command == "check":
-        return _check(library, as_json=args.json)
+        drifted = () if tools is None else drifts(read_library(args.library).tools, tools)
+        return _check(library, as_json=args.json, drifted=drifted)
     if args.command == "stubs":
         print(stubs(library.tools))
         return 0

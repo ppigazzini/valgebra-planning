@@ -31,16 +31,22 @@ which `check` reports beside the vacuous specifications:
   (JSON Schema 2020-12 Core, §10.3.2.1), so a guard on a key the schema names nowhere, as
   `statu` for `status`, passes every record the schema describes, or with `required` none.
 
+`drifts` names, beside them, where a live server's listing parts from a library's: a proxy
+given the library holds the library's, so each difference is a call or a result it refuses, a
+call the server may refuse, or a tool or a word it does not serve.
+
 A finding decides nothing: a plan, a proof and a run read the contracts as written, and what a
 finding names is the author's to narrow or keep.
 """
 
 from __future__ import annotations
 
+import json
 import random
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
+from itertools import chain
 from typing import Any
 
 from valgebra_planning._valgebra import (
@@ -58,7 +64,7 @@ from valgebra_planning._valgebra import (
     json_key,
     union,
 )
-from valgebra_planning.contracts import READ_KEYWORDS, Contract, Slot, meet
+from valgebra_planning.contracts import READ_KEYWORDS, Contract, Slot, meet, placed
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
 from valgebra_planning.program import member, place
@@ -683,3 +689,129 @@ def _unlisted(library: Library) -> list[Finding]:
                 said = f"{tool} may act, and its calls are taken to leave what {sources} read"
                 found.append(Finding(f"flow {name}", said, "proven"))
     return found
+
+
+def drifts(held: Mapping[str, Contract], served: Mapping[str, Contract]) -> list[Finding]:
+    """Return where a server's listing parts from a library's contracts, tool by tool.
+
+    The proofs read the library's contracts, and a proxy given the library holds them, so each
+    difference is named by what it does: a call the library's input admits and the listing's
+    refuses is a call of a plan the server may refuse; one the listing admits and the library
+    refuses, and a result the listing may return that the library's output refuses, are refused
+    by the proxy; and a tool one of them holds alone is no tool the proxy serves, ``served``
+    holding none `valgebra_planning.servers.read_server` leaves out. A tool's words, its title
+    and description, and the hints its annotations give, which the proxy lists and holds as the
+    library has them, are named where they differ. A difference of sets is as sure as valgebra's
+    answer that they part, and is shown by a value lying in one and not the other where one is
+    found (`_parted`). A listing declaring no output schema may return any JSON value, and a
+    library declaring none holds no result.
+    """
+    found: list[Finding] = []
+    for name in sorted(held.keys() | served.keys()):
+        where = f"tool {name}"
+        if name not in served:
+            said = (
+                "the library lists it, and the server lists no tool of that name valgebra reads: "
+                "a proxy given the library does not serve it"
+            )
+            found.append(Finding(where, said, "proven"))
+            continue
+        if name not in held:
+            said = (
+                "the server lists it, and the library does not: a proxy given the library does "
+                "not serve it"
+            )
+            found.append(Finding(where, said, "proven"))
+            continue
+        mine, theirs = held[name], served[name]
+        if (theirs.title, theirs.description) != (mine.title, mine.description):
+            said = (
+                "the server's listing gives it other words than the library: a proxy given the "
+                "library lists the library's"
+            )
+            found.append(Finding(where, said, "proven"))
+        if parted_hints := sorted(theirs.hints ^ mine.hints):
+            said = (
+                f"the server's annotations part from the library's at {', '.join(parted_hints)}: "
+                "a proxy given the library holds the library's"
+            )
+            found.append(Finding(where, said, "proven"))
+        inputs, outputs = (*mine.arguments, *theirs.arguments), (*theirs.results, *mine.results)
+        for one, other, schema, slots, said in (
+            (
+                mine.accepts,
+                theirs.accepts,
+                mine.schemas[0],
+                inputs,
+                (
+                    "the library's input admits {}, which the server's listing refuses: the server "
+                    "may refuse a call a plan makes"
+                ),
+            ),
+            (
+                theirs.accepts,
+                mine.accepts,
+                theirs.schemas[0],
+                inputs,
+                (
+                    "the server's listing admits {}, which the library's input refuses: a proxy "
+                    "given the library refuses the call"
+                ),
+            ),
+            (
+                theirs.returns or JSON,
+                mine.returns,
+                theirs.schemas[1],
+                outputs,
+                (
+                    "the server's listing may return {}, which the library's output refuses: a "
+                    "proxy given the library refuses the result"
+                ),
+            ),
+        ):
+            parted = None if other is None else _parted(one, other, schema, slots)
+            if parted is not None:
+                certainty, shown = parted
+                found.append(Finding(where, said.format(shown), certainty))
+    return found
+
+
+def _parted(
+    one: Validator[Any], other: Validator[Any], schema: object, slots: Sequence[Slot]
+) -> tuple[Certainty, str] | None:
+    """Return how surely ``one`` holds a value ``other`` does not, and a value showing it, or None.
+
+    The value is one drawn from ``schema``, ``one``'s, `true` where there is none, or such a value
+    holding at a slot's path one of the slot's members, a range's ends among them: a difference
+    of a bound lies between two ends, where a draw seldom falls. It is named `a value` where none
+    of them shows it.
+    """
+    answer = one.relation_to(other)
+    if answer == "subset":
+        return None
+    certainty: Certainty = "proven" if answer == "not_subset" else "undecided"
+    drawing = True if schema is None else schema
+    try:
+        drawn = Sampler(drawing, random.Random(0)).draw(drawing, _TRIES)
+    except (Unsupported, RecursionError):
+        drawn = []
+    base = drawn[0] if drawn else None
+    tried = chain(
+        drawn, (placed(base, slot.path, value) for slot in slots for value in slot.members())
+    )
+    shown = next(
+        (
+            tried_value
+            for tried_value in tried
+            if one.is_valid(tried_value) and not other.is_valid(tried_value)
+        ),
+        _NONE,
+    )
+    return certainty, "a value" if shown is _NONE else json.dumps(shown)
+
+
+#: How many values a draw for a value telling two sets apart tries.
+_TRIES = 24
+
+#: No value drawn, apart from every JSON value.
+_NONE = object()

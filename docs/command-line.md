@@ -117,7 +117,13 @@ around one of its strings, as a `pattern` with no anchor lets it, read wherever 
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
 and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
 `[]` for an item and `*` for an unnamed key, and each lapse that leaves a
-pending state for one that is not, an obligation ended by the time; with `--json` each entry carries its `kind`, `vacuous` or `wide`.
+pending state for one that is not, an obligation ended by the time. With `--server`
+([A live server](#a-live-server)) the notes end with each way the server's listing parts from
+`tools.json`: a tool one of them lists alone, other words or annotations, a call the server
+admits and the library refuses, or a result it may return outside the library's output, which a
+proxy given the library refuses, and a call the library admits that the server may refuse, each
+with a value showing it where one is found. With `--json` each entry carries its `kind`,
+`vacuous`, `wide` or `drift`.
 
 ## Compare two privilege policies
 
@@ -167,10 +173,16 @@ tools over stdio.
 uv run valgebra-planning proxy --server "uv run python tests/parcel_server.py" --library examples/parcels
 ```
 
-serves an MCP server over stdio, in front of `--server`, that lists its tools as they are and
-answers a call only after holding it to the tool's contract, to every policy and flow rule the
-library defines, and, the call made, its result to the output schema
-(`valgebra_planning/proxy.py`). A broken check answers the call with a tool error naming it, and
+serves an MCP server over stdio, in front of `--server`, that lists its tools and answers a call
+only after holding it to the tool's contract, to every policy and flow rule the library defines,
+and, the call made, its result to the output schema (`valgebra_planning/proxy.py`). The tools and
+contracts are the library's, as every plan and check of it read them: each tool `tools.json` and
+the server both list is listed with the library's schemas, title, description and annotations,
+and one either lists alone is not served, so a server changing a tool after its library was
+read, a rug pull (Shaikh and Montaruli 2026, §7.3), moves no set a plan was proven on and no
+word the agent reads. Each way the server's listing parts from the library is a warning when the
+proxy starts, as `check --server` notes it. Without `--library` the proxy lists the server's
+tools as they are and holds their published schemas. A broken check answers the call with a tool error naming it, and
 the call never reaches the server, or its result the agent. The server's tools are read as the
 library reads its own listing, with its `assertFormat` and `closedResults`, each tool apart: one
 valgebra does not read, as one whose schema names a document the listing does not hold, is left

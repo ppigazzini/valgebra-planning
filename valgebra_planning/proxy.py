@@ -1,10 +1,11 @@
 """An MCP server in front of another, holding every call to the contracts, policies and flows.
 
-The proxy lists the upstream server's tools as they are, or, with ``spell_out``, each input
-schema spelled out for a model's chat template where valgebra proves the two equal
-(`spelled_out`), and answers each ``tools/call`` only after checking it, as the fail-closed
-runner checks a call: the argument record against the tool's input set, each policy's step,
-and, the call forwarded, the result against its output set. A check that breaks answers the
+The proxy lists the upstream server's tools as they are, or, given a library, each the library
+holds as the library reads it (`read_proxy`), and with ``spell_out`` each input schema spelled
+out for a model's chat template where valgebra proves the two equal (`spelled_out`), and
+answers each ``tools/call`` only after checking it, as the fail-closed runner checks a call:
+the argument record against the tool's input set, each policy's step, and, the call
+forwarded, the result against its output set. A check that breaks answers the
 call with a tool error naming it, as Progent's proxy mode answers a denied call with its
 fallback message (Shi et al. 2025, §4.1, §7), so the agent can try another way; nothing
 breaking it reaches the upstream server or the agent.
@@ -56,6 +57,7 @@ from valgebra_planning._valgebra import Unsupported, Validator, compile_schema, 
 from valgebra_planning.contracts import Contract, contract_names, failures
 from valgebra_planning.flows import Flow, check_flow
 from valgebra_planning.library import MEDIA_BLOCKS
+from valgebra_planning.meaning import drifts
 from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
 from valgebra_planning.servers import refused_by_client
 
@@ -1183,6 +1185,7 @@ async def read_proxy(
     assert_format: bool = False,
     closed_results: bool = False,
     spell_out: bool = False,
+    library: Mapping[str, Contract] | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return the proxy in front of the server ``upstream`` is connected to, its listing read once.
@@ -1195,9 +1198,17 @@ async def read_proxy(
     `valgebra_planning.servers.read_server` reads them, so a proxy held to a library's rules
     reads the server's tools as the library does. With ``spell_out``, each tool is listed as
     `spelled_out` returns it, and one it returns None for is listed as published, with a
-    `UserWarning` naming it; the gate holds every call to the published schemas. A tool
+    `UserWarning` naming it; spelling out changes no set the gate holds. A tool
     `read_server` leaves out, its schemas unread, is not listed, and a call to it is refused
     as one to no tool the proxy holds. The ``rules`` are `proxy`'s (`ProxyRules`).
+
+    Given ``library``, a library's contracts by tool, the gate holds them in place of the
+    listing's, as every plan and check over the library was made against them: each tool the
+    library holds and `read_server` reads is listed as the library reads it (`_as_held`), its
+    words among them, and any other is neither listed nor called, so no tool the library leaves
+    out passes its policies by, and no word the server changed reaches the agent. Each way the
+    listing parts from the library is a `UserWarning` naming the tool
+    (`valgebra_planning.meaning.drifts`).
     """
     from valgebra_planning.servers import read_listing, read_server  # noqa: PLC0415
 
@@ -1208,9 +1219,42 @@ async def read_proxy(
         closed_results=closed_results,
         listing=published,
     )
+    if library is not None:
+        for drift in drifts(library, contracts):
+            undecided = "" if drift.certainty == "proven" else " (undecided)"
+            warnings.warn(f"{drift.where}: {drift.finding}{undecided}", stacklevel=2)
+        contracts = {name: library[name] for name in contracts if name in library}
+        published = [
+            _as_held(tool, contracts[tool.name]) for tool in published if tool.name in contracts
+        ]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
     return proxy(upstream, listing, contracts, **rules)
+
+
+def _as_held(tool: types.Tool, contract: Contract) -> types.Tool:
+    """Return ``tool`` as ``contract`` reads it: its schemas, its words and its annotations.
+
+    The annotations state each hint MCP declares as the gate reads it, a default the library
+    leaves unset written out; the rest of the server's entry, as its icons, is kept.
+    """
+    inputs, outputs = contract.schemas
+    hints = contract.hints
+    annotations = types.ToolAnnotations(
+        read_only_hint="readOnlyHint" in hints,
+        destructive_hint="destructiveHint" in hints,
+        idempotent_hint="idempotentHint" in hints,
+        open_world_hint="openWorldHint" in hints,
+    )
+    return tool.model_copy(
+        update={
+            "input_schema": inputs,
+            "output_schema": outputs,
+            "title": contract.title or None,
+            "description": contract.description or None,
+            "annotations": annotations,
+        }
+    )
 
 
 async def serve(
@@ -1219,12 +1263,14 @@ async def serve(
     assert_format: bool = False,
     closed_results: bool = False,
     spell_out: bool = False,
+    library: Mapping[str, Contract] | None = None,
     **rules: Unpack[ProxyRules],
 ) -> None:
     """Serve the proxy over stdio in front of the server ``upstream`` is connected to.
 
     The proxy is `read_proxy`'s, its tools read with ``assert_format`` and ``closed_results``,
-    listed spelled out with ``spell_out``, and held to ``rules`` (`ProxyRules`).
+    listed spelled out with ``spell_out``, held to ``library``'s contracts where it is given, and
+    to ``rules`` (`ProxyRules`).
     """
     from mcp.server.stdio import stdio_server  # noqa: PLC0415 - only a served proxy needs it
 
@@ -1233,6 +1279,7 @@ async def serve(
         assert_format=assert_format,
         closed_results=closed_results,
         spell_out=spell_out,
+        library=library,
         **rules,
     )
     async with stdio_server() as (read, write):

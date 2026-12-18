@@ -192,6 +192,10 @@ directions.
 - **Sikaroudi 2026.** M. Sikaroudi. Concordat: typed sessions for LLM agents.
   [arXiv:2610.37461v2](https://arxiv.org/abs/2610.37461v2), 2026. A protocol every state of which
   is reached and reaches an end, as the check of a library asks of a policy.
+- **Shaikh and Montaruli 2026.** F. Shaikh, B. Montaruli. MCP tool poisoning in agentic AI
+  frameworks: a cross-framework measurement study. AISec 2026.
+  [arXiv:2611.03555v2](https://arxiv.org/abs/2611.03555v2), 2026. Why a proxy given a library
+  lists the library's copy of each tool, words and schemas, and names where the server's differs.
 - **Xiao 2026.** X. Xiao. When the gate fails: failure semantics and the limits of pre-tool
   mediation in AI agents. [arXiv:2612.16477v1](https://arxiv.org/abs/2612.16477v1), 2026. Why a
   fault of the proxy's own check blocks.

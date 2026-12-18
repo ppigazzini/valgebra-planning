@@ -161,6 +161,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A proxy given a library lists and holds the library's tools: its schemas, title, description
+  and annotations, for each tool `tools.json` and the server both list, where it held the
+  server's listing. A server listing a walk capped at 9 m/s and a status `fell` made a walk at
+  5 m/s the critic refutes over the library's cap of 0.5, and passed `fell`, which no plan has a
+  path for, to the agent; both are refused. A tool the server lists and the library does not is
+  no longer served, and a description the server changed after the library was read never
+  reaches the agent, the rug pull a stored copy of each tool defends against (Shaikh and
+  Montaruli 2026, §7.3). The proxy warns, when it starts, of each way the server's listing parts
+  from the library, a value showing a difference of sets where one is found, and `check
+  --server` notes the same, of kind `drift` in `--json`.
 - `check` notes a numeric argument's open side where a keyword no vocabulary names sits beside
   its bounds, as `x-unit` or a misspelled `maximun`, where its `type` is a list, as `["number",
   "null"]`, and where it is an `anyOf` of a number and `null`, as pydantic writes an optional

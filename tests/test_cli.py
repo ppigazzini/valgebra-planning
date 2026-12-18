@@ -1261,6 +1261,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
     read = read_library(Path(library))
     assert [p.name for p in held.pop("policies")] == [p.name for p in read.policies.values()]
     assert [f.name for f in held.pop("flows")] == [f.name for f in read.flows.values()]
+    assert held.pop("library") == read.tools
     assert held == {
         "timeout": None,
         "spell_out": False,
@@ -1602,3 +1603,31 @@ def test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_me
         (library / name).write_text(json.dumps(value), encoding="utf-8")
     assert main(["check", str(library)]) == code
     assert capsys.readouterr().out == out
+
+
+def test_check_notes_where_a_live_server_s_listing_parts_from_the_library(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = Path(_library(tmp_path))
+    listing = json.loads((library / "tools.json").read_text(encoding="utf-8"))
+    [booking] = [tool for tool in listing["tools"] if tool["name"] == "book_return"]
+    booking["inputSchema"]["properties"]["weight_g"]["maximum"] = 10000
+    listing["tools"].append({"name": "stop", "inputSchema": {"type": "object"}})
+    (library / "tools.json").write_text(json.dumps(listing), encoding="utf-8")
+    assert main(["check", str(library), "--server", SERVER]) == 0
+    *_, booked, stopped = capsys.readouterr().out.splitlines()
+    admits, refuses = "note: tool book_return: the server's listing admits ", ", which the"
+    assert booked.startswith(admits)
+    assert booked.endswith(" library's input refuses: a proxy given the library refuses the call")
+    shown = json.loads(booked.removeprefix(admits).split(refuses)[0])
+    assert 10000 < shown["weight_g"] <= 20000
+    assert stopped == (
+        "note: tool stop: the library lists it, and the server lists no tool of that name"
+        " valgebra reads: a proxy given the library does not serve it"
+    )
+    assert main(["check", str(library), "--server", SERVER, "--json"]) == 0
+    found = json.loads(capsys.readouterr().out)
+    drifted = [f"note: {f['where']}: {f['finding']}" for f in found if f["kind"] == "drift"]
+    assert drifted == [booked, stopped]
+    assert main(["check", str(library)]) == 0
+    assert "the server" not in capsys.readouterr().out
