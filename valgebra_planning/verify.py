@@ -182,7 +182,8 @@ class Unreached(NamedTuple):
 
     Its link holds of no value, so it holds vacuously, as a property of every request holds
     where no request is sent (Kupferman and Vardi 1999, §1): the return is noted beside the
-    verdict and changes none, since every run of the program meets every link.
+    verdict and changes none, since every run of the program meets every link. A call on the
+    way whose result valgebra proves empty leaves it none as well, with no test.
     """
 
     #: Where the return stands, as a link names it, or the side holding it where the walk did not
@@ -192,6 +193,9 @@ class Unreached(NamedTuple):
     returned: str
     #: Each reference a test on the way narrowed, of the value valgebra proves none meets them.
     tested: tuple[str, ...]
+    #: The tool a call on the way calls whose result valgebra proves empty (`Contract.empty`),
+    #: or empty where tests leave the return no value.
+    tool: str = ""
 
 
 class Unproven(NamedTuple):
@@ -639,6 +643,12 @@ class _Walk:
         for index, call in enumerate(block.calls):
             self.line = call.line or self.line
             cases = self.call(call, env, where, path)
+            if self.returns_none(call, where):
+                rest = Block(block.calls[index + 1 :], block.end)
+                for unwalked in _returns_in(rest):
+                    left = Unreached(where, str(unwalked.ref), (), call.tool)
+                    self.left.setdefault(id(unwalked), left)
+                return
             if len(cases) > 1:
                 rest = Block(block.calls[index + 1 :], block.end)
                 for number, (case_env, case_path) in enumerate(cases):
@@ -648,6 +658,21 @@ class _Walk:
                 return
             env, path = cases[0]
         self.ending(block.end, env, where, path)
+
+    def returns_none(self, call: Call, where: str) -> bool:
+        """Return whether valgebra proves no value is a result of the call (`Contract.empty`).
+
+        No execution goes on past the call but through its error. Where the walk reads none, the
+        call is executable in no state (Cimatti et al. 2003, Def. 2.1), a link refuted.
+        """
+        contract = self.contracts.get(call.tool)
+        if contract is None or not contract.empty():
+            return False
+        erring = (self.errors or contract.refuses) and not call.retry
+        if call.on_error is None and not erring:
+            claim = f"{call.tool} returns a value"
+            self.add(where, claim, "refuted", assumed=_resting(contract))
+        return True
 
     def ending(
         self,
@@ -1199,7 +1224,8 @@ class _Walk:
         case holds the result in one cell of the guards' sets and their complements, the belief
         met with the observation (Bertoli et al. 2006, Def. 3.4), and the policy stepped on that
         cell; a cell valgebra proves empty is dropped. A result set valgebra proves empty has no
-        cell, and is walked as one case, as a call no guard reads is.
+        cell, and is returned as one case, as a call no guard reads is; no execution goes on in
+        it (`returns_none`).
         """
         contract = self.contracts.get(call.tool)
         if contract is None:
@@ -1926,14 +1952,7 @@ class _Walk:
         whole result, so every value a tool returns rests on how its whole result is read.
         """
         contract = self.contracts.get(held.origin.tool)
-        if contract is None:
-            return ()
-        named = []
-        if contract.inferred:
-            named.append(f"the output of {contract.name} as observed")
-        if contract.declared is not None:
-            named.append(f"the output of {contract.name} read closed")
-        return tuple(named)
+        return () if contract is None else _resting(contract)
 
     def tied(self, end: Return, env: dict[Ref, _Held]) -> tuple[str, ...]:
         """Return each other value the program holds at ``end`` that lies in the goal too.
@@ -2816,6 +2835,16 @@ def _equated(text: str) -> Const:
 
 def _join(where: str, branch: str) -> str:
     return f"{where}.{branch}" if where else branch
+
+
+def _resting(contract: Contract) -> tuple[str, ...]:
+    """Return what a value a tool returns rests on: its output schema inferred, or read closed."""
+    named = []
+    if contract.inferred:
+        named.append(f"the output of {contract.name} as observed")
+    if contract.declared is not None:
+        named.append(f"the output of {contract.name} read closed")
+    return tuple(named)
 
 
 def _returns_in(block: Block) -> list[Return]:

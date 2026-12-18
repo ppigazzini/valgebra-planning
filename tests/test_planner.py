@@ -1033,6 +1033,105 @@ def _reading(name: str, output: dict[str, Any]) -> Contract:
     )
 
 
+#: Output schemas valgebra proves no value meets, each a record of the goal's field.
+_RETURNING_NOTHING = {
+    "a clash": {"allOf": [{"type": "object"}, {"type": "string"}]},
+    "a not of everything": {"not": {}},
+    "a required field of no value": {
+        "properties": {"n": {"type": "integer"}, "m": False},
+        "required": ["n", "m"],
+    },
+}
+
+
+@pytest.mark.parametrize("errors", [False, True])
+@pytest.mark.parametrize("nothing", _RETURNING_NOTHING.values(), ids=_RETURNING_NOTHING)
+def test_a_tool_valgebra_proves_returns_no_value_is_called_on_no_path(
+    nothing: dict[str, Any], *, errors: bool
+) -> None:
+    """A call of `f` has no outcome but an error (Cimatti et al. 2003, Def. 2.1), which reaches
+    nothing a program does not reach without the call: `g` is called, and alone `f` is named."""
+    count = {"type": "integer"}
+    record = {"type": "object", "properties": {"n": count}, "required": ["n"]}
+    empty = _reading("f", record | nothing)
+    task = read_task("an n", {}, count)
+    found = plan({"f": empty, "g": _reading("g", record)}, task, errors=errors)
+    assert found.program is not None
+    assert render(found.program).startswith("c1 = g()")
+    # `z` is as empty, and no result of it would meet the goal: the reason leaves it out.
+    unrelated = _reading(
+        "z", {"type": "object", "properties": {"s": {"type": "string"}}, "not": {}}
+    )
+    alone = plan({"f": empty, "z": unrelated}, task, errors=errors)
+    assert alone.program is None
+    assert alone.reason is not None
+    assert alone.reason.endswith(
+        "; valgebra proves no value is a result of f, which no program calls"
+    )
+    both = plan({"f": empty, "e": _reading("e", record | nothing), "z": unrelated}, task)
+    assert both.reason is not None
+    assert both.reason.endswith(
+        "; valgebra proves no value is a result of e, f, which no program calls"
+    )
+
+
+def test_a_value_is_tested_for_an_argument_of_a_tool_no_value_is_a_result_of() -> None:
+    """The test narrows `i` into the goal, and the program goes on from there without the call
+    of `f`, which reaches no state."""
+    letter = {"enum": ["a"]}
+    nothing = {"type": "object", "properties": {"n": letter}, "required": ["n"], "not": {}}
+    f = read_contract(
+        {
+            "name": "f",
+            "inputSchema": {"type": "object", "properties": {"p": letter}, "required": ["p"]},
+            "outputSchema": nothing,
+        }
+    )
+    found = plan({"f": f}, read_task("an a", {"i": {"enum": ["a", "b"]}}, letter))
+    assert found.program is not None
+    assert render(found.program) == "if i in f.p:\n    return i\nelse:\n    stop(i)"
+
+
+def test_a_test_for_an_argument_of_a_tool_no_value_is_a_result_of_takes_a_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The test is a step of the bound, and the side it holds on is searched as weakly as the
+    program: `g` is called there and its result tested, three steps no bound of two holds."""
+    letter = {"enum": ["a"]}
+    nothing = {"type": "object", "properties": {"n": letter}, "required": ["n"], "not": {}}
+    taking = {"type": "object", "properties": {"p": letter}, "required": ["p"]}
+    f = read_contract({"name": "f", "inputSchema": taking, "outputSchema": nothing})
+    count = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    g = read_contract({"name": "g", "inputSchema": taking, "outputSchema": count})
+    tools, task = (
+        {"f": f, "g": g},
+        read_task("an n", {"i": {"enum": ["a", "b"]}}, {"type": "integer"}),
+    )
+    assert plan(tools, task, depth=2).program is None
+    guarded, found = planner._Search.guarded, []
+
+    def spied(search: planner._Search, *args: Any, weak: bool) -> Block | None:
+        block = guarded(search, *args, weak=weak)
+        found.append((args[1].name, args[-1], weak, block and render(block)))
+        return block
+
+    monkeypatch.setattr(planner._Search, "guarded", spied)
+    assert plan(tools, task, depth=3).program is not None
+    nested = 'if "n" in c1:\n        return c1.n\n    else:\n        stop(c1)'
+    written = f"if i in f.p:\n    c1 = g(p=i)\n    {nested}\nelse:\n    stop(i)"
+    assert ("f", 3, True, written) in found
+
+
+def test_no_booking_is_read_back_with_a_tool_no_value_is_a_result_of() -> None:
+    """The read shows nothing, so the block stops on the parcel, as where a policy refuses it."""
+    reader = BOOKING["find_booking"]
+    empty = {**reader, "outputSchema": {**reader["outputSchema"], "not": {}}}
+    tools = {"book": read_contract(BOOKING["book"]), "find_booking": read_contract(empty)}
+    found = plan(tools, BOOK, errors=True, postconditions=[read_postcondition(BOOKED, tools)])
+    assert found.program is not None
+    assert render(found.program) == _booked("    stop(parcel_id)\n")
+
+
 def test_a_key_of_a_result_is_tested_into_the_goal() -> None:
     # `f() -> {a?: integer}`: a test of the key is an observation splitting the belief, `a` held
     # on its `then` side, and a weak plan stops on the other, the task tolerating it.
@@ -1079,6 +1178,32 @@ def test_no_key_is_tested_of_a_value_that_may_be_no_object(
         "key is tested of an object alone, and the search writes no test that tells one apart"
     )
     assert "guarantees it" not in found.reason
+
+
+def test_the_reason_names_what_meets_the_goal_past_the_search_in_order() -> None:
+    """A field outside the goal, one past the levels read, two in a value that may be no object,
+    and a tool no value is a result of: each clause follows the one before."""
+    count = {"type": "integer"}
+    inner = {"type": "object", "properties": {"a": count}, "required": ["a"]}
+    record = {"type": "object", "properties": {"n": count}, "required": ["n"]}
+    tools = {
+        "near": _reading("near", _record_of("v", {"type": "number"})),
+        "deep": _reading("deep", _nested("r", "s", "t", below=inner)),
+        "loose": _reading("loose", {"properties": {"a": count, "b": count}}),
+        "none": _reading("none", record | {"not": {}}),
+    }
+    found = plan(tools, read_task("an n", {}, count))
+    assert found.program is None
+    assert found.reason == (
+        "no program the search writes: no path reached the bound of 6, so no deeper search finds "
+        "one from the first 16 bindings of each call the search tries; near.v meets the goal and "
+        "lies outside it, and lists no members a test into the goal could name; deep.r.s.t.a "
+        "meets the goal and lies past the 3 levels of a result the search reads, where a program "
+        "written elsewhere may read it; each of loose.a, loose.b meets the goal where present, in "
+        "a value that may be no object: a key is tested of an object alone, and the search writes "
+        "no test that tells one apart; valgebra proves no value is a result of none, which no "
+        "program calls"
+    )
 
 
 def _nested(*keys: str, below: dict[str, Any]) -> dict[str, Any]:

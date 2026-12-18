@@ -1245,18 +1245,22 @@ def test_a_record_tested_for_a_key_is_asked_whole() -> None:
     assert verify(program, shut, task).returns == ("else",)
 
 
-def test_a_program_no_rule_reads_builds_no_record_and_draws_nothing(
+def test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A policy alone reads a plain call's record, and a witness alone needs a drawn value."""
+    """A policy alone reads a plain call's record, and a witness alone needs a drawn value: the
+    one showing the call returns, drawn once a contract (`Contract.empty`)."""
 
     def refused(*_: object, **__: object) -> None:
         raise AssertionError
 
     task = read_task("look", {}, True)
+    program = read_program("c1 = look()\nreturn c1\n")
+    tools = _looked(_LOOKED)
     monkeypatch.setattr(verifier, "record_of", refused)
+    assert verify(program, tools, task).proven
     monkeypatch.setattr(verifier.random, "Random", refused)
-    assert verify(read_program("c1 = look()\nreturn c1\n"), _looked(_LOOKED), task).proven
+    assert verify(program, tools, task).proven
 
 
 def _passing(meta: dict[str, Any], **related: object) -> dict[str, Any]:

@@ -1327,6 +1327,10 @@ _POLICY = (
     "requires where it requires it, or leave out the call it forbids"
 )
 _IMPLICIT = "make the sink call outside the branch that tests the untrusted value"
+_EMPTY = (
+    "valgebra proves no value is a result of the tool, so the call returns none: call another "
+    "tool, or give the call a `try:`/`except ToolError:` block for the error it ends in"
+)
 _EXPLICIT = (
     "pass a value from a source the rule trusts, or test it into the rule's endorsed set first"
 )
@@ -1486,6 +1490,8 @@ def _remedy(
         return keyed
     if claim.startswith("policy "):
         return _POLICY
+    if claim.endswith(" returns a value"):
+        return _EMPTY
     if claim.startswith("flow ") and " runs under a test on " in claim:
         return _IMPLICIT
     if claim.startswith("flow ") and (reading := _reread(claim)) is not None:
@@ -1547,23 +1553,28 @@ def _gap(gap: Gap, contracts: Mapping[str, Contract]) -> str:
     """Return the note on what a path leaves uncovered, and for an error, what covers it.
 
     A block after an error stops only on a value the program holds there, and a bare retry of a
-    tool that refuses is refused again, as the same arguments are, so the note offers each only
-    where it can be written; a block calling on toward the goal always can.
+    tool that refuses is refused again, as the same arguments are, and one of a tool valgebra
+    proves returns no value (`valgebra_planning.contracts.Contract.empty`) returns none, so the
+    note offers each only where it can be written; a block calling on toward the goal always can.
     """
     if not gap.ref.startswith(_ERROR):
         return f"uncovered: {gap.ref}"
     tool = gap.ref.removeprefix(_ERROR)
-    refused = f"{tool} refuses, so a bare retry is refused again"
-    if gap.held and contracts[tool].refuses:
-        cover = f"give the call a `try:`/`except ToolError:` block; {refused}"
+    unretried = None
+    if contracts[tool].refuses:
+        unretried = f"{tool} refuses, so a bare retry is refused again"
+    elif contracts[tool].empty():
+        unretried = f"valgebra proves no value is a result of {tool}, so a retry returns none"
+    if gap.held and unretried:
+        cover = f"give the call a `try:`/`except ToolError:` block; {unretried}"
     elif gap.held:
         cover = (
             "give the call a `try:`/`except ToolError:` block, or `retry(...)` a read-only or "
             "idempotent tool"
         )
-    elif contracts[tool].refuses:
+    elif unretried:
         cover = (
-            f"no value is held there for a block to stop on, and {refused}: only a block "
+            f"no value is held there for a block to stop on, and {unretried}: only a block "
             "calling on toward the goal covers it"
         )
     else:
@@ -1672,8 +1683,13 @@ def critique(
     ]
     # A return no execution reaches holds its link vacuously: it is noted, and refutes nothing.
     notes += [
-        f"unreached: return {left.returned} (at {left.where or 'top'}); valgebra proves no value "
-        f"meets the tests of {', '.join(left.tested)} on the way, so no execution returns there"
+        f"unreached: return {left.returned} (at {left.where or 'top'}); valgebra proves "
+        + (
+            f"no value is a result of {left.tool}"
+            if left.tool
+            else f"no value meets the tests of {', '.join(left.tested)} on the way"
+        )
+        + ", so no execution returns there"
         for left in checked.unreached
     ]
     # A return valgebra proves neither reached nor unreached counts toward no weak program.

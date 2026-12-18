@@ -501,7 +501,10 @@ def test_a_field_link_is_proven_only_where_every_member_s_field_lies_inside(
         output["allOf"] = [{"properties": {"tag": {"enum": narrowed}}}]
     tags = {tag for tag in declared if narrowed is None or tag in narrowed}
     [*links] = _bound(output, "r = get()\nu = use(tag=r.tag)\nstop(r)")
-    if tags <= {"a", "b"}:
+    if not tags:
+        # No value is a result of `get`: its call is refuted, and nothing past it runs.
+        assert links == [("get returns a value", "refuted", ())]
+    elif tags <= {"a", "b"}:
         assert links == []
     else:
         [(_, verdict, found)] = links

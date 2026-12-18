@@ -154,7 +154,15 @@ unasked, and is named with the code that owns it.
 - **What a rule reads is built where it reads it.** The record of a call's arguments, what each
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking
-  (`test_a_program_no_rule_reads_builds_no_record_and_draws_nothing`).
+  (`test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract`).
+- **Whether a tool returns is shown by a value, drawn once.** A walk asks of each call whether
+  valgebra proves no value is a result of the tool (`Contract.empty` in
+  `valgebra_planning/contracts.py`): a value built of a member of each field the result guarantees,
+  as `Contract.shown` builds it, answers where it lies in the set, and the set is decided whole
+  where none does. A slot keeps its members, so a contract draws a patterned field's once, where
+  deciding the set decides the pattern. A first critique of a parcel program takes 1.14 and 1.15
+  times the instructions of a walk asking nothing, where deciding each result set whole takes 2.32
+  and 3.52; warm, each reads 1.00.
 - **A field read is asked once, by its sets.** Whether every value of a record holds a key,
   whether the slot read for the key holds every value of it the record carries, and whether the
   belief a test leaves lies inside a question, are asked through `inside`, so a program verified

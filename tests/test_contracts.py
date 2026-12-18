@@ -2066,6 +2066,26 @@ def test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack(
     assert branch_slots(_returning(past).result()) == ()
 
 
+def test_a_result_is_empty_where_valgebra_proves_no_value_returned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """valgebra answers once a contract, and is asked nothing where a value shown lies in the set;
+    a tool with no output schema returns any value."""
+    shut: dict[str, Any] = {"required": ["a"], "additionalProperties": False}
+    empty = _returning(_record_schema(a=TOTAL) | shut | {"not": {}})
+    assert empty.empty()
+    assert empty._empty == (True,)
+    # `{"a": 0}` is shown, and lies outside the second set alone, which another total fills.
+    unshown = _returning(
+        _record_schema(a=TOTAL) | shut | {"not": {"properties": {"a": {"const": 0}}}}
+    )
+    assert not unshown.empty()
+    monkeypatch.setattr(contracts_module, "emptiness", None)
+    assert empty.empty()
+    assert not _returning(_record_schema(a=TOTAL) | shut).empty()
+    assert not read_contract({"name": "f", "inputSchema": {"type": "object"}}).empty()
+
+
 def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_carries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

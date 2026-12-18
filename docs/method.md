@@ -552,7 +552,12 @@ whose `when` meets no result of its call, or whose `shows` meets no result of it
 every one; a policy or rule no task is held to. A program's own test is one more: a return under
 tests valgebra proves no value meets holds its link of no value, as a property of every request
 holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
-verdict, which it leaves as it is (`Verification.unreached`). Whether a return is reached is
+verdict, which it leaves as it is (`Verification.unreached`). So is a return past a call of a tool
+whose result no value meets: the call is followed by no state but its error (Cimatti et al. 2003,
+Def. 2.1), and where the program reads no error there, its link `h returns a value` is refuted.
+The planner calls such a tool on no path, as its error reaches nothing a program does not reach
+without the call: a test of a value for one of its arguments goes on without it, and a reason with
+no program names it. Whether a return is reached is
 asked the other way too: that some execution returns is existential, which a belief holding
 more values than any run establishes nowhere (Godefroid 2014, §7), so a return counts toward a
 weak program only where each value a test on the way narrowed is proven to hold one meeting

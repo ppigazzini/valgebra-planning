@@ -90,6 +90,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A plan calls no tool whose result valgebra proves holds no value. Over `h`, whose output schema
+  requires a field of no value, a plan was `c1 = h(); return c1.n`, strong, and its verification
+  proved it, though no call of `h` returns. The verification refutes the link `h returns a value`
+  where no error is read past the call, and notes each return past it unreached; the planner calls
+  another tool, and a reason with no program names `h`. A gap at an error of such a tool offers a
+  block, not a retry, which returns no value either.
 - A plan names the stop of a negated test where the program writes it. Past
   `if c1.order not in (None,): return c1.order else: stop(c1.order)`, `plan` printed `uncovered at
   then: c1.order, [None]`, the side the program holds no stop in, where the verifier names `else`.

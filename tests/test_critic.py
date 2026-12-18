@@ -29,7 +29,7 @@ from valgebra_planning.mining import Types, mine
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Block, Branch, For, Ref, Return, Stop, render, renumber
-from valgebra_planning.verify import Link
+from valgebra_planning.verify import Link, Unreached
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
 TOOLS = {
@@ -1990,7 +1990,105 @@ _ROW = {
     "additionalProperties": False,
 }
 _ONE = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+#: The note on a return past a call of `empty`, whose result valgebra proves holds no value.
+_EMPTIED = (
+    "unreached: return {} (at {}); valgebra proves no value is a result of empty, so no execution "
+    "returns there"
+)
 _LEFT = "valgebra proves no value meets the tests of {} on the way, so no execution returns there"
+
+
+def _emptied() -> dict[str, Contract]:
+    """Return `one`, and `empty`, whose output schema admits a record of no value."""
+    nothing = {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "m": False},
+        "required": ["id", "m"],
+    }
+    return {
+        "one": read_contract({"name": "one", "inputSchema": _ONE, "outputSchema": _ONE}),
+        "empty": read_contract({"name": "empty", "inputSchema": _ONE, "outputSchema": nothing}),
+    }
+
+
+@pytest.mark.parametrize("errors", [False, True])
+def test_a_return_past_a_call_no_value_is_a_result_of_is_noted_and_the_call_refuted(
+    *, errors: bool
+) -> None:
+    """No execution goes on past `empty` but through its error: where none is read, the call is
+    executable in no state (Cimatti et al. 2003, Def. 2.1), a link refuted with its remedy; where
+    one is, the error ends the run, a gap."""
+    task = read_task("a record", {"r": _ONE}, _ONE)
+    checked = critique("c1 = empty(id=r.id)\nreturn c1", _emptied(), task, errors=errors)
+    refuted = (
+        "refuted: empty returns a value; valgebra proves no value is a result of the tool, so the "
+        "call returns none: call another tool, or give the call a `try:`/`except ToolError:` "
+        "block for the error it ends in"
+    )
+    ended = (
+        "uncovered: an error of empty; give the call a `try:`/`except ToolError:` block; valgebra "
+        "proves no value is a result of empty, so a retry returns none (at top)"
+    )
+    assert checked.notes == (ended if errors else refuted, _EMPTIED.format("c1", "top"))
+    assert not checked.verification.returns
+    assert not checked.verified ^ errors
+    assert checked.verification.unreached[0].tool == "empty"
+
+
+def test_each_return_past_a_call_no_value_is_a_result_of_is_noted_once() -> None:
+    """Every return after the call, in a later call's error block as at the end, is left without
+    an execution reaching it, each noted at the place the call stands, with no test on the way."""
+    task = read_task("a record", {"r": _ONE}, _ONE)
+    program = (
+        "c1 = empty(id=r.id)\ntry:\n    c2 = one(id=r.id)\nexcept ToolError:\n    return r\n"
+        "c3 = one(id=c2.id)\nreturn c3"
+    )
+    checked = critique(program, _emptied(), task, errors=True)
+    assert checked.verification.unreached == (
+        Unreached("", "r", (), "empty"),
+        Unreached("", "c3", (), "empty"),
+    )
+    assert checked.notes[1:] == (_EMPTIED.format("r", "top"), _EMPTIED.format("c3", "top"))
+
+
+def test_a_retried_call_no_value_is_a_result_of_is_refuted_on_the_reading_it_rests_on() -> None:
+    """No attempt returns, so a retry reads no error; the set is empty read closed alone, an
+    assumption the link names."""
+    unnamed = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id", "x"]}
+    spec = {"name": "empty", "inputSchema": _ONE, "outputSchema": unnamed}
+    read_only = spec | {"annotations": {"readOnlyHint": True}}
+    tools = {"empty": read_contract(read_only, closed_results=True)}
+    task = read_task("a record", {"r": _ONE}, _ONE)
+    checked = critique("c1 = retry(empty(id=r.id))\nreturn c1", tools, task, errors=True)
+    [link] = [link for link in checked.verification.links if link.verdict == "refuted"]
+    assert (link.claim, link.assumed) == (
+        "empty returns a value",
+        ("the output of empty read closed",),
+    )
+    assert not read_contract(spec).empty()
+
+
+def test_a_call_no_value_is_a_result_of_goes_on_through_its_error_block_alone() -> None:
+    """The block is the call's one outcome, whatever the errors flag says; under a test the call
+    is refuted on the side it stands on."""
+    task = read_task("a record", {"r": _ONE}, _ONE)
+    handled = (
+        "try:\n    c1 = empty(id=r.id)\nexcept ToolError:\n    c1 = one(id=r.id)\n"
+        "    return c1\nreturn c1"
+    )
+    checked = critique(handled, _emptied(), task)
+    assert checked.notes == (_EMPTIED.format("c1", "top"),)
+    assert checked.verification.returns == ("error:empty",)
+    assert checked.verification.proven
+    tested = (
+        'c1 = one(id=r.id)\nif c1.id in ("a",):\n    c2 = empty(id=r.id)\n    return c2\n'
+        "else:\n    return c1"
+    )
+    checked = critique(tested, _emptied(), task)
+    assert [link.where for link in checked.verification.links if link.verdict == "refuted"] == [
+        "then"
+    ]
+    assert checked.verification.returns == ("else",)
 
 
 @pytest.mark.parametrize(
@@ -2096,7 +2194,7 @@ def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
     )
     source = f"c1 = peek()\nif c1.k in ({listed},):\n{side}stop(c1)\n"
     checked = critique(source, {"peek": peek}, read_task("t", {}, True), policies=[split])
-    assert checked.verification.unreached == unreached
+    assert checked.verification.unreached == tuple(Unreached(*one) for one in unreached)
     notes = [note for note in checked.notes if note.startswith("unreached: ")]
     assert notes == [
         f"unreached: return {returned} (at {where}); {_LEFT.format(', '.join(tested))}"

@@ -880,6 +880,14 @@ class _Search:
         return self.slots_read
 
     def call(self, state: _State, contract: Contract, depth: int, *, weak: bool) -> Block | None:
+        """Return a call of ``contract``'s tool on values the state holds, and a program past it.
+
+        A tool valgebra proves returns no value (`Contract.empty`) is executable where its error
+        is read and nowhere else (Cimatti et al. 2003, Def. 2.3), and that error reaches nothing
+        a program does not reach from the state without the call, a policy the call may have
+        stepped held unstepped too: it is called on no path, and a test of a value for one of its
+        arguments goes on without it (`guarded`).
+        """
         # An argument the task fixes is written whether the tool requires it or not: left out,
         # the tool reads its own default, which no task fixed.
         unread = state.reading - state.read
@@ -907,7 +915,7 @@ class _Search:
             partial[slot.path[0]] = [r for r, c in refs if c & arg and not c <= arg]
         if any(not full[name] and not partial[name] for name in full):
             return None
-        if all(full.values()):
+        if all(full.values()) and not contract.empty():
             block = self.direct(state, contract, full, depth, weak=weak)
             if block is not None:
                 return block
@@ -1824,7 +1832,7 @@ class _Search:
             tested = "readOnlyHint" in reader.hints and all(
                 s.path != (key,) for s in reader.results
             )
-            if tested and reader.results and is_record(reader.result()):
+            if tested and reader.results and is_record(reader.result()) and not reader.empty():
                 yield key, reader, tuple((mine, given[theirs]) for mine, theirs in post.given)
 
     def admits(
@@ -1955,8 +1963,11 @@ class _Search:
         if self.cut and contract.name not in self.reaching(inside, depth - 1):
             return None
         # The narrowed value now fills `name`; another argument still overlapping is guarded
-        # in turn, inside this branch.
-        then = self.call(inside, contract, depth - 1, weak=weak)
+        # in turn, inside this branch. A tool no value is a result of is not called there.
+        if contract.empty():
+            then = self.solve(inside, depth - 1, weak=weak)
+        else:
+            then = self.call(inside, contract, depth - 1, weak=weak)
         if then is None:
             return None
         otherwise = self.solve(outside, depth - 1, weak=weak)
@@ -2318,9 +2329,9 @@ def _reason(
     Where the weak search wrote a program no return of which valgebra proves reached
     (``unreturned``), it claims none of those it writes returns on an execution valgebra
     proves, and names one's return and whether valgebra proves no value meets the tests on the
-    way to it or leaves that open.
+    way to it or leaves that open. A tool whose result feeds the goal and valgebra proves
+    empty is named last (`Contract.empty`).
     """
-    beyond, untold = _beyond(listed, task)
     none = f"no {'' if weak else 'strong '}program the search writes"
     if unreturned is not None:
         none += " returns on an execution valgebra proves"
@@ -2355,25 +2366,45 @@ def _reason(
             f"; {opening} {', '.join(beside)}, of tools only a policy names, whose results "
             "lead to no goal"
         )
+    return reason + _past_the_search(contracts, task, mattering, listed)
+
+
+def _past_the_search(
+    contracts: Mapping[str, Contract],
+    task: Task,
+    mattering: frozenset[str],
+    listed: Mapping[str, Contract],
+) -> str:
+    """Return the clauses of a reason naming what meets the goal and the search does not read.
+
+    They are the fields `_reason` names past the search's tests and levels, then each tool whose
+    result feeds the goal and valgebra proves empty (`Contract.empty`).
+    """
+    beyond, untold = _beyond(listed, task)
+    found: list[str] = []
     if near := _near_the_goal(contracts, task, mattering):
         meets = near[0] if len(near) == 1 else f"each of {', '.join(near)}"
-        reason += (
+        found.append(
             f"; {meets} meets the goal and lies outside it, and lists no members a test into "
             "the goal could name"
         )
     if beyond:
         meets = beyond[0] if len(beyond) == 1 else f"each of {', '.join(beyond)}"
-        reason += (
+        found.append(
             f"; {meets} meets the goal and lies past the {RESULT_DEPTH} levels of a result the "
             "search reads, where a program written elsewhere may read it"
         )
     if untold:
         meets = untold[0] if len(untold) == 1 else f"each of {', '.join(untold)}"
-        reason += (
+        found.append(
             f"; {meets} meets the goal where present, in a value that may be no object: a key is "
             "tested of an object alone, and the search writes no test that tells one apart"
         )
-    return reason
+    if empty := sorted(name for name in _feeding(listed, [task.goal]) if listed[name].empty()):
+        found.append(
+            f"; valgebra proves no value is a result of {', '.join(empty)}, which no program calls"
+        )
+    return "".join(found)
 
 
 def _beyond(listed: Mapping[str, Contract], task: Task) -> tuple[list[str], list[str]]:
