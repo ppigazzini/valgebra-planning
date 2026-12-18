@@ -236,21 +236,33 @@ def _once(members: list[tuple[str, Any]]) -> dict[str, Any]:
     return held
 
 
+def _unnumbered(token: str) -> Any:
+    """Refuse ``token``, `Infinity`, `-Infinity` or `NaN`, which Python's `json` reads.
+
+    JSON has none of them (RFC 8259, §6), so a file holding one is no JSON text.
+    """
+    message = f"{token} is no JSON value"
+    raise ValueError(message)
+
+
 def _document(
     path: Path, keys: frozenset[str], shape: str, *, optional: bool = False
 ) -> dict[str, Any]:
     """Return the JSON object a library file holds, its keys held to ``keys``.
 
     An absent file lists nothing where it is ``optional``, and is a `ValueError` otherwise. So
-    is one that is there and unread, a link to no file among them, that is no JSON text, that
-    nests deeper than Python reads, or that holds a key twice in one object, of which Python
-    keeps the last: each would hold a call to less than the library says. One of another shape
+    is one that is there and unread, a link to no file among them, that is no JSON text, as one
+    holding `Infinity` or `NaN`, which Python reads, that nests deeper than Python reads, or that
+    holds a key twice in one object, of which Python keeps the last: each would hold a call to
+    less than the library says. One of another shape
     than the file listing under ``shape`` holds is refused naming the place it first fails, as
     valgebra names it: a `ValueError` where a key a reader takes is missing and a `TypeError`
     otherwise, as the readers refuse their own.
     """
     try:
-        document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_once)
+        document = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=_once, parse_constant=_unnumbered
+        )
     except (OSError, ValueError, RecursionError) as unread:
         if optional and isinstance(unread, FileNotFoundError) and not path.is_symlink():
             return {shape: []}

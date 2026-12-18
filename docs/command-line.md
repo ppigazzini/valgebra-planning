@@ -35,8 +35,11 @@ its task names, since a task naming a rule the library lacks is refused. `proxy`
 every rule, so its library holds `policies.json` and `flows.json` too, with `{"policies": []}` or
 `{"flows": []}` where it has none: one misnamed, moved or not mounted stops the proxy before it
 serves a call. A file that is there and unread, as a link to no file, one holding a key twice in
-one object, of which JSON readers keep one, one but `tools.json` without its list, and a file
-`types` names that is not there are refused naming the file.
+one object, of which JSON readers keep one, one holding `Infinity`, `-Infinity` or `NaN`, which
+Python reads and JSON has none of (RFC 8259, §6), one but `tools.json` without its list, and a
+file `types` names that is not there are refused naming the file. A number past the float range,
+as `1e999`, is JSON, and Python reads it as an infinity: a bound of it admits every finite number,
+and a task fixing an argument to one is refused, since no program writes it.
 
 A rule means what its keys say. A key no reader reads, in a file, a task, a policy, a transition or
 a flow rule, is refused by name, as a misspelled `only` or `arguments` would leave a rule weaker

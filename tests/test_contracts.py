@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import random
 import re
 from collections.abc import Callable
@@ -1149,6 +1150,32 @@ def test_a_task_fixing_an_argument_it_reads_fresh_is_refused() -> None:
             fresh={"grasp": ["distance"]},
         )
     read_task("t", {}, True, constants={"grasp": {"distance": 0.3}}, fresh={"grasp": ["force"]})
+
+
+@pytest.mark.parametrize(
+    ("value", "held"),
+    [
+        (math.inf, "inf"),
+        (-math.inf, "-inf"),
+        (math.nan, "nan"),
+        ([1, {"a": math.inf}], "inf"),
+        ([{"a": math.inf}, [1]], "inf"),
+        (json.loads("1e999"), "inf"),
+    ],
+    ids=["infinity", "below", "nan", "nested", "beside-a-list", "past-the-float-range"],
+)
+def test_a_task_fixing_an_argument_to_a_number_no_program_writes_is_refused(
+    value: Any, held: str
+) -> None:
+    # Python reads 1e999 as inf, and the planner wrote it as `inf`, a name the program does not
+    # hold, in a plan it called strong.
+    refused = (
+        rf"^task 't' fixes walk\.x to a value holding {re.escape(held)}, which no program "
+        "writes: a constant is a finite JSON number$"
+    )
+    with pytest.raises(ValueError, match=refused):
+        read_task("t", {}, True, constants={"walk": {"x": value}})
+    read_task("t", {}, True, constants={"walk": {"x": 1e308}})
 
 
 #: A tool taking rows that each hold a name and a number in bounds, and no other key.

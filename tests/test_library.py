@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -429,6 +430,31 @@ def test_a_file_holding_a_key_twice_in_one_object_is_refused_naming_both(
     ) as refused:
         read_library(held)
     assert str(refused.value).endswith(twice or "'trusted', 'tools'")
+
+
+@pytest.mark.parametrize(
+    ("name", "token"),
+    [("tasks", "Infinity"), ("tools", "-Infinity"), ("policies", "NaN")],
+)
+def test_a_file_holding_infinity_or_nan_is_refused_naming_it(
+    tmp_path: Path, name: str, token: str
+) -> None:
+    # Python's json reads each, and JSON has none (RFC 8259, §6).
+    held = _library(tmp_path)
+    (held / f"{name}.json").write_text(f'{{"{name}": [], "x": [{token}]}}', encoding="utf-8")
+    with pytest.raises(ValueError, match=rf"^{name}\.json: {re.escape(token)} is no JSON value$"):
+        read_library(held)
+
+
+def test_a_number_past_the_float_range_is_read_as_a_bound(tmp_path: Path) -> None:
+    # 1e999 is a JSON number, which Python reads as inf: as a bound it admits every finite one.
+    held = _library(tmp_path)
+    tools = json.loads((held / "tools.json").read_text(encoding="utf-8"))
+    bounded = {"type": "object", "properties": {"x": {"type": "number", "maximum": 0.5}}}
+    tools["tools"].append({"name": "walk", "inputSchema": bounded})
+    text = json.dumps(tools).replace('"maximum": 0.5', '"maximum": 1e999')
+    (held / "tools.json").write_text(text, encoding="utf-8")
+    assert read_library(held).tools["walk"].argument("x").values.is_valid(1e308)
 
 
 @pytest.mark.parametrize("name", ["tasks", "policies", "flows"])

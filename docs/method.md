@@ -807,7 +807,9 @@ difference.
   intent gives in `constants`, as the action a confirmation asks about: the planner writes each
   where its argument is, required or not, the verifier holds every call to the tool to it as
   JSON values, a literal `1.0` holding a constant `1`, and refutes one leaving it out, since the
-  tool then reads its own default, and a flow rule judges it as the literal it is. A choice the
+  tool then reads its own default, and a flow rule judges it as the literal it is. A constant
+  holding a number Python reads as an infinity, as `1e999`, is refused, since no program writes it
+  and the critic refutes `inf` where one does. A choice the
   planner should not make, as which hand grasps, is a task input, typed by its enum.
 - **No Python door.** A tool is read from the JSON Schema its server publishes, never from a
   Python function's annotations. Where a call travels as JSON, the MCP SDK, FastMCP and the

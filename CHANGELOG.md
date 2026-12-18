@@ -182,6 +182,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A task fixing an argument to a number Python reads as an infinity, as `1e999` in `tasks.json`,
+  is refused naming the task and the place: the planner wrote it as `inf`, a name the program
+  does not hold, in a plan it called strong and the critic then refuted. A library file holding
+  `Infinity`, `-Infinity` or `NaN`, which Python's `json` reads and JSON has none of, is refused
+  naming the file and the token, as one holding a key twice is; `1e999` is JSON, and a bound of it
+  is read as before.
 - A monitor of a policy naming `per` drops an instance holding the states a new one starts in as the
   next call is read. An object asked of and answered no kept its instance for the whole session, so
   100,000 such objects held 100,000 instances and 93.4 MB; they hold one, 0.01 MB. A value with no

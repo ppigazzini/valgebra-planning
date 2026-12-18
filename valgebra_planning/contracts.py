@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import json
 import keyword
+import math
 import random
 import unicodedata
 from collections import deque
@@ -1172,6 +1173,25 @@ def _unlisted(slot: Slot) -> Opening | None:
     return Opening(slot, found[1:], members, narrowed)
 
 
+def nonfinite(value: Any) -> float | None:
+    """Return a number ``value`` holds that is not finite, at any depth, or None.
+
+    Python's `json` reads `Infinity` and `NaN`, which JSON has none of (RFC 8259, §6), and a
+    number past the float range, as ``1e400``, as an infinity: a program's text writes neither,
+    and a call carries neither as its server reads it.
+    """
+    held = [value]
+    while held:
+        here = held.pop()
+        if isinstance(here, float) and not math.isfinite(here):
+            return here
+        if isinstance(here, list):
+            held += here
+        elif isinstance(here, dict):
+            held += here.values()
+    return None
+
+
 def written(members: Sequence[Any]) -> tuple[Any, ...]:
     """Return the members a program's test writes: every one that holds no infinity.
 
@@ -1650,8 +1670,14 @@ def read_task(
     )
     # A constant is written into the program and read at no time, so no call can come after
     # the last one before it that may act: fixed and fresh at once, the task asks for nothing
-    # a program can hold.
-    for tool, argument, _ in fixed:
+    # a program can hold. One holding an infinity is none a program's text writes.
+    for tool, argument, value in fixed:
+        if (number := nonfinite(value)) is not None:
+            message = (
+                f"task {name!r} fixes {place(tool, (argument,))} to a value holding {number!r}, "
+                "which no program writes: a constant is a finite JSON number"
+            )
+            raise ValueError(message)
         if (tool, argument) in read_fresh:
             message = (
                 f"task {name!r}: {place(tool, (argument,))} is fixed to a constant and read fresh, "
