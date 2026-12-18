@@ -39,6 +39,7 @@ from valgebra_planning.contracts import (
     Stream,
     _properties,
     apart,
+    branch_slots,
     contract_names,
     declared,
     failed,
@@ -2031,6 +2032,63 @@ def test_a_root_past_valgebra_s_limit_lists_what_the_objects_holding_of_every_re
     assert contract.argument("a").values.is_valid(_deep(1, 13))
     assert not contract.argument("a").values.is_valid(_deep("x", 13))
     assert read_task("t", root, True).held["a"][0].values.is_valid(_deep(1, 13))
+
+
+def test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The result's own keys are read through each branch, one every value carries left out, and
+    a record below the root, or a root past valgebra's limit, reads none."""
+    one, two = _record_schema(a=TOTAL), _record_schema(b=TOTAL)
+    either = _returning({"type": "object", "anyOf": [one, two]})
+    assert [(slot.path, slot.required) for slot in branch_slots(either.result())] == [
+        (("a",), True),
+        (("b",), True),
+    ]
+    assert [slot.values.is_valid(1) for slot in branch_slots(either.result())] == [True, True]
+    assert [[slot.path for slot in slots] for _, slots in either.optional()] == [[("a",)], [("b",)]]
+    both = _returning({"type": "object", "anyOf": [one, _record_schema(a=TOTAL, b=TOTAL)]})
+    assert [slot.path for slot in branch_slots(both.result())] == [("b",)]
+    plain = _returning(one)
+    monkeypatch.setattr(contracts_module.Compiler, "properties", None)
+    assert branch_slots(plain.result()) == ()
+    monkeypatch.undo()
+    below = _returning({"type": "object", "properties": {"r": {"anyOf": [one, two]}}})
+    assert [[slot.path for slot in slots] for _, slots in below.optional()] == [[("r",)]]
+    inner = {"type": "object", "properties": {"a": TOTAL}}
+    rooted = {"type": "object", "properties": {"r": inner, "s": TOTAL}, "anyOf": [one, two]}
+    assert [
+        (record.path, [slot.path for slot in slots])
+        for record, slots in _returning(rooted).optional()
+    ] == [((), [("r",)]), ((), [("s",)]), ((), [("a",)]), ((), [("b",)]), (("r",), [("r", "a")])]
+    defs = PAST_LIMIT["$defs"]
+    past = {"type": "object", "properties": {"c": TOTAL}, "$ref": "#/$defs/D13", "$defs": defs}
+    assert branch_slots(_returning(past).result()) == ()
+
+
+def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A value requiring one key of two lacks one only where it carries the other, one of three may
+    carry neither of the others, and a plain record is asked nothing."""
+    shut: dict[str, Any] = {"required": [], "additionalProperties": False}
+    either = {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
+    two = _returning(_record_schema(a=TOTAL, b=TOTAL) | shut | either)
+    record = two.result()
+    heads = [slots[0] for _, slots in two.optional()]
+    assert [slot.path for slot in two.absence(record, "a", heads)] == [("b",)]
+    assert two._absence == {((), "a", ("a",)): False, ((), "a", ("b",)): True}
+    monkeypatch.setattr(contracts_module, "inside", None)
+    assert [slot.path for slot in two.absence(record, "a", heads)] == [("b",)]
+    monkeypatch.undo()
+    keys = {"a": TOTAL, "b": TOTAL, "c": TOTAL}
+    one = {"oneOf": [{"required": [key]} for key in keys]}
+    three = _returning(_record_schema(**keys) | shut | one)
+    heads = [slots[0] for _, slots in three.optional()]
+    assert three.absence(three.result(), "a", heads[1:]) == ()
+    plain = _returning(_record_schema(**keys) | shut)
+    assert plain.absence(plain.result(), "a", heads[1:]) == ()
+    assert plain._absence == {}
 
 
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:

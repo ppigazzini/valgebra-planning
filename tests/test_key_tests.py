@@ -275,9 +275,12 @@ def test_a_goal_is_read_past_two_tests_before_one_after_it_is_read_past_one() ->
     assert f"else:\n    c2 = f()\n    {filled}" in _rendered(found)
 
 
-def test_a_strong_search_tests_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The side lacking a key holds no more than the path did, so what is strong past a test is
-    strong without it, and no distance counts a field only a test shows."""
+def test_a_strong_search_tests_no_key_whose_absence_shows_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The side lacking a key no keyword relates to another holds no more than the path did, so
+    what is strong past a test is strong without it, and no distance counts a field only a test
+    shows."""
     tools = [_tool("f", _record({"a": COUNT})), _tool("g", _record({"b": OPEN}, "b"), n=COUNT)]
     tested = []
     for reader in ("present", "shown"):
@@ -334,6 +337,25 @@ def test_a_search_s_distance_counts_the_fields_its_own_tests_open() -> None:
         found.append([(cells <= goal, tested) for cells, tested in opened])
     whole, parted = (True, False), (False, True)
     assert found == [[], [whole, (False, False)], [whole, parted, parted]]
+
+
+def test_a_strong_search_s_distance_counts_the_fields_a_key_s_absence_may_show() -> None:
+    """A strong search tests a key of a record the result guarantees where its schema relates its
+    keys, so its distance counts the fields such a test opens, and none a test past another does."""
+    related = _record({"x": OPEN, "y": _kind("y")}) | {
+        "anyOf": [{"required": ["x"]}, {"required": ["y"]}]
+    }
+    result = _record({"a": OPEN, "r": related}) | {
+        "anyOf": [{"required": ["a"]}, {"required": ["r"]}]
+    }
+    tools = {"f": _tool("f", result), "g": _tool("g", OPEN, y=_kind("y"))}
+    abstraction = abstract(predicates(tools, read_task("t", {}, OPEN)))
+    goal = abstraction.cells_of(abstraction.index(("goal",)))
+    search = _Search(tools, abstraction, goal)
+    found = []
+    for search.asks in (0, 1, 2):
+        found.append([cells <= goal for cells, _ in search.tool(tools["f"]).opened])
+    assert found == [[True], [True], [True, True, False]]
 
 
 def test_a_result_holding_every_key_it_declares_is_searched_for_none() -> None:
@@ -531,3 +553,148 @@ def test_a_task_the_first_pass_plans_is_searched_once(monkeypatch: pytest.Monkey
     tools = [_tool("f", _record({"a": OPEN, "n": COUNT})), _tool("h", DONE, n=COUNT)]
     assert _rendered(_planned(tools, OPEN)) == _tested([("a", "c1")], "c1.a")
     assert not shown
+
+
+EITHER = {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
+
+
+def _either(record: str) -> str:
+    """Return the program testing ``a`` of ``record`` and returning ``b`` on the side lacking it."""
+    return f'c1 = f()\nif "a" in {record}:\n    return {record}.a\nelse:\n    return {record}.b'
+
+
+@pytest.mark.parametrize(
+    ("output", "record"),
+    [
+        ({"type": "object", "anyOf": [_record({"a": OPEN}, "a"), _record({"b": OPEN}, "b")]}, "c1"),
+        ({"type": "object", "oneOf": [_record({"a": OPEN}, "a"), _record({"b": OPEN}, "b")]}, "c1"),
+        (_record({"a": OPEN, "b": OPEN}) | EITHER, "c1"),
+        (_record({"r": _record({"a": OPEN, "b": OPEN}) | EITHER}, "r"), "c1.r"),
+    ],
+    ids=["anyOf", "oneOf", "required", "below"],
+)
+def test_a_key_absent_shows_the_one_the_other_branch_requires(
+    output: dict[str, Any], record: str
+) -> None:
+    """A value lacking `a` carries `b`, so the side lacking `a` returns `b` and the program is
+    strong, whether the branches are records or the keys a record declares."""
+    found = _planned([_tool("f", output)], OPEN)
+    assert found.strong
+    assert _rendered(found) == _either(record)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        _record({"a": OPEN, "b": OPEN}),
+        _record({"a": OPEN, "b": OPEN, "c": OPEN}) | {"oneOf": [{"required": [k]} for k in "abc"]},
+    ],
+    ids=["unrelated", "three"],
+)
+def test_an_absent_key_shows_no_key_no_keyword_requires_in_its_stead(
+    output: dict[str, Any],
+) -> None:
+    """With no keyword relating the keys, or a third branch beside the other, a value lacking `a`
+    may lack every other key, so the side lacking it stops."""
+    found = _planned([_tool("f", output)], OPEN)
+    assert not found.strong
+    assert _rendered(found) == _tested([("a", "c1")], "c1.a")
+
+
+def test_a_strong_search_searches_no_side_lacking_a_key_whose_absence_shows_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of three keys a value carries one of, the absence of `a` shows neither other, so the side
+    lacking it would hold what the path held, and no strong search looks past it."""
+    lacked = []
+    monkeypatch.setattr(_Search, "lacked", lambda *_: lacked.append(1))
+    keys = {"oneOf": [{"required": [key]} for key in "abc"]}
+    output = _record({"a": OPEN, "b": OPEN, "c": OPEN}) | keys
+    assert _planned([_tool("f", output)], OPEN, weak=False).program is None
+    assert not lacked
+
+
+def test_a_key_below_one_a_record_may_lack_shows_another_past_both_tests() -> None:
+    """A strong search tests no key of a record the result may lack, and a weak one shows `b` on
+    the side lacking `a`, past the test of `r`."""
+    output = _record({"r": _record({"a": OPEN, "b": OPEN}) | EITHER})
+    found = _planned([_tool("f", output)], OPEN)
+    assert not found.strong
+    assert _rendered(found) == (
+        'c1 = f()\nif "r" in c1:\n    if "a" in c1.r:\n        return c1.r.a\n    else:\n'
+        "        return c1.r.b\nelse:\n    stop(c1)"
+    )
+
+
+def test_a_key_no_value_carries_is_tested_on_no_path_whatever_its_absence_shows() -> None:
+    """Every value lacks `a` and so carries `b`, and the side lacking `a` would hold every value."""
+    output = _record({"a": OPEN, "b": OPEN}) | EITHER | {"not": {"required": ["a"]}}
+    assert '"a" in c1' not in _rendered(_planned([_tool("f", output)], OPEN))
+
+
+def test_what_a_key_s_absence_shows_is_held_of_its_own_record_alone() -> None:
+    """A record `r` lacking `a` carries its own `b`, which is not the goal's, and the record `s`
+    beside it may lack the `b` that is."""
+    inner = {"type": "object", "properties": {"a": _kind("z"), "b": _kind("q")}} | EITHER
+    output = _record({"r": inner, "s": _record({"b": _kind("z")})}, "r", "s")
+    found = _planned([_tool("f", output)], _kind("z"))
+    assert not found.strong
+    assert _rendered(found) == _tested([("a", "c1.r")], "c1.r.a")
+
+
+def test_a_record_valued_key_absent_shows_the_field_it_guarantees() -> None:
+    """A value lacking `a` carries the record `r`, whose `x` it holds; `z` opens no field."""
+    named = {"a": OPEN, "r": _record({"x": OPEN}, "x"), "z": {"type": "object"}}
+    output = _record(named) | {"anyOf": [{"required": ["a"]}, {"required": ["r"]}]}
+    found = _planned([_tool("f", output)], OPEN)
+    assert found.strong
+    assert _rendered(found) == _either("c1").replace("c1.b", "c1.r.x")
+
+
+def test_a_test_of_a_key_whose_absence_shows_another_is_a_step() -> None:
+    """The call and the test are two steps, and a call past the test a third."""
+    output = _record({"a": OPEN, "b": OPEN}) | EITHER
+    assert _planned([_tool("f", output)], OPEN, depth=1).program is None
+    assert _rendered(_planned([_tool("f", output)], OPEN, depth=2)) == _either("c1")
+    tools = [
+        _tool("f", _record({"a": _kind("a"), "b": OPEN}) | EITHER),
+        _tool("g", OPEN, a=_kind("a")),
+    ]
+    assert not _planned(tools, OPEN, depth=2).strong
+    assert _rendered(_planned(tools, OPEN, depth=3)) == (
+        'c1 = f()\nif "a" in c1:\n    c2 = g(a=c1.a)\n    return c2\nelse:\n    return c1.b'
+    )
+
+
+def test_the_side_lacking_a_key_calls_on_with_what_its_absence_shows() -> None:
+    """A strong program calls `g` on the `b` a value lacking `a` carries, and a weak one does on
+    the side lacking `a`, where `a` meets the goal without lying inside it."""
+    calling = 'c1 = f()\nif "a" in c1:\n    return c1.a\nelse:\n    c2 = g(b=c1.b)\n    return c2'
+    tools = [
+        _tool("f", _record({"a": OPEN, "b": _kind("b")}) | EITHER),
+        _tool("g", OPEN, b=_kind("b")),
+    ]
+    found = _planned(tools, OPEN)
+    assert found.strong
+    assert _rendered(found) == calling
+    both = {"enum": ["open", "shut"]}
+    tools[0] = _tool("f", _record({"a": both, "b": _kind("b")}) | EITHER)
+    found = _planned(tools, OPEN)
+    assert not found.strong
+    assert _rendered(found).endswith("\nelse:\n    c2 = g(b=c1.b)\n    return c2")
+
+
+def test_what_a_key_s_absence_shows_is_asked_once_a_search_and_of_the_other_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = []
+    absence = Contract.absence
+
+    def counted(self: Contract, record: Any, key: str, heads: Any) -> Any:
+        asked.append((key, [slot.path for slot in heads]))
+        return absence(self, record, key, heads)
+
+    monkeypatch.setattr(Contract, "absence", counted)
+    f = _tool("f", _record({"a": OPEN, "b": _kind("b")}) | EITHER)
+    assert _planned([f, _tool("g", OPEN, b=_kind("b"))], OPEN).strong
+    assert asked == [("a", [("b",)])]

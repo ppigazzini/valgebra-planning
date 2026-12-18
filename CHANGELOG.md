@@ -25,11 +25,23 @@ All notable changes to valgebra-planning are recorded here. The format follows
   apart, no path tests them all, and the program is searched for with one left out. Over 7,000
   drawn tasks whose results hold records at three levels, 44 gain a program and none loses one; of
   those planned before, 8 stop on less and 3 on more; each program is proven.
+- The side of a key test lacking the key holds what the schema says of the others there. Over a
+  result that carries `mail` or `phone`, as an `anyOf` of two records or `"anyOf": [{"required":
+  ["mail"]}, {"required": ["phone"]}]` beside both declared, a plan tested `mail` and stopped on the
+  record lacking it; it returns `c1.phone` there now, and the program is strong. Where valgebra
+  proves that every value lacking a key carries another field, that side holds the field. A
+  result's own keys are read through each branch of its schema, so a key one branch alone names is
+  tested as one the result declares. Of three keys a value carries one of, the absence of one shows
+  no other. Over 1,000 drawn tasks whose results are unions, 37 gain a program and 16 turn strong;
+  of those planned before, 18 stop on less, none on more, and none loses one; each program is
+  proven. Planning and verifying 150 of them takes 1.47 times the instructions past the import,
+  most of it in reading each tool's branches, once a contract; the examples read 1.00.
 
 ### Changed
 
-- A strong search writes no test of a key a result may lack: the side lacking it holds what the path
-  held before, so a program strong past the test is strong without it. No program moves. The robot's
+- A strong search writes no test of a key whose absence shows nothing of the others: the side
+  lacking it holds what the path held before, so a program strong past the test is strong without
+  it. No program moves. The robot's
   confirmed grasp expands 1,426 states where it expanded 1,558, in 0.90 of the instructions, and the
   bookings take 0.94, counted by `tools/perf.py plan:robot-skills:9` and `plan:bookings:0`.
 

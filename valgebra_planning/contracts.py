@@ -316,6 +316,11 @@ class Contract:
     _carries: dict[tuple[tuple[str, ...], ...], bool] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    #: Whether the absence of a key shows a field (`absence`), by the record's path, the key and
+    #: the field's path.
+    _absence: dict[tuple[tuple[str, ...], str, tuple[str, ...]], bool] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def argument(self, name: str) -> Slot:
         """Return the argument slot called ``name``, or raise `KeyError`."""
@@ -358,7 +363,8 @@ class Contract:
         3.4), and a program may select there the key's field, which comes first, and each field
         below it valgebra proves that one carries (Castagna 2023, §3.2.2). The records of the
         result come first, then those among what each key opens, as deep as a result is read
-        (`RESULT_DEPTH`). A key is read of a value valgebra proves an object (`is_record`).
+        (`RESULT_DEPTH`). A key is read of a value valgebra proves an object (`is_record`), and
+        the result's own keys through every branch of its schema (`branch_slots`).
         """
         if not self._optional:
             found: list[tuple[Slot, tuple[Slot, ...]]] = []
@@ -370,10 +376,11 @@ class Contract:
                     if len(record.path) >= RESULT_DEPTH:
                         continue
                     lacked = [k for k in record.declared() if (*record.path, k) not in carried]
-                    if lacked and is_record(record):
-                        opened = [(record, _opened(record, key)) for key in lacked]
-                        found += [(record, slots) for record, slots in opened if slots]
-                        pending += [slots for _, slots in opened]
+                    branches = [(one,) for one in branch_slots(record)]
+                    if (lacked or branches) and is_record(record):
+                        opened = [_opened(record, key) for key in lacked]
+                        found += [(record, slots) for slots in (*opened, *branches) if slots]
+                        pending += opened
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
 
@@ -387,6 +394,30 @@ class Contract:
             empty = emptiness(intersection(self.result().values, *keys))
             self._carries[paths] = empty != "subset"
         return self._carries[paths]
+
+    def absence(self, record: Slot, key: str, heads: Sequence[Slot]) -> tuple[Slot, ...]:
+        """Return each of ``heads``, fields of ``record``, that every value lacking ``key`` carries.
+
+        A test that does not show the key narrows the record to the values lacking it (Bertoli et
+        al. 2006, Def. 3.4), and an invariant of the schema, as an `anyOf` requiring one key or
+        another, makes some other key known there (Muise et al. 2014, Def. 2): a field is shown
+        where valgebra proves every value lacking ``key`` carries it inside its set. A record
+        whose schema relates no two keys, its keywords those of a plain object alone, is asked
+        nothing, and each answer is kept.
+        """
+        if not relates(record):
+            return ()
+        lacking = intersection(record.values, complement(having(key)))
+        at = len(record.path)
+        found = []
+        for head in heads:
+            kept = (record.path, key, head.path)
+            if kept not in self._absence:
+                carried = selecting(head.path[at:], head.values)
+                self._absence[kept] = inside(lacking, carried) == "subset"
+            if self._absence[kept]:
+                found.append(head)
+        return tuple(found)
 
     def carrying(self, path: tuple[str, ...]) -> Any:
         """Return a value the result may hold with a field at ``path``, or None where none is known.
@@ -865,6 +896,39 @@ def _opened(record: Slot, key: str) -> tuple[Slot, ...]:
         return ()
     compiler = Compiler(record.root, assert_format=record.asserted)
     return (slot, *_guaranteed(record.tool, compiler, slot.schema, slot.values, slot.path)[1:])
+
+
+def relates(record: Slot) -> bool:
+    """Return whether a record's schema holds a keyword that may relate two of its keys.
+
+    A plain object, whose keywords declare and require keys one by one, relates none.
+    """
+    return not (isinstance(record.schema, dict) and _plain(record.schema))
+
+
+def branch_slots(record: Slot) -> tuple[Slot, ...]:
+    """Return a slot of each key a branch of a result's schema alone names that it may lack.
+
+    A root other than a plain object is read through valgebra-jsonschema's
+    `Compiler.properties`, as a tool's arguments are: each key a branch names, a step below the
+    root as `unread_below` places it, holding the set every branch gives it there. A key the
+    root's own objects declare is read as `Slot.declared` reads it, one valgebra proves every
+    value carries is none the result may lack, and a record below the root reads none of its
+    branches.
+    """
+    if record.path or _plain(record.root):
+        return ()
+    compiler = Compiler(record.root, assert_format=record.asserted)
+    try:
+        named = compiler.properties()
+    except Unsupported:
+        return ()
+    own = set(record.declared())
+    return tuple(
+        replace(unread_below(record, name), values=values)
+        for name, values in sorted(named.items())
+        if name not in own and inside(record.values, having(name)) != "subset"
+    )
 
 
 def item_slots(slot: Slot) -> tuple[Slot, ...]:

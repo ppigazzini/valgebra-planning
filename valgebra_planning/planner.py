@@ -60,6 +60,7 @@ from valgebra_planning.contracts import (
     listed,
     parting,
     record_of,
+    relates,
     retry_assumptions,
 )
 from valgebra_planning.flows import Flow
@@ -477,6 +478,8 @@ class _Search:
     #: (`openings`), by the tool.
     guaranteed: dict[str, _Fields] = field(default_factory=dict)
     opens: dict[str, Sequence[_KeyTest]] = field(default_factory=dict)
+    #: The fields the side lacking a key holds (`absent`), by the tool and the key's path.
+    absents: dict[tuple[str, tuple[str, ...]], _Fields] = field(default_factory=dict)
     #: Which keys of a call's result the search tests: none where it is strong, else `_ONE` of a
     #: record the result guarantees (`present`), or every one its program needs (`shown`).
     asks: int = 0
@@ -657,7 +660,11 @@ class _Search:
         tested |= {
             slot.path for slot, cells in self.slots(contract) if self.narrows(contract, slot, cells)
         }
-        opened = [test for test in self.openings(contract) if test.after < self.asks]
+        opened = [
+            test
+            for test in self.openings(contract)
+            if test.after < self.asks or (not test.after and relates(test.record))
+        ]
         return Tool(
             contract,
             takes=[self.taken(contract, slot) for slot in contract.arguments],
@@ -1060,7 +1067,9 @@ class _Search:
         if rest is None:
             rest = self.split(state, after, contract, bindings, result, depth, weak=weak)
         if rest is None and not weak:
-            rest = self.observed(after, contract, result, depth, self.slots(contract), weak=False)
+            rest = self.observed(
+                after, contract, result, depth, self.slots(contract), weak=False
+            ) or self.shows(after, contract, result, depth)
         return rest
 
     def split(
@@ -1359,6 +1368,56 @@ class _Search:
                 return found
         return None
 
+    def shows(self, after: _State, contract: Contract, result: str, depth: int) -> Block | None:
+        """Return a strong program past a test of a key whose absence shows another field.
+
+        Where the schema relates two keys, as an `anyOf` requiring one or the other, a value
+        lacking one carries the other (Muise et al. 2014, Def. 2), so the side lacking the key
+        holds a field it did not hold before the test, and a program strong on both sides is
+        strong past it (Cimatti et al. 2003, Def. 2.10). A key whose absence shows nothing is not
+        tested: the side lacking it holds what the path held before.
+        """
+        if depth < _GUARD:
+            return None
+        for test in self.openings(contract):
+            if test.after or not relates(test.record):
+                continue
+            marked = self.testing(after, contract.name)
+            then = self.solve(self.opened_by([test], marked, result), depth - _GUARD, weak=False)
+            if then is None or not self.absent(test):
+                continue
+            otherwise = self.solve(self.lacked(test, marked, result), depth - _GUARD, weak=False)
+            if otherwise is not None and not self.clashing(contract, [test]):
+                end = Branch(self.ref(result, test.record.path), "", "", then, otherwise)
+                return Block((), replace(end, key=test.path[-1]))
+        return None
+
+    def lacked(self, test: _KeyTest, state: _State, result: str) -> _State:
+        """Return ``state`` holding what the absence of a key ``test`` reads shows (`absent`)."""
+        held = [(self.ref(result, slot.path), cells) for slot, cells in self.absent(test)]
+        return state._replace(refs=(*state.refs, *held))
+
+    def absent(self, test: _KeyTest) -> _Fields:
+        """Return the fields the side lacking the key ``test`` reads holds, each asked once.
+
+        They are the first field each other test of the record shows, where valgebra proves every
+        value lacking the key carries it (`Contract.absence`), and only a search past that side
+        asks.
+        """
+        kept = (test.record.tool, test.path)
+        if kept not in self.absents:
+            contract = self.contracts[test.record.tool]
+            heads = [
+                other.fields[0]
+                for other in self.openings(contract)
+                if other.record.path == test.record.path
+                and other.path != test.path
+                and other.fields
+            ]
+            shown = contract.absence(test.record, test.path[-1], [slot for slot, _ in heads])
+            self.absents[kept] = [one for one in heads if one[0] in shown]
+        return self.absents[kept]
+
     def opened_by(self, tests: Iterable[_KeyTest], state: _State, result: str) -> _State:
         """Return ``state`` holding the fields of a call's result each of ``tests`` opens."""
         held = [(self.ref(result, slot.path), c) for test in tests for slot, c in test.fields]
@@ -1369,11 +1428,12 @@ class _Search:
     ) -> Block | None:
         """Return ``then`` under each of ``tests`` in turn, a program on the side lacking each key.
 
-        That side takes a program reaching the goal on every path or stops on the record tested,
-        the case a weak program leaves uncovered (Cimatti et al. 2003, Def. 2.10).
+        That side holds what the key's absence shows (`lacked`), and takes a program reaching the
+        goal on every path or stops on the record tested, the case a weak program leaves uncovered
+        (Cimatti et al. 2003, Def. 2.10).
         """
         for nth, test in reversed([*enumerate(tests, start=1)]):
-            held = self.opened_by(tests[: nth - 1], after, result)
+            held = self.lacked(test, self.opened_by(tests[: nth - 1], after, result), result)
             otherwise = self.lacking(held, self.ref(result, test.record.path), depth - 1 - nth)
             if otherwise is None:
                 return None

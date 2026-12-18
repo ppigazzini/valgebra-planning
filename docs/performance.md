@@ -458,9 +458,11 @@ unasked, and is named with the code that owns it.
   cells meets is read once a search, and the counts are plain maps a lookup reads with its default
   (`_Search.available`,
   `test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made`).
-- **A strong search tests no key.** The side of a test lacking a key holds what the path held before
-  it, so a program strong past the test is strong without it, and a strong search makes none
-  (`_Search.rest` in `valgebra_planning/planner.py`, `test_a_strong_search_tests_no_key`).
+- **A strong search tests no key whose absence shows nothing.** The side of a test lacking a key
+  holds what the path held before it, unless the schema relates the key to another, so a program
+  strong past the test is strong without it, and a strong search makes none
+  (`_Search.rest` in `valgebra_planning/planner.py`,
+  `test_a_strong_search_tests_no_key_whose_absence_shows_nothing`).
   `plan:robot-skills:9`, the robot's confirmed grasp, expands 1,426 states where a strong search
   testing them expands 1,558, in 0.90 of the instructions, and `plan:bookings:0` takes 0.94.
 - **One search answers for every choice of keys.** What a path knows of a result stays known, so a
@@ -480,6 +482,13 @@ unasked, and is named with the code that owns it.
   (`test_whether_a_result_carries_a_key_is_kept_and_asked_only_of_a_key_a_program_tests`). Asked of
   every key a record may lack, the question takes planning and verifying 150 drawn libraries whose
   results are unions 1.74 times the instructions past the import.
+- **What a key's absence shows is asked of a side the search reaches.** A strong search tests a key
+  of a record whose schema relates its keys only where the side holding it has a program, and only
+  then asks valgebra what the side lacking it holds, each answer kept by the search and by
+  `Contract.absence` in `valgebra_planning/contracts.py`
+  (`test_what_a_key_s_absence_shows_is_asked_once_a_search_and_of_the_other_keys`). Asked of each
+  key test when a contract's tests are read, the questions take planning and verifying 150 drawn
+  libraries whose results are unions 1.42 times the instructions past the import.
 - **A result's fields are read where the call left them.** A guard's test and a test into the goal
   read a field of the result of the call just made, so `cuts` and `observed` read it from the cells
   the search keeps for that tool's fields (`_Search.given` and `_Search.slots`), where a map of

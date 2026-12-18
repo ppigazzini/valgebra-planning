@@ -218,7 +218,11 @@ a strong program from there or stops on the record, and the plan names the key i
 valgebra proves no value carries, as one a `not` requires, is tested on no path. A field a test
 opens fills an argument as one guaranteed does, `c2 = approve_freight(parcel_id=c1.parcel.id)`,
 searched for where no program reads one into the goal, and where valgebra proves that no value
-carries two keys at once, as a `oneOf` requiring one or the other, no path tests both. The planner
+carries two keys at once, as a `oneOf` requiring one or the other, no path tests both. The side
+lacking a key holds what the schema says of the others there: where valgebra proves that every value
+lacking `mail` carries `phone`, as an `anyOf` requiring one or the other, that side reads
+`c1.phone`, and a strong search writes `if "mail" in c1:` where no program is strong without it. A
+result's own keys are read through each branch of its schema, as a tool's arguments are. The planner
 writes no test into the goal of a task input, a constant or a field no members tell the goal's
 values of, since a free-text value equal to the goal's member is no outcome a tool reported, and a
 plan with no program names each such field that meets the goal. Where a test of an input for a
@@ -713,12 +717,14 @@ ones.
   `fresh` holds stale after a call that may act, and the reads a library's postconditions declare; a field or an item inside a resource with an `$id` of its own that refers into that resource,
   which the walk resolves from the document's root and so reads as any value, a gap the
   companion's reader of the whole schema closes; a field whose record's `properties` do not declare it, which takes any JSON
-  value, as one an `anyOf` alone declares; and a program the planner writes holds no
-  constant but those its task fixes, reads a result to three levels, tests a key only toward a
-  field that meets the goal or an argument, on the side lacking a key tests no other key of its
-  record, loops over no array, and writes an optional argument only where its
-  task fixes it or an input the task requires read fills it. A program written elsewhere may do all
-  five, and each is checked like any value. Where the search finds no program and a field past those
+  value, as one an `anyOf` below a result's root alone declares; and a program the planner writes
+  holds no constant but those its task fixes, reads a result to three levels, tests a key only
+  toward a field that meets the goal or an argument, on the side lacking a key tests no other key
+  of its record and holds another only where every value lacking the key carries it, reads no key
+  each branch of a result's schema requires and none of its objects declares, loops over no
+  array, and writes an optional argument only where its
+  task fixes it or an input the task requires read fills it. A program written elsewhere may do
+  each, and each is checked like any value. Where the search finds no program and a field past those
   levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an
   object, since `in` reads an array's items, a string's text and no null, and the reason names a
   field of any other that meets the goal. A task fixes the constants its
