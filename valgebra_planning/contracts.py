@@ -845,6 +845,103 @@ def _applying(compiler: Compiler, root: object) -> tuple[dict[str, Any], frozens
     return {**{name: _meet(found) for name, found in extra.items()}, **declared}, required
 
 
+def _with_shared(
+    compiler: Compiler,
+    nodes: Sequence[dict[str, Any]],
+    declared: Mapping[str, Any],
+    required: frozenset[str],
+) -> tuple[Mapping[str, Any], frozenset[str]]:
+    """Return ``declared`` and ``required`` (`_fields`) with each name a union shares (`_shared`).
+
+    A name the objects declare and require keeps the meet of its declarations. Any other name
+    every branch requires is required too, in the meet of what the objects declare for it and
+    the union the branches give it.
+    """
+    shared = {
+        name: _met(declared.get(name, True), one)
+        for name, one in _shared(compiler, nodes).items()
+        if name not in required or name not in declared
+    }
+    return {**declared, **shared}, required.union(shared)
+
+
+#: The keywords holding the unions `_unions` reads: a value meets a branch of each.
+_BRANCHING = frozenset({"anyOf", "oneOf", "if"})
+
+
+def _shared(
+    compiler: Compiler, nodes: Sequence[dict[str, Any]], seen: frozenset[int] = frozenset()
+) -> dict[str, object]:
+    """Return a schema for each name every branch of a union among ``nodes`` requires.
+
+    Each value lies in a branch of an `anyOf` or a `oneOf` (Core, sections 10.2.1.2 and
+    10.2.1.3), and in the `then` or the `else` of an `if` holding both (sections 10.2.2.2 and
+    10.2.2.3), so a name every branch requires is one every value carries, and its value lies in
+    the union of what the branches give it: selecting a field of a union of records is defined
+    where every record defines it, and is the union of their fields (Castagna 2023, §4.2,
+    eq. (14)). A branch admitting no value, the `false` schema, requires every name and gives
+    none a value, and one `_branch_fields` cannot read shares none; a union of no other branch
+    shares none either.
+    """
+    found: dict[str, object] = {}
+    for node in nodes:
+        for branches in _unions(node):
+            read = [_branch_fields(compiler, one, seen) for one in branches if one is not False]
+            given = [one for one in read if one is not None]
+            if not given or len(given) < len(read):
+                continue
+            for name in set.intersection(*map(set, given)):
+                found[name] = _met(found.get(name, True), _united([one[name] for one in given]))
+    return found
+
+
+def _branch_fields(
+    compiler: Compiler, branch: object, seen: frozenset[int]
+) -> dict[str, object] | None:
+    """Return a schema for each name ``branch`` requires, or None where it cannot be read.
+
+    A branch requires what the objects holding of its values require (`_applying`), with the
+    schema `_applying` gives the name, and what a union among them shares, with the union it
+    gives the name, the two met where both hold. None for a schema that is no object, as `true`
+    requiring nothing, one met again on the way, and one the companion refuses to read, as one
+    object held under two bases.
+    """
+    if not isinstance(branch, dict) or id(branch) in seen:
+        return None
+    try:
+        named, required = _applying(compiler, branch)
+        inner = _shared(compiler, _objects(compiler, branch), seen | {id(branch)})
+    except Unsupported:
+        return None
+    own = {name: _met(named[name], inner.get(name, True)) for name in required}
+    return {**inner, **own}
+
+
+def _unions(node: dict[str, Any]) -> list[list[object]]:
+    """Return the branches of each union ``node`` applies, one of which every value meets."""
+    found = [node[key] for key in ("anyOf", "oneOf") if isinstance(node.get(key), list)]
+    if "if" in node and "then" in node and "else" in node:
+        found.append([node["then"], node["else"]])
+    return found
+
+
+def _met(first: object, second: object) -> object:
+    """Return a schema of the values both admit, either one where the other admits any."""
+    if second is True:
+        return first
+    if first is True:
+        return second
+    return _meet([first, second])
+
+
+def _united(branches: Sequence[object]) -> object:
+    """Return a schema of the values any of ``branches`` admits, each read once."""
+    kept = list({id(one): one for one in branches}.values())
+    if any(one is True for one in kept):
+        return True
+    return kept[0] if len(kept) == 1 else {"anyOf": kept}
+
+
 def _names(
     compiler: Compiler, root: object, whole: Validator[Any]
 ) -> tuple[dict[str, object], dict[str, Validator[Any]] | None, frozenset[str]]:
@@ -886,9 +983,10 @@ def _result_slots(
 
     A field is read from every object holding of the values (`_objects`): one an object declares
     and some object requires is a slot of the meet of its declarations, so a field one `allOf`
-    branch declares and another requires is one. A field an object declares and no object
-    requires is no slot: the planner holds every slot after a call, and the verifier reads such
-    a field where valgebra proves it present.
+    branch declares and another requires is one. So is one every branch of a union among them
+    requires (`_shared`), of the meet of its declarations there and the union the branches give
+    it. A field an object declares and nothing requires is no slot: the planner holds every slot
+    after a call, and the verifier reads such a field where valgebra proves it present.
     """
     slots = [
         Slot(
@@ -904,7 +1002,12 @@ def _result_slots(
     ]
     if len(path) >= RESULT_DEPTH:
         return slots
-    declared, required = _fields(_objects(compiler, schema))
+    nodes = _objects(compiler, schema)
+    declared, required = _fields(nodes)
+    for node in nodes:
+        if not _BRANCHING.isdisjoint(node):
+            declared, required = _with_shared(compiler, nodes, declared, required)
+            break
     for name in sorted(declared):
         if name not in required:
             continue

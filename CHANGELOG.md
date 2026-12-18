@@ -8,6 +8,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A plan reads a key every branch of a result's union requires as a field the result carries, at
+  any depth: under an `anyOf`, a `oneOf`, or the `then` and the `else` of an `if` holding both. Over
+  `{"anyOf": [{"properties": {"u": S, "v": {}}, "required": ["u", "v"]}, {"properties": {"u": S},
+  "required": ["u"]}]}` it found no program toward `S`, and where the record declared `u` and each
+  branch of a `oneOf` required it, it wrote `if "u" in c1: return c1.u else: stop(c1)`, weak, a stop
+  no value reaches; it writes `return c1.u`, strong, in both. The field lies in the union of the
+  sets the branches give it, met with what the record declares. Over 1,000 drawn tasks of each of
+  two families of union results, 94 and 95 gain a program and 40 and 28 turn strong; none loses
+  one, and each verifies. A library whose results hold no union reads in 1.002 to 1.004 of the
+  instructions.
 - A plan tests another key of a result on the side lacking the one it tested first. Over
   `{a?: X, b?: X}` it wrote `if "a" in c1: return c1.a else: stop(c1)`, stopping where `b` reaches
   the goal; it writes `else: if "b" in c1: return c1.b else: stop(c1)`, toward the goal or a later
@@ -68,9 +78,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A test holds the search to the programs the method page says it writes. Over 600 drawn libraries,
   half of whose results are unions of records, an enumeration of every program of at most two calls
   within the page's limits, judged by the critic alone and sharing no code with the search, finds
-  one for 302 tasks: each is planned, strong where the one found is, and the critic verifies each
+  one for 347 tasks: each is planned, strong where the one found is, and the critic verifies each
   program planned, strong where the plan says it is. A field below a key one branch of a union alone
-  names, a test of its members, and a key every branch requires are among the limits the page names.
+  names and a test of its members are among the limits the page names.
 
 ### Changed
 

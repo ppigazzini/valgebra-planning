@@ -838,6 +838,69 @@ def test_a_stop_s_example_lacks_each_key_a_test_on_the_way_found_lacking() -> No
     ]
 
 
+_S = {"type": "string", "pattern": "^s"}
+
+
+@pytest.mark.parametrize(
+    ("output", "written"),
+    [
+        (
+            {
+                "type": "object",
+                "anyOf": [
+                    {"properties": {"u": _S, "v": OPEN}, "required": ["u", "v"]},
+                    {"properties": {"u": _S}, "required": ["u"]},
+                ],
+            },
+            "return c1.u",
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"u": _S},
+                "oneOf": [{"required": ["u", "a"]}, {"required": ["u", "b"]}, {"required": ["u"]}],
+            },
+            "return c1.u",
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "w": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": {"u": _S, "x": OPEN},
+                                "required": ["u", "x"],
+                            },
+                            {"type": "object", "properties": {"u": _S}, "required": ["u"]},
+                        ]
+                    }
+                },
+                "required": ["w"],
+            },
+            "return c1.w.u",
+        ),
+        (
+            {
+                "type": "object",
+                "if": {"required": ["k"]},
+                "then": {"properties": {"u": _S}, "required": ["u"]},
+                "else": {"properties": {"u": _S}, "required": ["u", "z"]},
+            },
+            "return c1.u",
+        ),
+    ],
+    ids=["a-key-only-branches-name", "a-key-the-record-declares", "below-the-root", "if-then-else"],
+)
+def test_a_key_every_branch_of_a_result_requires_is_returned_with_no_test(
+    output: dict[str, Any], written: str
+) -> None:
+    """Every value meets a branch requiring the key, so it is read as the result guarantees it."""
+    found = _planned([_tool("f", output)], _S, depth=4)
+    assert (_rendered(found), found.strong) == (f"c1 = f()\n{written}", True)
+
+
 def test_no_key_is_tested_on_a_side_no_value_carrying_it_reaches() -> None:
     """A value carrying `b` carries `a` (`dependentRequired`), so the side lacking `a` lacks `b`."""
     output = _record({"a": _X, "b": _X}) | {"dependentRequired": {"b": ["a"]}}

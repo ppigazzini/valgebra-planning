@@ -278,6 +278,23 @@ IMPLEMENTED-BY: contracts.py::field_slot, verify.py::_Walk.lacking, verify.py::_
 
 HELD-BY: test_a_flow_rule_reads_a_field_the_verifier_reads_below_an_item, test_a_field_another_keyword_requires_is_held, test_reading_the_field_without_the_test_is_refuted_by_a_record_lacking_it, test_a_value_no_member_carries_is_never_a_witness, test_a_value_found_refutes_a_link_on_a_field_beside_one_a_predicate_reads, test_a_member_is_shown_by_a_value_found_and_refused_by_its_field, test_a_value_drawn_for_an_object_is_no_witness_where_a_test_inside_it_refuses_it, test_a_result_field_through_its_resource_s_own_definitions_is_a_slot_of_that_set, test_a_field_read_its_record_refuses_takes_any_value, test_a_loop_over_items_the_walk_misreads_is_asked_of_the_array
 
+**A key every branch of a union requires is a field of every value.** Selecting a label of a
+union of record types is defined where every record defines it, and gives the union of their
+fields (Castagna 2023, §4.2, eq. (14)). A result's schema reads a union as an `anyOf` or a
+`oneOf` (JSON Schema 2020-12 Core, §10.2.1.2, §10.2.1.3), or as the `then` and the `else` of an
+`if` holding both (JSON Schema 2020-12 Core, §10.2.2.2, §10.2.2.3): each value meets a branch, so
+a key every branch requires, in the objects holding of its values or in a union among them, is a
+slot of the result, in the union of the sets the branches give it met with every declaration of
+the key. The slot is kept only where valgebra proves the schema's set inside it, as one a record
+requires is. A branch the walk reads no object of, as `true`, or one it meets again on the way,
+gives no key, so its union gives none, and a key such a union names is read only past a test
+showing it.
+**[LOAD-BEARING: union-fields]**
+
+IMPLEMENTED-BY: contracts.py::_shared
+
+HELD-BY: test_a_field_every_branch_of_a_union_requires_is_one_every_result_carries, test_a_result_s_field_is_carried_by_every_value_the_schema_accepts_in_its_set, test_a_union_whose_branch_reaches_itself_in_place_shares_no_field, test_a_key_every_branch_of_a_result_requires_is_returned_with_no_test
+
 **A link on a field is asked of the value it belongs to.** The projection of a type on a label
 is the least type the record holding that label under it includes (Castagna 2023, §4.2), so the
 field lies inside a set on every value carrying it exactly when the value's set lies inside the

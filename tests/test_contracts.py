@@ -2183,6 +2183,267 @@ def test_a_member_test_passes_on_a_value_outside_its_members_and_each_failure_is
     assert not result.carries((), ((("a",), (4,)),))
 
 
+_A, _B = {"const": "a"}, {"enum": ["b", 1]}
+
+
+@pytest.mark.parametrize(
+    ("schema", "path", "held", "outside"),
+    [
+        (
+            {"anyOf": [{"properties": {"u": _A}, "required": ["u", "v"]}, {"required": ["u"]}]},
+            ("u",),
+            ["a", 7, None],
+            [],
+        ),
+        (
+            {"oneOf": [{"properties": {"u": _A}, "required": ["u"]}, {"properties": {"u": _B}}]},
+            ("u",),
+            None,
+            [],
+        ),
+        (
+            {
+                "if": {"required": ["k"]},
+                "then": {"properties": {"u": _A}, "required": ["u"]},
+                "else": {"properties": {"u": _B}, "required": ["u", "z"]},
+            },
+            ("u",),
+            ["a", "b", 1],
+            ["c", 2],
+        ),
+        ({"if": {"required": ["k"]}, "then": {"required": ["u"]}}, ("u",), None, []),
+        ({"anyOf": [{"required": ["u"]}, True]}, ("u",), None, []),
+        ({"anyOf": [False, {"properties": {"u": _A}, "required": ["u"]}]}, ("u",), ["a"], ["b"]),
+        (
+            {
+                "properties": {"u": {"type": "string"}},
+                "oneOf": [{"properties": {"u": _A}, "required": ["u"]}, {"$ref": "#/$defs/B"}],
+                "$defs": {"B": {"properties": {"u": _B}, "required": ["u"]}},
+            },
+            ("u",),
+            ["a", "b"],
+            [1, "c"],
+        ),
+        (
+            {
+                "properties": {
+                    "w": {
+                        "type": "object",
+                        "anyOf": [
+                            {"properties": {"u": _A}, "required": ["u"]},
+                            {"required": ["u"]},
+                        ],
+                    }
+                },
+                "required": ["w"],
+            },
+            ("w", "u"),
+            ["a", 3],
+            [],
+        ),
+        (
+            {
+                "properties": {"w": {"anyOf": [{"required": ["u"]}, {"required": ["u", "x"]}]}},
+                "required": ["w"],
+            },
+            ("w", "u"),
+            None,
+            [],
+        ),
+        (
+            {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "u": {"type": "object", "properties": {"x": _A}, "required": ["x"]}
+                        },
+                        "required": ["u"],
+                    },
+                    {
+                        "properties": {
+                            "u": {
+                                "type": "object",
+                                "anyOf": [{"required": ["x", "y"]}, {"required": ["x"]}],
+                            }
+                        },
+                        "required": ["u"],
+                    },
+                ]
+            },
+            ("u", "x"),
+            ["a", True],
+            [],
+        ),
+        (
+            {
+                "required": ["u"],
+                "anyOf": [
+                    {"properties": {"u": _A}, "required": ["u"]},
+                    {"properties": {"u": _B}, "required": ["u"]},
+                ],
+            },
+            ("u",),
+            ["a", "b", 1],
+            ["c"],
+        ),
+        (
+            {
+                "anyOf": [{"required": ["v"]}, True],
+                "oneOf": [
+                    {"properties": {"u": _A}, "required": ["u"]},
+                    {"properties": {"u": _B}, "required": ["u"]},
+                ],
+            },
+            ("u",),
+            ["a", "b"],
+            ["c"],
+        ),
+        (
+            {
+                "anyOf": [
+                    {"properties": {"u": _A}, "required": ["u"]},
+                    {"properties": {"u": _B}, "required": ["u"]},
+                ],
+                "oneOf": [
+                    {"properties": {"u": _B}, "required": ["u"]},
+                    {"properties": {"u": {"const": 2}}, "required": ["u"]},
+                ],
+            },
+            ("u",),
+            ["b", 1],
+            ["a", 2],
+        ),
+        (
+            {
+                "anyOf": [
+                    {
+                        "properties": {"u": {"type": ["string", "integer"]}},
+                        "required": ["u"],
+                        "anyOf": [
+                            {"properties": {"u": _A}, "required": ["u"]},
+                            {"properties": {"u": {"const": 2}}, "required": ["u"]},
+                        ],
+                    },
+                    {"properties": {"u": _B}, "required": ["u"]},
+                ]
+            },
+            ("u",),
+            ["a", 2, "b", 1],
+            ["c"],
+        ),
+    ],
+    ids=[
+        "any-of",
+        "one-branch-lacking",
+        "if-then-else",
+        "if-then-alone",
+        "a-true-branch",
+        "a-false-branch",
+        "declared-and-referenced",
+        "below-the-root",
+        "a-branch-holding-no-object-alone",
+        "a-union-inside-a-branch",
+        "a-key-the-root-requires-and-no-object-declares",
+        "a-union-beside-one-sharing-none",
+        "two-unions-sharing-a-key",
+        "a-branch-narrowing-its-key-by-its-own-union",
+    ],
+)
+def test_a_field_every_branch_of_a_union_requires_is_one_every_result_carries(
+    schema: dict[str, Any], path: tuple[str, ...], held: list[Any] | None, outside: list[Any]
+) -> None:
+    """Each value meets a branch, so a key each requires is carried, in the union of its sets."""
+    results = {slot.path: slot for slot in _returning({"type": "object", **schema}).results}
+    if held is None:
+        assert path not in results
+        return
+    slot = results[path]
+    assert [slot.values.is_valid(one) for one in [*held, *outside]] == [True] * len(held) + [
+        False
+    ] * len(outside)
+
+
+def test_a_meet_or_a_union_with_any_value_is_the_other_schema_itself() -> None:
+    """`true` adds nothing to a meet and takes in a union, and one schema given twice is read
+    once, so a slot holds the schema as written; a branch requiring a name it does not declare
+    gives it `true`."""
+    assert contracts_module._met(_A, True) is _A
+    assert contracts_module._met(True, _A) is _A
+    assert contracts_module._met(_A, _B) == {"allOf": [_A, _B]}
+    assert contracts_module._united([_A, _A]) is _A
+    assert contracts_module._united([_A, True]) is True
+    assert contracts_module._united([_A, False]) == {"anyOf": [_A, False]}
+    assert contracts_module._united([_A, _B]) == {"anyOf": [_A, _B]}
+    branch = {"required": ["u"]}
+    assert contracts_module._branch_fields(Compiler(branch), branch, frozenset()) == {"u": True}
+
+
+def test_a_union_whose_branch_reaches_itself_in_place_shares_no_field() -> None:
+    """A branch whose own objects hold it again is read once: the union it lies in shares none."""
+    root = {
+        "$defs": {"R": {"anyOf": [{"$ref": "#/$defs/R"}, {"required": ["u"]}]}},
+        "$ref": "#/$defs/R",
+    }
+    compiler = Compiler(root)
+    assert contracts_module._shared(compiler, contracts_module._objects(compiler, root)) == {}
+
+
+def test_a_field_every_branch_requires_is_read_through_a_union_of_references_in_a_branch() -> None:
+    """One branch is itself a union of two definitions, each requiring `k`, and the other a
+    reference to the first: every branch requires `k`, each reference read under the root."""
+    keyed = {"type": "object", "properties": {"k": TOTAL}, "required": ["k"]}
+    union = {
+        "$defs": {"K": keyed, "L": {**keyed, "required": ["k", "z"]}},
+        "anyOf": [
+            {"anyOf": [{"$ref": "#/$defs/K"}, {"$ref": "#/$defs/L"}]},
+            {"$ref": "#/$defs/K"},
+        ],
+    }
+    assert [slot.path for slot in _returning({"type": "object", **union}).results] == [(), ("k",)]
+
+
+_UNION_FIELDS = [{"const": "a"}, {"enum": ["a", 1]}, {"type": "integer"}, True]
+
+
+@st.composite
+def _unions(draw: st.DrawFn) -> dict[str, Any]:
+    """Draw an object schema holding one union of records over `a` and `b`."""
+    branch = st.fixed_dictionaries(
+        {
+            "properties": st.dictionaries(st.sampled_from("ab"), st.sampled_from(_UNION_FIELDS)),
+            "required": st.lists(st.sampled_from("ab"), unique=True),
+        }
+    )
+    branches = draw(st.lists(branch | st.just(False), min_size=1, max_size=3))
+    kind = draw(st.sampled_from(["anyOf", "oneOf", "if"]))
+    if kind == "if":
+        then, otherwise = (branches * 2)[:2]
+        return {"type": "object", "if": {"required": ["a"]}, "then": then, "else": otherwise}
+    return {"type": "object", kind: branches}
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    schema=_unions(),
+    values=st.lists(
+        st.dictionaries(st.sampled_from("ab"), st.sampled_from(["a", "b", 1, 2.5, None])),
+        min_size=1,
+        max_size=12,
+    ),
+)
+def test_a_result_s_field_is_carried_by_every_value_the_schema_accepts_in_its_set(
+    *, schema: dict[str, Any], values: list[dict[str, Any]]
+) -> None:
+    """Each field the contract reads is held, in its slot's set, by every value jsonschema takes."""
+    fields = [slot for slot in _returning(schema).results if slot.path]
+    accepted = [one for one in values if Draft202012Validator(schema).is_valid(one)]
+    for slot in fields:
+        (key,) = slot.path
+        for one in accepted:
+            assert key in one, (schema, one)
+            assert slot.values.is_valid(one[key]), (schema, one, key)
+
+
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return an output whose `a` and `b`, two resources, hold one object, and that object.
 

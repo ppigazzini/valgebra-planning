@@ -9,8 +9,8 @@ returns on some path. It shares no code with the search: what it shares with the
 contracts' reading and the critic that judges, so a defect in those two answers both alike.
 
 It draws no policy, flow rule, mined type, loop, array, nullable record or optional argument, and
-writes no program the method's limits leave out: a key every branch of a union requires, and a
-field below a key a branch alone names or a test of its members.
+writes no program the method's limits leave out: a field below a key a branch alone names, or a
+test of its members.
 """
 
 from __future__ import annotations
@@ -150,8 +150,9 @@ class _Key(NamedTuple):
 def _keys(schema: Mapping[str, Any]) -> dict[str, _Key]:
     """Return the keys of a record a program may read, each with what is known of it.
 
-    A key every branch of a union requires is left out, and a key a branch alone names is read
-    as a value nothing is known of but its set, as the method's limits say the planner reads them.
+    A key every branch of a union requires is carried, of the schema each branch gives it, one
+    object in every draw, and a key a branch alone names is read as a value nothing is known of but
+    its set, as the method's limits say the planner reads it.
     """
     if _leaf(schema):
         return {}
@@ -164,15 +165,13 @@ def _keys(schema: Mapping[str, Any]) -> dict[str, _Key]:
     every = set.intersection(*(set(branch["required"]) for branch in branches))
     if "properties" in schema:
         return {
-            key: _Key(field, carried=False, read=True)
+            key: _Key(field, carried=key in every, read=True)
             for key, field in schema["properties"].items()
-            if key not in every
         }
     return {
-        key: _Key(field, carried=False, read=False)
+        key: _Key(field, carried=key in every, read=key in every)
         for branch in branches
         for key, field in branch["properties"].items()
-        if key not in every
     }
 
 

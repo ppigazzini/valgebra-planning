@@ -35,8 +35,11 @@ The walk listing the slots reads
 `properties`, `required` and `items` itself, of every object holding of every value: the schema
 and what its `allOf` and its `$ref` apply in place, each reference resolved against the base of
 the object holding it. A field one of them declares and one requires is a slot, in the meet of
-every declaration of it, and so is an item, so a slot it yields is kept only where valgebra
-proves the whole schema's set inside it; a field it reads otherwise takes any value, and so does
+every declaration of it, and so is an item. So is a field every branch of a union among them
+requires, an `anyOf`'s, a `oneOf`'s, or the `then` and the `else` of an `if` holding both, in the
+union of the sets the branches give it: every value meets a branch, so every value carries the
+field (Castagna 2023, §4.2). A slot the walk yields is kept only where valgebra proves the whole
+schema's set inside it; a field it reads otherwise takes any value, and so does
 an item of an array it reads otherwise or not at all, a question on the item then asked of the
 array. The verifier reads any field below a value the program holds, at any depth, where
 valgebra proves every value held there an object holding its key (Castagna 2023): the record's
@@ -744,10 +747,7 @@ ones.
   holds no constant but those its task fixes, reads a result to three levels, tests a key only
   toward a field that meets the goal or an argument, on the side lacking a key tests another of the
   result toward a goal and none toward an argument, and holds one only where every value lacking the
-  keys tested carries it, reads no key each
-  branch of a result's schema requires and none of its objects declares, tests one its objects
-  declare and each branch requires as a key a value may lack, with a gap on the side no value
-  reaches, so the program is weak, reads a key one branch alone names as a value of the set the
+  keys tested carries it, reads a key one branch alone names as a value of the set the
   branches give it, with no field below it and no test of its members, loops over no array, and
   writes an optional argument only where its task fixes it or an input the task requires read fills
   it, and keeps the first program each opening of its search reaches only where valgebra proves a

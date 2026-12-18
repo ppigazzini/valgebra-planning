@@ -999,8 +999,9 @@ def test_a_reason_names_each_reference_a_test_on_the_way_to_the_return_narrowed(
 
 
 def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
-    """Every branch of `w`'s exclusive union requires `u`, which valgebra does not prove; a test of
-    `u` is written, and valgebra proves neither that a value of `w` meets it nor that none does."""
+    """No value of `w`'s exclusive union carries `u`, since one meeting the branch requiring `u`
+    meets the one requiring `v` alone; a test of `u` is written, and valgebra proves neither that a
+    value of `w` meets it nor that none does."""
     w = {
         "type": "object",
         "properties": {
@@ -1009,7 +1010,7 @@ def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
             "x": {"enum": ["a", "b", "c"]},
         },
         "additionalProperties": False,
-        "oneOf": [{"required": ["u", "x"]}, {"required": ["u", "v"]}, {"required": ["u"]}],
+        "oneOf": [{"required": ["u", "v"]}, {"required": ["v"]}, {"required": ["v", "x"]}],
     }
     output = {
         "type": "object",
