@@ -792,6 +792,13 @@ difference.
   answered as the server wrote it, so its text reaches an agent held to no contract, and a
   result field any string fills reaches it inside the checked value: enums, and patterns anchored
   at both ends, on the output schema bound what an agent reads, as they bound what a plan means.
+- **A privilege pattern is read in ECMA-262's dialect.** Progent's runtime reads a string
+  restriction and a schema's `pattern` in Python's, which parts at `$`, `.`, `\d`, `\w`, `\s`
+  and `\b` without a refusal, so a narrowing between rules holding one of them is ECMA-262's. A
+  pattern read as Python reads it would be a predicate, and valgebra leaves a relation between
+  two such predicates undecided, two of one pattern among them, so every update between
+  patterns would read as undecided; a translation into ECMA-262 that keeps the meaning needs Python's Unicode tables
+  matched to valgebra's engine.
 - **Types are the specification.** A slot whose schema admits any string, as an unasserted
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
   assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a

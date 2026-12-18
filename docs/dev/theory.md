@@ -718,6 +718,21 @@ IMPLEMENTED-BY: privilege.py
 
 HELD-BY: test_the_first_rule_that_matches_decides, test_a_string_restriction_matches_from_the_start_and_a_literal_never, test_a_program_is_held_to_a_privilege_policy_before_it_runs
 
+**A privilege pattern is read in ECMA-262's dialect.** A condition's regular expressions, a
+string restriction matched from its start and a schema's `pattern`, are read as
+valgebra-jsonschema reads a `pattern`, in ECMA-262's dialect under the `u` flag (JSON Schema
+2020-12 Validation, §6.3.3; JSON Schema 2020-12 Core, §6.4), where Progent's code reads both in
+Python's (Shi et al. 2025, §4.1). The two part without a refusal: Python's `$` matches before a
+final line break too, its `\d`, `\w` and `\b` read Unicode's digits and letters where ECMA-262
+reads ASCII's, its `\s` counts another set of spaces, and its `.` matches a carriage return. A set, an
+update's verdict and a program held to a policy are ECMA-262's, so a narrowing between rules
+holding one of these may be an expansion to Progent's runtime.
+**[DEVIATION: privilege-pattern-dialect]**
+
+IMPLEMENTED-BY: privilege.py
+
+HELD-BY: test_a_pattern_is_read_in_ecma_262_s_dialect_where_progent_reads_python_s, test_a_narrowing_between_the_dialects_is_ecma_262_s
+
 **An update that narrows a policy needs no approval.** An update is a narrowing where the calls
 the new policy allows lie inside those the old one allows, and an expansion otherwise, which
 needs approval (Shi et al. 2025, §4.3, §5). Progent asks an SMT solver; here a drawn call the new

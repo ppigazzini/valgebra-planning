@@ -465,6 +465,12 @@ move: allows {"place": "kitchen"}, which leaves out speed, an argument an allowi
 `valgebra-planning privileges` prints the new policy's notes under its lines, reading the tools
 of `--library`.
 
+**A pattern is read in ECMA-262's dialect,** as JSON Schema reads one, where Progent's runtime
+reads Python's: there `$` matches before a final line break too, `\d`, `\w` and `\b` read
+Unicode's digits and letters, `\s` another set of spaces, and `.` a carriage return. So moving `[0-9]+$`
+to `\d+$` reads as a narrowing here, and Progent's runtime then allows `٣`. Write a class, as
+`[0-9]`, for `\d`, and read a narrowing between patterns holding `$` or `.` as ECMA-262's.
+
 ## A policy that cannot fire
 
 A policy whose transition names a tool the library does not hold is never violated, so every

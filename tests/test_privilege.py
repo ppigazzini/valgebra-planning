@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import sys
 from typing import Any
 
@@ -373,3 +374,35 @@ def test_a_note_names_a_value_one_of_the_eight_tries_draws(
     rules = [[1, 1, {"a": "|".join(drawn[:forbidden])}, 0], [2, 0, {"a": "[a-z]{6}"}, 0]]
     found = notes(read_privileges({"t": rules}))
     assert [f.finding for f in found] == [IN_PART.format(f'{{"a": {v}}}', "a") for v in noted]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "value", "python"),
+    [
+        ("\\d+$", "\u0663", True),
+        ("a$", "a\n", True),
+        ("a.b", "a\rb", True),
+        ("\\w+$", "\u00e9", True),
+        ("a\\sb", "a\x1cb", True),
+        ("a\\sb", "a\ufeffb", False),
+        ("a\\b", "a\u00e9", False),
+    ],
+    ids=["digit", "end", "dot", "word", "space", "byte-order-mark", "boundary"],
+)
+def test_a_pattern_is_read_in_ecma_262_s_dialect_where_progent_reads_python_s(
+    pattern: str, value: str, *, python: bool
+) -> None:
+    # Progent's code matches a string restriction with `re.match`, Python's dialect, and the set
+    # is ECMA-262's, as JSON Schema reads a pattern: the two part on each, in both directions.
+    assert bool(re.match(pattern, value)) is python
+    assert allowed(read_rules([[1, 0, {"a": pattern}, 0]])).is_valid({"a": value}) is not python
+
+
+def test_a_narrowing_between_the_dialects_is_ecma_262_s() -> None:
+    # Progent's runtime allows `٣` under the new rule and not under the old, an expansion: the
+    # verdict is ECMA-262's, where `\d` reads ASCII's digits alone.
+    old = {"t": [[1, 0, {"n": {"type": "string", "pattern": "^[0-9]+$"}}, 0]]}
+    new = {"t": [[1, 0, {"n": "\\d+$"}, 0]]}
+    assert re.match(r"\d+$", "\u0663")
+    assert not re.search(r"^[0-9]+$", "\u0663")
+    assert _changes(old, new) == {"t": "narrowing"}
