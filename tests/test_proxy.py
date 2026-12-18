@@ -3863,6 +3863,65 @@ def test_a_proxy_given_a_library_lists_and_holds_its_tools_and_names_where_the_s
     assert made == ["walk"]
 
 
+@pytest.mark.parametrize(
+    ("held", "where"),
+    [
+        (
+            _walk(math.inf, ["arrived"]),
+            "its input schema holds a number the wire writes as null, at /properties/speed/maximum",
+        ),
+        (
+            {
+                **_walk(0.5, ["arrived"]),
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"a/b~c": {"type": "number", "minimum": -math.inf}},
+                },
+            },
+            (
+                "its output schema holds a number the wire writes as null, at "
+                "/properties/a~1b~0c/minimum"
+            ),
+        ),
+    ],
+    ids=["input", "output"],
+)
+def test_a_proxy_given_a_library_leaves_out_a_tool_whose_schema_the_wire_writes_otherwise(
+    held: dict[str, Any], where: str
+) -> None:
+    # A library reads 1e999 as an infinity, which the SDK writes as null: listed, the tool would
+    # show its client `"maximum": null`, no schema, where the gate holds the library's bound.
+    # The place named is a JSON pointer (RFC 6901): read in the tool the SDK writes, it is null.
+    tool = types.Tool(
+        name="walk", input_schema=held["inputSchema"], output_schema=held["outputSchema"]
+    )
+    side, pointer = where.removeprefix("its ").split(" schema ")[0], where.split(" at ")[1]
+    here = json.loads(tool.model_dump_json(by_alias=True))[f"{side}Schema"]
+    for step in pointer.split("/")[1:]:
+        here = here[step.replace("~1", "/").replace("~0", "~")]
+    assert here is None
+    made: list[str] = []
+
+    async def session() -> tuple[list[str], list[types.Tool], Any]:
+        async with Client(
+            _upstream(made, {"walk": {"status": "arrived"}}, [_walk(0.5, ["arrived"])])
+        ) as upstream:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                front = await read_proxy(upstream, library={"walk": read_contract(held)})
+            async with Client(front) as client:
+                tools = (await client.list_tools()).tools
+                result = await client.call_tool("walk", {"speed": 0.25})
+        warned = [str(warning.message) for warning in caught if "left out" in str(warning.message)]
+        return warned, tools, result
+
+    warned, tools, result = asyncio.run(session())
+    assert warned == [f"walk is left out: {where}"]
+    assert tools == []
+    assert _refused(result) == "refused: walk is no tool the proxy holds"
+    assert made == []
+
+
 def test_a_proxy_given_a_library_lists_its_words_and_annotations_over_the_server_s() -> None:
     hints = {"readOnlyHint": True, "idempotentHint": True}
     held = _walk(0.5, ["arrived"], title="Walk", annotations=hints)
@@ -3909,22 +3968,29 @@ def test_serve_lists_and_holds_the_tools_of_the_library_it_is_given(
     assert _refused(read["mailed"]) == "refused: mail is no tool the proxy holds"
 
 
-def test_a_drift_is_warned_of_at_the_line_awaiting_the_proxy() -> None:
+@pytest.mark.parametrize(
+    ("held", "warning"),
+    # A tool left out drifts from the server's too: each warning names the line awaiting it.
+    [(0.5, "tool walk: "), (math.inf, "walk is left out: ")],
+    ids=["drift", "unwritten"],
+)
+def test_a_proxy_s_warnings_name_the_line_awaiting_it(held: float, warning: str) -> None:
     # mutmut awaits a mutated coroutine through its trampoline's frame, which a warning's level
     # counts: the line the warning names is read where the function is its own.
     if hasattr(read_proxy, "__wrapped__"):
         pytest.skip("the trampoline's frame stands between the warning and its reader")
-    library = {"walk": read_contract(_walk(0.5, ["arrived"]))}
+    library = {"walk": read_contract(_walk(held, ["arrived"]))}
 
     async def started() -> None:
         async with Client(_upstream([], {}, [_walk(9, ["arrived"])])) as upstream:
             await read_proxy(upstream, library=library)
 
-    with pytest.warns(UserWarning, match="^tool walk: ") as warned:
+    with pytest.warns(UserWarning, match="^(tool walk: |walk is left out: )") as warned:
         asyncio.run(started())
     lines, start = inspect.getsourcelines(started)
     awaiting = start + next(at for at, line in enumerate(lines) if "await read_proxy(" in line)
-    assert [(Path(w.filename), w.lineno) for w in warned] == [(Path(__file__), awaiting)]
+    assert {(Path(w.filename), w.lineno) for w in warned} == {(Path(__file__), awaiting)}
+    assert any(str(w.message).startswith(warning) for w in warned)
 
 
 #: The form a robot's confirmation may put to a person: a yes or a no, and nothing beside it.

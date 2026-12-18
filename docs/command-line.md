@@ -195,7 +195,11 @@ the call never reaches the server, or its result the agent. The server's tools a
 library reads its own listing, with its `assertFormat` and `closedResults`, each tool apart: one
 valgebra does not read, as one whose schema names a document the listing does not hold, is left
 out of the proxy's listing and named in a warning with the reason, and a call to it is refused as
-one to no tool the proxy holds. The error names the
+one to no tool the proxy holds. So is a tool whose schema, the server's or the library's, holds a
+number past the float range, as `"maximum": 1e999`: Python reads it as an infinity, which the SDK
+writes as `null`, so the client would read `"maximum": null`, no schema; the warning names where,
+as a JSON pointer, `walk is left out: its input schema holds a number the wire writes as null, at
+/properties/speed/maximum`. The error names the
 path of the value's first three failures, at most, each with the JSON Schema keyword that
 refuses the value there, as `run_id: pattern`, or valgebra's code where no keyword is found, each
 line once, and never the value. A path writes each name as a program writes it, quoted where it

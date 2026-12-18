@@ -182,6 +182,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A proxy given a library leaves out a tool whose library schema holds a number past the float
+  range, as `"maximum": 1e999`, with a warning naming where as a JSON pointer. It listed the
+  tool, and the SDK wrote the infinity Python reads as `null`: the client read
+  `"maximum": null`, which is no schema and which valgebra-jsonschema refuses, where the gate held
+  the library's bound. A tool a server lists so was already left out, its schema read as JSON.
 - A proxy and `run_on_server` send no call whose arguments hold a number the mcp SDK writes as
   `null`. The SDK reads `1e999` as an infinity, which `{"type": "number", "minimum": 0}` holds,
   and writes it as `null`: the gate passed `move(speed=1e999)` and the server read

@@ -103,6 +103,21 @@ def test_a_listing_is_read_tool_by_tool_one_valgebra_refuses_left_out() -> None:
     assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
 
 
+def test_a_tool_a_server_lists_with_a_number_the_wire_writes_as_null_is_left_out() -> None:
+    # The client reads 1e999 as an infinity, which the listing's JSON reading writes as null.
+    bounded = {"type": "object", "properties": {"x": {"type": "number", "maximum": math.inf}}}
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool(name="walk", input_schema=bounded)])
+
+    async def read() -> dict[str, Any]:
+        async with Client(Server("bounded", on_list_tools=listed)) as client:
+            return await read_server(client)
+
+    with pytest.warns(UserWarning, match="^walk is left out: keyword 'maximum' holds None"):
+        assert asyncio.run(read()) == {}
+
+
 #: A listing whose tool valgebra refuses, and one naming two tools alike: each is left out.
 LEFT_OUT = {
     "refused": [

@@ -61,7 +61,14 @@ from valgebra_planning._valgebra import (
     json_key,
     read_tool,
 )
-from valgebra_planning.contracts import FINITE, Contract, contract_names, failures, unwritable
+from valgebra_planning.contracts import (
+    FINITE,
+    Contract,
+    contract_names,
+    failures,
+    nonfinite,
+    unwritable,
+)
 from valgebra_planning.flows import Flow, check_flow
 from valgebra_planning.library import MEDIA_BLOCKS, asked_sets
 from valgebra_planning.meaning import drifts
@@ -1291,7 +1298,9 @@ async def read_proxy(
     words among them, and any other is neither listed nor called, so no tool the library leaves
     out passes its policies by, and no word the server changed reaches the agent. Each way the
     listing parts from the library is a `UserWarning` naming the tool
-    (`valgebra_planning.meaning.drifts`).
+    (`valgebra_planning.meaning.drifts`). A tool whose library schemas hold a number the SDK
+    writes as null, as `1e999`, is left out with a `UserWarning` naming where (`_unwritten`),
+    as `read_server` leaves out one a server lists so.
     """
     from valgebra_planning.servers import read_listing, read_server  # noqa: PLC0415
 
@@ -1306,13 +1315,33 @@ async def read_proxy(
         for drift in drifts(library, contracts):
             undecided = "" if drift.certainty == "proven" else " (undecided)"
             warnings.warn(f"{drift.where}: {drift.finding}{undecided}", stacklevel=2)
-        contracts = {name: library[name] for name in contracts if name in library}
+        unwritten = {name: _unwritten(library[name]) for name in contracts if name in library}
+        for name, where in unwritten.items():
+            if where is not None:
+                warnings.warn(f"{name} is left out: {where}", stacklevel=2)
+        contracts = {name: library[name] for name, where in unwritten.items() if where is None}
         published = [
             _as_held(tool, contracts[tool.name]) for tool in published if tool.name in contracts
         ]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
     return proxy(upstream, listing, contracts, **rules)
+
+
+def _unwritten(contract: Contract) -> str | None:
+    """Return where ``contract``'s schemas hold a number the SDK writes as null, or None.
+
+    A library reads `1e999` as an infinity, and the SDK writes one as null, so the tool listed
+    would show its client `"maximum": null`, no schema, where the gate holds the library's
+    bound. The place is a JSON pointer into the schema (RFC 6901, §3).
+    """
+    inputs, outputs = contract.schemas
+    for side, schema in (("input", inputs), ("output", outputs)):
+        if (found := nonfinite(schema)) is not None:
+            steps = (str(step).replace("~", "~0").replace("/", "~1") for step in found[0])
+            pointer = "".join(f"/{step}" for step in steps)
+            return f"its {side} schema holds a number the wire writes as null, at {pointer}"
+    return None
 
 
 def _as_held(tool: types.Tool, contract: Contract) -> types.Tool:
