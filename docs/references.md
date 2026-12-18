@@ -39,6 +39,11 @@ directions.
 - **Canonaco et al. 2026.** G. Canonaco, A. Pozanco, D. Borrajo. Cost-sensitive reversibility of
   non-deterministic actions. [arXiv:2611.30399v1](https://arxiv.org/abs/2611.30399v1), 2026. A
   lower bound no higher than any path's cost rejects what no path does within a budget (§5.4).
+- **Aminof et al. 2026.** B. Aminof, T. K. Nguyen, S. Rubin. FONDANT: strong and best-effort
+  planning via antichains. [arXiv:2609.35160v1](https://arxiv.org/abs/2609.35160v1), 2026. A
+  policy dominates another where it reaches the goal in every environment the other does, and a
+  best-effort policy, which no other strictly dominates, follows a strong policy where one
+  exists, else a weak one (§2.2).
 
 ## Abstraction over Boolean algebras
 

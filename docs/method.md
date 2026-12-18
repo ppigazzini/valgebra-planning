@@ -214,7 +214,10 @@ the other takes a strong program from there or stops. A weak search writes that 
 searching past the call. It reads a field a record may lack under a test of its key, on the result
 or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
 every parcel carries, and reads another a parcel may lack under a second test. The other side takes
-a strong program from there or stops on the record, and the plan names the key it lacks. A record
+a strong program from there, or tests another key the record may hold toward the goal or a later
+one, `else: if "b" in c1:`, or stops on the record, and the plan names the key it lacks, on an example
+lacking each key tested on the way. Of three keys a `oneOf` requires one of, the side lacking two
+reads the third, and the program is strong. A record
 written beside a `null`, as `{"anyOf": [{"$ref": "#/$defs/Parcel"}, {"type": "null"}]}` or
 `"type": ["object", "null"]`, is tested on the null, `if c1.parcel not in (None,):`, and past it the
 program holds each field every parcel carries and passes `c1.parcel` where a parcel is asked; the
@@ -734,8 +737,9 @@ ones.
   companion's reader of the whole schema closes; a field whose record's `properties` do not declare it, which takes any JSON
   value, as one an `anyOf` below a result's root alone declares; and a program the planner writes
   holds no constant but those its task fixes, reads a result to three levels, tests a key only
-  toward a field that meets the goal or an argument, on the side lacking a key tests no other key of
-  its record and holds another only where every value lacking the key carries it, reads no key each
+  toward a field that meets the goal or an argument, on the side lacking a key tests another of the
+  result toward a goal and none toward an argument, and holds one only where every value lacking the
+  keys tested carries it, reads no key each
   branch of a result's schema requires and none of its objects declares, tests one its objects
   declare and each branch requires as a key a value may lack, with a gap on the side no value
   reaches, so the program is weak, reads a key one branch alone names as a value of the set the

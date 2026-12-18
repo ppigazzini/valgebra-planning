@@ -3352,9 +3352,9 @@ def test_a_result_lacking_a_key_is_returned_whole_where_the_next_goal_takes_it(
     ended: list[list[str]] = []
     stopping = planner._Search.stopping
 
-    def kept(self: Any, state: Any, ref: Ref, depth: int) -> Block:
+    def kept(self: Any, state: Any, ref: Ref, depth: int, beside: Any = None) -> Block:
         ended.append([str(held) for held, _ in state.refs])
-        return stopping(self, state, ref, depth)
+        return stopping(self, state, ref, depth, beside)
 
     monkeypatch.setattr(planner._Search, "stopping", kept)
     count = {"type": "integer"}
@@ -6852,12 +6852,16 @@ def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
 
 def test_a_key_test_is_written_for_the_field_meeting_the_goal_past_one_that_does_not() -> None:
     """`a` sorts first and meets only the fallback goal, a count; `b` meets the first, an
-    utterance, so the search toward the first tests `b`'s key, past `a`."""
+    utterance, so the search toward the first tests `b`'s key, past `a`, and the side lacking `b`
+    tests `a` toward the count."""
     count = {"type": "integer"}
     task = read_task("an utterance, else a count", {}, UTTERED, fallbacks=[count])
     found = plan({"f": _closed("f", {}, {"a": count, "b": UTTERED}, required=[])}, task)
     assert found.program is not None
-    assert render(found.program) == 'c1 = f()\nif "b" in c1:\n    return c1.b\nelse:\n    stop(c1)'
+    assert render(found.program) == (
+        'c1 = f()\nif "b" in c1:\n    return c1.b\nelse:\n    if "a" in c1:\n        return c1.a\n'
+        "    else:\n        stop(c1)"
+    )
     assert found.preferred == ("then",)
 
 

@@ -2070,24 +2070,26 @@ def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_car
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A value requiring one key of two lacks one only where it carries the other, one of three may
-    carry neither of the others, and a plain record is asked nothing."""
+    carry neither of the others and lacking two carries the third, and a plain record is asked
+    nothing."""
     shut: dict[str, Any] = {"required": [], "additionalProperties": False}
     either = {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
     two = _returning(_record_schema(a=TOTAL, b=TOTAL) | shut | either)
     record = two.result()
     heads = [one.opened[0] for one in two.optional()]
-    assert [slot.path for slot in two.absence(record, "a", heads)] == [("b",)]
-    assert two._absence == {((), "a", ("a",)): False, ((), "a", ("b",)): True}
+    assert [slot.path for slot in two.absence(record, ["a"], heads)] == [("b",)]
+    assert two._absence == {((), ("a",), ("a",)): False, ((), ("a",), ("b",)): True}
     monkeypatch.setattr(contracts_module, "inside", None)
-    assert [slot.path for slot in two.absence(record, "a", heads)] == [("b",)]
+    assert [slot.path for slot in two.absence(record, ["a"], heads)] == [("b",)]
     monkeypatch.undo()
     keys = {"a": TOTAL, "b": TOTAL, "c": TOTAL}
     one = {"oneOf": [{"required": [key]} for key in keys]}
     three = _returning(_record_schema(**keys) | shut | one)
     heads = [one.opened[0] for one in three.optional()]
-    assert three.absence(three.result(), "a", heads[1:]) == ()
+    assert three.absence(three.result(), ["a"], heads[1:]) == ()
+    assert [slot.path for slot in three.absence(three.result(), ["a", "b"], heads[2:])] == [("c",)]
     plain = _returning(_record_schema(**keys) | shut)
-    assert plain.absence(plain.result(), "a", heads[1:]) == ()
+    assert plain.absence(plain.result(), ["a"], heads[1:]) == ()
     assert plain._absence == {}
 
 
@@ -2147,6 +2149,18 @@ def test_a_value_carrying_a_field_past_a_null_test_holds_an_object_there() -> No
     loose = {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"a": TOTAL}}]}
     contract = _returning({"type": "object", "properties": {"o": loose}, "required": ["o"]})
     assert contract.carrying(("o",)) == {"o": {}}
+
+
+def test_a_member_test_passes_on_a_value_outside_its_members_and_each_failure_is_its_own() -> None:
+    """A test on members passes a value outside them, and one failed leaves a value inside them,
+    so tests failed on other members are other questions, each answer kept apart."""
+    result = _returning(
+        {"type": "object", "properties": {"a": {"enum": [1, 2, 3]}}, "required": ["a"]}
+    )
+    assert not result.carries(((("a",), (1, 2, 3)),))
+    assert result.carries(((("a",), (1,)),))
+    assert result.carries((), ((("a",), (1, 2)),))
+    assert not result.carries((), ((("a",), (4,)),))
 
 
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:

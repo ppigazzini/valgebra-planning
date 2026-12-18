@@ -8,6 +8,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A plan tests another key of a result on the side lacking the one it tested first. Over
+  `{a?: X, b?: X}` it wrote `if "a" in c1: return c1.a else: stop(c1)`, stopping where `b` reaches
+  the goal; it writes `else: if "b" in c1: return c1.b else: stop(c1)`, toward the goal or a later
+  one the task accepts, and the stop's example lacks both keys. Where a `oneOf` requires one of
+  three keys, the side lacking two returns the third, and the program, found by the strong search,
+  is strong. A key no value lacking the first carries, as under `dependentRequired`, is not tested.
 - A plan reads a field of a record a `null` may stand for, past a test that the record is no
   `null`. Over `{"r": {"anyOf": [{"$ref": "#/$defs/Order"}, {"type": "null"}]}}`, `"type": ["object",
   "null"]` or a `oneOf`, it wrote no test, `in` reading no `null`, and found no program toward

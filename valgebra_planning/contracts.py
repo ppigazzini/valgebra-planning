@@ -92,6 +92,9 @@ EDGES: tuple[Any, ...] = (
 #: How many ends a closed range has.
 _ENDS = 2
 
+#: Tests of a result as `Contract.carries` keeps them: each path, with its members' JSON text.
+_Kept = tuple[tuple[tuple[str, ...], str], ...]
+
 #: No value is known.
 _UNKNOWN: Any = object()
 
@@ -334,13 +337,14 @@ class Contract:
     _optional: tuple[Sequence[Opening], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
-    #: Whether a value may pass every test at some paths (`carries`), by the tests.
-    _carries: dict[tuple[tuple[tuple[str, ...], str], ...], bool] = field(
+    #: Whether a value may pass every test at some paths and fail others (`carries`), by the tests
+    #: passed and the tests failed.
+    _carries: dict[tuple[_Kept, _Kept], bool] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    #: Whether the absence of a key shows a field (`absence`), by the record's path, the key and
+    #: Whether the absence of keys shows a field (`absence`), by the record's path, the keys and
     #: the field's path.
-    _absence: dict[tuple[tuple[str, ...], str, tuple[str, ...]], bool] = field(
+    _absence: dict[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], bool] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
 
@@ -413,41 +417,48 @@ class Contract:
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
 
-    def carries(self, tests: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]) -> bool:
+    def carries(
+        self,
+        tests: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...],
+        failed: tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...] = (),
+    ) -> bool:
         """Return whether valgebra leaves open that a result passes each of ``tests`` one way.
 
         A test is a path with the members a value there is tested on, none for a key test: a
-        value passing it carries the key at the path, or a value outside the members there. Each
-        answer is kept, so a library's plans ask it once.
+        value passing it carries the key at the path, or a value outside the members there, and
+        a value failing each of ``failed`` lies outside what passes it. Each answer is kept, so a
+        library's plans ask it once.
         """
         # A member may be an array, kept by its JSON text, which tells 1 from true.
-        kept = tuple((path, json.dumps(members)) for path, members in tests)
+        kept = (
+            tuple((path, json.dumps(members)) for path, members in tests),
+            tuple((path, json.dumps(members)) for path, members in failed),
+        )
         if kept not in self._carries:
-            keys = [
-                selecting(path, complement(listed(list(members))) if members else anything)
-                for path, members in tests
-            ]
+            keys = [_passing(*one) for one in tests]
+            keys += [complement(_passing(*one)) for one in failed]
             empty = emptiness(intersection(self.result().values, *keys))
             self._carries[kept] = empty != "subset"
         return self._carries[kept]
 
-    def absence(self, record: Slot, key: str, heads: Sequence[Slot]) -> tuple[Slot, ...]:
-        """Return each of ``heads``, fields of ``record``, that every value lacking ``key`` carries.
+    def absence(self, record: Slot, keys: Sequence[str], heads: Sequence[Slot]) -> tuple[Slot, ...]:
+        """Return each of ``heads``, fields of ``record``, every value lacking ``keys`` carries.
 
-        A test that does not show the key narrows the record to the values lacking it (Bertoli et
+        A test that does not show a key narrows the record to the values lacking it (Bertoli et
         al. 2006, Def. 3.4), and an invariant of the schema, as an `anyOf` requiring one key or
         another, makes some other key known there (Muise et al. 2014, Def. 2): a field is shown
-        where valgebra proves every value lacking ``key`` carries it inside its set. A record
+        where valgebra proves every value lacking each of ``keys`` carries it inside its set, as
+        the absence of two keys shows the third of a `oneOf` requiring one of three. A record
         whose schema relates no two keys, its keywords those of a plain object alone, is asked
         nothing, and each answer is kept.
         """
         if not relates(record):
             return ()
-        lacking = intersection(record.values, complement(having(key)))
+        lacking = intersection(record.values, *(complement(having(key)) for key in keys))
         at = len(record.path)
         found = []
         for head in heads:
-            kept = (record.path, key, head.path)
+            kept = (record.path, tuple(keys), head.path)
             if kept not in self._absence:
                 carried = selecting(head.path[at:], head.values)
                 self._absence[kept] = inside(lacking, carried) == "subset"
@@ -934,6 +945,11 @@ def _opened(record: Slot, key: str) -> tuple[Slot, ...]:
         return ()
     compiler = Compiler(record.root, assert_format=record.asserted)
     return (slot, *_guaranteed(record.tool, compiler, slot.schema, slot.values, slot.path)[1:])
+
+
+def _passing(path: tuple[str, ...], members: tuple[Any, ...]) -> Validator[Any]:
+    """Return the values a test passes: those carrying the key at ``path``, or outside members."""
+    return selecting(path, complement(listed(list(members))) if members else anything)
 
 
 def _unlisted(slot: Slot) -> Opening | None:
