@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import math
@@ -7,6 +8,7 @@ import os
 import random
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,8 @@ from hypothesis import strategies as st
 from reached_part import reached_part
 
 from valgebra_planning import policy as policy_module
+from valgebra_planning import proxy as proxy_module
+from valgebra_planning import run as run_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
 from valgebra_planning.contracts import inside, left_by, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -1514,6 +1518,42 @@ def test_a_refused_call_s_restore_keeps_when_each_state_was_entered() -> None:
     assert Monitor.at(monitor.policy, kept, clock).snapshot() == kept
     clock.now = 120
     assert monitor.held() == {"unasked"}
+
+
+@pytest.mark.parametrize(
+    ("platform", "name"), [("linux", "CLOCK_BOOTTIME"), ("darwin", "CLOCK_MONOTONIC")]
+)
+def test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended(
+    platform: str, name: str
+) -> None:
+    """Linux's `time.monotonic` counts no time the host is suspended, and macOS's neither, so a
+    yes would outlast its lapse across a sleep: each is read by the clock that counts it."""
+    if not hasattr(time, name):
+        pytest.skip(f"this interpreter names no {name}")
+    clock = policy_module._counting_suspend(platform)
+    assert isinstance(clock, functools.partial)
+    assert (clock.func, clock.args) == (time.clock_gettime, (getattr(time, name),))
+
+
+def test_a_lapse_is_read_by_the_monotonic_clock_on_a_platform_naming_none_that_counts_a_sleep() -> (
+    None
+):
+    assert policy_module._counting_suspend("win32") is time.monotonic
+
+
+def test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given() -> None:
+    policy = read_policy(CONSENT)
+    monitor = Monitor(policy)
+    assert monitor.clock is policy_module.LAPSE_CLOCK
+    assert Monitor.at(policy, monitor.snapshot()).clock is policy_module.LAPSE_CLOCK
+    assert run_module._ruled()[6] is policy_module.LAPSE_CLOCK
+    tools = {
+        name: read_contract({"name": name, "inputSchema": {"type": "object"}})
+        for name in ("confirm", "walk")
+    }
+    gate = proxy_module._gate(tools, policies=[policy])
+    assert [each.clock for each in gate.monitors] == [policy_module.LAPSE_CLOCK]
+    assert policy_module.LAPSE_CLOCK() >= time.monotonic() - 1
 
 
 def test_a_policy_with_no_lapse_reads_no_clock() -> None:

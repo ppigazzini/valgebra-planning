@@ -37,7 +37,7 @@ from valgebra_planning.contracts import (
     unclashed,
 )
 from valgebra_planning.flows import Flow
-from valgebra_planning.policy import Cells, Monitor, Policy, result_guards
+from valgebra_planning.policy import LAPSE_CLOCK, Cells, Monitor, Policy, result_guards
 from valgebra_planning.program import (
     Block,
     Branch,
@@ -784,7 +784,7 @@ class RunRules(TypedDict, total=False):
     #: The JSON Schema each tool's refusal text lies in, the tool's contract `refuses`: a retry
     #: of it ends at the first error there, which the same arguments answer again.
     refusal_texts: Mapping[str, object] | None
-    #: The clock a policy's lapses are read by, in seconds, `time.monotonic` where none is given.
+    #: The clock a policy's lapses are read by, in seconds, `LAPSE_CLOCK` where none is given.
     clock: Callable[[], float]
     #: The seconds a run waits before making a call again, by the attempt: `paced` where none.
     pause: Callable[[int], float]
@@ -855,7 +855,7 @@ def _ruled(
     flows: Sequence[Flow] = (),
     error_texts: Mapping[str, object] | None = None,
     refusal_texts: Mapping[str, object] | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    clock: Callable[[], float] = LAPSE_CLOCK,
     pause: Callable[[int], float] = paced,
 ) -> _Ruled:
     """Return each of `RunRules`, its default where a run is given none.

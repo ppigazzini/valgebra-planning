@@ -467,11 +467,14 @@ as its event's clock is reset; a target is entered when the lapse came due, so a
 read in its order; and where a result is not read, the time it arrived is known to lie between two,
 and each state it may leave held is held. A preempting call leaves the order open too: an outcome
 that came before it came between the call and it, and a call that acts after it enters its state at
-a time with no end until the call's outcome is read. **[LOAD-BEARING: timed-policies]**
+a time with no end until the call's outcome is read. A timed word's times are the events' own, so
+the clock a monitor is given none of counts the time its host is suspended, where the platform has
+such a clock: one that stops in a sleep reads a yes held an hour asleep as held for none of it.
+**[LOAD-BEARING: timed-policies]**
 
-IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved
+IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved, policy.py::_counting_suspend
 
-HELD-BY: test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
+HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
 
 **The walk of a program reads no time.** A program is read before it runs, its events with no
 times, and a finite timed word whose continuations' times decide a property is read as neither true

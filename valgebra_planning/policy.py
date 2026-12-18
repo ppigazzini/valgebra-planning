@@ -45,9 +45,11 @@ a link that rests on one not coming due names the timing (`valgebra_planning.ver
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import operator
+import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -85,6 +87,29 @@ __all__ = [
 ]
 
 Reach = Literal["never", "possibly", "surely"]
+
+#: The clock of each platform that counts the time its host spends suspended, by `sys.platform`:
+#: Linux's ``CLOCK_BOOTTIME``, as its ``CLOCK_MONOTONIC``, `time.monotonic`, counts none of it
+#: (clock_gettime(2)), and macOS's ``CLOCK_MONOTONIC``, which goes on while the system is asleep,
+#: as the ``mach_absolute_time`` `time.monotonic` reads there does not.
+_SUSPENDED = {"linux": "CLOCK_BOOTTIME", "darwin": "CLOCK_MONOTONIC"}
+
+
+def _counting_suspend(platform: str) -> Callable[[], float]:
+    """Return the clock a policy's lapses are read by on ``platform`` where none is given.
+
+    A lapse bounds the time since an event in the world (Bauer et al. 2011, Def. 4.2), and a host
+    may sleep while a state is held, so the clock is one counting the time the host is suspended
+    where the platform has one; elsewhere, Windows among them, it is `time.monotonic`.
+    """
+    name = _SUSPENDED.get(platform)
+    if name is None:
+        return time.monotonic
+    return functools.partial(time.clock_gettime, getattr(time, name))
+
+
+#: The clock a policy's lapses are read by where none is given, in seconds (`_counting_suspend`).
+LAPSE_CLOCK = _counting_suspend(sys.platform)
 
 #: A time by a monitor's clock, in seconds, as the earliest and the latest it may be: one time
 #: where it was read, and two where an order of calls leaves when a state was entered open, the
@@ -603,8 +628,8 @@ class Monitor:
     value: str = ""
     #: The instances the call observed last stepped.
     touched: list[Monitor] = field(default_factory=list, init=False, repr=False)
-    #: The clock lapses are read by, in seconds.
-    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
+    #: The clock lapses are read by, in seconds: `LAPSE_CLOCK` where none is given.
+    clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
     #: When each state held that lapses may have been entered, and each held before the call
     #: observed last, and when that call was made.
     entered: dict[str, frozenset[Span]] = field(default_factory=dict, repr=False)
@@ -748,7 +773,7 @@ class Monitor:
 
     @classmethod
     def at(
-        cls, policy: Policy, snapshot: Snapshot, clock: Callable[[], float] = time.monotonic
+        cls, policy: Policy, snapshot: Snapshot, clock: Callable[[], float] = LAPSE_CLOCK
     ) -> Monitor:
         """Return a monitor of ``policy`` holding the states ``snapshot`` holds."""
         monitor = cls(policy, snapshot.state, clock=clock, entered=snapshot.entered)

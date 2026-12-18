@@ -669,8 +669,8 @@ the output schema it declares, a schema inferred from observed calls not holding
 outlasting a retry's attempts, a policy's state lapsed before the call that needed it, which is the
 caller's timing; an argument record, a flow rule, a policy its calls break, a rule of the task or a
 returned value breaking in a proven program is a defect to report, and in an unproven one its own unproven link. A run reads a
-policy's lapses by a clock, `time.monotonic` or the one it is given, at each call, each result and
-its end. A lying annotation and
+policy's lapses by a clock, at each call, each result and its end: the one it is given, or one
+counting the time the host is suspended where the platform has one. A lying annotation and
 a wrong mined type break no check a run can see. `valgebra_planning/proxy.py` holds the same checks
 as an MCP server in front of another, for an agent no program governs: each call is answered with a
 tool error naming the check it breaks, a policy's refusal with the calls that move it on from where
@@ -851,8 +851,15 @@ ones.
   end of a task.
 - **A proof reads no time.** A program is walked before it runs, so a policy's lapse is taken by no
   walk and no search: a link that needs one not to come due is proven under the timing it names,
-  which a run and a proxy hold by their clocks, and a late call is refused there. A proxy's clock is
-  its process's, so one started again holds no state of the last; a lapse is read at each call, and
+  which a run and a proxy hold by their clocks, and a late call is refused there. A lapse is a
+  time in the world, so where none is given the clock counts the time the host is suspended:
+  Linux's `CLOCK_BOOTTIME`, as its `CLOCK_MONOTONIC`, `time.monotonic`, counts none of it
+  (clock_gettime(2)), and macOS's `CLOCK_MONOTONIC`, which goes on while the system is asleep.
+  Elsewhere it is `time.monotonic`, which on Windows reads QueryPerformanceCounter from Python
+  3.13 and GetTickCount64 before it; whether the first counts a sleep is not established here.
+  No option names another clock: a host's others count less of the world's time, or jump. A
+  proxy's clock is its process's, so one started again holds no state of the last; a lapse is
+  read at each call, and
   one that comes due while a call is under way withdraws nothing from it; and where a call that
   overtakes another leaves open when a state was entered, every state it may leave held is held.
 - **A call is given no input, and a person's answer is forwarded only where a library says.** A

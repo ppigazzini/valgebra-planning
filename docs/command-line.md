@@ -184,8 +184,9 @@ names, `a.b` two. A key the tool's schemas do not declare is a bare `*`, apart f
 so no part of a refused result reaches the agent through the error. `contracts.failed` gives
 each failure apart, its path, a withheld key there None, its keyword, the keyword's location
 and valgebra's code, for a caller writing its own.
-A policy's lapses are read by the process's monotonic clock at each call, so a yes held for two
-minutes admits no call after them, and a proxy started again holds none of it.
+A policy's lapses are read at each call by a clock that counts the time the host is suspended,
+where the platform has one, so a yes held for two minutes admits no call after them, a lid closed
+over them included, and a proxy started again holds none of it.
 A policy's refusal names the calls that admit the refused one, a result by the test a program
 writes, `from unasked, confirm with status 'yes' leads to yes`, a call that leads back left out,
 and where none admits it at once, each call past which some later one does. Where no call ever

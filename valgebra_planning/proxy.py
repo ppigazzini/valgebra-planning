@@ -37,7 +37,6 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-import time
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -57,7 +56,7 @@ from valgebra_planning._valgebra import Unsupported, Validator, compile_schema, 
 from valgebra_planning.contracts import Contract, contract_names, failures
 from valgebra_planning.flows import Flow, check_flow
 from valgebra_planning.library import MEDIA_BLOCKS
-from valgebra_planning.policy import Monitor, Policy, Snapshot, Span, check_policy
+from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
 from valgebra_planning.servers import refused_by_client
 
 if TYPE_CHECKING:
@@ -131,7 +130,7 @@ class ProxyRules(TypedDict, total=False):
     ``non_text_blocks`` answering their blocks other than text, the set ``error_texts`` holds
     each error's text to, and those of ``forwards_elicitation`` forwarding a request for a
     person's answer. ``clock`` is the one a policy's lapses are read by, in seconds,
-    `time.monotonic` where none is given.
+    `LAPSE_CLOCK` where none is given, which counts the time the host is suspended.
     """
 
     policies: Sequence[Policy]
@@ -1103,7 +1102,7 @@ def _gate(
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]] = (),
     error_texts: Mapping[str, object] | None = None,
     forwards_elicitation: Iterable[str] = (),
-    clock: Callable[[], float] = time.monotonic,
+    clock: Callable[[], float] = LAPSE_CLOCK,
 ) -> Gate:
     """Return the gate of one proxy, held to `ProxyRules`; a rule it lacks is a `TypeError`."""
     return Gate(

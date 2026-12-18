@@ -132,6 +132,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A policy's lapse counts the time the host is suspended where no `clock` is given: a run, a
+  proxy and a monitor read Linux's `CLOCK_BOOTTIME` and macOS's `CLOCK_MONOTONIC`, where they read
+  `time.monotonic`, which counts no time asleep on either (clock_gettime(2)). A yes that lapses
+  after 120 s admitted a walk sent after an hour with the host's lid closed and five seconds
+  awake; that walk is refused. Elsewhere, Windows among them, the clock stays `time.monotonic`,
+  and the method's limits say so.
 - A policy naming a bad or pending state, or a transition's source, that no path of its
   transitions and lapses reaches from its initial state is refused as it is read, naming each
   beside the nearest state reached: `bad: ["refusd"]` read, and `check` alone named it, while
