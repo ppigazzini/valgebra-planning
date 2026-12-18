@@ -3569,8 +3569,10 @@ def _ending_uncovered(
 ) -> list[Uncovered]:
     end = block.end
     if isinstance(end, Branch):
-        then = f"{where}.then" if where else "then"
-        otherwise = f"{where}.else" if where else "else"
+        # A place names each side as the program writes it: a negated test writes `then` last.
+        named = {inside: name for _, inside, name in end.written}
+        then = f"{where}.{named[True]}" if where else named[True]
+        otherwise = f"{where}.{named[False]}" if where else named[False]
         lacking = _lacking(end, search, made, otherwise)
         rest = [lacking] if lacking else _uncovered(end.otherwise, search, otherwise, made)
         return _uncovered(end.then, search, then, made) + rest

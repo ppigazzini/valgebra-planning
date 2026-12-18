@@ -76,6 +76,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A plan names the stop of a negated test where the program writes it. Past
+  `if c1.order not in (None,): return c1.order else: stop(c1.order)`, `plan` printed `uncovered at
+  then: c1.order, [None]`, the side the program holds no stop in, where the verifier names `else`.
 - A plan returns a weak program only where its verification proves some execution reaches one of
   its returns. The search finds a weak program over cells that keep each part of a set valgebra does
   not prove empty, so over a result whose `y` lists `"a"` and `"b"` and whose `not` rules `"b"` out

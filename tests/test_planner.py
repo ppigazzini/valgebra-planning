@@ -2301,6 +2301,9 @@ def test_a_field_is_tested_into_the_goal_on_the_members_beside_it(shape: Any, te
     ]
     checked = verify(found.program, tools, task)
     assert [link.verdict for link in checked.links] == ["proven"]
+    # The stop is named where the program writes it, as the verifier names it.
+    assert [(gap.where, gap.ref) for gap in checked.gaps] == [("else", "c1.order")]
+    assert [(gap.where, gap.ref) for gap in found.uncovered] == [("else", "c1.order")]
     # A bound of one call leaves no step for the test, and says so.
     assert plan(tools, task, depth=1).cut
 

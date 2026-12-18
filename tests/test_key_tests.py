@@ -43,7 +43,9 @@ def _planned(tools: list[Contract], goal: dict[str, Any], **given: Any) -> Plan:
     if found.program is not None:
         checked = verify(found.program, named, task)
         assert checked.verified
-        assert [gap.ref for gap in checked.gaps] == [gap.ref for gap in found.uncovered]
+        assert [(gap.where, gap.ref) for gap in checked.gaps] == [
+            (gap.where, gap.ref) for gap in found.uncovered
+        ]
         assert critique(render(found.program), named, task).verification.verified
     return found
 
