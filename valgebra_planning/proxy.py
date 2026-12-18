@@ -73,7 +73,7 @@ from valgebra_planning.flows import Flow, check_flow
 from valgebra_planning.library import MEDIA_BLOCKS, asked_sets
 from valgebra_planning.meaning import drifts
 from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
-from valgebra_planning.servers import refused_by_client
+from valgebra_planning.servers import read_listing, read_server, refused_by_client
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -1302,8 +1302,6 @@ async def read_proxy(
     writes as null, as `1e999`, is left out with a `UserWarning` naming where (`_unwritten`),
     as `read_server` leaves out one a server lists so.
     """
-    from valgebra_planning.servers import read_listing, read_server  # noqa: PLC0415
-
     published = await read_listing(upstream)
     contracts = await read_server(
         upstream,
