@@ -1379,7 +1379,7 @@ _ON_OR_OFF = read_policy(
     {
         "name": "split",
         "initial": "s",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [
             {
                 "from": "s",
@@ -1398,7 +1398,7 @@ _READ_ON_OR_OFF = read_policy(
     {
         "name": "split",
         "initial": "s",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [
             {
                 "from": state,

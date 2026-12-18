@@ -28,6 +28,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 from mcp.shared.memory import create_client_server_memory_streams
 from pydantic import TypeAdapter
+from reached_part import reached_part
 
 from valgebra_planning import proxy as proxy_module
 from valgebra_planning._valgebra import Unsupported, compile_schema
@@ -1099,7 +1100,7 @@ def _sessions(draw: st.DrawFn) -> tuple[dict[str, Any], list[tuple[str, str | No
             unique_by=lambda drawn: json.dumps({**drawn, "to": None}, sort_keys=True),
         )
     )
-    spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": transitions}
+    spec = reached_part({"name": "p", "initial": "s", "bad": ["bad"], "transitions": transitions})
     if draw(st.booleans()):
         spec["per"] = "order"
     ends = st.sampled_from(["yes", "no", "error", "unread"])
@@ -1244,7 +1245,7 @@ EVERY_DESTRUCTIVE = read_policy(
     {
         "name": "every destructive call counted",
         "initial": "start",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [{"from": "start", "hint": "destructiveHint", "to": "start"}],
     }
 )
@@ -2070,7 +2071,7 @@ def test_two_rules_of_one_name_are_refused() -> None:
     twins = [read_flow({**measured, "sources": [s]}) for s in ("find_parcel", "verify_contact")]
     with pytest.raises(ValueError, match="two flows are named 'measured'"):
         Gate(TOOLS, [], twins)
-    twin = read_policy({"name": "p", "initial": "s", "bad": ["v"], "transitions": []})
+    twin = read_policy({"name": "p", "initial": "s", "bad": [], "transitions": []})
     with pytest.raises(ValueError, match="two policies are named 'p'"):
         Gate(TOOLS, [Monitor(twin), Monitor(twin)], [])
 
@@ -2286,11 +2287,12 @@ STOP_PARKS = [
 
 def _stopping(*transitions: dict[str, Any], scope: str = "shared") -> tuple[Gate, Monitor]:
     """Return a gate whose stop is sent past the order, under one policy of ``transitions``."""
+    bad = ["violated"] if any(one["to"] == "violated" for one in transitions) else []
     policy = read_policy(
         {
             "name": "p",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": bad,
             "scope": scope,
             "transitions": list(transitions),
         }
@@ -3134,7 +3136,7 @@ def test_a_preempting_call_overtaking_one_in_flight_is_read_by_each_tool_s_annot
         {
             "name": "reads are noted",
             "initial": "start",
-            "bad": ["bad"],
+            "bad": [],
             "transitions": [
                 # First, so each call read from `start` is read by its annotations.
                 {"from": "start", "hint": "readOnlyHint", "to": "start"},

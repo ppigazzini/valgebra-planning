@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from reached_part import reached_part
 
 from valgebra_planning import policy as policy_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
@@ -326,6 +327,7 @@ def test_an_error_past_a_lapse_into_an_obligation_names_the_timing() -> None:
     # where the run is in time, which the link names as the return's does not need to.
     late = {
         **SHUT,
+        "bad": [],
         "pending": ["overdue"],
         "transitions": [
             {"from": "closed", "tool": "open_box", "to": "opened"},
@@ -1057,7 +1059,7 @@ TRANSITIONS = st.builds(
 )
 POLICIES = st.lists(TRANSITIONS, min_size=2, max_size=4).map(
     lambda transitions: read_policy(
-        {"name": "p", "initial": "s0", "bad": ["c"], "transitions": transitions}
+        reached_part({"name": "p", "initial": "s0", "bad": ["c"], "transitions": transitions})
     )
 )
 GRID = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8]
@@ -1351,7 +1353,10 @@ def _consented(clock: _Clock, spec: dict[str, Any] = CONSENT, **arguments: Any) 
         (_lapsing({"from": "yes", "after_s": math.nan, "to": "no"}), "positive number of seconds"),
         (_lapsing({"from": "yes", "after_s": 1, "to": "no", "tool": "walk"}), "'tool' is no key"),
         (_lapsing({"from": "violated", "after_s": 1, "to": "no"}), "a bad state is never left"),
-        (_lapsing({"from": "yse", "after_s": 1, "to": "unasked"}), "no transition enters it"),
+        (
+            _lapsing({"from": "yse", "after_s": 1, "to": "unasked"}),
+            "no path of its transitions from 'unasked' reaches 'yse' ('yes'?)",
+        ),
         (_lapsing({"from": "yes", "after_s": 1, "to": "yes"}), "lead back, yes to yes"),
         (
             _lapsing(
@@ -1558,14 +1563,9 @@ def _timed(draw: st.DrawFn) -> tuple[dict[str, Any], list[tuple[str, str, Any, i
         for answer in (None, 1)
         for _ in range(draw(st.integers(0, 2)))
     ]
-    while True:
-        # No lapse is out of a state nothing enters.
-        entered = {order[0], *(t["to"] for t in (*lapses, *moves))}
-        left = [t for t in lapses if t["from"] in entered]
-        if left == lapses:
-            break
-        lapses = left
-    spec = {"name": "p", "initial": order[0], "bad": [], "transitions": [*lapses, *moves]}
+    spec = reached_part(
+        {"name": "p", "initial": order[0], "bad": [], "transitions": [*lapses, *moves]}
+    )
     if draw(st.booleans()):
         spec["per"] = "k"
     trace = draw(
@@ -1699,7 +1699,7 @@ def _timed_links(
         read_program(text),
         ROBOT,
         read_task("t", {"xs": {"type": "array"}}, True),
-        policies=[read_policy(spec)],
+        policies=[read_policy(reached_part(spec))],
         **rules,
     ).links
     return [(link.verdict, link.assumed) for link in links if link.claim.startswith("policy")]
@@ -1949,7 +1949,8 @@ def test_a_wait_on_a_result_reads_each_transition_its_late_result_takes(
     on the call's tool or its hints, leads to an obligation; and not where it leads to no state
     the result read in time does not."""
     spec = {**STATUS_CONSENT, "pending": ["owed"]}
-    policy = read_policy({**spec, "transitions": [*STATUS_CONSENT["transitions"][:2], *moves]})
+    moved = [*STATUS_CONSENT["transitions"][:2], *moves]
+    policy = read_policy(reached_part({**spec, "transitions": moved}))
     checked = verify(
         read_program("c1 = confirm()\nc2 = walk()\nreturn c2\n"),
         {**ROBOT, "walk": DESTRUCTIVE_WALK},
@@ -2021,7 +2022,7 @@ def _reading(guard: dict[str, Any], *, owed: bool) -> Any:
         {
             "name": "reads the meta",
             "initial": "start",
-            "bad": ["violated"],
+            "bad": [] if owed else ["violated"],
             "pending": ["start"] if owed else [],
             "transitions": [{"from": "start", "tool": "send", "arguments": arguments, "to": to}],
         }
@@ -2167,7 +2168,7 @@ def test_a_join_holds_an_instance_in_every_state_the_other_order_may_start_it_in
         "name": "asked",
         "per": "object_id",
         "initial": "unasked",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [
             {"from": "unasked", "tool": "ask", "to": "asked"},
             {"from": "asked", "tool": "hold", "to": "held"},
@@ -2194,7 +2195,7 @@ def test_a_join_holds_when_each_state_an_instance_starts_in_was_entered() -> Non
         "name": "asked of late",
         "per": "object_id",
         "initial": "unasked",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [
             {"from": "unasked", "tool": "ask", "to": "asked"},
             {"from": "asked", "tool": "hold", "to": "held"},
@@ -2397,6 +2398,78 @@ def test_a_policy_refused_names_itself_and_the_transition_refused(
     with pytest.raises(ValueError, match="policy 'p'") as raised:
         read_policy(spec)
     assert str(raised.value) == message
+
+
+#: Consent: a walk unasked is refused, and an answer is owed once asked.
+_CONSENT_WALK = {"from": "unasked", "tool": "walk", "to": "refused"}
+_OWD = {"from": "owd", "tool": "answer", "to": "unasked"}
+_CONSENT = {
+    "name": "consent",
+    "initial": "unasked",
+    "bad": ["refused"],
+    "pending": ["owed"],
+    "transitions": [
+        {"from": "unasked", "tool": "ask", "to": "owed"},
+        {"from": "owed", "tool": "answer", "to": "unasked"},
+        {"from": "unasked", "tool": "walk", "to": "refused"},
+    ],
+}
+_LOOP = [{"from": "a", "tool": "walk", "to": "b"}, {"from": "b", "tool": "walk", "to": "a"}]
+
+
+@pytest.mark.parametrize(
+    ("spec", "unreached"),
+    [
+        ({**_CONSENT, "bad": ["refusd"]}, "'refusd' ('refused'?)"),
+        ({**_CONSENT, "pending": ["owd"]}, "'owd' ('owed'?)"),
+        ({**_CONSENT, "bad": ["refused", "lost"]}, "'lost'"),
+        (
+            {**_CONSENT, "transitions": [*_CONSENT["transitions"][:1], _OWD, _CONSENT_WALK]},
+            "'owd' ('owed'?)",
+        ),
+        (
+            {**_CONSENT, "transitions": [*_CONSENT["transitions"], *_LOOP]},
+            "'a', 'b'",
+        ),
+    ],
+    ids=["a-bad-state", "a-pending-state", "one-near-none", "a-source", "a-loop-apart"],
+)
+def test_a_policy_naming_a_state_no_path_reaches_is_refused_beside_the_nearest_one(
+    spec: dict[str, Any], unreached: str
+) -> None:
+    """A bad or pending state, or a transition's source, that no path of the transitions reaches
+    from the initial state is no state a run enters: the reader names each, beside the state
+    reached that it likely misspells, as a protocol is rejected as it is built (Sikaroudi 2026,
+    Def. 1)."""
+    with pytest.raises(ValueError, match="policy 'consent'") as refused:
+        read_policy(spec)
+    assert str(refused.value) == (
+        f"policy 'consent': no path of its transitions from 'unasked' reaches {unreached}"
+    )
+
+
+def test_an_initial_state_no_transition_leaves_names_each_state_it_strands() -> None:
+    with pytest.raises(ValueError, match="policy 'consent'") as refused:
+        read_policy({**_CONSENT, "initial": "unaskd"})
+    assert str(refused.value) == (
+        "policy 'consent': no path of its transitions from 'unaskd' reaches 'owed', 'refused', "
+        "'unasked' ('unaskd'?)"
+    )
+
+
+def test_a_state_a_lapse_alone_reaches_or_a_transition_no_record_meets_enters_is_read() -> None:
+    """Reach reads every transition and lapse, whatever its guard: `refused` past a lapse, and
+    past a guard no record meets, which `check` names, are read; and so is a state only a
+    transition's target names, an end a run may stop in."""
+    lapsed = [{"from": "owed", "after_s": 60, "to": "refused"}]
+    never = [{"from": "unasked", "tool": "walk", "arguments": False, "to": "refused"}]
+    ended = [{"from": "unasked", "tool": "leave", "to": "gone"}]
+    for moves in (lapsed, never, ended):
+        transitions = [*_CONSENT["transitions"][:2], *moves]
+        if moves is ended:
+            transitions.append(_CONSENT_WALK)
+        policy = read_policy({**_CONSENT, "transitions": transitions})
+        assert policy.bad == {"refused"}
 
 
 def test_a_transition_names_its_tool_or_its_hint_and_reads_a_format_as_the_policy_is_read() -> None:

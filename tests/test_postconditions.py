@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from reached_part import reached_part
 
 from valgebra_planning.cli import main
 from valgebra_planning.contracts import (
@@ -1634,7 +1635,7 @@ def _owing(moves: list[tuple[str, str, str]]) -> Policy:
     """Return the policy that a booking is read back, stepping by ``moves``."""
     steps = [{"from": a, "tool": tool, "to": b} for a, tool, b in moves]
     policy = {"name": "a booking is read back", "initial": "clear", "bad": ["late"]}
-    return read_policy({**policy, "pending": ["owed"], "transitions": steps})
+    return read_policy(reached_part({**policy, "pending": ["owed"], "transitions": steps}))
 
 
 def test_a_read_whose_error_leaves_an_obligation_open_opens_no_block() -> None:

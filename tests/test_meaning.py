@@ -323,7 +323,7 @@ def test_the_string_note_reads_every_place_a_string_may_sit(
     [
         ("free", ["holding"], True),
         ("late", ["holding", "late"], False),
-        ("free", ["late"], False),
+        ("free", [], False),
     ],
 )
 def test_a_lapse_that_ends_an_obligation_is_noted(
@@ -930,7 +930,7 @@ def _guard_notes(
         {
             "name": "p",
             "initial": "s",
-            "bad": ["b"],
+            "bad": [],
             "transitions": [{"from": "s", "to": "a", **transition}],
         }
     )
@@ -1058,7 +1058,7 @@ def test_a_guard_read_closed_keeps_the_record_s_formats(side: str) -> None:
         {
             "name": "p",
             "initial": "s",
-            "bad": ["b"],
+            "bad": [],
             "transitions": [{"from": "s", "tool": "confirm", side: guard, "to": "a"}],
         }
     )

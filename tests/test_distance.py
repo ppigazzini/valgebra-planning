@@ -7,6 +7,7 @@ from collections import Counter
 from typing import Any
 
 import pytest
+from reached_part import reached_part
 
 from valgebra_planning._distance import NEVER, Distances, Tool
 from valgebra_planning.contracts import Contract, read_contract, read_task
@@ -53,7 +54,7 @@ def _drawn_policy(drawn: random.Random, tools: list[str]) -> Policy:
         spec["pending"] = [drawn.choice("st")]
     if drawn.random() < 0.4:
         spec["per"] = "x"
-    return read_policy(spec)
+    return read_policy(reached_part(spec))
 
 
 def _drawn_plan(drawn: random.Random) -> Any:
@@ -217,7 +218,9 @@ def test_a_field_a_key_test_opens_is_held_a_step_after_its_call() -> None:
 def _ruled(*moves: tuple[str, str, str], **more: Any) -> Policy:
     transitions = [{"from": source, "tool": tool, "to": to} for source, tool, to in moves]
     return read_policy(
-        {"name": "p", "initial": "s", "bad": ["bad"], "transitions": transitions} | more
+        reached_part(
+            {"name": "p", "initial": "s", "bad": ["bad"], "transitions": transitions} | more
+        )
     )
 
 

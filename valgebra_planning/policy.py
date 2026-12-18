@@ -51,6 +51,7 @@ import operator
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from typing import Any, Literal, NamedTuple, TypeAlias
 
 from valgebra_planning._valgebra import (
@@ -387,7 +388,9 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     so the critic and the runner read either alike. A transition of ``from``, ``after_s`` and
     ``to`` alone is a lapse, taken where the state has been held that many seconds with no call
     leaving it (`Lapse`). A key neither reads is refused, naming it, and so is a transition
-    naming both a tool and a hint, or neither, and a ``scope`` that is neither. With
+    naming both a tool and a hint, or neither, a ``scope`` that is neither, and a bad or pending
+    state or a transition's source no path of the transitions reaches from ``initial``
+    (`_refuse_unreached`). With
     ``assert_format``, ``format`` in a guard is read as an assertion, as the library's contracts
     read it.
     """
@@ -400,6 +403,7 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
         if ("tool" in t) == ("hint" in t):
             message = f"{where}: a transition names a tool or a hint, one of the two"
             raise ValueError(message)
+    _refuse_unreached(spec)
     transitions = tuple(
         Transition(
             source=t["from"],
@@ -430,13 +434,12 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
 def _lapses(spec: Mapping[str, Any]) -> tuple[Lapse, ...]:
     """Return the lapses a policy's transitions hold, refusing one no monitor could hold.
 
-    A bad state is never left, so no lapse leaves one; a state lapses once, to one state; no
-    lapse is out of a state nothing enters, as a misspelled one is, which would hold a yes for
-    ever; and no chain of lapses leads back where it began, which would move a policy in a circle
-    for as long as no call is made.
+    A bad state is never left, so no lapse leaves one; a state lapses once, to one state; and no
+    chain of lapses leads back where it began, which would move a policy in a circle for as long
+    as no call is made. A lapse out of a state no path reaches, as a misspelled one, which would
+    hold a yes for ever, is refused with every such state (`_refuse_unreached`).
     """
     lapses: dict[str, Lapse] = {}
-    entered = {spec["initial"], *(t["to"] for t in spec["transitions"])}
     for t in spec["transitions"]:
         if "after_s" not in t:
             continue
@@ -450,9 +453,6 @@ def _lapses(spec: Mapping[str, Any]) -> tuple[Lapse, ...]:
         if source in spec["bad"]:
             message = f"{where}: a bad state is never left"
             raise ValueError(message)
-        if source not in entered:
-            message = f"{where}: no transition enters it"
-            raise ValueError(message)
         if source in lapses:
             message = f"{where}: a state lapses once, and it lapses to {lapses[source].target!r}"
             raise ValueError(message)
@@ -465,6 +465,40 @@ def _lapses(spec: Mapping[str, Any]) -> tuple[Lapse, ...]:
             message = f"policy {spec.get('name')!r}: the lapses lead back, {' to '.join(chain)}"
             raise ValueError(message)
     return tuple(lapses.values())
+
+
+def _refuse_unreached(spec: Mapping[str, Any]) -> None:
+    """Refuse a policy naming a state no path of its transitions and lapses reaches.
+
+    A protocol is well formed only where every state is reachable from its initial one, and one
+    that is not is rejected as it is built, naming the states (Sikaroudi 2026, Def. 1, §3.1). A
+    state is reached here through every transition and lapse, whatever its guards, which `check`
+    reads (`valgebra_planning.vacuity`): a bad or pending state, or a transition's source, that
+    none reaches is most often a misspelling of one that is, as `refusd` of `refused`, which
+    would leave the policy refusing nothing it was written to in every command, the proxy's
+    among them, where `check` alone names it. Each is named beside the nearest state reached.
+    """
+    following: dict[str, list[str]] = {}
+    for t in spec["transitions"]:
+        following.setdefault(t["from"], []).append(t["to"])
+    reached, todo = {spec["initial"]}, [spec["initial"]]
+    while todo:
+        for target in following.get(todo.pop(), []):
+            if target not in reached:
+                reached.add(target)
+                todo.append(target)
+    unreached = {*spec["bad"], *spec.get("pending", ()), *following}.difference(reached)
+    if not unreached:
+        return
+    shown = []
+    for state in sorted(unreached):
+        near = get_close_matches(state, reached)
+        shown.append(f"{state!r} ({near[0]!r}?)" if near else repr(state))
+    message = (
+        f"policy {spec.get('name')!r}: no path of its transitions from {spec['initial']!r} "
+        f"reaches {', '.join(shown)}"
+    )
+    raise ValueError(message)
 
 
 def _per(spec: Mapping[str, Any]) -> str:

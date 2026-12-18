@@ -114,6 +114,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A policy naming a bad or pending state, or a transition's source, that no path of its
+  transitions and lapses reaches from its initial state is refused as it is read, naming each
+  beside the nearest state reached: `bad: ["refusd"]` read, and `check` alone named it, while
+  the proxy enforced a policy refusing nothing. The reader says `policy 'consent': no path of
+  its transitions from 'unasked' reaches 'refusd' ('refused'?)`, in every command. A lapse out of
+  such a state is refused with them, in place of `no transition enters it`. A state reached only
+  past a guard no record meets is read, and `check` names it.
 - The reason of a plan that finds no program names no tool that may refuse, and no longer says that
   a program stops on a value the task holds past what the search writes: such a task has a program.
 - A strong search writes no test of a key whose absence shows nothing of the others: the side

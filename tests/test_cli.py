@@ -1501,6 +1501,35 @@ def test_run_refuses_an_unknown_task_and_a_library_it_cannot_read_and_exits_2(
     )
 
 
+def test_a_policy_s_misspelled_state_is_refused_by_check_and_by_the_proxy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`refusd` for `refused` leaves the consent policy refusing nothing it was written to: the
+    library is refused as it is read, by `check` and by the proxy, which runs no `check`."""
+    walk = {"name": "walk", "inputSchema": {"type": "object"}}
+    consent = {
+        "name": "consent",
+        "initial": "unasked",
+        "bad": ["refusd"],
+        "transitions": [{"from": "unasked", "tool": "walk", "to": "refused"}],
+    }
+    library = tmp_path / "library"
+    library.mkdir()
+    for name, value in (
+        ("tools.json", {"tools": [walk]}),
+        ("policies.json", {"policies": [consent]}),
+    ):
+        (library / name).write_text(json.dumps(value), encoding="utf-8")
+    said = (
+        f"{library}: policy 'consent': no path of its transitions from 'unasked' reaches "
+        "'refusd' ('refused'?)\n"
+    )
+    assert main(["check", str(library)]) == 2
+    assert capsys.readouterr().err == said
+    assert main(["proxy", "--server", SERVER, "--library", str(library)]) == 2
+    assert capsys.readouterr().err == said
+
+
 @pytest.mark.parametrize(
     ("shut", "code", "out"),
     [

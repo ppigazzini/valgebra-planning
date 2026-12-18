@@ -170,7 +170,7 @@ IN_ORDER = read_policy(
     {
         "name": "calls are read in order",
         "initial": "idle",
-        "bad": ["violated"],
+        "bad": [],
         "transitions": [
             {"from": "idle", "tool": tool, "to": "idle"} for tool in ("walk_to", "grasp", "pose")
         ],
@@ -364,16 +364,17 @@ class _Clock:
 
 def _gate(clock: _Clock, *transitions: dict[str, Any]) -> tuple[Gate, Monitor]:
     """Return a gate whose stop overtakes, under one policy read by ``clock``."""
+    bad = ["violated"] if any(one["to"] == "violated" for one in transitions) else []
     policy = read_policy(
-        {"name": "p", "initial": "idle", "bad": ["violated"], "transitions": list(transitions)}
+        {"name": "p", "initial": "idle", "bad": bad, "transitions": list(transitions)}
     )
     monitor = Monitor(policy, clock=clock)
     return Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"})), monitor
 
 
 WALK_MOVES = {"from": "idle", "tool": "walk_to", "to": "moving"}
-#: A policy reads the stop, and it moves no state a walk reaches.
-STOPPED = {"from": "parked", "tool": "stop", "to": "parked"}
+#: A policy reads the stop, and no record meets its guard, so it moves no state.
+STOPPED = {"from": "idle", "tool": "stop", "arguments": False, "to": "parked"}
 
 
 def test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers() -> None:
@@ -427,7 +428,7 @@ def test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was() -> None
     policy = {
         "name": "p",
         "initial": "idle",
-        "bad": ["violated"],
+        "bad": [],
         "per": "distance",
         "transitions": [{"from": "idle", "tool": "grasp", "to": "held"}, STOPPED],
     }
@@ -715,7 +716,7 @@ def test_an_unread_walk_is_read_at_the_gate_s_time_by_every_monitor() -> None:
         {
             "name": "a grasp held a second",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": [],
             "transitions": [
                 {"from": "idle", "tool": "grasp", "to": "held"},
                 {"from": "held", "after_s": 1, "to": "idle"},
@@ -726,7 +727,7 @@ def test_an_unread_walk_is_read_at_the_gate_s_time_by_every_monitor() -> None:
         {
             "name": "an arrival lapses",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": [],
             "transitions": [
                 WALK_MOVES,
                 {"from": "moving", "tool": "stop", "to": "halted"},
@@ -776,7 +777,7 @@ def test_a_principal_s_replay_reads_its_own_stops_past_another_principal_s() -> 
         {
             "name": "mine",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": [],
             "scope": "principal",
             "transitions": STOPS,
         }
@@ -801,15 +802,13 @@ def test_an_outcome_read_for_another_principal_still_steps_every_shared_policy()
         {
             "name": "mine",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": [],
             "scope": "principal",
             "transitions": STOPS,
         }
     )
     shared = Monitor(
-        read_policy(
-            {"name": "shared", "initial": "idle", "bad": ["violated"], "transitions": STOPS}
-        )
+        read_policy({"name": "shared", "initial": "idle", "bad": [], "transitions": STOPS})
     )
     gate = Gate(CONTRACTS, [Monitor(mine), shared], [], preempts=frozenset({"stop"}))
     with _as("operator-a"):

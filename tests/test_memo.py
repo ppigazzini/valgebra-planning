@@ -10,6 +10,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from reached_part import reached_part
 
 from valgebra_planning import planner
 from valgebra_planning.contracts import Contract, read_contract, read_task
@@ -164,7 +165,7 @@ def test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does()
         }
         sets = {"p": STARTS_A, "q": STARTS_B}
         task = read_task("a goal", {name: sets[name] for name in named}, GOAL)
-        policies = [read_policy(spec)]
+        policies = [read_policy(reached_part(spec))]
         found = plan(TOOLS, task, depth=2, policies=policies)
         with mock.patch.object(planner._State, "signature", _forgetting):
             every = plan(TOOLS, task, depth=2, policies=policies)
@@ -192,7 +193,7 @@ def test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
         {
             "name": "a second step on an a value",
             "initial": "s0",
-            "bad": ["bad"],
+            "bad": [],
             "pending": ["s1"],
             "transitions": [
                 {"from": "s0", "tool": "t", "to": "s1"},
@@ -227,7 +228,7 @@ def test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again(
         {
             "name": "two steps on an a value",
             "initial": "s0",
-            "bad": ["bad"],
+            "bad": [],
             "pending": ["s0", "s1"],
             "transitions": [
                 {
@@ -316,7 +317,7 @@ def test_every_failure_read_again_is_one_a_search_reading_none_comes_to(
                 spec["per"] = "x"
             if drawn.random() < 0.3:
                 spec["pending"] = ["t"]
-            policies.append(read_policy(spec))
+            policies.append(read_policy(reached_part(spec)))
         task = read_task("drawn", held, GOAL)
         plan(tools, task, depth=drawn.choice([3, 4]), policies=policies, errors=True)
     assert answered.keys() == {True}
@@ -471,7 +472,7 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
         {
             "name": "four pairs",
             "initial": "s0",
-            "bad": ["bad"],
+            "bad": [],
             "pending": ["s1", "s2", "s3"],
             "transitions": [
                 {"from": f"s{at}", "tool": "pair", "to": f"s{at + 1}"} for at in range(4)

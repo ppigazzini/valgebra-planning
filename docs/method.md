@@ -367,7 +367,13 @@ verifier, which adds a link for it.
   that does not refuse, and a block calling on toward the goal.
 - **Policies** (`valgebra_planning/policy.py`). An automaton over a program's calls whose guards
   are valgebra sets over the argument record. Along each path a guard is taken surely, possibly or
-  never, and a path surely reaching a bad state is refuted, possibly undecided. A state's
+  never, and a path surely reaching a bad state is refuted, possibly undecided. A policy is read
+  only where each bad or pending state it names, and each state a transition or a lapse leaves,
+  is reached from its initial state by some path of them, guards aside, as a protocol is well
+  formed (Sikaroudi 2026, Def. 1): the reader names each it does not reach beside the nearest it
+  does, `'refusd' ('refused'?)`, so a misspelled state is refused by every command, the proxy
+  among them, which runs no `check`, and one reached only past a guard no record meets is
+  `check`'s to name. A state's
   transitions on one call are read in file order, the first whose guards hold taken, before the
   run as at it: a transition is read on what the earlier ones leave, and one they leave no record
   for is reported vacuous. A guard's `properties` holds of a key only where the record carries it
@@ -380,7 +386,7 @@ verifier, which adds a link for it.
   alone is taken where the state has been held that many seconds with no call leaving it, the time
   since the event that entered it last (Bauer et al. 2011, Def. 4.2), so a yes is held for two
   minutes and no longer. A monitor reads it exactly at each event by a clock; no lapse leaves a bad
-  state or a state nothing enters, and no chain of them leads back where it began. The walk reads no
+  state, and no chain of them leads back where it began. The walk reads no
   time and takes no lapse: a policy's link that would not be proven with each taken possibly names,
   as an assumption, that the run reaches each call within the seconds of entering the state held
   there, or its result where a transition reads it, and a plan names the same. A wait on a result
@@ -556,7 +562,7 @@ a goal no value meets or every value meets; an input, an argument record or a re
 meets, a result the closed reading empties named as such; a policy transition naming no tool, or
 whose guard no argument record of its tool meets or whose guard on the result no result of it does,
 or every one does where some JSON value fails it, each naming a key the guard reads that the
-schema's `properties` do not list, beside the nearest they do, as `statu (status?)`, or from a state no transition that can fire reaches, as one mistyped, or from a bad one; a policy
+schema's `properties` do not list, beside the nearest they do, as `statu (status?)`, or from a state no transition that can fire reaches, as one entered only past a guard no record meets, or from a bad one; a policy
 no transition that can fire takes to a bad state, and a pending state nothing leads on from to one
 a run may end in, which no program may enter; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition

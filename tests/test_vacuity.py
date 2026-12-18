@@ -224,7 +224,9 @@ def test_two_policies_of_one_name_are_refused_at_load(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("to", "found"), [("violated", False), ("idle", True)])
 def test_a_state_a_lapse_reaches_is_reached(tmp_path: Path, to: str, *, found: bool) -> None:
-    # Only the lapse reaches the bad state: the policy holds something where it does.
+    # Only the lapse reaches the bad state: the policy holds something where it does. Where it
+    # does not, a transition no record of its tool meets is the one into it, as the reader reads
+    # a policy only where some transition reaches each state it names.
     def lapsing(policies: Any) -> Any:
         policies["policies"].append(
             {
@@ -233,6 +235,8 @@ def test_a_state_a_lapse_reaches_is_reached(tmp_path: Path, to: str, *, found: b
                 "bad": ["violated"],
                 "transitions": [
                     {"from": "start", "tool": "approve_freight", "to": "approved"},
+                    {"from": "start", "tool": "approve_freight", "arguments": False}
+                    | {"to": "violated"},
                     {"from": "approved", "after_s": 60, "to": to},
                 ],
             }
@@ -607,24 +611,6 @@ _HOLDING = [
             ],
         ),
         (
-            2,
-            {"from": "askd"},
-            [
-                (
-                    "transition 2 (askd -> held)",
-                    "starts from askd, which no transition that can fire reaches",
-                ),
-                (
-                    "transition 3 (held -> start)",
-                    "starts from held, which no transition that can fire reaches",
-                ),
-                (
-                    "lapse (held -> dropped)",
-                    "starts from held, which no transition that can fire reaches",
-                ),
-            ],
-        ),
-        (
             3,
             {"from": "bad"},
             [
@@ -637,7 +623,7 @@ _HOLDING = [
             ],
         ),
     ],
-    ids=["as-written", "a-result-never-returned", "a-state-never-reached", "a-state-never-left"],
+    ids=["as-written", "a-result-never-returned", "a-state-never-left"],
 )
 def test_a_state_mistyped_in_a_policy_is_found(
     at: int, planted: dict[str, Any], found: list[tuple[str, str]]
@@ -671,9 +657,22 @@ def test_a_state_mistyped_in_a_policy_is_found(
     assert {f.certainty for f in vacuity._policy(policy, tools)} <= {"proven"}
 
 
+def test_a_state_s_name_mistyped_is_refused_as_the_policy_is_read() -> None:
+    """`askd` for `asked` leaves the transition out of it, and `held` past it, reached by no
+    path: the reader names both, the first beside the state it likely meant."""
+    misspelled = [dict(one) for one in _HOLDING]
+    misspelled[2] |= {"from": "askd"}
+    with pytest.raises(ValueError, match="policy 'p'") as refused:
+        read_policy({"name": "p", "initial": "start", "bad": [], "transitions": misspelled})
+    assert str(refused.value) == (
+        "policy 'p': no path of its transitions from 'start' reaches 'askd' ('asked'?), 'held'"
+    )
+
+
 def test_a_pending_state_is_read_where_it_is_reached_and_a_guard_once() -> None:
-    """`owed` is reached and left by nothing, and `never`, past a state nothing reaches, is not
-    read. A transition whose guard no record meets is named for it alone, its result unread."""
+    """`owed` is reached and left by nothing, and `never`, past a state only a transition no
+    record meets enters, is not read. A transition whose guard no record meets is named for it
+    alone, its result unread."""
     schema = {"type": "object", "properties": {"x": {"type": "integer"}}, "required": ["x"]}
     yes = {"enum": ["yes"]}
     tools = {"t": read_contract({"name": "t", "inputSchema": schema, "outputSchema": yes})}
@@ -685,11 +684,13 @@ def test_a_pending_state_is_read_where_it_is_reached_and_a_guard_once() -> None:
         return [(f.where, f.finding) for f in vacuity._policy(policy, tools)]
 
     owed, past = {"from": "s", "to": "owed"}, {"from": "lost", "to": "never"}
+    into = {"from": "s", "arguments": text, "to": "lost"}
     stuck = ("policy p", "nothing leads from owed, pending, to a state a run may end in")
     lost = "starts from lost, which no transition that can fire reaches"
     assert read(["owed"], owed) == [stuck]
-    assert read(["owed", "never"], owed, past) == [
-        ("policy p, transition 1 (lost -> never)", lost),
+    assert read(["owed", "never"], owed, into, past) == [
+        ("policy p, transition 1 (s -> lost)", "no argument record of t meets its guard"),
+        ("policy p, transition 2 (lost -> never)", lost),
         stuck,
     ]
     dead = {"from": "s", "arguments": text, "result": {"const": "no"}, "to": "owed"}
@@ -725,7 +726,7 @@ def test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_
 
 def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one() -> None:
     """`bad` is reached first and left by no move, `a` and `c` after it, and `y` follows a
-    move out of `x`, a state nothing reaches."""
+    move out of `x`, which only a move that cannot fire enters."""
     policy = read_policy(
         {
             "name": "p",
@@ -736,11 +737,13 @@ def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one(
                 {"from": "s", "tool": "u", "to": "bad"},
                 {"from": "bad", "tool": "t", "to": "z"},
                 {"from": "a", "tool": "t", "to": "c"},
+                {"from": "s", "tool": "v", "to": "x"},
                 {"from": "x", "tool": "t", "to": "y"},
             ],
         }
     )
-    assert vacuity._reached(policy, list(policy.transitions), "s") == {"s", "a", "bad", "c"}
+    firing = [move for move in policy.transitions if move.tool != "v"]
+    assert vacuity._reached(policy, firing, "s") == {"s", "a", "bad", "c"}
 
 
 def test_a_task_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None:
@@ -1073,7 +1076,7 @@ def _on_confirm(transition: dict[str, Any], contract: Contract) -> list[str]:
         {
             "name": "p",
             "initial": "s",
-            "bad": ["b"],
+            "bad": [],
             "transitions": [{"from": "s", "tool": "confirm", "to": "a", **transition}],
         }
     )

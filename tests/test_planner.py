@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from reached_part import reached_part
 
 from valgebra_planning import planner
 from valgebra_planning._instances import Instances
@@ -1542,13 +1543,26 @@ def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
     [
         _guarded({"properties": {"approved": {"const": True}}}),
         _guarded({"required": ["approved"]}, to="violated"),
-        _guarded({"required": ["approved"]}, start="elsewhere"),
         read_policy(
             {
                 "name": "approved first",
                 "initial": "start",
                 "bad": ["violated"],
                 "transitions": [
+                    {"from": "start", "after_s": 60, "to": "elsewhere"},
+                    {"from": "elsewhere", "tool": "ask", "result": {"required": ["approved"]}}
+                    | {"to": "approved"},
+                    {"from": "elsewhere", "tool": "act", "to": "violated"},
+                ],
+            }
+        ),
+        read_policy(
+            {
+                "name": "approved first",
+                "initial": "start",
+                "bad": ["violated"],
+                "transitions": [
+                    {"from": "start", "after_s": 60, "to": "elsewhere"},
                     {"from": "elsewhere", "tool": "ask", "to": "middle"},
                     {"from": "middle", "tool": "ask", "result": {"required": ["approved"]}}
                     | {"to": "approved"},
@@ -1572,7 +1586,7 @@ def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
             {
                 "name": "approved first",
                 "initial": "start",
-                "bad": ["violated"],
+                "bad": [],
                 "transitions": [
                     {
                         "from": "start",
@@ -1587,8 +1601,8 @@ def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
     ids=[
         "a-guard-it-tests",
         "to-a-bad-state",
-        "from-no-state-reached",
-        "from-a-state-only-one-no-state-reaches-leads-to",
+        "from-a-state-a-lapse-alone-reaches",
+        "from-a-state-past-a-lapse-alone",
         "on-the-call",
         "no-refusal",
     ],
@@ -2182,7 +2196,7 @@ def _drawn_wagers(rng: random.Random) -> tuple[dict[str, Contract], list[Policy]
         for name in tools
     ]
     spec = {"name": "p", "initial": "start", "bad": ["bad"], "transitions": moves}
-    policy = read_policy({**spec, "pending": rng.choice([[], ["late"]])})
+    policy = read_policy(reached_part({**spec, "pending": rng.choice([[], ["late"]])}))
     goals = rng.sample([{"const": "gold"}, UTTERED, {"const": "word"}], 2)
     return tools, [policy], read_task("t", {"name": SHORT}, goals[0], fallbacks=goals[1:])
 
@@ -2980,7 +2994,7 @@ def test_a_plan_reads_again_only_past_a_call_that_may_act(*, errors: bool) -> No
         {
             "name": "a halt is named",
             "initial": "s",
-            "bad": ["bad"],
+            "bad": [],
             "transitions": [{"from": "s", "tool": "halt", "to": "s"}],
         }
     )
@@ -3189,7 +3203,7 @@ SAY_CONFIRMED = read_policy(
     {
         "name": "a say is confirmed",
         "initial": "start",
-        "bad": ["violated"],
+        "bad": [],
         "pending": ["unconfirmed"],
         "transitions": [
             {"from": "start", "tool": "say", "to": "unconfirmed"},
@@ -3526,7 +3540,7 @@ def test_the_reason_names_what_keeps_the_goal_out() -> None:
         {
             "name": "a say is confirmed",
             "initial": "s",
-            "bad": ["v"],
+            "bad": [],
             "transitions": [{"from": "s", "tool": "confirm", "to": "s"}],
         }
     )
@@ -4504,7 +4518,7 @@ def test_a_call_carrying_no_value_steps_every_instance_of_a_policy() -> None:
         {
             "name": "an opened object is closed",
             "initial": "idle",
-            "bad": ["violated"],
+            "bad": [],
             "pending": ["open"],
             "per": "object_id",
             "transitions": [
@@ -5629,7 +5643,7 @@ def test_each_guard_of_one_tool_cuts_the_cells_inside_its_own_members() -> None:
         {
             "name": "a failed check is noted",
             "initial": "start",
-            "bad": ["violated"],
+            "bad": [],
             "transitions": [
                 {
                     "from": "start",
@@ -6290,7 +6304,7 @@ def test_a_guard_a_test_can_read_is_one_a_tool_s_listed_result_takes() -> None:
             "initial": "s",
             "bad": [],
             "transitions": [
-                {"from": "s", "tool": "ask", "to": "s"},
+                {"from": "s", "tool": "ask", "to": "t"},
                 {"from": "s", "hint": "readOnlyHint", "result": listed, "to": "s"},
                 {
                     "from": "s",
@@ -6605,7 +6619,8 @@ def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() 
 
 def test_the_search_tries_first_the_tools_that_settle_a_held_obligation() -> None:
     """`b`, and `d` by its hint, leave the pending state the search holds; `c` leaves one it
-    does not hold, and `a` a held state that owes nothing: those two come after, in order."""
+    does not hold, and `a` a held state that owes nothing: those two come after, in order. `e`,
+    which the library does not list, enters the pending states."""
 
     def tool(name: str, hints: dict[str, bool] | None = None) -> Contract:
         output = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
@@ -6628,6 +6643,8 @@ def test_the_search_tries_first_the_tools_that_settle_a_held_obligation() -> Non
                 {"from": "pend", "hint": "idempotentHint", "to": "idle"},
                 {"from": "other", "tool": "c", "to": "idle"},
                 {"from": "idle", "tool": "a", "to": "idle"},
+                {"from": "idle", "tool": "e", "to": "pend"},
+                {"from": "pend", "tool": "e", "to": "other"},
             ],
         }
     )
