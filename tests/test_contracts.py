@@ -33,6 +33,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.cells import EDGES
 from valgebra_planning.codemode import stub
 from valgebra_planning.contracts import (
+    FINITE,
     RESULT_DEPTH,
     Contract,
     Failure,
@@ -53,6 +54,7 @@ from valgebra_planning.contracts import (
     keys_read,
     listed,
     meet,
+    nonfinite,
     parting,
     read_contract,
     read_postcondition,
@@ -1150,6 +1152,50 @@ def test_a_task_fixing_an_argument_it_reads_fresh_is_refused() -> None:
             fresh={"grasp": ["distance"]},
         )
     read_task("t", {}, True, constants={"grasp": {"distance": 0.3}}, fresh={"grasp": ["force"]})
+
+
+class _Rows(list[Any]):
+    """A list a caller's own class holds, as a JSON array."""
+
+
+class _Fields(dict[str, Any]):
+    """A dict a caller's own class holds, as a JSON object."""
+
+
+#: JSON values as Python's readers return them, infinities and NaN among their numbers, and
+#: integers past the float range, which they read whole; lists and dicts a caller's own class
+#: holds, which a contract's set holds as JSON's.
+_READ = st.recursive(
+    st.none()
+    | st.booleans()
+    | st.integers()
+    | st.integers(10**308, 10**310)
+    | st.floats(allow_nan=True, allow_infinity=True)
+    | st.text(max_size=3),
+    lambda inner: (
+        st.lists(inner, max_size=3)
+        | st.lists(inner, max_size=3).map(_Rows)
+        | st.dictionaries(st.text(max_size=3), inner, max_size=3)
+        | st.dictionaries(st.text(max_size=3), inner, max_size=3).map(_Fields)
+    ),
+    max_leaves=12,
+)
+
+
+@settings(max_examples=400, deadline=None)
+@given(_READ)
+def test_the_finite_values_are_those_holding_no_number_that_is_not_finite(value: Any) -> None:
+    # The set the gate reads and the walk a task's constants are read by are one set, and the
+    # walk's path leads to the number it returns.
+    found = nonfinite(value)
+    assert FINITE.is_valid(value) == (found is None)
+    if found is not None:
+        path, number = found
+        here = value
+        for step in path:
+            here = here[step]
+        assert here is number
+        assert not math.isfinite(number)
 
 
 @pytest.mark.parametrize(

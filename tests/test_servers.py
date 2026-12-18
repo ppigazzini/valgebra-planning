@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import random
 import re
 import threading
@@ -342,6 +343,50 @@ def test_a_call_asking_for_input_fails_as_a_tool_error(answer: types.InputRequir
     result = asyncio.run(ran(program))
     assert result.value is None
     assert result.why == Refusal("error", "confirm")
+
+
+def test_a_call_holding_a_number_the_sdk_writes_as_null_is_never_sent() -> None:
+    walk = {
+        "name": "walk",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x": {"type": "number"}},
+            "required": ["x"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ok": {"type": "boolean"}},
+            "required": ["ok"],
+        },
+    }
+    made: list[dict[str, Any]] = []
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(walk)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        made.append(params.arguments or {})
+        return types.CallToolResult(content=[], structured_content={"ok": True})
+
+    contracts = {"walk": read_contract(walk)}
+    task = read_task("walk", {"x": {"type": "number"}}, {"type": "boolean"})
+    program = read_program("c1 = walk(x=x)\nreturn c1.ok\n")
+
+    async def ran(x: float) -> Any:
+        async with Client(Server("walking", on_list_tools=listed, on_call_tool=called)) as client:
+            return await run_on_server(program, contracts, task, {"x": x}, client)
+
+    # The SDK writes inf as null, so the server would read walk(x=null), outside its set.
+    written = types.CallToolRequestParams(name="walk", arguments={"x": math.inf})
+    assert '"arguments":{"x":null}' in written.model_dump_json()
+    refused = asyncio.run(ran(json.loads("1e999")))
+    assert made == []
+    assert refused.why == Refusal("arguments", "walk")
+    message = "walk refuses its arguments (x: a number its server reads as null)"
+    assert refused.refused == message
+    assert refused.broken == (message,)
+    assert asyncio.run(ran(1e308)).value is True
+    assert made == [{"x": 1e308}]
 
 
 def test_a_call_no_result_answered_reaches_every_state_it_may_have() -> None:

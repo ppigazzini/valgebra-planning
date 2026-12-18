@@ -674,7 +674,10 @@ that answers with an error may have acted or not, so each policy is held in the 
 after it, as the verifier reads the error's block. A call no result answered, a timeout or a
 protocol error, which `run_on_server` raises as `UnansweredError`, may also have returned
 anything, so each policy holds every state the call may have reached, a transition reading its
-result taken possibly, as the error's block holds it; a bad state among them ends the run. A proof of a program holds over the contracts, so
+result taken possibly, as the error's block holds it; a bad state among them ends the run. A call
+its caller does not send, as `run_on_server` sends none whose arguments hold a number the SDK
+writes as `null`, is raised as `UnsentCallError` and ends the run refusing its arguments, enforced
+or not, since no call was made. A proof of a program holds over the contracts, so
 a tool answering outside its own contract is the case a run must not pass on. With `enforce=False`
 the runner records every break and goes on, a diagnosis rather than a guard. `blame` names why a run
 broke: a proven program breaks only where something it rests on fails, a server returning outside
@@ -698,7 +701,12 @@ text lies in the set `tools.json` names for the tool under `"errorTexts"`, and a
 with the tool and the error's code, never its message. The mcp client
 checks a result against the output schema the server declares before the proxy does, and its refusal
 holds the value, so it is answered with a refusal naming the tool alone, as `run_on_server` ends the
-run on the `result` check naming it. A call a policy reads holds the gate from its check to its
+run on the `result` check naming it. The SDK reads a number past the float range, as `1e999`, as
+an infinity, which every set holding a number holds, and writes it as `null`: a call whose
+arguments hold one is refused before it is sent, by the proxy and by `run_on_server`, naming where
+as a failure's path is named, a result holding one is refused as one the gate does not read, and
+a person's answer holding one is refused, so a server and an agent read only values held to the
+checks. A call a policy reads holds the gate from its check to its
 result, so each policy reads such calls in the order they act, and a call no policy reads waits on
 none. A call to a tool of `"preempts"` or `"afterViolation"`, as a robot's stop, is sent at once,
 past that order, since it must act while the call it ends is in flight, and each policy holds

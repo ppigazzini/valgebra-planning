@@ -61,7 +61,7 @@ from valgebra_planning._valgebra import (
     json_key,
     read_tool,
 )
-from valgebra_planning.contracts import Contract, contract_names, failures
+from valgebra_planning.contracts import FINITE, Contract, contract_names, failures, unwritable
 from valgebra_planning.flows import Flow, check_flow
 from valgebra_planning.library import MEDIA_BLOCKS, asked_sets
 from valgebra_planning.meaning import drifts
@@ -428,6 +428,8 @@ class Gate:
             form = None if schema is None else compile_schema(closed(schema), assert_format=True)
             if form is not None and not form.is_valid(response.content):
                 return f"{tool} answers {name} outside the schema it was asked under"
+            if not FINITE.is_valid(response.content):
+                return f"{tool} answers {name} with a value its server reads as another"
         return None
 
     def forwarded(
@@ -664,6 +666,9 @@ class Gate:
                 asserted=contract.asserted,
             )
             return f"{tool} refuses its arguments ({detail})"
+        if not FINITE.is_valid(arguments):
+            where = unwritable(arguments, contract_names(contract))
+            return f"{tool} refuses its arguments ({where}a number its server reads as null)"
         flowing = self.flowing(tool, arguments)
         if flowing is not None:
             return flowing
@@ -895,6 +900,11 @@ class Gate:
                 asserted=contract.asserted,
             )
             return f"{tool} returned a value outside its contract ({detail})"
+        if not FINITE.is_valid(value):
+            self.unread(tool, arguments or {})
+            where = unwritable(value, contract_names(contract))
+            read = f"{where}a number read as null"
+            return f"{tool} returned a value its client reads as another ({read})"
         refused = self.stepped_on(tool, dict(arguments or {}), value, contract.hints)
         if refused is not None:
             return refused

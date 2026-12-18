@@ -5,6 +5,7 @@ import dataclasses
 import inspect
 import io
 import json
+import math
 import re
 import sys
 import warnings
@@ -288,6 +289,76 @@ GET_RUN = read_contract(
 
 #: Text no schema above declares and no code spells: in a refusal, a part of the value refused.
 SECRETS = st.text(min_size=1, max_size=40).map(lambda text: f"secret:{text}")
+
+
+#: A tool taking a speed not below zero, and answering where it is.
+MOVE = read_contract(
+    {
+        "name": "move",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"robot": {"type": "string"}, "speed": {"type": "number", "minimum": 0}},
+            "required": ["robot", "speed"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "at": {"type": "number"},
+                "trail": {"type": "array", "items": {"type": "number"}},
+            },
+            "required": ["at"],
+        },
+    }
+)
+
+
+def test_a_number_the_sdk_writes_as_null_is_neither_sent_nor_passed_on() -> None:
+    # The SDK reads 1e999 as inf, which `{"type": "number", "minimum": 0}` holds, and writes it as
+    # null: forwarded, the server would read a speed outside the set the gate held the call to.
+    text = '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": %s}'
+    params = '{"name": "move", "arguments": {"robot": "r1", "speed": 1e999}}'
+    sent = types.jsonrpc_message_adapter.validate_json(text % params, by_name=False)
+    assert isinstance(sent, types.JSONRPCRequest)
+    assert sent.params is not None
+    arguments = sent.params["arguments"]
+    assert arguments == {"robot": "r1", "speed": math.inf}
+    written = types.CallToolRequestParams(name="move", arguments=arguments).model_dump_json()
+    assert '"arguments":{"robot":"r1","speed":null}' in written
+    moved = read_policy(
+        {
+            "name": "a robot's move is read before its next",
+            "per": "robot",
+            "initial": "still",
+            "bad": ["refused"],
+            "transitions": [
+                {"from": "still", "tool": "move", "result": {"type": "object"}, "to": "moving"},
+                {"from": "moving", "tool": "move", "to": "refused"},
+            ],
+        }
+    )
+    gate = Gate({"move": MOVE}, [Monitor(moved)], [])
+    assert gate.before("move", arguments) == (
+        "move refuses its arguments (speed: a number its server reads as null)"
+    )
+    assert gate.before("move", {"robot": "r1", "speed": 1e308}) is None
+    # The result is refused unread, so the move may have been made: that robot's next one is
+    # refused, and another robot's is not.
+    assert gate.after(
+        "move", {"at": 1, "trail": [0.5, -math.inf]}, {"robot": "r1", "speed": 1}
+    ) == ("move returned a value its client reads as another (trail[1]: a number read as null)")
+    assert gate.before("move", {"robot": "r1", "speed": 1}) is not None
+    assert gate.before("move", {"robot": "r2", "speed": 1}) is None
+    asked = {"how fast": {"type": "object", "properties": {"speed": {"type": "number"}}}}
+    answer = types.ElicitResult(action="accept", content={"speed": -math.inf})
+    assert Gate.answers("move", {"how fast": answer}, asked) == (
+        "move answers how fast with a value its server reads as another"
+    )
+    # A key the contract does not declare is the value's own text, and is withheld. A NaN is no
+    # JSON value, so a contract's set refuses it first; an infinity stands for a number past the
+    # float range, which every set holding a number holds.
+    assert gate.before("move", {"robot": "r2", "speed": 1, "SECRET": [math.inf]}) == (
+        "move refuses its arguments (*[0]: a number its server reads as null)"
+    )
 
 
 def test_a_refusal_names_each_failure_and_never_the_value() -> None:

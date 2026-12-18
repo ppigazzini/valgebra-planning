@@ -61,6 +61,7 @@ __all__ = [
     "RunRules",
     "ToolError",
     "UnansweredError",
+    "UnsentCallError",
     "arun",
     "blame",
     "paced",
@@ -102,6 +103,14 @@ class UnansweredError(ToolError):
     then holds every state the call may have reached, a transition reading its result taken
     possibly (`valgebra_planning.policy.Monitor.unread`), where an error the tool answered with
     reaches none.
+    """
+
+
+class UnsentCallError(Exception):
+    """A call its caller did not send: an argument holds a number its server would read as null.
+
+    The mcp SDK writes an infinity or NaN as null, so the call sent would carry another value
+    than the one the run held to its checks. The message names where, never the value.
     """
 
 
@@ -654,6 +663,11 @@ class _Runner:
 
     def raised(self, tool: str, error: BaseException) -> Run:
         """Return the run a call ends that raised what is no tool's error."""
+        if isinstance(error, UnsentCallError):
+            # No call is made, so no run goes on past it, enforced or not.
+            message = f"{tool} refuses its arguments ({error})"
+            self.broken.append(message)
+            return Run(None, None, tuple(self.broken), message, Refusal("arguments", tool))
         if isinstance(error, RefusedResultError):
             # No result is handed back, so no run goes on past the call, enforced or not.
             message = f"{tool} returned a value outside its contract, refused by its caller"

@@ -592,6 +592,14 @@ unasked, and is named with the code that owns it.
   instructions more, its collector run more often over the instances it holds (`Monitor.forget`
   in `valgebra_planning/policy.py`,
   `test_a_value_answered_no_leaves_no_instance_past_the_next_call`).
+- **A number the wire writes as null is found in valgebra's algebra.** The gate holds each call's
+  arguments, each result and each person's answer to the JSON values whose every number is
+  finite, written as valgebra-jsonschema writes its JSON values, each float bounded: a record of
+  two strings is read in 1,426 instructions where the set compiled from a schema takes 2,506, and
+  one of a thousand rows in 0.43 M where that takes 2.9 M and the rows' own contract 0.91 M. A
+  session of 2,000 objects answered yes takes 0.35% more instructions than with no such check
+  (`FINITE` in `valgebra_planning/contracts.py`,
+  `test_the_finite_values_are_those_holding_no_number_that_is_not_finite`).
 
 ## Measured and not taken
 

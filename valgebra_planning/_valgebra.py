@@ -13,6 +13,7 @@ from valgebra import (
     complement,
     intersection,
     nothing,
+    recursive,
     union,
 )
 from valgebra_jsonschema import (
@@ -74,6 +75,7 @@ __all__ = [
     "nothing",
     "older",
     "read_tool",
+    "recursive",
     "union",
     "upgrade",
 ]

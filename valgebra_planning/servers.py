@@ -31,7 +31,14 @@ from typing import Any, Unpack
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
 
 from valgebra_planning._valgebra import Unsupported
-from valgebra_planning.contracts import Contract, Task, read_contract
+from valgebra_planning.contracts import (
+    FINITE,
+    Contract,
+    Task,
+    contract_names,
+    read_contract,
+    unwritable,
+)
 from valgebra_planning.program import Block
 from valgebra_planning.run import (
     RefusedResultError,
@@ -39,6 +46,7 @@ from valgebra_planning.run import (
     RunRules,
     ToolError,
     UnansweredError,
+    UnsentCallError,
     run,
 )
 
@@ -165,6 +173,19 @@ def _value(result: Any) -> Any:
     return text if result.structured_content is None else result.structured_content
 
 
+def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
+    """Raise `UnsentCallError` where ``arguments`` hold a number the SDK writes as null.
+
+    It writes an infinity or NaN as null, so the server would read another call than the one
+    the run held to its checks. The error names where, as the gate's refusal does.
+    """
+    if not FINITE.is_valid(arguments):
+        message = (
+            f"{unwritable(arguments, contract_names(contract))}a number its server reads as null"
+        )
+        raise UnsentCallError(message)
+
+
 async def run_on_server(
     program: Block,
     contracts: Mapping[str, Contract],
@@ -189,6 +210,7 @@ async def run_on_server(
 
     def caller(name: str) -> Callable[..., Any]:
         def call(**arguments: Any) -> Any:
+            _carried(arguments, contracts[name])
             with guard:
                 if canceled.is_set():
                     raise asyncio.CancelledError

@@ -182,6 +182,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A proxy and `run_on_server` send no call whose arguments hold a number the mcp SDK writes as
+  `null`. The SDK reads `1e999` as an infinity, which `{"type": "number", "minimum": 0}` holds,
+  and writes it as `null`: the gate passed `move(speed=1e999)` and the server read
+  `{"speed": null}`, a call outside the set the gate held. The proxy refuses it, `move refuses its
+  arguments (speed: a number its server reads as null)`, a key the contract does not declare
+  withheld as `*`; a result holding one is refused as one the gate does not read, and a person's
+  answer holding one is refused. A run against a server ends refusing the call's arguments, and a
+  run of Python callables, which no wire carries, is as before. The check is valgebra's set of
+  the JSON values whose every number is finite (`contracts.FINITE`), and takes a gate's session
+  of 2,000 objects 0.35% more instructions; `annotated-types`, the bounds valgebra reads, is a
+  dependency.
 - A task fixing an argument to a number Python reads as an infinity, as `1e999` in `tasks.json`,
   is refused naming the task and the place: the planner wrote it as `inf`, a name the program
   does not hold, in a plan it called strong and the critic then refuted. A library file holding

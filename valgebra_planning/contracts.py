@@ -18,11 +18,14 @@ import json
 import keyword
 import math
 import random
+import sys
 import unicodedata
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, NamedTuple
+from typing import Annotated, Any, NamedTuple
+
+from annotated_types import Ge, Le
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -45,6 +48,7 @@ from valgebra_planning._valgebra import (
     nothing,
     older,
     read_tool,
+    recursive,
     union,
     upgrade,
 )
@@ -1173,23 +1177,50 @@ def _unlisted(slot: Slot) -> Opening | None:
     return Opening(slot, found[1:], members, narrowed)
 
 
-def nonfinite(value: Any) -> float | None:
-    """Return a number ``value`` holds that is not finite, at any depth, or None.
+def nonfinite(value: Any) -> tuple[tuple[str | int, ...], float] | None:
+    """Return the path to a number ``value`` holds that is not finite, at any depth, and the number.
 
     Python's `json` reads `Infinity` and `NaN`, which JSON has none of (RFC 8259, §6), and a
     number past the float range, as ``1e400``, as an infinity: a program's text writes neither,
-    and a call carries neither as its server reads it.
+    and a call carries neither as its server reads it. A value holding none returns None.
     """
-    held = [value]
+    held: list[tuple[tuple[str | int, ...], Any]] = [((), value)]
     while held:
-        here = held.pop()
+        path, here = held.pop()
         if isinstance(here, float) and not math.isfinite(here):
-            return here
+            return path, here
         if isinstance(here, list):
-            held += here
+            held += (((*path, index), item) for index, item in enumerate(here))
         elif isinstance(here, dict):
-            held += here.values()
+            held += (((*path, key), item) for key, item in here.items())
     return None
+
+
+#: The JSON values whose every number is finite, at any depth: those the mcp SDK writes as it
+#: read them. It reads `1e999`, `Infinity` and `NaN` as Python's infinities and NaN and writes
+#: each as null, so a value outside this set reaches a server or a client as another one. An
+#: integer of any size is read as one and written whole, so it lies inside past the float range.
+#: Written as valgebra-jsonschema writes its JSON values, each float bounded, it reads a record
+#: of two strings in 1,426 instructions where the set compiled from a schema takes 2,506, and
+#: one of a thousand rows in 0.43 M where that takes 2.9 M.
+FINITE: Validator[Any] = recursive(
+    lambda value: union(
+        Validator(None | bool | str | int),
+        Validator(Annotated[float, Ge(-sys.float_info.max), Le(sys.float_info.max)]),
+        Validator([value]),
+        Validator({str: value}),
+    )
+)
+
+
+def unwritable(value: Any, names: frozenset[str]) -> str:
+    """Return where ``value`` holds a number outside `FINITE`, written as `failures` writes it.
+
+    Each key ``names`` does not hold is withheld as ``*``, being the value's own text. A JSON
+    value outside `FINITE` holds one, so only a value outside the JSON values is placed nowhere.
+    """
+    path, _ = nonfinite(value) or ((), math.nan)
+    return _where(_named(path, names))
 
 
 def written(members: Sequence[Any]) -> tuple[Any, ...]:
@@ -1672,9 +1703,9 @@ def read_task(
     # the last one before it that may act: fixed and fresh at once, the task asks for nothing
     # a program can hold. One holding an infinity is none a program's text writes.
     for tool, argument, value in fixed:
-        if (number := nonfinite(value)) is not None:
+        if (found := nonfinite(value)) is not None:
             message = (
-                f"task {name!r} fixes {place(tool, (argument,))} to a value holding {number!r}, "
+                f"task {name!r} fixes {place(tool, (argument,))} to a value holding {found[1]!r}, "
                 "which no program writes: a constant is a finite JSON number"
             )
             raise ValueError(message)

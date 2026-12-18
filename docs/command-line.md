@@ -161,7 +161,10 @@ uv run valgebra-planning run examples/parcels --task "settle a parcel" \
 `run` plans the task over the server's tools and runs the program against the server
 (`valgebra_planning/servers.py`): each call is a `tools/call`, its `structuredContent` the value it
 returns, an `isError` result, a protocol error or a request for input a tool error, and the run
-fails closed on any argument record, policy step or result outside its contract. It prints how the
+fails closed on any argument record, policy step or result outside its contract. A call whose
+arguments hold a number Python reads as an infinity, as `1e999`, is not sent, since the SDK writes
+it as `null` and the server would read another call: the run ends refusing its arguments, naming
+where. It prints how the
 run ended, the text of an error no block handled where it lies in the set `"errorTexts"` names for
 the tool, as a proxy passes one on, and the cause of a break (the server, an assumption, or the
 program), and exits 1 unless it returned a value with no break. With `--timeout`, `run` and `proxy`
@@ -218,7 +221,11 @@ upstream description kept before it. A tool is listed so only where valgebra pro
 arguments the spelling admits equal, both ways, to the published ones; any other is listed as
 published, and a warning names it. The gate holds every call to the published schemas.
 A result the proxy's client refuses against the output schema the server declares is refused
-naming the tool alone, since the client's own message holds the value.
+naming the tool alone, since the client's own message holds the value. The SDK reads `1e999` as
+an infinity, which a schema's `number` holds, and writes it as `null`, so a call whose arguments
+hold one never reaches the server, a result holding one is refused as one the gate does not read,
+and a person's answer holding one is refused: `move refuses its arguments (speed: a number its
+server reads as null)`.
 A refused call leaves every policy
 where it was, and a call the server answers with an error leaves each in the states before and
 after it, since the call may have acted or not. A call whose outcome the gate does not read, any

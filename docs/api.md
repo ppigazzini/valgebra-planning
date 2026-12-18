@@ -78,7 +78,7 @@ extra.
 | `valgebra_planning.verify` | `Gap`, `Link`, `Parted`, `Tie`, `Unproven`, `Unreached`, `Verdict`, `Verification`, `verify` | |
 | `valgebra_planning.critic` | `Critique`, `ProgramError`, `critique`, `read_program` | |
 | `valgebra_planning.codemode` | `Repair`, `feedback`, `repair`, `stub`, `stubs` | |
-| `valgebra_planning.run` | `CanceledRunError`, `Outcome`, `Refusal`, `RefusedResultError`, `Run`, `RunRules`, `ToolError`, `UnansweredError`, `arun`, `blame`, `paced`, `run` | |
+| `valgebra_planning.run` | `CanceledRunError`, `Outcome`, `Refusal`, `RefusedResultError`, `Run`, `RunRules`, `ToolError`, `UnansweredError`, `UnsentCallError`, `arun`, `blame`, `paced`, `run` | |
 | `valgebra_planning.policy` | `Lapse`, `Monitor`, `Policy`, `Reach`, `Snapshot`, `Span`, `Transition`, `listings`, `read_policy` | |
 | `valgebra_planning.flows` | `Flow`, `read_flow` | |
 | `valgebra_planning.mining` | `SlotKey`, `Types`, `infer_outputs`, `mine` | |
