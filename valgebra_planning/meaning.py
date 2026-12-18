@@ -21,7 +21,11 @@ which `check` reports beside the vacuous specifications:
 - a result, or a field it guarantees, that any string fills: a proxy answers it to an agent
   inside the checked value, so no contract bounds the text a model reads there;
 - a lapse out of a pending state into one that is not: the obligation the state holds ends with
-  the time, and not with the call that meets it, as an object held that no call released.
+  the time, and not with the call that meets it, as an object held that no call released;
+- a guard on an argument record or a result read as declared that decides only through keys
+  the schema does not declare: `properties` holds of a key only where the record carries it
+  (JSON Schema 2020-12 Core, §10.3.2.1), so a guard on a key the schema names nowhere, as
+  `statu` for `status`, passes every record the schema describes, or with `required` none.
 
 A finding decides nothing: a plan, a proof and a run read the contracts as written, and what a
 finding names is the author's to narrow or keep.
@@ -34,6 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from valgebra_planning._valgebra import (
+    JSON,
     Compiler,
     Unsupported,
     Validator,
@@ -46,8 +51,9 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.contracts import Contract, Slot, meet
 from valgebra_planning.library import Library
+from valgebra_planning.policy import Transition
 from valgebra_planning.program import member, place
-from valgebra_planning.vacuity import Certainty, Finding
+from valgebra_planning.vacuity import Certainty, Finding, unnamed
 
 __all__ = ["findings"]
 
@@ -362,7 +368,81 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
-    return found + _unlisted(library) + _discharged(library)
+    return found + _unlisted(library) + _discharged(library) + _undeclared_guards(library)
+
+
+def _closed_guard(
+    values: Validator[Any], schema: object, guard: Validator[Any], *, asserted: bool
+) -> tuple[str, Certainty] | None:
+    """Return whether every value read closed meets a guard, or none does, where some does.
+
+    ``values`` is the record as declared, and ``schema`` its document, read closed at its root:
+    `unevaluatedProperties: false` refuses a key exactly where no keyword evaluated it
+    (Attouche et al. 2024, §2.2). A guard the record as declared meets for some values and not
+    for others, and that every value or none read closed meets, decides only through keys the
+    schema does not declare. A guard valgebra proves every JSON value meets holds every record,
+    and is asked so first, a question valgebra answers at once where the record's own costs it a
+    walk, and one whose answer the record's would give; one the companion cannot close is not
+    asked.
+    """
+    if JSON.relation_to(guard) == "subset" or values.relation_to(guard) != "not_subset":
+        return None
+    if meet(values, guard) != "not_subset":
+        return None
+    try:
+        shut = compile_schema(closed(schema), assert_format=asserted)
+    except Unsupported:
+        return None
+    every = _certainty(shut.relation_to(guard))
+    if every is not None:
+        return "every", every
+    none = _certainty(meet(shut, guard))
+    return None if none is None else ("no", none)
+
+
+def _undeclared_guards(library: Library) -> list[Finding]:
+    """Return each guard of a policy on a record read as declared that only undeclared keys part."""
+    return [
+        finding
+        for name, policy in sorted(library.policies.items())
+        for at, transition in enumerate(policy.transitions)
+        if (contract := library.tools.get(transition.tool)) is not None
+        for finding in _guard_notes(
+            f"policy {name}, transition {at} ({transition.source} -> {transition.target})",
+            transition,
+            contract,
+        )
+    ]
+
+
+def _guard_notes(where: str, transition: Transition, contract: Contract) -> list[Finding]:
+    """Return the notes on a transition's two guards that only keys their schemas omit part."""
+    tool, found = transition.tool, []
+    read = _closed_guard(
+        contract.accepts, contract.schemas[0], transition.guard, asserted=contract.asserted
+    )
+    if read is not None:
+        names = [slot.path[0] for slot in contract.arguments]
+        unread = unnamed(transition.guard_schema, names, f"{tool}'s input schema")
+        said = (
+            f"{read[0]} argument record of {tool} carrying only keys its input schema declares"
+            f" meets its guard{unread}"
+        )
+        found.append(Finding(where, said, read[1]))
+    if transition.result is None:
+        return found
+    if contract.returns is None or contract.declared is not None:
+        return found
+    whole = contract.result()
+    read = _closed_guard(contract.returns, whole.schema, transition.result, asserted=whole.asserted)
+    if read is not None:
+        unread = unnamed(transition.result_schema, whole.declared(), f"{tool}'s output schema")
+        said = (
+            f"{read[0]} result of {tool} carrying only keys its output schema declares meets its"
+            f" guard on it{unread}"
+        )
+        found.append(Finding(where, said, read[1]))
+    return found
 
 
 def _discharged(library: Library) -> list[Finding]:

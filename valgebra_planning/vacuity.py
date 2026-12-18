@@ -4,7 +4,10 @@ A goal no value meets makes every task over it unsolvable, and one every value m
 program a solution. A policy transition never fires whose guard no argument record of its tool
 meets, or whose guard on the result no result of it does; nor does one the transitions before it
 from its state take every value of, the first whose guards hold being taken, or one from a bad
-state, which is never left, or from a state none that can fire reaches. A policy whose bad and
+state, which is never left, or from a state none that can fire reaches. A guard every argument
+record of its tool meets, or every result, is the other constant: the transition takes every call
+of its tool, or every result, as one with no guard does, so the guard tests none of what it was
+written to, and it is named beside them. A policy whose bad and
 pending states no transition that can fire reaches is never violated, and no program goes through a
 pending state nothing leads on from to one a run may end in. A flow rule whose endorsed set misses
 the sink's argument lets nothing through, and one that holds it refuses nothing; a postcondition
@@ -20,8 +23,9 @@ valgebra leaves undecided is reported as undecided, never as vacuous.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from difflib import get_close_matches
 from typing import Any, Literal
 
 from valgebra_planning._valgebra import (
@@ -89,6 +93,61 @@ def _below(
         return None
     answer = subject.relation_to(target)
     return "proven" if answer == "subset" else ("undecided" if answer == "undecided" else None)
+
+
+def _every(
+    values: Validator[Any], guard: Validator[Any], candidates: Iterable[Any]
+) -> Certainty | None:
+    """Return whether every value of ``values`` meets ``guard``, a guard some JSON value fails.
+
+    A guard every JSON value meets is written to restrict nothing, as ``"result": true`` takes a
+    transition when the result arrives, whatever it holds, and is not asked.
+    """
+    if _below(JSON, guard, EDGES) is not None:
+        return None
+    return _below(values, guard, candidates)
+
+
+def unnamed(schema: object, names: Sequence[str], where: str) -> str:
+    """Return a clause naming each key a guard reads at its root that ``names`` lacks, or none.
+
+    A key is read where the guard's `properties` or `required` names it, each a mapping and a
+    list of names in any guard a policy reads, and each is shown with the nearest of ``names``
+    `difflib` finds, the key a misspelling of it likely meant.
+    """
+    if not isinstance(schema, dict):
+        return ""
+    read = {*schema.get("properties", {}), *schema.get("required", [])}
+    shown = []
+    for key in sorted(read.difference(names)):
+        near = get_close_matches(key, names)
+        shown.append(f"{key} ({near[0]}?)" if near else key)
+    if not shown:
+        return ""
+    return (
+        f"; {', '.join(shown)} {'is' if len(shown) == 1 else 'are'} in no `properties` of {where}"
+    )
+
+
+def _unrestricted(step: str, transition: Transition, contract: Contract) -> list[Finding]:
+    """Return each guard of a transition that every value its tool's contract admits meets."""
+    tool, found = transition.tool, []
+    every = _every(contract.accepts, transition.guard, _records(contract))
+    if every is not None:
+        names = [slot.path[0] for slot in contract.arguments]
+        where = f"{tool}'s input schema"
+        said = f"every argument record of {tool} meets its guard"
+        found.append(Finding(step, said + unnamed(transition.guard_schema, names, where), every))
+    if transition.result is None or contract.returns is None:
+        return found
+    whole = contract.result()
+    every = _every(contract.returns, transition.result, _drawn(whole.schema, whole.root))
+    if every is not None:
+        where = f"{tool}'s output schema"
+        said = f"every result of {tool} meets its guard on it"
+        unread = unnamed(transition.result_schema, whole.declared(), where)
+        found.append(Finding(step, said + unread, every))
+    return found
 
 
 def _found(where: str, finding: str, certainty: Certainty | None) -> list[Finding]:
@@ -225,10 +284,26 @@ def _policy(policy: Policy, tools: dict[str, Contract]) -> list[Finding]:
         if contract is None:
             found.append(Finding(step, f"names {transition.tool}, no tool", "proven"))
             continue
+        tool = transition.tool
         dead = _empty(intersection(contract.accepts, transition.guard), _records(contract))
-        found += _found(step, f"no argument record of {transition.tool} meets its guard", dead)
+        if dead is not None:
+            names = [slot.path[0] for slot in contract.arguments]
+            unread = unnamed(transition.guard_schema, names, f"{tool}'s input schema")
+            found.append(
+                Finding(step, f"no argument record of {tool} meets its guard{unread}", dead)
+            )
         unmet = None if dead == "proven" else _unmet(transition, contract)
-        found += _found(step, f"no result of {transition.tool} meets its guard on it", unmet)
+        if unmet is not None:
+            unread = (
+                ""
+                if contract.returns is None
+                else unnamed(
+                    transition.result_schema,
+                    contract.result().declared(),
+                    f"{tool}'s output schema",
+                )
+            )
+            found.append(Finding(step, f"no result of {tool} meets its guard on it{unread}", unmet))
         shadowed = None if "proven" in (dead, unmet) else _shadowed(policy, at, contract)
         found += _found(
             step,
@@ -237,6 +312,7 @@ def _policy(policy: Policy, tools: dict[str, Contract]) -> list[Finding]:
             shadowed,
         )
         if "proven" not in (dead, unmet, shadowed):
+            found += _unrestricted(step, transition, contract)
             live.append((step, transition))
     return found + _moves(policy, live)
 

@@ -370,7 +370,11 @@ verifier, which adds a link for it.
   never, and a path surely reaching a bad state is refuted, possibly undecided. A state's
   transitions on one call are read in file order, the first whose guards hold taken, before the
   run as at it: a transition is read on what the earlier ones leave, and one they leave no record
-  for is reported vacuous. A loop's body may
+  for is reported vacuous. A guard's `properties` holds of a key only where the record carries it
+  (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard; a guard into
+  a state that allows a call fails closed with the key in `required` too, as the robot example's
+  `{"properties": {"confirmed": {"const": true}}, "required": ["confirmed"]}`, and one into a bad
+  state fails closed without it. A loop's body may
   run any number of times, so the states a policy may be in when it starts are taken to a
   fixpoint, the states being finite. A state may lapse: a transition of `from`, `after_s` and `to`
   alone is taken where the state has been held that many seconds with no call leaving it, the time
@@ -551,7 +555,8 @@ and `valgebra_planning/vacuity.py` finds each kind a library can hold, every one
 a goal no value meets or every value meets; an input, an argument record or a result no value
 meets, a result the closed reading empties named as such; a policy transition naming no tool, or
 whose guard no argument record of its tool meets or whose guard on the result no result of it does,
-or from a state no transition that can fire reaches, as one mistyped, or from a bad one; a policy
+or every one does where some JSON value fails it, each naming a key the guard reads that the
+schema's `properties` do not list, beside the nearest they do, as `statu (status?)`, or from a state no transition that can fire reaches, as one mistyped, or from a bad one; a policy
 no transition that can fire takes to a bad state, and a pending state nothing leads on from to one
 a run may end in, which no program may enter; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition
@@ -581,7 +586,7 @@ inhabited; valgebra is asked only where none is, and a question it leaves undeci
 as undecided.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
-notes seven such readings: an argument a `format` alone types, which takes every string where the
+notes eight such readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`; a numeric argument a side of which no bound closes, read by
 the companion's `interval`; a `const` with no `type` beside it in an input schema; and a tool
 marked destructive, or left unmarked, whose results meet only arguments taking one value or a
@@ -590,7 +595,9 @@ declared, that meets an argument or a goal only through keys its output schema d
 declare, asked of it as declared and read closed; and a result, or a field it guarantees, that
 any string fills, which a proxy answers to an agent inside the checked value; and a lapse out of a
 pending state into one that is not, which ends an obligation with the time and not with the call
-that meets it. A note decides nothing: the plan, the proof and the run read the contracts as
+that meets it; and a policy's guard that some values of a record read as declared meet and others
+fail, and every value or none read closed: only a key the schema does not declare decides it, as
+`statu` for `status` over an open result. A note decides nothing: the plan, the proof and the run read the contracts as
 written.
 
 ## Running a program

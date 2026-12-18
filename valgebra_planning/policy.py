@@ -133,6 +133,9 @@ class Transition:
     result: Validator[Any] | None = None
     #: The JSON Schema ``result`` compiles from, which the planner reads a test off.
     result_schema: object = None
+    #: The JSON Schema ``guard`` compiles from, which `check` reads the keys of; None where the
+    #: transition writes none, or its guard is built as a set.
+    guard_schema: object = None
 
     def reads(self, tool: str, hints: frozenset[str]) -> bool:
         """Return whether a call to ``tool``, whose annotations set ``hints``, is one it reads."""
@@ -406,6 +409,7 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
             if "result" not in t
             else compile_schema(t["result"], assert_format=assert_format),
             result_schema=t.get("result"),
+            guard_schema=t.get("arguments"),
             target=t["to"],
             hint=t.get("hint", ""),
         )

@@ -555,7 +555,12 @@ final one (Sikaroudi 2026, Def. 1), and an
 endorsed set that admits nothing or everything of its sink, and a postcondition whose condition
 meets no result of its call or whose read's set meets none or holds every one, are each such a
 specification, and each is a set question valgebra decides: emptiness, inclusion, a meet. One valgebra leaves
-undecided is reported as undecided, never as vacuous. A program's own test is one more: a return
+undecided is reported as undecided, never as vacuous. A guard every argument record of its tool
+meets, or every result, is no such specification, as replacing it by false may change the verdict
+(Kupferman and Vardi 1999, Thm. 1); the transition takes every call as one with no guard does,
+though, so the guard tests none of what it was written to, and where some JSON value fails it, it
+is named with them, beside each key it reads that the schema's `properties` do not list. A
+program's own test is one more: a return
 under tests valgebra proves no value meets holds its link of no value, as a property of every
 request holds where no request is sent, and such a pass is suspected and reported beside it,
 never turned into a failure (Kupferman and Vardi 1999, §1): every run of the program meets every
@@ -563,7 +568,7 @@ link. A return past a call of a tool whose result valgebra proves holds no value
 
 IMPLEMENTED-BY: vacuity.py, vacuity.py::_moves, vacuity.py::_postcondition, verify.py::Unreached
 
-HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_state_mistyped_in_a_policy_is_found, test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does, test_a_call_no_value_is_a_result_of_goes_on_through_its_error_block_alone
+HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_state_mistyped_in_a_policy_is_found, test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does, test_a_call_no_value_is_a_result_of_goes_on_through_its_error_block_alone, test_a_guard_every_value_of_its_tool_meets_or_none_names_the_keys_no_properties_lists, test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found, test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_meets_it
 
 ## Mined types
 
@@ -601,11 +606,15 @@ on such a result names the assumption, a result inside the declared set and outs
 one is blamed on it, a result the closing empties is vacuous, a nested record stays as written,
 and a result the companion cannot close is refused. Where results are read as declared, `check`
 notes a whole result meeting an argument or a goal only through keys its schema does not
-declare, the two meets asked of it as declared and read closed. **[DEVIATION: closed-results]**
+declare, the two meets asked of it as declared and read closed, and a policy's guard on an
+argument record or a result that some of its values read as declared meet and others fail, and
+every value or none read closed: `properties` holds of a key only where the record carries it
+(JSON Schema 2020-12 Core, §10.3.2.1), so only a key the schema does not declare decides it.
+**[DEVIATION: closed-results]**
 
-IMPLEMENTED-BY: contracts.py::read_contract, meaning.py, meaning.py::_undeclared_only
+IMPLEMENTED-BY: contracts.py::read_contract, meaning.py, meaning.py::_undeclared_only, meaning.py::_closed_guard
 
-HELD-BY: test_an_inherited_result_read_closed_admits_the_server_s_result, test_a_whole_result_read_closed_fills_no_argument_its_declared_keys_miss, test_an_argument_record_over_a_result_read_closed_names_the_assumption, test_a_result_with_a_key_its_schema_does_not_declare_is_the_closed_reading_s, test_a_result_the_closed_reading_empties_is_found, test_a_result_the_companion_cannot_close_is_refused_naming_its_tool, test_a_result_meeting_an_argument_through_undeclared_keys_alone_is_found
+HELD-BY: test_an_inherited_result_read_closed_admits_the_server_s_result, test_a_whole_result_read_closed_fills_no_argument_its_declared_keys_miss, test_an_argument_record_over_a_result_read_closed_names_the_assumption, test_a_result_with_a_key_its_schema_does_not_declare_is_the_closed_reading_s, test_a_result_the_closed_reading_empties_is_found, test_a_result_the_companion_cannot_close_is_refused_naming_its_tool, test_a_result_meeting_an_argument_through_undeclared_keys_alone_is_found, test_a_guard_only_a_key_its_open_record_does_not_declare_parts_is_noted, test_a_guard_a_declared_key_parts_or_one_check_finds_vacuous_is_not_noted, test_a_guard_on_a_result_the_companion_cannot_close_is_not_noted, test_a_guard_read_closed_keeps_the_record_s_formats
 
 ## Flows and privileges
 

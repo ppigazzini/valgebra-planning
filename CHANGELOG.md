@@ -8,6 +8,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `check` names a policy guard that every argument record or every result of its tool meets,
+  where some JSON value fails it, and exits on it: the transition takes every call as one with no
+  guard does. A consent guard reading `statu` for `status` over a closed result passed `check`,
+  and the critic proved a walk after a no; `check` says `every result of confirm meets its guard on
+  it; statu (status?) is in no `properties` of confirm's output schema`, and a guard no value
+  meets names such a key too. Over an open result some results meet that guard and others fail it,
+  and `check` notes, exiting 0, that every result carrying only keys its output schema declares
+  meets it. The robot example's consent guard lists `confirmed` in `required`, so a result
+  lacking it is not taken for a yes.
 - A plan with no program says no deeper search finds one where no path it writes returns at any
   bound, and names the forms a program written elsewhere may take and the search does not write.
   Over a result whose `items` hold the goal's label, its reason said whether a deeper search finds

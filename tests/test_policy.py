@@ -2404,13 +2404,15 @@ def test_a_transition_names_its_tool_or_its_hint_and_reads_a_format_as_the_polic
     read = read_policy({**_READ, "transitions": [*_TOOLED, hinted]})
     assert [(t.tool, t.hint) for t in read.transitions] == [("t", ""), ("", "destructiveHint")]
     mailed = {"properties": {"m": {"type": "string", "format": "email"}}}
-    guarded = {**_READ, "transitions": [{**_TOOLED[0], "result": mailed}]}
+    guarded = {**_READ, "transitions": [{**_TOOLED[0], "arguments": mailed, "result": mailed}]}
     for asserted, admitted in ((False, True), (True, False)):
         (transition,) = read_policy(guarded, assert_format=asserted).transitions
         assert transition.result is not None
+        assert transition.guard.is_valid({"m": "x"}) is admitted
         assert transition.result.is_valid({"m": "x"}) is admitted
     (transition,) = read_policy(guarded).transitions
     assert transition.result is not None
+    assert transition.guard.is_valid({"m": "x"})
     assert transition.result.is_valid({"m": "x"})
 
 

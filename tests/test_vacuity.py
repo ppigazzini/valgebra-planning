@@ -14,7 +14,7 @@ from valgebra_planning.contracts import Contract, read_contract, read_postcondit
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.policy import read_policy
-from valgebra_planning.vacuity import vacuities
+from valgebra_planning.vacuity import Finding, vacuities
 
 PARCELS = Path(__file__).parent.parent / "examples" / "parcels"
 
@@ -820,7 +820,8 @@ def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> N
 def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None:
     """A hint no tool sets and a tool the library lacks are named, and the walk goes on: a guard
     no record of `t` meets is named dead alone, being no transition another takes every record
-    of, and one valgebra leaves open is held by a record drawn from `v`'s input schema."""
+    of, and one valgebra leaves open is held by a record drawn from `v`'s input schema, and
+    named as one every record of `v` meets, a number for a field that holds only numbers."""
     sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
 
     def taking(name: str, x: dict[str, Any]) -> Contract:
@@ -849,6 +850,7 @@ def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None
         ("policy p, transition 0 (s -> a)", "reads readOnlyHint, which no tool sets", "proven"),
         ("policy p, transition 1 (s -> a)", "names nope, no tool", "proven"),
         ("policy p, transition 3 (s -> b)", "no argument record of t meets its guard", "proven"),
+        ("policy p, transition 4 (a -> b)", "every argument record of v meets its guard", "proven"),
     ]
 
 
@@ -881,7 +883,9 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
     """From `s`, a call with `x` at most 3 is one at most 5, whose every object result the first
     transition takes, though `t`'s records are not all such calls. From `c` and `d` a result
     with no `k` is left, of a tool returning flags or of one returning anything. From `e`, a
-    multiple of 0.3 and none of 0.9 above -100 exists, which a draw from `v` shows."""
+    multiple of 0.3 and none of 0.9 above -100 exists, which a draw from `v` shows. A guard of
+    any object on `t`'s results, objects all, and of any number on `v`'s, is one every value
+    meets; `u`, declaring no result, has none every result meets."""
     sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
 
     def taking(name: str, x: dict[str, Any], output: dict[str, Any] | None = None) -> Contract:
@@ -939,11 +943,18 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
         }
     )
     assert [(f.where, f.finding, f.certainty) for f in vacuity._policy(policy, tools)] == [
+        ("policy p, transition 0 (s -> a)", "every result of t meets its guard on it", "proven"),
         (
             "policy p, transition 1 (s -> b)",
             "the transitions before it from s take every result it reads",
             "proven",
-        )
+        ),
+        ("policy p, transition 3 (c -> b)", "every result of t meets its guard on it", "proven"),
+        (
+            "policy p, transition 10 (e -> b)",
+            "every argument record of v meets its guard",
+            "proven",
+        ),
     ]
 
 
@@ -971,7 +982,8 @@ def test_a_set_holding_null_alone_is_no_empty_one() -> None:
 
 def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_definitions() -> None:
     """`x` is a multiple of 0.3 and none of 0.9, written as a definition the input schema holds,
-    which valgebra leaves open: a record drawn from the schema shows the guard met."""
+    which valgebra leaves open: a record drawn from the schema shows the guard met, and
+    valgebra proves every record meets it, a number for a field holding only numbers."""
     sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
     inputs = {
         "type": "object",
@@ -995,7 +1007,13 @@ def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_defin
             ],
         }
     )
-    assert vacuity._policy(policy, tools) == []
+    assert vacuity._policy(policy, tools) == [
+        Finding(
+            "policy p, transition 0 (s -> b)",
+            "every argument record of v meets its guard",
+            "proven",
+        )
+    ]
 
 
 def test_a_sink_s_draws_follow_seed_zero_where_they_part_an_endorsed_set() -> None:
@@ -1024,3 +1042,203 @@ def test_a_schema_s_draws_are_the_same_on_every_reading() -> None:
     assert first
     assert vacuity._drawn(schema, schema) == first
     assert vacuity._drawn(schema, schema) == first
+
+
+_ASKED = {
+    "type": "object",
+    "properties": {"question": {"type": "string"}, "posture": {"enum": ["sit", "stand"]}},
+    "required": ["question"],
+}
+_ANSWER = {
+    "type": "object",
+    "properties": {"status": {"enum": ["yes", "no"]}},
+    "required": ["status"],
+}
+_STATU = {"properties": {"statu": {"const": "yes"}}}
+_POSTUR = {"properties": {"postur": {"const": "sit"}}}
+
+
+def _confirm(*, closed: bool = True, output: bool = True) -> Contract:
+    """Return `confirm`, asked a question and a posture and answering yes or no."""
+    shut = {"additionalProperties": False} if closed else {}
+    spec: dict[str, Any] = {"name": "confirm", "inputSchema": {**_ASKED, **shut}}
+    if output:
+        spec["outputSchema"] = {**_ANSWER, **shut}
+    return read_contract(spec)
+
+
+def _on_confirm(transition: dict[str, Any], contract: Contract) -> list[str]:
+    """Return what is found of the one transition of a policy, on a call to `confirm`."""
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [{"from": "s", "tool": "confirm", "to": "a", **transition}],
+        }
+    )
+    found = vacuity._policy(policy, {"confirm": contract})
+    return [f.finding for f in found if f.where == "policy p, transition 0 (s -> a)"]
+
+
+_NAMED_NOWHERE = "statu (status?) is in no `properties` of confirm's output schema"
+_SPARSE = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+_SPARSE_X = {
+    "type": "object",
+    "properties": {"x": _SPARSE},
+    "required": ["x"],
+    "additionalProperties": False,
+}
+_ABOVE = {"properties": {"x": {"minimum": -100}}}
+_SPARSE_REFERENCED = {
+    **_SPARSE_X,
+    "$defs": {"X": _SPARSE},
+    "properties": {"x": {"$ref": "#/$defs/X"}},
+}
+
+
+@pytest.mark.parametrize(
+    ("transition", "contract", "found"),
+    [
+        (
+            {"result": _STATU},
+            _confirm(),
+            f"every result of confirm meets its guard on it; {_NAMED_NOWHERE}",
+        ),
+        (
+            {"result": {"properties": {"status": {"enum": ["yes", "no"]}}}},
+            _confirm(),
+            "every result of confirm meets its guard on it",
+        ),
+        (
+            {"result": {"properties": {"status": {"type": "string"}}}},
+            _confirm(),
+            "every result of confirm meets its guard on it",
+        ),
+        (
+            {"arguments": _POSTUR},
+            _confirm(),
+            (
+                "every argument record of confirm meets its guard; postur (posture?) is in no"
+                " `properties` of confirm's input schema"
+            ),
+        ),
+        (
+            {"result": {**_STATU, "required": ["statu"]}},
+            _confirm(),
+            f"no result of confirm meets its guard on it; {_NAMED_NOWHERE}",
+        ),
+        (
+            {"arguments": {"required": ["postur"]}},
+            _confirm(),
+            (
+                "no argument record of confirm meets its guard; postur (posture?) is in no"
+                " `properties` of confirm's input schema"
+            ),
+        ),
+        (
+            {"result": {"properties": {"statu": {"const": "yes"}, "zq": {"const": 1}}}},
+            _confirm(),
+            (
+                "every result of confirm meets its guard on it; statu (status?), zq are in no"
+                " `properties` of confirm's output schema"
+            ),
+        ),
+        (
+            {"result": _STATU},
+            read_contract(
+                {
+                    "name": "confirm",
+                    "inputSchema": {"type": "object"},
+                    "outputSchema": {
+                        "type": "object",
+                        "properties": {"status": {"const": "yes"}, "stature": {"type": "integer"}},
+                        "additionalProperties": False,
+                    },
+                }
+            ),
+            (
+                "every result of confirm meets its guard on it; statu (status?) is in no"
+                " `properties` of confirm's output schema"
+            ),
+        ),
+        ({"arguments": False}, _confirm(), "no argument record of confirm meets its guard"),
+        (
+            {"arguments": {"not": _SPARSE}},
+            _confirm(),
+            "every argument record of confirm meets its guard",
+        ),
+        (
+            {"result": {"type": "object", "properties": {"statu": False}, "required": ["statu"]}},
+            _confirm(output=False),
+            "no result of confirm meets its guard on it",
+        ),
+    ],
+    ids=[
+        "a-misspelled-key",
+        "both-answers",
+        "any-string",
+        "a-misspelled-argument",
+        "a-misspelled-key-required",
+        "a-misspelled-argument-required",
+        "two-keys-one-near-none",
+        "the-nearest-of-two-near-keys",
+        "a-guard-of-false",
+        "a-guard-on-numbers-alone",
+        "no-output-schema-to-name-it-in",
+    ],
+)
+def test_a_guard_every_value_of_its_tool_meets_or_none_names_the_keys_no_properties_lists(
+    transition: dict[str, Any], contract: Contract, found: str
+) -> None:
+    """A guard on a closed record naming a key it does not, as `statu` for `status`, is met by
+    every value or, required, by none; a guard listing every answer, or any string, restricts
+    nothing. Each names the keys its schema's `properties` do not list, beside the nearest one
+    they do, `status` before `stature`, and a tool declaring no result names none of a guard on
+    it. A guard on numbers alone, which valgebra leaves open beside true and the edge value 1.5
+    parts from it, is met by every record."""
+    assert _on_confirm(transition, contract) == [found]
+
+
+@pytest.mark.parametrize(
+    ("transition", "contract"),
+    [
+        ({"result": {"properties": {"status": {"const": "yes"}}}}, _confirm()),
+        ({"arguments": {"properties": {"posture": {"const": "sit"}}}}, _confirm()),
+        ({"result": True}, _confirm()),
+        ({"result": {}}, _confirm()),
+        ({"result": _STATU}, _confirm(closed=False)),
+        ({"arguments": _POSTUR}, _confirm(closed=False)),
+        ({"result": _STATU}, _confirm(output=False)),
+        (
+            {"arguments": _ABOVE, "result": _ABOVE},
+            read_contract({"name": "confirm", "inputSchema": _SPARSE_X, "outputSchema": _SPARSE_X}),
+        ),
+        (
+            {"result": _ABOVE},
+            read_contract(
+                {"name": "confirm", "inputSchema": _SPARSE_X, "outputSchema": _SPARSE_REFERENCED}
+            ),
+        ),
+    ],
+    ids=[
+        "the-key-meant",
+        "the-argument-meant",
+        "a-result-guard-of-true",
+        "a-result-guard-of-no-keyword",
+        "an-open-result",
+        "an-open-record",
+        "no-output-schema",
+        "a-guard-a-draw-parts",
+        "a-guard-a-draw-through-a-reference-parts",
+    ],
+)
+def test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found(
+    transition: dict[str, Any], contract: Contract
+) -> None:
+    """A guard on `status` or `posture` parts the answers; one every JSON value meets is written
+    to restrict nothing, as `"result": true` takes the transition when the result arrives; and
+    an open record, or a result no schema declares, holds values with `statu` or `postur`. A
+    multiple of 0.3 and none of 0.9 at or above -100, which valgebra leaves open, is held by a
+    draw, and so is one below it, the draw resolving a reference under the schema's root."""
+    assert _on_confirm(transition, contract) == []

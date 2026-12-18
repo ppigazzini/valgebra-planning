@@ -1499,3 +1499,77 @@ def test_run_refuses_an_unknown_task_and_a_library_it_cannot_read_and_exits_2(
     assert capsys.readouterr().err == (
         f"{library}: tools.json: 'refusalTexts' names a tool 'refuses' does not: ['find_parcel']\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("shut", "code", "out"),
+    [
+        (
+            True,
+            1,
+            (
+                "policy consent, transition 0 (unasked -> asked): every result of confirm meets its"
+                " guard on it; statu (status?) is in no `properties` of confirm's output schema\n"
+            ),
+        ),
+        (
+            False,
+            0,
+            (
+                "no specification holds vacuously\nnote: policy consent, transition 0"
+                " (unasked -> asked): every result of confirm carrying only keys its output"
+                " schema declares meets its guard on it; statu (status?) is in no `properties`"
+                " of confirm's output schema\n"
+            ),
+        ),
+    ],
+    ids=["a-closed-result", "an-open-result"],
+)
+def test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_meets_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, shut: bool, code: int, out: str
+) -> None:
+    """A consent policy reads `statu` for `status`: over a closed result every answer meets its
+    guard, a no among them, and `check` exits on it; over an open one a result carrying `statu`
+    may fail it, so it is a note, naming the key the guard likely meant."""
+    closing = {"additionalProperties": False} if shut else {}
+    answer = {"type": "object", "properties": {"status": {"enum": ["yes", "no"]}}}
+    confirm = {
+        "name": "confirm",
+        "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}}},
+        "outputSchema": {**answer, "required": ["status"], **closing},
+        "annotations": {"readOnlyHint": True},
+    }
+    walk = {
+        "name": "walk",
+        "inputSchema": {"type": "object", "properties": {"place": {"type": "string"}}},
+    }
+    consent = {
+        "name": "consent",
+        "initial": "unasked",
+        "bad": ["refused"],
+        "transitions": [
+            {
+                "from": "unasked",
+                "tool": "confirm",
+                "result": {"properties": {"statu": {"const": "yes"}}},
+                "to": "asked",
+            },
+            {"from": "unasked", "tool": "walk", "to": "refused"},
+        ],
+    }
+    task = {
+        "name": "walk",
+        "inputs": {"place": {"type": "string"}},
+        "goal": {"type": "object"},
+        "policies": ["consent"],
+    }
+    library = tmp_path / "library"
+    library.mkdir()
+    for name, value in (
+        ("tools.json", {"tools": [confirm, walk]}),
+        ("policies.json", {"policies": [consent]}),
+        ("tasks.json", {"tasks": [task]}),
+    ):
+        (library / name).write_text(json.dumps(value), encoding="utf-8")
+    assert main(["check", str(library)]) == code
+    assert capsys.readouterr().out == out

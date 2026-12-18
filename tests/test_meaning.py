@@ -898,3 +898,177 @@ def test_the_string_note_writes_a_place_apart_from_every_other(
     # A property's name is written as a program writes it: a name `*` is apart from a key no
     # property names, and one holding a dot from two names.
     assert sorted(_noted(output)) == sorted(noted)
+
+
+_ASKED = {
+    "type": "object",
+    "properties": {"question": {"type": "string"}, "posture": {"enum": ["sit", "stand"]}},
+    "required": ["question"],
+}
+_ANSWER = {
+    "type": "object",
+    "properties": {"status": {"enum": ["yes", "no"]}},
+    "required": ["status"],
+}
+_STATU = {"properties": {"statu": {"const": "yes"}}}
+_POSTUR = {"properties": {"postur": {"const": "sit"}}}
+
+
+def _guard_notes(
+    transition: dict[str, Any],
+    *,
+    output: object = _ANSWER,
+    shut: bool = False,
+    read_closed: bool = False,
+) -> list[tuple[str, str]]:
+    """Return the notes on a policy's one transition, on a call to `confirm`."""
+    closing = {"additionalProperties": False} if shut else {}
+    spec: dict[str, Any] = {"name": "confirm", "inputSchema": {**_ASKED, **closing}}
+    if output is not None:
+        spec["outputSchema"] = {**output, **closing} if isinstance(output, dict) else output
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [{"from": "s", "to": "a", **transition}],
+        }
+    )
+    tools = {"confirm": read_contract(spec, closed_results=read_closed)}
+    found = findings(Library(tools, (), {"p": policy}))
+    return [(f.finding, f.certainty) for f in found if f.where.startswith("policy p")]
+
+
+_STATU_NOWHERE = "statu (status?) is in no `properties` of confirm's output schema"
+_POSTUR_NOWHERE = "postur (posture?) is in no `properties` of confirm's input schema"
+
+
+@pytest.mark.parametrize(
+    ("transition", "noted"),
+    [
+        (
+            {"tool": "confirm", "result": _STATU},
+            (
+                "every result of confirm carrying only keys its output schema declares meets its"
+                f" guard on it; {_STATU_NOWHERE}"
+            ),
+        ),
+        (
+            {"tool": "confirm", "result": {**_STATU, "required": ["statu"]}},
+            (
+                "no result of confirm carrying only keys its output schema declares meets its guard"
+                f" on it; {_STATU_NOWHERE}"
+            ),
+        ),
+        (
+            {"tool": "confirm", "arguments": _POSTUR},
+            (
+                "every argument record of confirm carrying only keys its input schema declares"
+                f" meets its guard; {_POSTUR_NOWHERE}"
+            ),
+        ),
+        (
+            {"tool": "confirm", "arguments": {**_POSTUR, "required": ["postur"]}},
+            (
+                "no argument record of confirm carrying only keys its input schema declares meets"
+                f" its guard; {_POSTUR_NOWHERE}"
+            ),
+        ),
+    ],
+    ids=["a-misspelled-key", "required", "a-misspelled-argument", "a-required-argument"],
+)
+def test_a_guard_only_a_key_its_open_record_does_not_declare_parts_is_noted(
+    transition: dict[str, Any], noted: str
+) -> None:
+    """Over an open record `statu` meets some answers and not others, but every answer whose
+    keys the schema declares meets it, or none where it is required: `properties` holds of a
+    key only where the record carries it, so the guard tests nothing the schema describes."""
+    assert _guard_notes(transition) == [(noted, "proven")]
+
+
+@pytest.mark.parametrize(
+    ("transition", "kwargs"),
+    [
+        ({"tool": "confirm", "result": {"properties": {"status": {"const": "yes"}}}}, {}),
+        ({"tool": "confirm", "arguments": {"properties": {"posture": {"const": "sit"}}}}, {}),
+        ({"tool": "confirm", "result": _STATU}, {"shut": True}),
+        ({"tool": "confirm", "result": {**_STATU, "required": ["statu"]}}, {"shut": True}),
+        ({"tool": "confirm", "result": _STATU}, {"output": None}),
+        ({"tool": "confirm", "result": _STATU}, {"read_closed": True}),
+        ({"tool": "confirm", "result": True}, {}),
+        ({"tool": "confirm", "arguments": _POSTUR}, {"shut": True}),
+        ({"tool": "nope", "result": _STATU}, {}),
+        ({"hint": "readOnlyHint"}, {}),
+    ],
+    ids=[
+        "the-key-meant",
+        "the-argument-meant",
+        "a-closed-result",
+        "a-closed-result-required",
+        "no-output-schema",
+        "a-result-the-library-reads-closed",
+        "a-result-guard-of-true",
+        "a-closed-record",
+        "a-tool-the-library-lacks",
+        "a-hint",
+    ],
+)
+def test_a_guard_a_declared_key_parts_or_one_check_finds_vacuous_is_not_noted(
+    transition: dict[str, Any], kwargs: dict[str, Any]
+) -> None:
+    """A guard on `status` or `posture` parts the answers the schema declares; over a closed
+    record, or one the library reads closed, a guard on `statu` is one `check` finds every
+    value meets, or with `required` none; one every JSON value meets restricts nothing; and a
+    transition on a tool the library lacks, or on a hint, has no contract to read, as a result
+    no output schema declares has no keys to read closed."""
+    assert _guard_notes(transition, **kwargs) == []
+
+
+@pytest.mark.parametrize(("count", "found"), [(4, True), (5, False)])
+def test_a_guard_on_a_result_the_companion_cannot_close_is_not_noted(
+    count: int, *, found: bool
+) -> None:
+    # Each alternative requires a key of its own, and none declares `zz`: read closed, every
+    # result meets a guard on it, where the companion closes four alternatives and not five.
+    noted = _guard_notes(
+        {"tool": "confirm", "result": {"properties": {"zz": {"const": 1}}}},
+        output=_alternatives(count),
+    )
+    assert bool(noted) is found
+
+
+@pytest.mark.parametrize("side", ["arguments", "result"])
+def test_a_guard_read_closed_keeps_the_record_s_formats(side: str) -> None:
+    """`d` is a date, which `x` is not: read closed with its formats asserted, no record meets a
+    guard taking one holding `zz` or a `d` of `x`, which an open record holding `zz` meets."""
+    dated = {"type": "object", "properties": {"d": {"type": "string", "format": "date"}}}
+    spec: dict[str, Any] = {
+        "name": "confirm",
+        "inputSchema": dated if side == "arguments" else {"type": "object"},
+    }
+    if side == "result":
+        spec["outputSchema"] = dated
+    guard = {
+        "anyOf": [
+            {"type": "object", "required": ["zz"]},
+            {"type": "object", "properties": {"d": {"const": "x"}}, "required": ["d"]},
+        ]
+    }
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["b"],
+            "transitions": [{"from": "s", "tool": "confirm", side: guard, "to": "a"}],
+        }
+    )
+    tools = {"confirm": read_contract(spec, assert_format=True)}
+    record, schema, on = (
+        ("argument record", "input", "") if side == "arguments" else ("result", "output", " on it")
+    )
+    assert [f.finding for f in findings(Library(tools, (), {"p": policy}))] == [
+        (
+            f"no {record} of confirm carrying only keys its {schema} schema declares meets its"
+            f" guard{on}"
+        )
+    ]

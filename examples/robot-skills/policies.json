@@ -30,7 +30,10 @@
               "confirmed": {
                 "const": true
               }
-            }
+            },
+            "required": [
+              "confirmed"
+            ]
           },
           "to": "yes"
         },
