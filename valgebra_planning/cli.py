@@ -226,7 +226,11 @@ def _run(
     as_json: bool,
 ) -> int:
     """Plan a task over a live server's tools and run the program against it, in one session."""
-    from valgebra_planning.servers import connect, read_server, run_on_server  # noqa: PLC0415
+    from valgebra_planning.servers import (  # noqa: PLC0415 - the mcp extra
+        connect,
+        read_server,
+        run_on_server,
+    )
 
     asserted, closing = asserts_format(directory), reads_closed(directory)
 
@@ -411,7 +415,7 @@ def _proxy(args: argparse.Namespace) -> int:
     It serves the agent starting it over stdio, or every client holding a token over HTTP.
     """
     from valgebra_planning.proxy import read_proxy, serve, serve_http  # noqa: PLC0415 - the mcp extra
-    from valgebra_planning.servers import connect  # noqa: PLC0415
+    from valgebra_planning.servers import connect  # noqa: PLC0415 - the mcp extra
 
     http = None if args.http is None else (_address(args.http), _verifier(args.verifier))
     try:
