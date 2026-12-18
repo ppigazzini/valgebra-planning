@@ -53,10 +53,17 @@ from mcp.server.lowlevel import Server
 from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
 from mcp.server.transport_security import TransportSecuritySettings
 
-from valgebra_planning._valgebra import Unsupported, Validator, compile_schema, json_key, read_tool
+from valgebra_planning._valgebra import (
+    Unsupported,
+    Validator,
+    closed,
+    compile_schema,
+    json_key,
+    read_tool,
+)
 from valgebra_planning.contracts import Contract, contract_names, failures
 from valgebra_planning.flows import Flow, check_flow
-from valgebra_planning.library import MEDIA_BLOCKS
+from valgebra_planning.library import MEDIA_BLOCKS, asked_sets
 from valgebra_planning.meaning import drifts
 from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
 from valgebra_planning.servers import refused_by_client
@@ -65,6 +72,8 @@ if TYPE_CHECKING:
     from starlette.applications import Starlette
 
 __all__ = [
+    "ASKER",
+    "Asking",
     "Gate",
     "ProxyRules",
     "http_app",
@@ -130,9 +139,10 @@ class ProxyRules(TypedDict, total=False):
     `read_proxy` and `serve` pass each on to `proxy`: ``policies`` and ``flows``, the tools of
     ``after_violation`` called after a violation, those of ``preempts`` sent at once, those of
     ``non_text_blocks`` answering their blocks other than text, the set ``error_texts`` holds
-    each error's text to, and those of ``forwards_elicitation`` forwarding a request for a
-    person's answer. ``clock`` is the one a policy's lapses are read by, in seconds,
-    `LAPSE_CLOCK` where none is given, which counts the time the host is suspended.
+    each error's text to, and what each tool of ``forwards_elicitation`` may ask a person, as
+    `valgebra_planning.library.forwards_elicitation` reads it (`Asking`). ``clock`` is the one
+    a policy's lapses are read by, in seconds, `LAPSE_CLOCK` where none is given, which counts
+    the time the host is suspended.
     """
 
     policies: Sequence[Policy]
@@ -141,8 +151,56 @@ class ProxyRules(TypedDict, total=False):
     preempts: Iterable[str]
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]]
     error_texts: Mapping[str, object] | None
-    forwards_elicitation: Iterable[str]
+    forwards_elicitation: Mapping[str, Mapping[str, object]]
     clock: Callable[[], float]
+
+
+@dataclass(frozen=True, slots=True)
+class Asking:
+    """What a tool's server may ask a person through the proxy: a form's answers, and a URL.
+
+    ``form`` holds every answer a form may ask for, read closed, as a form asks only the fields
+    it names, so a library naming a yes or a no admits no form asking for a key beside it; a
+    form is forwarded only where valgebra proves the answers it admits, read closed, inside it.
+    ``url`` holds every URL a person may be sent to. A mode with None is not forwarded. A form
+    is typed as asking for non-sensitive information (MCP 2026-07-28, ``ElicitRequestFormParams``)
+    and a person's client names the proxy as the server asking, so nothing else holds an
+    upstream to either.
+    """
+
+    form: Validator[Any] | None = None
+    url: Validator[Any] | None = None
+
+    def refuses(
+        self, tool: str, params: types.ElicitRequestFormParams | types.ElicitRequestURLParams
+    ) -> str | None:
+        """Return why a request ``tool``'s server made is not forwarded, or None.
+
+        The reason names the tool and the mode alone, never a field or a URL the server wrote.
+        """
+        if isinstance(params, types.ElicitRequestURLParams):
+            if self.url is None:
+                return f"{tool} asked a person to open a URL, and its library names none"
+            if not self.url.is_valid(params.url):
+                return f"{tool} asked a person to open a URL outside those its library names"
+            return None
+        if self.form is None:
+            return f"{tool} asked a person to fill a form, and its library names none"
+        try:
+            asked = compile_schema(closed(params.requested_schema), assert_format=True)
+        except Unsupported:
+            return f"{tool} asked a person to fill a form valgebra does not read"
+        if asked.relation_to(self.form) != "subset":
+            return (
+                f"{tool} asked a person for answers valgebra does not prove inside the form its "
+                "library names"
+            )
+        return None
+
+
+#: What a forwarded request's message opens with: the person's client names the proxy as the
+#: server asking, and the server behind it is the one that wrote the rest.
+ASKER = "The server behind this proxy asks, through {tool}: "
 
 
 class _Event(NamedTuple):
@@ -223,8 +281,8 @@ class Gate:
     non_text_blocks: Mapping[str, frozenset[str]] = field(default_factory=dict)
     #: The set each tool's error text must lie in to be passed on as the server wrote it.
     error_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
-    #: The tools whose requests for a person's answer the proxy forwards to its client.
-    forwards_elicitation: frozenset[str] = frozenset()
+    #: What each tool's server may ask a person, whose requests the proxy forwards to its client.
+    forwards_elicitation: Mapping[str, Asking] = field(default_factory=dict)
     #: For a rule with ``fresh`` or ``key``, the values its sources returned, by the rule's name
     #: and the principal it holds them for (None for a shared rule), then by the JSON text of the
     #: key's value the source call took, None for a rule with no key.
@@ -276,7 +334,9 @@ class Gate:
             for name in sorted({n for n in names if names.count(n) > 1}):
                 msg = f"two {kinds} are named {name!r}: a name is one rule's"
                 raise ValueError(msg)
-        named = self.non_text_blocks.keys() | self.error_texts.keys() | self.forwards_elicitation
+        named = (
+            self.non_text_blocks.keys() | self.error_texts.keys() | self.forwards_elicitation.keys()
+        )
         # Each list is read for a tool the proxy lacks before a stop is taken among the
         # preempted, so the refusal names the list that named it.
         for tools, why in (
@@ -346,9 +406,10 @@ class Gate:
         """Return why the answers to a forwarded request are refused, or None.
 
         Each answers a request that was asked, with a person's answer; one a person accepted lies
-        in the schema its form asked under, its ``format`` asserted, since a form's string types
-        are told apart by their formats, as the elicitation page asks a client to check, and one
-        to a URL holds no content. A decline or a cancel holds none, content being present only
+        in the schema its form asked under, read closed, as a form asks only the fields it names
+        (`Asking`), its ``format`` asserted, since a form's string types are told apart by their
+        formats, as the elicitation page asks a client to check, and one to a URL holds no
+        content. A decline or a cancel holds none, content being present only
         where the person accepted (MCP 2026-07-28, ``ElicitResult``). Each failure names the
         request's key, never the answer.
         """
@@ -364,7 +425,7 @@ class Gate:
             schema = asked[name]
             if schema is None and response.content is not None:
                 return f"{tool} answers {name}, a URL, with content"
-            form = None if schema is None else compile_schema(schema, assert_format=True)
+            form = None if schema is None else compile_schema(closed(schema), assert_format=True)
             if form is not None and not form.is_valid(response.content):
                 return f"{tool} answers {name} outside the schema it was asked under"
         return None
@@ -376,12 +437,13 @@ class Gate:
 
         The round ends with the request, and the call may have acted, so each policy reading it
         holds the states before it too, as after an error. A request for a person's answer, a
-        form or a URL, is forwarded with a state holding the upstream's own and the schema each
-        form asked an answer under (None for a URL), which the server's request-state boundary
-        seals (`proxy`); a sampling or a request for roots is not forwarded, a model's text or
-        the client's files reaching the call held to no contract. The states the call's step
-        reached are kept under the state it is forwarded with, a round it ``resumed`` carrying
-        the first round's on, for `Gate.completed`.
+        form or a URL the tool's `Asking` holds, is forwarded, its message opened by `ASKER`,
+        with a state holding the upstream's own and the schema each form asked an answer under
+        (None for a URL), which the server's request-state boundary seals (`proxy`); a sampling
+        or a request for roots is not forwarded, a model's text or the client's files reaching
+        the call held to no contract, and neither is a request its `Asking` refuses. The states
+        the call's step reached are kept under the state it is forwarded with, a round it
+        ``resumed`` carrying the first round's on, for `Gate.completed`.
         """
         earlier = (
             {}
@@ -397,20 +459,29 @@ class Gate:
                 made.append((monitor, stepped))
             self.errored(tool)
         asked: dict[str, Any] = {}
+        sent: dict[str, types.InputRequest] = {}
+        asking = self.forwards_elicitation.get(tool, Asking())
         for name, request in (result.input_requests or {}).items():
             if not isinstance(request, types.ElicitRequest):
                 text = f"{tool} asked for input other than a person's answer"
                 return types.CallToolResult(content=[types.TextContent(text=text)], is_error=True)
             form = request.params
+            refused = asking.refuses(tool, form)
+            if refused is not None:
+                return types.CallToolResult(
+                    content=[types.TextContent(text=refused)], is_error=True
+                )
             asked[name] = (
                 dict(form.requested_schema)
                 if isinstance(form, types.ElicitRequestFormParams)
                 else None
             )
+            opened = form.model_copy(update={"message": ASKER.format(tool=tool) + form.message})
+            sent[name] = request.model_copy(update={"params": opened})
         # Minted once and read back byte for byte, the state is parsed alone (`_answered_input`).
         state = json.dumps({"state": result.request_state, "asked": asked})
         self._rounds[state] = [(m, stepped, m.snapshot()) for m, stepped in made]
-        return types.InputRequiredResult(input_requests=result.input_requests, request_state=state)
+        return types.InputRequiredResult(input_requests=sent, request_state=state)
 
     def completed(self, resumed: str) -> None:
         """Read a resumed call answered with a result: the one call it is was made.
@@ -1103,7 +1174,7 @@ def _gate(
     preempts: Iterable[str] = (),
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]] = (),
     error_texts: Mapping[str, object] | None = None,
-    forwards_elicitation: Iterable[str] = (),
+    forwards_elicitation: Mapping[str, Mapping[str, object]] | None = None,
     clock: Callable[[], float] = LAPSE_CLOCK,
 ) -> Gate:
     """Return the gate of one proxy, held to `ProxyRules`; a rule it lacks is a `TypeError`."""
@@ -1115,7 +1186,9 @@ def _gate(
         preempts=frozenset(preempts),
         non_text_blocks=_blocks(non_text_blocks),
         error_texts={tool: compile_schema(schema) for tool, schema in (error_texts or {}).items()},
-        forwards_elicitation=frozenset(forwards_elicitation),
+        forwards_elicitation={
+            tool: Asking(*asked_sets(named)) for tool, named in (forwards_elicitation or {}).items()
+        },
     )
 
 

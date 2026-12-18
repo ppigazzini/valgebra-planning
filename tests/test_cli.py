@@ -437,11 +437,7 @@ def test_the_proxy_reads_its_server_s_tools_as_its_library_does(
 def test_a_library_names_the_tools_called_after_a_violation_in_a_list(
     tmp_path: Path, named: object
 ) -> None:
-    readers = (
-        ("afterViolation", after_violation),
-        ("preempts", preempts),
-        ("forwardsElicitation", forwards_elicitation),
-    )
+    readers = (("afterViolation", after_violation), ("preempts", preempts))
     for key, reader in readers:
         (tmp_path / "tools.json").write_text(
             json.dumps({"tools": [], key: named}), encoding="utf-8"
@@ -1243,8 +1239,12 @@ def _every_rule(tmp_path: Path) -> str:
         preempts=["close_case"],
         nonTextBlocks={"redirect": ["image"]},
         errorTexts={"find_parcel": {"pattern": "^no parcel "}},
-        forwardsElicitation=["open_claim"],
+        forwardsElicitation={"open_claim": CLAIMING},
     )
+
+
+#: What the claims tool's server may ask a person: to sign in at the carrier's page.
+CLAIMING = {"url": {"type": "string", "pattern": "^https://claims\\.example/"}}
 
 
 def test_the_proxy_takes_every_rule_and_reading_its_library_names(
@@ -1271,7 +1271,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "preempts": {"close_case"},
         "non_text_blocks": {"redirect": {"image"}},
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
-        "forwards_elicitation": {"open_claim"},
+        "forwards_elicitation": {"open_claim": CLAIMING},
     }
 
 
@@ -1631,3 +1631,52 @@ def test_check_notes_where_a_live_server_s_listing_parts_from_the_library(
     assert drifted == [booked, stopped]
     assert main(["check", str(library)]) == 0
     assert "the server" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        ["open_claim"],
+        {"open_claim": True},
+        {"open_claim": {}},
+        {"open_claim": {"form": 1}},
+        {"open_claim": {"text": {}}},
+    ],
+    ids=["a-list", "a-flag", "nothing-asked", "a-form-no-schema", "another-mode"],
+)
+def test_a_library_maps_each_tool_to_the_form_and_the_urls_its_server_may_ask(
+    tmp_path: Path, named: object
+) -> None:
+    (tmp_path / "tools.json").write_text(
+        json.dumps({"tools": [], "forwardsElicitation": named}), encoding="utf-8"
+    )
+    refused = (
+        "^tools.json: 'forwardsElicitation' maps a tool's name to the JSON Schema of its 'form',"
+        " its 'url' or both, not "
+    )
+    with pytest.raises(TypeError, match=refused):
+        forwards_elicitation(tmp_path)
+    asking = {"open_claim": CLAIMING, "confirm": {"form": {"type": "object"}, "url": True}}
+    (tmp_path / "tools.json").write_text(
+        json.dumps({"tools": [], "forwardsElicitation": asking}), encoding="utf-8"
+    )
+    assert forwards_elicitation(tmp_path) == asking
+
+
+def test_the_proxy_serves_no_call_over_a_library_naming_a_format_valgebra_does_not_assert(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A format valgebra does not assert would bound no URL: the library is refused."""
+    served: list[dict[str, Any]] = []
+
+    async def serving(_: Client, **rules: Any) -> None:
+        served.append(rules)
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    anywhere = {"open_claim": {"url": {"type": "string", "format": "uri"}}}
+    library = _library(tmp_path, forwardsElicitation=anywhere)
+    assert main(["proxy", "--server", SERVER, "--library", library]) == 2
+    assert capsys.readouterr().err == (
+        f"{library}: keyword 'format' holds 'uri', which is not asserted here\n"
+    )
+    assert served == []

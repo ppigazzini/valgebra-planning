@@ -7,8 +7,9 @@ server (`valgebra_planning.contracts.read_contract`), ``"afterViolation"``, the 
 calls after a violation (`after_violation`), ``"preempts"``, the tools a proxy sends at once,
 past the order a policy's calls hold (`preempts`), ``"nonTextBlocks"``, the tools whose blocks other
 than text a proxy keeps (`non_text_blocks`), ``"errorTexts"``, the set each tool's
-error text lies in to be passed on (`error_texts`), ``"forwardsElicitation"``, the tools whose
-request for a person's answer a proxy forwards (`forwards_elicitation`), ``"refuses"``, the
+error text lies in to be passed on (`error_texts`), ``"forwardsElicitation"``, what each tool's
+server may ask a person through a proxy, a form's answers or a URL (`forwards_elicitation`),
+``"refuses"``, the
 tools that refuse some arguments their contract admits, each read with its contract's
 `refuses` set, and ``"refusalTexts"``, the set each of those tools' refusal text lies in, at
 which a run ends a retry's attempts (`refusal_texts`). ``tasks.json``
@@ -32,7 +33,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
-from valgebra_planning._valgebra import ValidationError, Validator, compile_schema
+from valgebra_planning._valgebra import ValidationError, Validator, closed, compile_schema
 from valgebra_planning.contracts import (
     Contract,
     Postcondition,
@@ -55,6 +56,7 @@ __all__ = [
     "Library",
     "Problem",
     "after_violation",
+    "asked_sets",
     "asserts_format",
     "error_texts",
     "forwards_elicitation",
@@ -378,14 +380,51 @@ def non_text_blocks(directory: Path) -> dict[str, frozenset[str]]:
     return {tool: frozenset(kinds) for tool, kinds in named.items()}
 
 
-def forwards_elicitation(directory: Path) -> frozenset[str]:
-    """Return the tools whose request for a person's answer a proxy forwards.
+def forwards_elicitation(directory: Path) -> dict[str, dict[str, Any]]:
+    """Return what each tool's server may ask a person: ``"forwardsElicitation": {tool: ...}``.
 
-    ``"forwardsElicitation": [...]`` in ``tools.json``: a call to such a tool that its server
-    answers by asking a person, a form or a URL, is answered with that request, and the answers
-    that resume it are held to what was asked; any other request for input is refused.
+    Each tool maps to the JSON Schema of the answers a form may ask for under ``"form"``, and of
+    the URLs a person may be sent to under ``"url"``, one or both. A proxy forwards a request a
+    call to such a tool is answered with, a form whose answers lie inside ``"form"`` or a URL
+    inside ``"url"`` (`valgebra_planning.proxy.Asking`), and holds the answers that resume it to
+    what was asked; any other request for input is refused. A tool mapped to anything else, to
+    no key, or to a key other than those, is a `TypeError`, and a schema valgebra does not read,
+    as one naming a ``format`` it does not assert, is `Unsupported` (`asked_sets`).
     """
-    return _named(directory, "forwardsElicitation")
+    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("forwardsElicitation", {})
+    if not isinstance(named, dict) or not all(
+        isinstance(asking, dict)
+        and asking
+        and _ASKED.issuperset(asking)
+        and all(isinstance(schema, (dict, bool)) for schema in asking.values())
+        for asking in named.values()
+    ):
+        message = (
+            "tools.json: 'forwardsElicitation' maps a tool's name to the JSON Schema of its "
+            f"'form', its 'url' or both, not {named!r}"
+        )
+        raise TypeError(message)
+    for asking in named.values():
+        asked_sets(asking)
+    return {tool: dict(asking) for tool, asking in named.items()}
+
+
+def asked_sets(named: Mapping[str, object]) -> tuple[Validator[Any] | None, Validator[Any] | None]:
+    """Return the answers a form may ask for and the URLs a person may be sent to, as named.
+
+    A form's answers are read closed, as a form asks only the fields it names, and each set with
+    its ``format`` asserted, so a ``format`` valgebra does not assert is `Unsupported` and not
+    a word that bounds nothing. A mode ``named`` leaves out is None.
+    """
+    form, url = named.get("form"), named.get("url")
+    return (
+        None if form is None else compile_schema(closed(form), assert_format=True),
+        None if url is None else compile_schema(url, assert_format=True),
+    )
+
+
+#: What a library names a tool's server may ask a person: a form's answers, and a URL.
+_ASKED = frozenset({"form", "url"})
 
 
 def error_texts(directory: Path) -> dict[str, Any]:

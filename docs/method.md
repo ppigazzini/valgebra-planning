@@ -874,13 +874,22 @@ difference.
   fails as a tool error, which an error block takes or which ends the run: a value a user or a
   model supplied there would reach the call held to no contract the program was proven against,
   the leak a stop answered by a user would be. The proxy forwards to its client a request for a
-  person's answer, a form or a URL, for a tool `tools.json` names under
-  `"forwardsElicitation"`, as a robot's confirmation asks the user: the round may have acted, so
+  person's answer, a form or a URL, for a tool `tools.json` maps under
+  `"forwardsElicitation"` to the answers a form may ask for and the URLs a person may be sent to,
+  as a robot's confirmation asks the user a yes or a no. A form is forwarded only where valgebra
+  proves every answer it admits inside the library's, both read closed: read open, a form asking
+  for a key beside the yes would lie inside a library's yes or no, and so would one asking for
+  that key alone that admits no other key, since `properties` holds of a key only where a record
+  carries it (JSON Schema 2020-12 Core, §10.3.2.1). A URL is forwarded only where the library's set holds it; the page it opens may
+  send the person on, which no check here reads. MCP types a form as asking for non-sensitive information
+  (MCP 2026-07-28, `ElicitRequestFormParams`) and nothing else holds an upstream to it, and the
+  person's client names the proxy as the server asking, so each forwarded message opens with a
+  sentence naming the server behind the proxy and the tool. The round may have acted, so
   each policy holds the states before it; the server's state travels unread inside the proxy's,
   which the mcp SDK's request-state boundary seals under a key the process alone holds and binds
   to the call, the principal the token names, its client, issuer and subject, and an expiry; and
-  the answers that resume it reach the server only inside the schema each form asked under, its
-  `format` asserted, and a decline or a cancel only with no content. The
+  the answers that resume it reach the server only inside the schema each form asked under, read
+  closed, its `format` asserted, and a decline or a cancel only with no content. The
   resumed call retries the request its first round made (MCP 2026-07-28), so it is held to the
   contract and the flow rules and steps no policy again, and once it is answered with a result
   each policy no other call stepped meanwhile leaves the states before it, the one call having

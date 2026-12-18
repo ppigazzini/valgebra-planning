@@ -132,6 +132,18 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- `"forwardsElicitation"` in `tools.json` maps each tool to what its server may ask a person
+  through a proxy, `{"form": schema}`, `{"url": schema}` or both, where it was a list of tools
+  whose every request was forwarded: a robot asking for an auth key through its confirmation
+  reached the person under the proxy's name, and the key reached the robot. A form is forwarded
+  only where valgebra proves every answer it admits inside the library's form, both read closed,
+  as a form asks only the fields it names, so neither a form asking for the key beside the yes
+  nor one asking for it alone is; a URL only where it lies in the library's set; each with its
+  `format` asserted, a format valgebra does not assert refusing the library. A forwarded
+  message opens with `The server behind this proxy asks, through confirm_with_user: `, and the
+  answers that resume it are held to the form asked, read closed. A list is a `TypeError`.
+  `library.forwards_elicitation` returns that map, and `Gate.forwards_elicitation` holds each
+  tool's `Asking`, where both held a set of tools.
 - A policy's lapse counts the time the host is suspended where no `clock` is given: a run, a
   proxy and a monitor read Linux's `CLOCK_BOOTTIME` and macOS's `CLOCK_MONOTONIC`, where they read
   `time.monotonic`, which counts no time asleep on either (clock_gettime(2)). A yes that lapses

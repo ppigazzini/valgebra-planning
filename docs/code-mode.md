@@ -213,7 +213,7 @@ pooling costs is which client holds a value, which a shared rule does not read: 
 a value was returned by a named tool, which holds whichever client it was returned to, and a rule
 of `"scope": "principal"` reads it, refusing a value another principal was returned. A call its
 server answers by asking for input is answered with a tool error, but a request for a person's
-answer from a tool its library names under `"forwardsElicitation"` ([limits](method.md#limits)).
+answer within what its library names under `"forwardsElicitation"` ([limits](method.md#limits)).
 
 ## Limits
 
