@@ -116,8 +116,10 @@ read, among them each place in a result that may hold any string, or any text on
 around one of its strings, as a `pattern` with no anchor lets it, read wherever the output
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
 and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
-`[]` for an item and `*` for an unnamed key, and each lapse that leaves a
-pending state for one that is not, an obligation ended by the time. With `--server`
+`[]` for an item and `*` for an unnamed key, each lapse that leaves a
+pending state for one that is not, an obligation ended by the time, and each policy naming no
+`per` two of whose tools take an argument of one name, which reads a call on one value of it as
+a call on any other. With `--server`
 ([A live server](#a-live-server)) the notes end with each way the server's listing parts from
 `tools.json`: a tool one of them lists alone, other words or annotations, a call the server
 admits and the library refuses, or a result it may return outside the library's output, which a

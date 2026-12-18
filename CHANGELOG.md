@@ -8,6 +8,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `check` notes a policy naming no `per` two of whose tools take an argument of one name. Such
+  a policy is one instance for the whole program, so a call on one value of the argument steps it
+  for a call on any other: under a yes before a grasp, a plan for a label any text fills detected
+  an object, asked for the yes on it and grasped the label, every link proven, and `check` said
+  nothing. It says `confirm and grasp take object_id, and it names no `per`: a call on one
+  object_id steps it for a call on any other`; with `"per": "object_id"` the plan grasps the
+  object the yes was for. The parcels' freight approval is noted, the method's own case of an
+  approval of one parcel admitting the booking of another; the robot's grasp, `per` its object,
+  is not.
 - `check` notes a result, or a field it guarantees, that holds any text on the lines around one
   of its strings, as a `pattern` with no anchor lets it: a pattern is a search, not anchored
   (JSON Schema 2020-12 Validation, §6.3.3), so a `detect` result's `object_id` typed

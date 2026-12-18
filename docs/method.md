@@ -600,7 +600,7 @@ inhabited; valgebra is asked only where none is, and a question it leaves undeci
 as undecided.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
-notes nine such readings: an argument a `format` alone types, which takes every string where the
+notes ten such readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`; a numeric argument a side of which no bound closes, read by
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
 it is, a `type` list by its numbers and an `anyOf` beside annotations alone by its branches, as
@@ -621,7 +621,10 @@ holds one line; and a lapse out of a
 pending state into one that is not, which ends an obligation with the time and not with the call
 that meets it; and a policy's guard that some values of a record read as declared meet and others
 fail, and every value or none read closed: only a key the schema does not declare decides it, as
-`statu` for `status` over an open result. A note decides nothing: the plan, the proof and the run read the contracts as
+`statu` for `status` over an open result; and a policy naming no `per` two of whose tools take an
+argument of one name, which is one instance, so a call on one value of the argument steps it for
+a call on any other, as the parcels' freight approval of one parcel admits the booking of another
+(Roşu and Chen 2012, Def. 12). A note decides nothing: the plan, the proof and the run read the contracts as
 written.
 
 ## Running a program
@@ -864,7 +867,16 @@ difference.
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds
   the instances alike, so it asks for the yes on the object it then grasps. A proxy reads no
   pending state: MCP 2026-07-28 has no session, and a proxy sees no
-  end of a task.
+  end of a task. `check` notes a policy naming no `per` two of whose tools take an argument of
+  one name.
+- **A set does not say where a value came from.** A value is passed wherever its set lies inside
+  an argument's, or past a test where the two meet, so a label a task takes as any text fills a
+  grasp taking any text, and a label of an object's form passes a test into a confirmation's
+  object: a program may grasp the label where it confirmed the object it detected, or confirm
+  and grasp the label before it detects anything, every link proven. A flow rule with `only`
+  holds the argument to the tool that retrieves it, and the plan then grasps the object it
+  detected at every bound. `check` names no input so: an input is as often the value an argument
+  is meant to take, as a parcel's tracking number is.
 - **A proof reads no time.** A program is walked before it runs, so a policy's lapse is taken by no
   walk and no search: a link that needs one not to come due is proven under the timing it names,
   which a run and a proxy hold by their clocks, and a late call is refused there. A lapse is a

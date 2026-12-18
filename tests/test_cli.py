@@ -340,8 +340,14 @@ def test_plan_reads_the_tools_of_a_live_server(capsys: pytest.CaptureFixture[str
 def test_check_finds_no_vacuous_specification_in_the_parcels(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # The freight approval is read for every parcel at once: a note, which exits 0.
     assert main(["check", PARCELS]) == 0
-    assert capsys.readouterr().out == "no specification holds vacuously\n"
+    assert capsys.readouterr().out == (
+        "no specification holds vacuously\n"
+        "note: policy freight approved first: approve_freight and book_freight_return take "
+        "parcel_id, and it names no `per`: a call on one parcel_id steps it for a call on any "
+        "other\n"
+    )
 
 
 def test_check_notes_a_contract_wider_than_its_keywords_and_exits_on_vacuity_alone(
@@ -354,10 +360,15 @@ def test_check_notes_a_contract_wider_than_its_keywords_and_exits_on_vacuity_alo
         if tool["name"] == "book_return":
             tool["inputSchema"]["properties"]["weight_g"].pop("maximum")
     (library / "tools.json").write_text(json.dumps(listing), encoding="utf-8")
+    unsliced = (
+        "approve_freight and book_freight_return take parcel_id, and it names no `per`: a call "
+        "on one parcel_id steps it for a call on any other"
+    )
     assert main(["check", str(library)]) == 0
     assert capsys.readouterr().out == (
         "no specification holds vacuously\n"
         "note: tool book_return: book_return.weight_g has no upper bound\n"
+        f"note: policy freight approved first: {unsliced}\n"
     )
     assert main(["check", str(library), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == [
@@ -366,7 +377,13 @@ def test_check_notes_a_contract_wider_than_its_keywords_and_exits_on_vacuity_alo
             "finding": "book_return.weight_g has no upper bound",
             "certainty": "proven",
             "kind": "wide",
-        }
+        },
+        {
+            "where": "policy freight approved first",
+            "finding": unsliced,
+            "certainty": "proven",
+            "kind": "wide",
+        },
     ]
 
 

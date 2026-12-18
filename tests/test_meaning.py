@@ -52,7 +52,9 @@ GRASP = _tool("grasp", {"object_id": OBJECT_ID}, {"grasp_id": GRASP_ID}, None)
 
 
 def test_the_parcel_library_holds_no_contract_wider_than_its_keywords() -> None:
-    assert findings(read_library(Path(__file__).parent.parent / "examples" / "parcels")) == []
+    # Its one note is its policy's, read for every parcel at once.
+    found = findings(read_library(Path(__file__).parent.parent / "examples" / "parcels"))
+    assert [f.where for f in found] == ["policy freight approved first"]
 
 
 @pytest.mark.parametrize(
@@ -474,6 +476,72 @@ def test_the_example_libraries_hold_no_lapse_that_ends_an_obligation() -> None:
     for name in ("parcels", "robot-skills"):
         library = read_library(Path(__file__).parent.parent / "examples" / name)
         assert not [f for f in findings(library) if "ends an obligation" in f.finding]
+
+
+def _taking(name: str, *arguments: str) -> Contract:
+    """Return a tool taking a string at each of ``arguments``."""
+    inputs = {argument: {"type": "string"} for argument in arguments}
+    return read_contract({"name": name, "inputSchema": {"type": "object", "properties": inputs}})
+
+
+@pytest.mark.parametrize(
+    ("per", "grasping", "noted"),
+    [
+        ("", ("object_id", "hand"), ["confirm and grasp take object_id"]),
+        ("object_id", ("object_id", "hand"), []),
+        ("", ("hand",), []),
+    ],
+    ids=["one-instance", "per-object", "nothing-shared"],
+)
+def test_a_policy_naming_no_per_is_noted_where_two_of_its_tools_take_one_argument(
+    per: str, grasping: tuple[str, ...], noted: list[str]
+) -> None:
+    """A policy naming no `per` is one instance, so a yes on one object admits a grasp of another:
+    where two tools its transitions name take an argument of one name, the note names them; a
+    policy naming `per`, a tool it names that the library lacks, an annotation it reads and a
+    third tool taking the argument the others do not are read as they stand."""
+    tools = {
+        "confirm": _taking("confirm", "object_id"),
+        "grasp": _taking("grasp", *grasping),
+        "walk": _taking("walk", "hand", "place"),
+    }
+    spec: dict[str, Any] = {
+        "name": "yes first",
+        "initial": "unasked",
+        "bad": ["refused"],
+        "transitions": [
+            {"from": "unasked", "tool": "confirm", "to": "asked"},
+            {"from": "unasked", "tool": "grasp", "to": "refused"},
+            {"from": "unasked", "tool": "drop", "to": "refused"},
+            {"from": "asked", "hint": "readOnlyHint", "to": "asked"},
+        ],
+    }
+    found = findings(
+        Library(tools, (), {"yes first": read_policy(spec | ({"per": per} if per else {}))})
+    )
+    said = ", and it names no `per`: a call on one object_id steps it for a call on any other"
+    assert [f"{f.where}: {f.finding}" for f in found if "per`" in f.finding] == [
+        f"policy yes first: {named}{said}" for named in noted
+    ]
+    # Three tools taking one argument are named in a list, past a policy naming `per`.
+    spec["transitions"].append({"from": "asked", "tool": "walk", "to": "asked"})
+    tools["grasp"] = _taking("grasp", "hand")
+    tools["confirm"] = _taking("confirm", "hand")
+    per_hand = read_policy(spec | {"name": "a hand at a time", "per": "hand"})
+    rules = {"a hand at a time": per_hand, "yes first": read_policy(spec)}
+    found = findings(Library(tools, (), rules))
+    listed = "confirm, grasp and walk take hand, and it names no `per`: a call on one hand"
+    assert [f.finding for f in found if "per`" in f.finding] == [
+        f"{listed} steps it for a call on any other"
+    ]
+
+
+def test_of_the_example_libraries_the_parcels_alone_hold_a_policy_naming_no_per() -> None:
+    """The parcels' freight approval is read for every parcel at once, the method's own example;
+    the robot's grasp needs its own yes, `per` its object."""
+    for name, noted in (("parcels", ["policy freight approved first"]), ("robot-skills", [])):
+        library = read_library(EXAMPLES / name)
+        assert [f.where for f in findings(library) if "per`" in f.finding] == noted
 
 
 def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPatch) -> None:

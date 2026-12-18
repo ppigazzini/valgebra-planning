@@ -26,6 +26,9 @@ which `check` reports beside the vacuous specifications:
   agent inside the checked value, so no contract bounds the text a model reads there;
 - a lapse out of a pending state into one that is not: the obligation the state holds ends with
   the time, and not with the call that meets it, as an object held that no call released;
+- a policy naming no `per` two of whose tools take an argument of one name: it is one instance,
+  so a call on one value of the argument steps it for a call on any other, as a yes on one
+  object admits a grasp of another;
 - a guard on an argument record or a result read as declared that decides only through keys
   the schema does not declare: `properties` holds of a key only where the record carries it
   (JSON Schema 2020-12 Core, §10.3.2.1), so a guard on a key the schema names nowhere, as
@@ -577,7 +580,13 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
-    return found + _unlisted(library) + _discharged(library) + _undeclared_guards(library)
+    return (
+        found
+        + _unlisted(library)
+        + _discharged(library)
+        + _unsliced(library)
+        + _undeclared_guards(library)
+    )
 
 
 def _closed_guard(
@@ -671,6 +680,37 @@ def _discharged(library: Library) -> list[Finding]:
         for lapse in policy.lapses
         if lapse.source in policy.pending and lapse.target not in policy.pending
     ]
+
+
+def _unsliced(library: Library) -> list[Finding]:
+    """Return each argument two tools of a policy naming no `per` take.
+
+    A policy naming no `per` is one instance for the whole program, the base property read once
+    and not once for each binding of a parameter (Roşu and Chen 2012, Def. 12), so a call on one
+    value of an argument steps it for a call on any other: a yes on one object admits a grasp of
+    another, a program the walk proves and the planner writes. Where two tools its transitions
+    name take an argument of one name, `per` naming it holds an instance for each of its values.
+    """
+    found = []
+    for name, policy in sorted(library.policies.items()):
+        if policy.per:
+            continue
+        taking: dict[str, list[str]] = {}
+        for tool in sorted(policy.tools()):
+            contract = library.tools.get(tool)
+            for argument in sorted(
+                {slot.path[0] for slot in contract.arguments} if contract else ()
+            ):
+                taking.setdefault(argument, []).append(tool)
+        for argument, tools in sorted(taking.items()):
+            if len(tools) > 1:
+                named = f"{', '.join(tools[:-1])} and {tools[-1]}"
+                said = (
+                    f"{named} take {argument}, and it names no `per`: a call on one {argument}"
+                    " steps it for a call on any other"
+                )
+                found.append(Finding(f"policy {name}", said, "proven"))
+    return found
 
 
 def _unlisted(library: Library) -> list[Finding]:

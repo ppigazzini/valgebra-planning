@@ -6102,6 +6102,79 @@ def test_a_call_whose_result_a_guard_reads_is_made_once_whatever_the_bound(
     )
 
 
+#: A detection by a label, a question on what it found, and a grasp taking any text.
+_LABELED = {
+    "detect": _closed(
+        "detect",
+        {"label": {"type": "string"}},
+        {"object_id": {"type": "string", "pattern": "^obj_[0-9]+$"}},
+        hints={"readOnlyHint": True},
+    ),
+    "confirm": _closed(
+        "confirm",
+        {"object_id": {"type": "string", "pattern": "^obj_[0-9]+$"}},
+        {"status": {"enum": ["yes", "no"]}},
+        hints={"readOnlyHint": True},
+    ),
+    "grasp": _closed(
+        "grasp",
+        {"object_id": {"type": "string"}},
+        {"grasp_id": {"type": "string", "pattern": "^g_[0-9]$"}},
+    ),
+}
+#: A grasp made only past a yes, one instance for every object.
+_YES_BEFORE_GRASPING = {
+    "name": "a yes before grasping",
+    "initial": "unasked",
+    "bad": ["refused"],
+    "transitions": [
+        {
+            "from": "unasked",
+            "tool": "confirm",
+            "result": {"properties": {"status": {"const": "yes"}}},
+            "to": "asked",
+        },
+        {"from": "unasked", "tool": "grasp", "to": "refused"},
+    ],
+}
+
+
+@pytest.mark.parametrize("depth", range(4, 9))
+def test_a_flow_with_only_holds_a_grasp_to_the_object_detected_at_every_bound(depth: int) -> None:
+    """A label is any text, and the grasp takes any: with nothing holding the grasp to a detection,
+    the plan confirms the object it detected and grasps the label, a value read before it, every
+    link proven under a policy naming no `per`. A flow rule with `only` holds `grasp.object_id`
+    to `detect`, and the plan grasps the object it detected and confirmed at every bound."""
+    task = read_task(
+        "pick", {"label": {"type": "string"}}, {"type": "string", "pattern": "^g_[0-9]$"}
+    )
+    policies = [read_policy(_YES_BEFORE_GRASPING)]
+    detected = (
+        "c1 = detect(label=label)\n"
+        "c2 = confirm(object_id=c1.object_id)\n"
+        "if c2.status in ('yes',):\n"
+        "    c3 = grasp(object_id={})\n"
+        "    return c3.grasp_id\n"
+        "else:\n"
+        "    stop(c2.status)"
+    )
+    if depth == 6:
+        bare = plan(_LABELED, task, policies=policies, depth=depth)
+        assert bare.program is not None
+        assert render(bare.program) == detected.format("label")
+    only = read_flow(
+        {
+            "name": "a grasp of a detected object",
+            "sink": {"tool": "grasp", "argument": "object_id"},
+            "sources": ["detect"],
+            "only": True,
+        }
+    )
+    held = plan(_LABELED, task, policies=policies, flows=[only], depth=depth)
+    assert held.program is not None
+    assert render(held.program) == detected.format("c1.object_id")
+
+
 def test_a_return_counts_past_each_goal_before_the_one_it_lies_in() -> None:
     """With goals in an order, a return counts past each goal before the one it lies in, at the
     errors on the way: a field in the goal its cells lie inside, and one past a test of its

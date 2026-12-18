@@ -520,8 +520,9 @@ HELD-BY: test_a_path_ending_with_an_obligation_open_is_refuted, test_an_error_no
 parametric property is a base property read once for each binding of its parameters, one trace
 slice an instance (Roşu and Chen 2012, Def. 12). A policy without `per` is one instance for the
 whole program, so a rule about the same parcel across two calls is read as a rule about any two
-calls, and a program approving one parcel and booking another passes it; a rule that a call
-takes a value another returned is a flow rule with `only`. A policy naming an argument in `per`
+calls, and a program approving one parcel and booking another passes it, which `check` notes
+where two tools the policy names take an argument of one name; a rule that a call takes a value
+another returned is a flow rule with `only`. A policy naming an argument in `per`
 is the parametric property at run time: the monitor holds an instance for each value the
 argument takes, a call carrying it an event of its value's instance alone and a call carrying
 none an event of every instance (Roşu and Chen 2012, Def. 11), as Agent-C binds a file read to
@@ -551,9 +552,9 @@ pending. The planner holds the instances alike, each key a reference its search 
 them holding one value only where their cells meet, the cells partitioning every value, so it
 makes a call only where no instance it may step reaches a bad state. **[LOAD-BEARING: parametric-policy]**
 
-IMPLEMENTED-BY: policy.py, policy.py::Monitor.stepping, proxy.py::Gate.watching, policy.py::Monitor.ways_out, _instances.py, _instances.py::Instances, _instances.py::Instances.dropped, _instances.py::resolved, _instances.py::stepped
+IMPLEMENTED-BY: policy.py, policy.py::Monitor.stepping, meaning.py::_unsliced, proxy.py::Gate.watching, policy.py::Monitor.ways_out, _instances.py, _instances.py::Instances, _instances.py::Instances.dropped, _instances.py::resolved, _instances.py::stepped
 
-HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_a_yes_one_principal_relays_admits_another_s_walk_only_under_a_shared_policy, test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_shared_rule, test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only, test_a_policy_per_value_holds_an_instance_for_each_value_its_argument_takes, test_a_call_carrying_no_value_steps_every_instance_and_the_ones_to_come, test_a_run_refuses_a_grasp_of_an_object_no_confirmation_was_for, test_a_refusal_under_per_names_the_ways_out_of_its_own_instance, test_a_gate_names_the_ways_out_of_the_refused_call_s_instance, test_the_walk_and_the_planner_hold_a_per_policy_s_instances, test_a_yes_admits_the_grasp_of_its_own_object, test_two_inputs_valgebra_proves_apart_are_two_objects, test_each_item_confirmed_and_grasped_is_proven, test_a_past_item_is_held_by_no_key_once_its_iteration_ends, test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran, test_an_error_block_holds_the_instances_before_the_call_and_after_it, test_past_six_keys_the_policy_steps_as_one_set_of_states, test_a_lapse_is_named_where_the_proof_rests_on_it, test_a_program_the_walk_proves_has_no_run_the_policy_refuses, test_the_planner_asks_of_two_inputs_only_where_they_are_two_objects, test_the_planner_steps_an_instance_on_what_each_call_passes, test_a_step_read_back_is_the_step_a_search_reading_none_back_takes, test_a_literal_key_is_the_json_value_the_run_compares, test_a_refused_call_on_a_value_takes_back_its_value_s_instance_alone, test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was
+HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_a_policy_naming_no_per_is_noted_where_two_of_its_tools_take_one_argument, test_of_the_example_libraries_the_parcels_alone_hold_a_policy_naming_no_per, test_a_yes_one_principal_relays_admits_another_s_walk_only_under_a_shared_policy, test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_shared_rule, test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only, test_a_policy_per_value_holds_an_instance_for_each_value_its_argument_takes, test_a_call_carrying_no_value_steps_every_instance_and_the_ones_to_come, test_a_run_refuses_a_grasp_of_an_object_no_confirmation_was_for, test_a_refusal_under_per_names_the_ways_out_of_its_own_instance, test_a_gate_names_the_ways_out_of_the_refused_call_s_instance, test_the_walk_and_the_planner_hold_a_per_policy_s_instances, test_a_yes_admits_the_grasp_of_its_own_object, test_two_inputs_valgebra_proves_apart_are_two_objects, test_each_item_confirmed_and_grasped_is_proven, test_a_past_item_is_held_by_no_key_once_its_iteration_ends, test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran, test_an_error_block_holds_the_instances_before_the_call_and_after_it, test_past_six_keys_the_policy_steps_as_one_set_of_states, test_a_lapse_is_named_where_the_proof_rests_on_it, test_a_program_the_walk_proves_has_no_run_the_policy_refuses, test_the_planner_asks_of_two_inputs_only_where_they_are_two_objects, test_the_planner_steps_an_instance_on_what_each_call_passes, test_a_step_read_back_is_the_step_a_search_reading_none_back_takes, test_a_literal_key_is_the_json_value_the_run_compares, test_a_refused_call_on_a_value_takes_back_its_value_s_instance_alone, test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was
 
 ## Vacuity
 
@@ -665,7 +666,9 @@ HELD-BY: test_a_sink_called_under_a_test_on_an_untrusted_value_is_an_implicit_fl
 **An identifier must come from the tool that retrieves it.** A model that makes up an identifier
 to pass an authentication step commits an integrity leak (Sah et al. 2026, §4.3). With `only`,
 a flow rule holds every origin but its sources: a literal, a task input or a result of a tool
-it does not name reaches the sink only inside the endorsed set. With `fresh`, a value its
+it does not name reaches the sink only inside the endorsed set. A set does not say where a value
+came from, so where a task's label and a detected object both fill a grasp, the planner holds the
+rule too, and grasps the object detected at every bound. With `fresh`, a value its
 sources returned before a call that may act reaches the sink no more, an action changing what a
 reading before it reported (Mansoor et al. 2026, §4.1), or before a call the rule names where it
 lists the calls that withdraw it, an assumption each link it decides names; with `key`, a value reaches the sink only
@@ -674,7 +677,7 @@ by the key's value (Roşu and Chen 2012, Def. 11). **[LOAD-BEARING: grounded-ide
 
 IMPLEMENTED-BY: flows.py, flows.py::Flow.withdraws, verify.py::_Walk.current, verify.py::_Walk.fresh_read, proxy.py::Gate.made
 
-HELD-BY: test_only_refutes_an_identifier_written_into_the_program, test_only_refutes_an_input_or_a_tool_it_does_not_name, test_a_rule_reads_fresh_and_key_with_only_alone, test_a_fresh_keyed_rule_admits_the_latest_reading_of_the_same_object, test_the_planner_grasps_at_the_distance_measured_for_its_object, test_a_proxy_admits_a_fresh_keyed_rule_s_latest_reading_of_the_same_object, test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_action, test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_an_action, test_only_lets_a_literal_inside_the_endorsed_set_through, test_the_planner_grounds_every_identifier_a_rule_names, test_a_task_naming_an_input_as_a_rule_s_source_tool_is_refused, test_a_listed_rule_is_withdrawn_by_the_calls_it_names, test_a_replayed_grasp_keeps_the_reading_a_listed_rule_does_not_withdraw, test_a_literal_key_is_the_json_value_the_run_compares
+HELD-BY: test_only_refutes_an_identifier_written_into_the_program, test_a_flow_with_only_holds_a_grasp_to_the_object_detected_at_every_bound, test_only_refutes_an_input_or_a_tool_it_does_not_name, test_a_rule_reads_fresh_and_key_with_only_alone, test_a_fresh_keyed_rule_admits_the_latest_reading_of_the_same_object, test_the_planner_grasps_at_the_distance_measured_for_its_object, test_a_proxy_admits_a_fresh_keyed_rule_s_latest_reading_of_the_same_object, test_a_fresh_rule_lets_a_value_inside_the_endorsed_set_through_after_an_action, test_a_proxy_lets_a_value_inside_a_fresh_rule_s_endorsed_set_through_after_an_action, test_only_lets_a_literal_inside_the_endorsed_set_through, test_the_planner_grounds_every_identifier_a_rule_names, test_a_task_naming_an_input_as_a_rule_s_source_tool_is_refused, test_a_listed_rule_is_withdrawn_by_the_calls_it_names, test_a_replayed_grasp_keeps_the_reading_a_listed_rule_does_not_withdraw, test_a_literal_key_is_the_json_value_the_run_compares
 
 **A value's provenance is the path's, not its name's.** A `fresh` or `key` rule reads when and
 for what a value was returned, facts of the value: CaMeL tags each value with its provenance
