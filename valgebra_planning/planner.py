@@ -436,6 +436,9 @@ class _Search:
     expanded: int = 0
     #: How many paths the depth bound cut in the search last run, short of the goal.
     cut: int = 0
+    #: The verification of the last program the weak search wrote and left out, no return of
+    #: which valgebra proves reached (`_returning`), which the reason names.
+    unreturned: Verification | None = None
     #: The task's first input by name, which a stop after an error past no call names, or None.
     given_input: Ref | None = None
     #: Whether the pass running is the last the search makes (`unhandled`).
@@ -2165,6 +2168,26 @@ def _meets(one: Validator[Any], other: Validator[Any]) -> bool:
     return not apart(one, other)
 
 
+def _unreturned(verification: Verification) -> str:
+    """Return what the reason says of a program no return of which valgebra proves reached.
+
+    Its first return valgebra proves no value reaches is named, else its first it proves
+    neither of, with the references a test on the way narrowed.
+    """
+    notes = [
+        *((note, "valgebra proves no value meets") for note in verification.unreached),
+        *(
+            (note, "valgebra proves neither some value meets nor none does")
+            for note in verification.unproven
+        ),
+    ]
+    note, proves = notes[0]
+    return (
+        f"; one it writes returns {note.returned} past the tests of "
+        f"{', '.join(note.tested)}, which {proves}"
+    )
+
+
 def _reason(
     cut: int,
     depth: int,
@@ -2174,6 +2197,7 @@ def _reason(
     listed: Mapping[str, Contract],
     *,
     weak: bool,
+    unreturned: Verification | None = None,
 ) -> str:
     """Return why a search found no program: the bound, and what keeps the goal out of reach.
 
@@ -2189,9 +2213,16 @@ def _reason(
     meets the goal past the levels of a result the search reads, or in a value that may be no
     object, is one a program may read and the search does not (`_beyond`): a program reaching the
     goal through it exists past what the search writes, so the reason names it and says so.
+
+    Where the weak search wrote a program no return of which valgebra proves reached
+    (``unreturned``), it claims none of those it writes returns on an execution valgebra
+    proves, and names one's return and whether valgebra proves no value meets the tests on the
+    way to it or leaves that open.
     """
     beyond, untold = _beyond(listed, task)
     none = f"no {'' if weak else 'strong '}program the search writes"
+    if unreturned is not None:
+        none += " returns on an execution valgebra proves"
     if cut:
         reason = (
             f"{none} within the bound of {depth} calls and tests, which cut paths short of the "
@@ -2202,6 +2233,8 @@ def _reason(
             f"{none}: no path reached the bound of {depth}, so no deeper search finds one from "
             f"the first {MAX_BINDINGS} bindings of each call the search tries"
         )
+    if unreturned is not None:
+        reason += _unreturned(unreturned)
     needed = _needed(listed, task)
     sourceless = _sourceless(listed, task, needed)
     if tested := [name for name, met in sourceless if met]:
@@ -2544,6 +2577,7 @@ def _sought(
     weak: bool,
     tidied: Callable[[Block], Block],
     planned: Callable[..., Plan],
+    checked: Callable[[Block], Verification],
 ) -> Plan | None:
     """Return the plan the searches toward a task's goals find, or None, the first's `cut` set.
 
@@ -2588,7 +2622,7 @@ def _sought(
         return strong(search, found)
     if not (weak or task.preferred):
         return None
-    program = _weakly(search, start, bounds[-1], tidied)
+    program = _weakly(search, start, bounds[-1], tidied, checked)
     if program is not None:
         gaps = tuple(_uncovered(program, search))
         if weak or not gaps:
@@ -2597,24 +2631,49 @@ def _sought(
 
 
 def _weakly(
-    search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
+    search: _Search,
+    start: _State,
+    depth: int,
+    tidied: Callable[[Block], Block],
+    checked: Callable[[Block], Verification],
 ) -> Block | None:
     """Return the weak program toward the search's goal, each stop filled toward a later goal.
 
     One search at the full bound: a branch stops only where no continuation exists within the
     depth its path has left, not where a shallower bound ran out. Where it finds none, a
-    program toward the next goal is the one returned.
+    program toward the next goal is the one returned. Each is kept only where valgebra proves
+    some return reached (`_returning`).
     """
     search.failed.clear()
     search.cut = 0
     passes = search.passes()
     for asks in passes:
         search.asks, search.final = asks, asks == passes[-1]
-        program = _ranked(search, start, depth, tidied)
+        program = _ranked(search, start, depth, tidied, checked)
         if program is not None:
             return program
     found = None if search.fallback is None else search.fallback.toward(start, depth)
-    return None if found is None else tidied(found)
+    if found is None:
+        return None
+    program = tidied(found)
+    return program if _returning(search, program, checked) else None
+
+
+def _returning(search: _Search, program: Block, checked: Callable[[Block], Verification]) -> bool:
+    """Return whether valgebra proves some return of a program the weak search wrote reached.
+
+    A weak program reaches the goal on some execution (Cimatti et al. 2003, Def. 2.10). The
+    search finds one over the cells, which keep each part of a set valgebra does not prove
+    empty, so they hold more values than any run, and a path through them to a return
+    establishes no execution: such an abstraction proves what holds on every path and nothing
+    of some path (Godefroid 2014, §7). The program counts only where its verification proves a
+    value reaches a return (`Verification.returns`); the last left out is kept for the reason.
+    """
+    verification = checked(program)
+    if verification.returns:
+        return True
+    search.unreturned = verification
+    return False
 
 
 def _source(state: _State, ref: Ref) -> SlotKey:
@@ -3405,7 +3464,11 @@ def _rank(left: tuple[Fraction, ...], called: int) -> tuple[object, ...]:
 
 
 def _ranked(
-    search: _Search, start: _State, depth: int, tidied: Callable[[Block], Block]
+    search: _Search,
+    start: _State,
+    depth: int,
+    tidied: Callable[[Block], Block],
+    checked: Callable[[Block], Verification],
 ) -> Block | None:
     """Return the weak program stopping on the smallest share of outcomes among the openings tried.
 
@@ -3423,7 +3486,8 @@ def _ranked(
     making fewer ranks first: none is made for a second value to try again with. Then what one error
     leads to is counted before what two lead to, and so on: a program that calls another tool where
     the first errs stops only where both do. A tie goes to the earlier opening, a call before a test
-    and an earlier tool by name before a later one.
+    and an earlier tool by name before a later one. The first in that order whose verification
+    proves a return reached is returned (`_returning`).
     """
     if not depth:
         # A call takes a step of the bound, so none is made at the bound of none: the start, where
@@ -3448,7 +3512,9 @@ def _ranked(
         ranked[*_rank(left, _called(program)), order] = program
         if budget is None:
             budget = search.expanded + RANKING
-    return ranked[min(ranked)] if ranked else None
+    # Verify in the ranking's order, so a plan whose first program counts verifies one.
+    kept = (ranked[key] for key in sorted(ranked) if _returning(search, ranked[key], checked))
+    return next(kept, None)
 
 
 def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[str, Block]:
@@ -3774,7 +3840,9 @@ def plan(
             timing=_timing(program, policies, checked),
         )
 
-    found = _sought(searches, start, task, bounds, weak=weak, tidied=tidied, planned=planned)
+    found = _sought(
+        searches, start, task, bounds, weak=weak, tidied=tidied, planned=planned, checked=checked
+    )
     if found is not None:
         return found
     return Plan(
@@ -3783,6 +3851,15 @@ def plan(
         uncovered=(),
         abstraction=abstraction,
         expanded=sum(one.expanded for one in searches),
-        reason=_reason(search.cut, depth, contracts, task, mattering, listed, weak=weak),
+        reason=_reason(
+            search.cut,
+            depth,
+            contracts,
+            task,
+            mattering,
+            listed,
+            weak=weak,
+            unreturned=search.unreturned,
+        ),
         cut=search.cut,
     )

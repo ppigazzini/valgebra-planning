@@ -813,12 +813,15 @@ the tests, a value drawn from its own schema, since a record whose keys are all 
 record but the empty one.
 `repair` ends on one where asked, `accept="weak"`, so a task no program covers on every path is
 met by one stopping only where it may. A program stopping on every execution returns on none, and
-is never accepted so.
+is never accepted so. The planner keeps a program its weak search writes only where the
+verification proves a return of it so reached: the cells it searches keep each part valgebra does
+not prove empty, a belief of the same kind, so a path through them to a return establishes no
+execution, as a test into a member the record rules out shows.
 **[LOAD-BEARING: weak-acceptance]**
 
-IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.reach, verify.py::Unproven, verify.py::_Walk.holds, verify.py::_Walk.emptied
+IMPLEMENTED-BY: verify.py::Verification.weak, verify.py::_Walk.reach, verify.py::Unproven, verify.py::_Walk.holds, verify.py::_Walk.emptied, planner.py::_returning
 
-HELD-BY: test_a_weak_program_stops_only_where_its_task_tolerates, test_a_return_counts_where_valgebra_proves_a_value_meets_every_test_on_the_way, test_a_return_counts_where_a_case_proves_it_reached_and_is_unproven_where_one_leaves_it_open, test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default, test_a_weak_program_reaches_the_return_it_counts, test_the_returns_reached_are_the_ones_the_whole_belief_shows, test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open, test_a_return_its_fields_show_asks_no_whole_belief, test_a_value_tested_whole_is_asked_whole, test_a_contract_shows_a_value_of_its_fields_members, test_a_stop_a_test_left_no_value_is_no_gap, test_a_field_no_member_meets_is_drawn_from_its_own_schema, test_a_field_below_a_record_is_met_before_the_record
+HELD-BY: test_a_weak_program_stops_only_where_its_task_tolerates, test_a_return_counts_where_valgebra_proves_a_value_meets_every_test_on_the_way, test_a_return_counts_where_a_case_proves_it_reached_and_is_unproven_where_one_leaves_it_open, test_repair_accepts_a_weak_program_where_asked_and_stays_strict_by_default, test_a_weak_program_reaches_the_return_it_counts, test_the_returns_reached_are_the_ones_the_whole_belief_shows, test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open, test_a_return_its_fields_show_asks_no_whole_belief, test_a_value_tested_whole_is_asked_whole, test_a_contract_shows_a_value_of_its_fields_members, test_a_stop_a_test_left_no_value_is_no_gap, test_a_field_no_member_meets_is_drawn_from_its_own_schema, test_a_field_below_a_record_is_met_before_the_record, test_a_weak_program_is_planned_only_where_valgebra_proves_a_return_reached, test_a_reason_says_where_valgebra_leaves_a_return_open
 
 **A return in a loop's body ends the program at the first item reaching it.** A strong
 solution's execution structure is acyclic, and all its terminal states are in the goal (Cimatti

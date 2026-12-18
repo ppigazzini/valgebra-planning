@@ -928,6 +928,75 @@ def test_a_plan_asked_for_a_strong_program_alone_claims_no_strong_one() -> None:
     assert found.reason.startswith("no strong program the search writes: no path reached")
 
 
+#: A record whose `y` lists `"b"`, which the root's `not` rules out of every value.
+_NO_B: dict[str, Any] = {
+    "type": "object",
+    "properties": {"y": {"enum": ["a", "b"]}},
+    "required": ["y"],
+    "additionalProperties": False,
+    "not": {"properties": {"y": {"const": "b"}}},
+}
+#: The reason past the bound's sentence where the search writes only a test of `c1.y` into `"b"`.
+_NO_B_REASON = (
+    "no program the search writes returns on an execution valgebra proves: no path reached the "
+    "bound of 6, so no deeper search finds one from the first 16 bindings of each call the "
+    "search tries; one it writes returns c1.y past the tests of c1.y, which valgebra proves no "
+    "value meets"
+)
+
+
+def test_a_weak_program_is_planned_only_where_valgebra_proves_a_return_reached() -> None:
+    """`y`'s slot lists `"b"`, so the cells hold a path testing it into the goal, and valgebra
+    proves no value of the result meets the test: the return is reached on no execution."""
+    letter = {"enum": ["b", "c"]}
+    task = read_task("a letter", {}, letter)
+    found = plan({"f": _reading("f", _NO_B)}, task)
+    assert found.program is None
+    assert found.reason == _NO_B_REASON
+    allowed = {key: value for key, value in _NO_B.items() if key != "not"}
+    tested = "if c1.y in ('b',):\n    return c1.y\nelse:\n    stop(c1.y)"
+    program = plan({"f": _reading("f", allowed)}, task).program
+    assert program is not None
+    assert render(program) == f"c1 = f()\n{tested}"
+    # Left out, the program of `f` costs no other tool's.
+    program = plan({"f": _reading("f", _NO_B), "g": _reading("g", allowed)}, task).program
+    assert program is not None
+    assert render(program) == f"c1 = g()\n{tested}"
+    # Nor is the one toward a later goal kept.
+    later = read_task("a letter", {}, {"const": "z"}, fallbacks=[letter])
+    found = plan({"f": _reading("f", _NO_B)}, later)
+    assert found.program is None
+    assert found.reason == _NO_B_REASON
+
+
+def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
+    """Every branch of `w`'s exclusive union requires `u`, which valgebra does not prove; a test of
+    `u` is written, and valgebra proves neither that a value of `w` meets it nor that none does."""
+    w = {
+        "type": "object",
+        "properties": {
+            "u": {"enum": ["b", "c"]},
+            "v": {"type": "integer", "minimum": 0},
+            "x": {"enum": ["a", "b", "c"]},
+        },
+        "additionalProperties": False,
+        "oneOf": [{"required": ["u", "x"]}, {"required": ["u", "v"]}, {"required": ["u"]}],
+    }
+    output = {
+        "type": "object",
+        "properties": {"w": w},
+        "required": ["w"],
+        "additionalProperties": False,
+    }
+    found = plan({"f": _reading("f", output)}, read_task("a letter", {}, {"enum": ["b", "c"]}))
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; one it writes returns c1.w.u past the tests of c1.w, which valgebra proves neither "
+        "some value meets nor none does"
+    )
+
+
 def _reading(name: str, output: dict[str, Any]) -> Contract:
     """Return a tool of no argument returning ``output`` as written."""
     return read_contract(
@@ -7042,8 +7111,8 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
     left: list[Fraction | None] = []
     ranked, splits = planner._ranked, planner._Search.splits
 
-    def read(search: Any, start: Any, depth: int, tidied: Any) -> Block | None:
-        program = ranked(search, start, depth, tidied)
+    def read(search: Any, start: Any, depth: int, tidied: Any, checked: Any) -> Block | None:
+        program = ranked(search, start, depth, tidied, checked)
         left.append(None if program is None else _left(search, start, program)[0])
         return program
 

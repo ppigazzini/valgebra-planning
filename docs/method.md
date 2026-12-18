@@ -257,6 +257,11 @@ itself or, where nothing reaches the goal from it, stops (Bertoli et al. 2006, D
 argument names is tested so, as one lying in the sets of two arguments at once, and a value that
 fails one tool's test goes to another. No program a test opens returns a value the task gave. Of the
 first program each reaches, the one stopping on the smallest share of its outcomes is returned. A
+program counts only where its verification proves some execution reaches one of its returns
+(`Verification.returns`): the cells keep each part of a set valgebra does not prove empty, so a
+path through them to a return shows no execution (Godefroid 2014, §7), and a test of a field into
+a member its record rules out, as `"b"` where the record's `not` forbids it, makes no weak
+program. A
 test for an argument parts a value's cells, and its sides take the outcomes in the shares of the
 cells each holds; a test of a result's key or members parts them in half. So a program that looks a
 value up where another stops on it leaves less than the other, whatever its own second stop names.
@@ -729,7 +734,9 @@ ones.
   reaches, so the program is weak, reads a key one branch alone names as a value of the set the
   branches give it, with no field below it and no test of its members, loops over no array, and
   writes an optional argument only where its task fixes it or an input the task requires read fills
-  it. A program written elsewhere may do
+  it, and keeps the first program each opening of its search reaches only where valgebra proves a
+  return of it reached, so an opening whose program valgebra leaves open past its tests has none.
+  A program written elsewhere may do
   each, and each is checked like any value. Where the search finds no program and a field past those
   levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an
   object, since `in` reads an array's items, a string's text and no null, and the reason names a
@@ -849,7 +856,10 @@ ones.
   may be 0, which plans a return of a value the task holds or no program. A plan with no program
   says why in `Plan.reason`, which claims no program but of those the search writes, `no program the
   search writes`, and under `weak=False` no strong one, `no strong program the search writes`: one
-  looping over an array, which the search does not write, may reach the goal. The bound cut a path
+  looping over an array, which the search does not write, may reach the goal. Where each program
+  the search writes returns on no execution valgebra proves, it says none of them `returns on an
+  execution valgebra proves`, and names one's return, the values tested on the way, and whether
+  valgebra proves no value meets those tests or leaves that open. The bound cut a path
   short of the goal, and whether a deeper search finds one is not known, or no path reached it, so
   none does from the bindings the search tries. `Plan.cut` counts the paths cut, which follows the
   calls the search tries and what its memo keys on, and so moves with its speed; the reason's words

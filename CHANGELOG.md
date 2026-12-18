@@ -76,6 +76,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A plan returns a weak program only where its verification proves some execution reaches one of
+  its returns. The search finds a weak program over cells that keep each part of a set valgebra does
+  not prove empty, so over a result whose `y` lists `"a"` and `"b"` and whose `not` rules `"b"` out
+  of every value, a plan was `if c1.y in ('b',): return c1.y`, returning on no execution, and a
+  program whose return valgebra leaves open was weak too. Such a program is left out and the
+  search goes on; where none is left, the reason says no program the search writes `returns on an
+  execution valgebra proves`, and names a return of one and the values tested on the way to it.
 - The critic's note on an error no block handles offers only what can be written there. It advised a
   `try:`/`except ToolError:` block or a `retry(...)` for every such call, where a block stops only
   on a value the program holds and a bare retry of a tool that refuses is refused again, so over a

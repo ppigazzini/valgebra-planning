@@ -1281,6 +1281,44 @@ def test_a_postcondition_no_retry_reads_is_passed_over_for_one_that_does(
     assert "    c1 = retry(find_booking(parcel_id=parcel_id))\n" in render(found.program)
 
 
+@pytest.mark.parametrize("first", [False, True], ids=["alone", "past-another-read-s"])
+def test_a_field_a_read_does_not_declare_is_held_past_the_test_of_its_key(*, first: bool) -> None:
+    """`find_booking` declares no `kept`, which may then hold any value, as `relabel` takes one:
+    where the read shows it, the block calls `relabel` on what the read holds, past a
+    postcondition another read is held to as well."""
+    specs = json.loads(json.dumps(BOOKING_SPECS))
+    del specs[3]["outputSchema"]["additionalProperties"]
+    specs.append(_spec("relabel", {"x": {}}, {"label_id": LABEL}, None))
+    tools = {spec["name"]: read_contract(spec) for spec in specs}
+    acted = read_postcondition({**BOOKED, "shows": {"required": ["kept"]}}, tools)
+    noted = read_postcondition({**BOOKED, "read": "note", "shows": {"required": ["noted"]}}, tools)
+    sink = {"tool": "relabel", "argument": "x"}
+    only = read_flow({"name": "o", "sources": ["find_booking"], "sink": sink, "only": True})
+    task = read_task("send", {"parcel_id": PARCEL}, LABEL)
+    listed = [noted, acted] if first else [acted]
+    found = plan(tools, task, errors=True, postconditions=listed, flows=[only], depth=6)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
+        "except ToolError:\n"
+        "    c1 = retry(find_booking(parcel_id=parcel_id))\n"
+        '    if "kept" in c1:\n'
+        "        try:\n"
+        "            c2 = relabel(x=c1)\n"
+        "        except ToolError:\n"
+        "            stop(c1)\n"
+        "        return c2.label_id\n"
+        "    else:\n"
+        "        try:\n"
+        "            c2 = book(parcel_id=parcel_id)\n"
+        "        except ToolError:\n"
+        "            stop(parcel_id)\n"
+        "        return c2.label_id\n"
+        "return c1.label_id"
+    )
+
+
 def test_a_read_is_held_to_its_own_postcondition_past_one_of_another_read() -> None:
     """Listed first, a postcondition read by `point_at` says nothing of the pose: the pose is
     read under its own, and the grasp proven on it."""
