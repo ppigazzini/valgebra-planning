@@ -899,7 +899,8 @@ the set it lies in:
   under a test, `if c2.distance in grasp.distance:`, and a server answering in centimeters
   breaks its contract at the run, before any grasp.
 - **A pattern per entity, an enum per outcome.** `^obj_[0-9]+$` and `^grs_[0-9]+$` are disjoint,
-  so a grasp's id never fills an object's argument. An answer is `"yes"` or `"no"`, and an
+  so a grasp's id never fills an object's argument. A pattern is a search, so each is anchored at
+  both ends: `obj_[0-9]+` holds `grs_1 obj_1`, and any text on a line after `obj_1`. An answer is `"yes"` or `"no"`, and an
   argument taking only `"yes"` is filled under a test that the answer is one. A `format` reads as
   an annotation, taking any string, unless the library sets `"assertFormat": true`; a pattern
   reads the same either way.

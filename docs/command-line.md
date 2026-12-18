@@ -112,7 +112,8 @@ postcondition that covers no read or narrows none, a rule no task is held to. A 
 leaves undecided is marked so. The exit status is 1 when it finds one. After them, each line
 starting `note:` names a contract wider than its keywords suggest
 ([the method](method.md#specifications-that-hold-vacuously)), which the exit status does not
-read, among them each place in a result that may hold any string, read wherever the output
+read, among them each place in a result that may hold any string, or any text on the lines
+around one of its strings, as a `pattern` with no anchor lets it, read wherever the output
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
 and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
 `[]` for an item and `*` for an unnamed key, and each lapse that leaves a

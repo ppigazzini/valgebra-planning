@@ -21,8 +21,9 @@ which `check` reports beside the vacuous specifications:
   its output schema does not declare: an open record takes any value at a key no field names,
   and a closed one none (Castagna 2023, §3.2), so a plan may pass the record where its declared
   keys never fit, as a detection whose extra keys a distance would need;
-- a result, or a field it guarantees, that any string fills: a proxy answers it to an agent
-  inside the checked value, so no contract bounds the text a model reads there;
+- a result, or a field it guarantees, that any string fills, or that holds any text on the
+  lines around one of its strings, as a `pattern` with no anchor does: a proxy answers it to an
+  agent inside the checked value, so no contract bounds the text a model reads there;
 - a lapse out of a pending state into one that is not: the obligation the state holds ends with
   the time, and not with the call that meets it, as an object held that no call released;
 - a guard on an argument record or a result read as declared that decides only through keys
@@ -36,6 +37,7 @@ finding names is the author's to narrow or keep.
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from difflib import get_close_matches
@@ -46,6 +48,7 @@ from valgebra_planning._valgebra import (
     JSON,
     SUPPORTED,
     Compiler,
+    Sampler,
     Unsupported,
     Validator,
     closed,
@@ -102,32 +105,156 @@ def _named(tool: str, path: tuple[str, ...]) -> str:
     return place(tool, ()) + "".join(path)
 
 
-def _open_strings(contract: Contract) -> dict[tuple[str, ...], Certainty]:
-    """Return each place in a contract's result that may hold any string, by its written steps.
+def _open_strings(contract: Contract) -> _Texts:
+    """Return what each place in a contract's result may hold that no contract bounds (`_texts`).
 
-    The note's reason is what a checked result may carry to an agent, so every place its output
-    schema puts a value is read, required or not, at any depth, in an item, or under a key no
-    property names: each subschema of ``properties``, ``patternProperties``,
-    ``additionalProperties``, ``items`` and ``prefixItems``, through ``allOf``, whose branches
-    constrain one value together, ``anyOf`` and ``oneOf``, whose branches are alternatives, and
-    ``$ref``, each target followed once, the reference resolved as the companion resolves it
-    against the base URI of the schema object holding it. A place the companion will not compile
-    apart is left out, as the planner's slots leave it.
+    A contract's result is read once, and kept with the contract: what its schemas admit does
+    not change, and the findings of a library are read again as each command asks them.
+    """
+    kept = _TEXTS.get(id(contract))
+    if kept is not None and kept[0] is contract:
+        return kept[1]
+    found = _texts(contract)
+    if len(_TEXTS) >= _KEPT_CONTRACTS:
+        _TEXTS.clear()
+    _TEXTS[id(contract)] = contract, found
+    return found
+
+
+#: What each place in a result may hold that no contract bounds, and how surely, by its steps.
+_Texts = dict[tuple[str, ...], tuple[str, Certainty]]
+
+#: Each contract read by `_open_strings`, with what it found, by the contract's identity; the
+#: contract is held, so no other takes its identity while it is kept, and the most kept is a
+#: bound on what a process holds, past which the kept are dropped.
+_TEXTS: dict[int, tuple[Contract, _Texts]] = {}
+_KEPT_CONTRACTS = 256
+
+
+def _texts(contract: Contract) -> _Texts:
+    """Return each place in a contract's result that may hold any text, by its written steps.
+
+    Each is given what it may hold, any string or any text on the lines beside one of its strings
+    (`_around`), and how surely. The note's reason is what a checked result may carry to an
+    agent, so every place its output schema puts a value is read, required or not, at any depth,
+    in an item, or under a key no property names: each subschema of ``properties``,
+    ``patternProperties``, ``additionalProperties``, ``items`` and ``prefixItems``, through
+    ``allOf``, whose branches constrain one value together, ``anyOf`` and ``oneOf``, whose
+    branches are alternatives, and ``$ref``, each target followed once, the reference resolved
+    as the companion resolves it against the base URI of the schema object holding it. A place
+    the companion will not compile apart is left out, as the planner's slots leave it.
     """
     whole = next((slot for slot in contract.results if not slot.path), None)
     if whole is None:
         return {}
     compiled = {id(s.schema): s.values for s in contract.results if s.root is whole.root}
     read = _Read(whole, compiled)
-    found: dict[tuple[str, ...], Certainty] = {}
-    for path, values in _places(read, whole.schema, frozenset()).items():
+    found: _Texts = {}
+    for path, (values, schemas) in _places(read, whole.schema, frozenset()).items():
         if (certainty := _certainty(_STRINGS.relation_to(values))) is not None:
-            found[path] = certainty
+            found[path] = "any string", certainty
+        elif (around := _around(whole.root, values, schemas)) is not None:
+            found[path] = around
     return found
 
 
-#: The set of each place a value may sit, by its path, each step written as `_named` reads it.
-_Places = dict[tuple[str, ...], Validator[Any]]
+def _around(
+    root: object, values: Validator[Any], schemas: tuple[object, ...]
+) -> tuple[str, Certainty] | None:
+    """Return the text a place holds on the lines around one of its strings, where it holds any.
+
+    A ``pattern`` is a search, "not implicitly anchored" (JSON Schema 2020-12 Validation,
+    §6.3.3), so `obj_[0-9]+` holds `obj_1` followed by a line break and any instruction, and
+    so do a pattern anchored at one end and `^a|b$`, each branch anchored at one end. A string
+    drawn from each of the place's schemas stands for its values, the first one opening a side
+    named: the place holds any text after it where every string that begins with it and a line
+    break lies in the set, and before it where every one that ends so does. Each side is asked
+    of valgebra once the set holds each probe there, as it does where it holds every such
+    string: one outside it shows the side holds not every text, without the question. A bound on
+    the length holds neither. A place holding no string, or one no draw reaches, is not read,
+    and a schema's own alternation is read through the one string drawn of it, so `^a$|b` may
+    pass where its string is `a`.
+    """
+    for drawn in _strings(root, values, schemas):
+        found = _beside(values, drawn)
+        if found is not None:
+            return found
+    return None
+
+
+def _beside(values: Validator[Any], text: str) -> tuple[str, Certainty] | None:
+    """Return the text ``values`` holds on the lines beside ``text``, and how surely, or None."""
+    sides: dict[str, Certainty] = {}
+    for side, probes, beside in (
+        ("after", [f"{text}\n{probe}" for probe in _PROBES], "^{}\\n"),
+        ("before", [f"{probe}\n{text}" for probe in _PROBES], "\\n{}$"),
+    ):
+        if not all(map(values.is_valid, probes)):
+            continue
+        witness = compile_schema({"type": "string", "pattern": beside.format(_literal(text))})
+        if (certainty := _certainty(witness.relation_to(values))) is not None:
+            sides[side] = certainty
+    if not sides:
+        return None
+    where = "around" if len(sides) == len(_SIDES) else next(iter(sides))
+    certainty = "proven" if set(sides.values()) == {"proven"} else "undecided"
+    return f"any text on the lines {where} {text!r}", certainty
+
+
+#: The texts a probe puts on a line beside a place's string, a short one and one holding every
+#: printable character, and the two sides it puts them on.
+_PROBES = ("x", "".join(map(chr, range(0x20, 0x7F))))
+_SIDES = ("after", "before")
+
+
+def _strings(root: object, values: Validator[Any], schemas: tuple[object, ...]) -> Iterator[str]:
+    """Yield a string of the place's set drawn from each of its schemas that yields one.
+
+    Each is drawn from as met with the strings, the first draw of a stream seeded alike for
+    every place, so a schema of strings and others yields a string where its sampler reaches
+    one, and a place's strings are a function of its schemas. One whose ``type`` names no string
+    holds none, and is not drawn from.
+    """
+    for schema in schemas:
+        kinds = schema.get("type") if isinstance(schema, dict) else None
+        # A `type` is a kind's name or a list of them, and no name holds `string` but its own.
+        if kinds is not None and "string" not in kinds:
+            continue
+        try:
+            drawn = Sampler(root, random.Random(0)).draw({"allOf": [schema, _STRING]}, 1)
+        except (Unsupported, RecursionError):
+            continue
+        if drawn and values.is_valid(drawn[0]):
+            yield drawn[0]
+
+
+#: The schema of the strings, met with a place's own to draw a string of it.
+_STRING = {"type": "string"}
+
+
+def _literal(text: str) -> str:
+    r"""Return a pattern matching ``text`` alone, each UTF-16 code unit of it escaped.
+
+    ECMA-262 spells a code unit ``\uXXXX``, and a character past the first plane is two, so no
+    character of ``text`` is read as a pattern's own.
+    """
+    spelled: list[str] = []
+    for point in map(ord, text):
+        if point > _BMP:
+            past = point - _BMP - 1
+            spelled.append(f"\\u{0xD800 + (past >> 10):04x}\\u{0xDC00 + (past & 0x3FF):04x}")
+        else:
+            spelled.append(f"\\u{point:04x}")
+    return "".join(spelled)
+
+
+#: The last code point of the first plane: one past it is a pair of UTF-16 code units.
+_BMP = 0xFFFF
+
+
+#: The set of each place a value may sit, by its path, each step written as `_named` reads it,
+#: and the schemas that put a value there, which a draw for a string of it reads.
+_Places = dict[tuple[str, ...], tuple[Validator[Any], tuple[object, ...]]]
 
 
 @dataclass(slots=True)
@@ -169,7 +296,7 @@ class _Read:
 
 
 def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
-    """Return the set of each place below ``schema`` a value may sit, by its path below it.
+    """Return each place below ``schema`` a value may sit, its set and the schemas putting it there.
 
     A reference is followed once to each target: one string names two targets under two bases,
     so the target, not the string, is what the walk has followed.
@@ -208,24 +335,34 @@ def _own(read: _Read, schema: dict[str, Any], followed: frozenset[int]) -> _Plac
         except Unsupported:
             continue
         below = _places(read, sub, followed)
-        places.append({(step,): here} | {(step, *path): values for path, values in below.items()})
+        places.append({(step,): (here, (sub,))} | {(step, *path): at for path, at in below.items()})
     # Two subschemas naming one place apart, as two patterns, are two keys' sets: either holds.
     return _either(places)
 
 
 def _meet(found: _Places, places: _Places) -> None:
     """Meet each place's set with the one ``places`` gives it: both constrain one value."""
-    for path, values in places.items():
-        found[path] = intersection(found[path], values) if path in found else values
+    for path, (values, schemas) in places.items():
+        if path in found:
+            held, written = found[path]
+            found[path] = intersection(held, values), (*written, *schemas)
+        else:
+            found[path] = values, schemas
 
 
 def _either(branches: list[_Places]) -> _Places:
     """Return each place's set as the union of the sets the branches give it: either holds."""
-    joined: dict[tuple[str, ...], list[Validator[Any]]] = {}
+    joined: dict[tuple[str, ...], list[tuple[Validator[Any], tuple[object, ...]]]] = {}
     for places in branches:
-        for path, values in places.items():
-            joined.setdefault(path, []).append(values)
-    return {path: sets[0] if len(sets) == 1 else union(*sets) for path, sets in joined.items()}
+        for path, at in places.items():
+            joined.setdefault(path, []).append(at)
+    return {
+        path: (
+            ats[0][0] if len(ats) == 1 else union(*(values for values, _ in ats)),
+            tuple(schema for _, schemas in ats for schema in schemas),
+        )
+        for path, ats in joined.items()
+    }
 
 
 def _open_sides(slot: Slot) -> list[str]:
@@ -420,11 +557,9 @@ def findings(library: Library) -> list[Finding]:
         ]
         found += [
             Finding(
-                where,
-                f"{_named(name, path)} may return any string: an agent reads it unbounded",
-                c,
+                where, f"{_named(name, path)} may return {what}: an agent reads it unbounded", c
             )
-            for path, c in sorted(_open_strings(contract).items())
+            for path, (what, c) in sorted(_open_strings(contract).items())
         ]
         gate = _gate_only(contract, tools, goals)
         if gate is not None:

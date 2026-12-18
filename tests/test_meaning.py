@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -475,15 +477,16 @@ def test_the_example_libraries_hold_no_lapse_that_ends_an_obligation() -> None:
 
 def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPatch) -> None:
     """A result's findings are alike whether a field's set is its slot's or compiled again."""
-    libraries = [read_library(EXAMPLES / name) for name in ("parcels", "bookings", "robot-skills")]
-    kept = [findings(library) for library in libraries]
+    names = ("parcels", "bookings", "robot-skills")
+    kept = [findings(read_library(EXAMPLES / name)) for name in names]
     compiled = meaning._Read.set_of
 
     def again(self: meaning._Read, schema: object) -> object:
         return compiled(meaning._Read(self.whole, {}), schema)
 
     monkeypatch.setattr(meaning._Read, "set_of", again)
-    assert [findings(library) for library in libraries] == kept
+    monkeypatch.setattr(meaning, "_TEXTS", {})
+    assert [findings(read_library(EXAMPLES / name)) for name in names] == kept
 
 
 def test_a_tool_returning_no_output_schema_is_read_for_its_arguments_alone() -> None:
@@ -670,7 +673,261 @@ def test_the_note_names_how_surely_a_place_holds_any_string() -> None:
             },
         }
     )
-    assert meaning._open_strings(contract) == {(".a",): "proven"}
+    assert meaning._open_strings(contract) == {(".a",): ("any string", "proven")}
+
+
+def _around(field: dict[str, Any]) -> Mapping[tuple[str, ...], tuple[str, str]]:
+    """Return what the result note finds of a result whose `f` takes ``field``."""
+    output = {"type": "object", "properties": {"f": field}, "required": ["f"]}
+    return meaning._open_strings(
+        read_contract({"name": "d", "inputSchema": {"type": "object"}, "outputSchema": output})
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "side"),
+    [
+        ({"type": "string", "pattern": "obj_[0-9]+"}, "around"),
+        ({"type": "string", "pattern": "^obj_[0-9]+"}, "after"),
+        ({"type": "string", "pattern": "obj_[0-9]+$"}, "before"),
+        ({"type": "string", "pattern": "^obj_[0-9]+$"}, None),
+        ({"type": "string", "pattern": "^(obj_[0-9]+|grs_[0-9]+)$"}, None),
+        ({"type": "string", "pattern": "obj_[0-9]+", "maxLength": 12}, None),
+        ({"type": "string", "pattern": "^[^@ ]+@[^@ ]+$"}, None),
+        ({"type": "string", "minLength": 1}, "around"),
+        ({"type": ["string", "null"], "pattern": "^obj_[0-9]+"}, "after"),
+        ({"anyOf": [{"type": "integer"}, {"type": "string", "pattern": "^a"}]}, "after"),
+        ({"type": "string", "enum": ["obj_1", "obj_2"]}, None),
+        ({"type": "integer"}, None),
+        ({"type": "object", "properties": {"id": {"const": "a"}}}, None),
+    ],
+    ids=[
+        "unanchored",
+        "anchored-at-its-start",
+        "anchored-at-its-end",
+        "anchored",
+        "an-alternation-in-a-group",
+        "a-length-bounded",
+        "lines-of-no-at-sign",
+        "a-length-from-below",
+        "a-type-list",
+        "a-branch-of-strings",
+        "listed",
+        "no-string",
+        "a-record",
+    ],
+)
+def test_a_result_place_holding_any_text_beside_one_of_its_strings_is_noted(
+    field: dict[str, Any], side: str | None
+) -> None:
+    """A pattern is a search, matched anywhere in the string: unanchored, or anchored at one end,
+    it holds any text on the lines beside a match, and a lower bound on the length holds any
+    text too; anchored at both ends, listed, or bounded above, it does not."""
+    found = _around(field)
+    if side is None:
+        assert found == {}
+        return
+    (what, certainty), *rest = found.values()
+    assert not rest
+    assert certainty == "proven"
+    assert what.startswith(f"any text on the lines {side} '")
+
+
+def test_an_alternation_anchored_at_its_ends_alone_is_noted_on_the_side_of_its_string() -> None:
+    """`^a|b$` anchors `a` at the start and `b` at the end: a string of `a` takes text after it,
+    one of `b` text before, each noted where it is the string drawn."""
+    what = _around({"type": "string", "pattern": "^aa[0-9]|bb[0-9]$"})[(".f",)][0]
+    assert what in {
+        *(f"any text on the lines after 'aa{digit}'" for digit in range(10)),
+        *(f"any text on the lines before 'bb{digit}'" for digit in range(10)),
+    }
+
+
+def test_a_place_two_branches_of_its_record_type_apart_is_read_through_a_string_of_each() -> None:
+    """A record's alternatives give a field a schema each: the string of a closed one opens no
+    line, and the open one's string is read after it."""
+    closed = {"properties": {"f": {"type": "string", "pattern": "^obj_[0-9]+$"}}, "required": ["f"]}
+    open_ = {"properties": {"f": {"type": "string", "pattern": "grs_[0-9]+"}}, "required": ["f"]}
+    output = {"type": "object", "anyOf": [closed, open_]}
+    contract = read_contract(
+        {"name": "d", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    (what, certainty), *rest = meaning._open_strings(contract).values()
+    assert not rest
+    assert certainty == "proven"
+    assert what.startswith("any text on the lines around 'grs_")
+
+
+def test_the_note_draws_a_string_through_a_reference_and_past_a_subschema_that_is_true() -> None:
+    """A place's string is drawn against the whole result, so a reference resolves from its root,
+    and a place `true` meets is drawn from each of its schemas."""
+    output = {
+        "$defs": {"id": {"type": "string", "pattern": "^id[0-9]"}},
+        "type": "object",
+        "properties": {"r": {"$ref": "#/$defs/id"}},
+        "allOf": [{"properties": {"t": True}}, {"properties": {"t": {"$ref": "#/$defs/id"}}}],
+    }
+    contract = read_contract(
+        {"name": "d", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    found = {
+        path: what.split(" '")[0] for path, (what, _) in meaning._open_strings(contract).items()
+    }
+    assert found == {(".r",): "any text on the lines after", (".t",): "any text on the lines after"}
+
+
+def test_each_schema_of_a_place_is_drawn_once_on_a_stream_seeded_alike(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One string a schema, so a place costs a draw of each, and a place's string is a function
+    of its schemas."""
+    drawn: list[tuple[object, object, int, float]] = []
+
+    class Drawing(meaning.Sampler):
+        def draw(self, schema: object, tries: int = 40) -> list[Any]:
+            drawn.append((self.root, schema, tries, self.rng.random()))
+            return ["a"]
+
+    monkeypatch.setattr(meaning, "Sampler", Drawing)
+    field, root = {"type": "string", "pattern": "^a"}, {"$defs": {}}
+    assert list(meaning._strings(root, compile_schema(field), (field, field))) == ["a", "a"]
+    first = random.Random(0).random()
+    met = {"allOf": [field, {"type": "string"}]}
+    assert drawn == [(root, met, 1, first), (root, met, 1, first)]
+
+
+def test_the_note_reads_text_beside_a_string_in_an_item_and_under_a_key_no_property_names() -> None:
+    output = {
+        "type": "object",
+        "properties": {"ids": {"type": "array", "items": {"type": "string", "pattern": "^i"}}},
+        "additionalProperties": {"type": "string", "pattern": "k$"},
+    }
+    contract = read_contract(
+        {"name": "d", "inputSchema": {"type": "object"}, "outputSchema": output}
+    )
+    found = {
+        path: what.split(" '")[0] for path, (what, _) in meaning._open_strings(contract).items()
+    }
+    assert found == {
+        (".ids", "[]"): "any text on the lines after",
+        (".*",): "any text on the lines before",
+    }
+
+
+@pytest.mark.parametrize(
+    "text", ["a.b*c", "x y", "é", "\uffff", "\U00010000", "😀", "\\", "^$", "a\nb", "obj_1"]
+)
+def test_a_string_is_spelled_as_a_pattern_matching_it_alone(text: str) -> None:
+    alone = compile_schema({"type": "string", "pattern": f"^{meaning._literal(text)}$"})
+    assert alone.is_valid(text)
+    assert not alone.is_valid(text + "z")
+    assert not alone.is_valid("z" + text)
+
+
+class _Answering:
+    """A set holding every string, which answers each question with the next of ``answers``."""
+
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = list(answers)
+        self.patterns: list[str] = []
+        self.of: list[object] = []
+
+    def is_valid(self, value: object) -> bool:
+        return isinstance(value, str)
+
+    def compiled(self, schema: dict[str, str]) -> _Answering:
+        self.patterns.append(schema["pattern"])
+        return self
+
+    def relation_to(self, other: object) -> str:
+        self.of.append(other)
+        return self.answers.pop(0)
+
+
+@pytest.mark.parametrize(
+    ("answers", "noted"),
+    [
+        (["subset", "subset"], ("any text on the lines around 'a'", "proven")),
+        (["subset", "not_subset"], ("any text on the lines after 'a'", "proven")),
+        (["not_subset", "subset"], ("any text on the lines before 'a'", "proven")),
+        (["undecided", "subset"], ("any text on the lines around 'a'", "undecided")),
+        (["not_subset", "undecided"], ("any text on the lines before 'a'", "undecided")),
+        (["not_subset", "not_subset"], None),
+    ],
+    ids=["both", "after", "before", "one-undecided", "undecided-alone", "neither"],
+)
+def test_each_side_a_place_holds_any_text_on_is_named_as_surely_as_valgebra_answers(
+    monkeypatch: pytest.MonkeyPatch, answers: list[str], noted: tuple[str, str] | None
+) -> None:
+    """The text after the string is asked first, then the text before it, each of the place's
+    set."""
+    asked = _Answering(answers)
+    monkeypatch.setattr(meaning, "compile_schema", asked.compiled)
+    text, strings = {"const": "a"}, compile_schema({"type": "string"})
+    assert meaning._around(text, strings, (text,)) == noted
+    assert asked.patterns == ["^\\u0061\\n", "\\n\\u0061$"]
+    assert asked.of == [strings, strings]
+
+
+@pytest.mark.parametrize("pattern", ["^[^@ ]+@[^@ ]+$", "^a[^~]*$", "^[^z]*b$", "^[\\s\\S]{0,60}$"])
+def test_a_side_a_probe_lies_outside_of_is_settled_without_asking(
+    monkeypatch: pytest.MonkeyPatch, pattern: str
+) -> None:
+    """A string outside the set beside its string shows that side holds not every text, so
+    valgebra is not asked: each takes a line break, but not every character, or not as many."""
+
+    def refused(_schema: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(meaning, "compile_schema", refused)
+    field = {"type": "string", "pattern": pattern}
+    assert meaning._around(field, compile_schema(field), (field,)) is None
+
+
+def test_a_schema_whose_type_names_no_string_is_not_drawn_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(*_: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(meaning, "Sampler", refused)
+    schemas = ({"type": "integer"}, {"type": ["object", "null"]})
+    assert list(meaning._strings({}, compile_schema({"type": "string"}), schemas)) == []
+
+
+def test_a_place_s_strings_are_drawn_from_each_schema_that_may_hold_one() -> None:
+    """Each schema is drawn from as met with the strings: one admitting none draws nothing, a
+    draw the companion refuses passes to the next schema, and a string outside the place's set,
+    which its other schemas narrow, is not one of it."""
+    strings = compile_schema({"type": "string"})
+    schemas = (
+        {"type": "integer"},
+        {"$ref": "#/nowhere"},
+        {"type": ["null", "string"], "enum": [None, "s"]},
+    )
+    assert list(meaning._strings({}, strings, (*schemas, {"const": "u"}))) == ["s", "u"]
+    assert list(meaning._strings({}, strings, schemas[:2])) == []
+    assert list(meaning._strings({}, compile_schema({"const": "t"}), schemas)) == []
+
+
+def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A contract read again is answered from what was kept for it, a contract taking a kept
+    one's identity is read anew, and past the most kept the kept are dropped."""
+    tool = {
+        "name": "d",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"type": "object", "properties": {"f": {"type": "string"}}},
+    }
+    monkeypatch.setattr(meaning, "_TEXTS", {})
+    monkeypatch.setattr(meaning, "_KEPT_CONTRACTS", 2)
+    one, other = read_contract(tool), read_contract(tool)
+    found = meaning._open_strings(one)
+    assert meaning._open_strings(one) is found
+    meaning._TEXTS[id(other)] = (one, {})
+    assert meaning._open_strings(other) == found
+    assert list(meaning._TEXTS) == [id(other)]
 
 
 def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -> None:
@@ -767,15 +1024,18 @@ def test_a_finding_is_as_certain_as_valgebra_s_answer(answer: str, certainty: st
 
 def test_two_readings_of_one_place_meet_and_a_place_read_once_keeps_its_set() -> None:
     """Both readings constrain one value, so a place read twice holds what each admits."""
-    found: dict[tuple[str, ...], Any] = {("a",): compile_schema({"type": "integer", "minimum": 0})}
+    low, high, text = {"type": "integer", "minimum": 0}, {"maximum": 5}, {"type": "string"}
+    found: dict[tuple[str, ...], Any] = {("a",): (compile_schema(low), (low,))}
     places: dict[tuple[str, ...], Any] = {
-        ("a",): compile_schema({"maximum": 5}),
-        ("b",): compile_schema({"type": "string"}),
+        ("a",): (compile_schema(high), (high,)),
+        ("b",): (compile_schema(text), (text,)),
     }
     meaning._meet(found, places)
-    assert [found[("a",)].is_valid(value) for value in (-1, 3, 7)] == [False, True, False]
-    assert found[("b",)].is_valid("x")
-    assert not found[("b",)].is_valid(1)
+    assert [found[("a",)][0].is_valid(value) for value in (-1, 3, 7)] == [False, True, False]
+    assert found[("a",)][1] == (low, high)
+    assert found[("b",)][0].is_valid("x")
+    assert not found[("b",)][0].is_valid(1)
+    assert found[("b",)][1] == (text,)
 
 
 def _parcels_with(flows: list[Any], policies: list[Any]) -> Library:

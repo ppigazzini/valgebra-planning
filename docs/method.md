@@ -605,7 +605,11 @@ marked destructive, or left unmarked, whose results meet only arguments taking o
 boolean and no task's goal, which a plan calls only to fill a gate; and a whole result, read as
 declared, that meets an argument or a goal only through keys its output schema does not
 declare, asked of it as declared and read closed; and a result, or a field it guarantees, that
-any string fills, which a proxy answers to an agent inside the checked value; and a lapse out of a
+any string fills, or that holds any text on the lines around one of its strings, which a proxy
+answers to an agent inside the checked value: a `pattern` is a search, not anchored (JSON Schema
+2020-12 Validation, §6.3.3), so `obj_[0-9]+` holds `obj_1` with any instruction on a line after
+it, and `check` says `may return any text on the lines around 'obj_892'`, where `^obj_[0-9]+$`
+holds one line; and a lapse out of a
 pending state into one that is not, which ends an obligation with the time and not with the call
 that meets it; and a policy's guard that some values of a record read as declared meet and others
 fail, and every value or none read closed: only a key the schema does not declare decides it, as
@@ -756,8 +760,8 @@ ones.
   count naming it, so `repair` hands either back as any program error.
 - **A proxy reads no text a tool declaring no output schema answers.** Such a tool's result is
   answered as the server wrote it, so its text reaches an agent held to no contract, and a
-  result field any string fills reaches it inside the checked value: patterns and enums on the
-  output schema bound what an agent reads, as they bound what a plan means.
+  result field any string fills reaches it inside the checked value: enums, and patterns anchored
+  at both ends, on the output schema bound what an agent reads, as they bound what a plan means.
 - **Types are the specification.** A slot whose schema admits any string, as an unasserted
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
   assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a

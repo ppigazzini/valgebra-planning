@@ -8,6 +8,18 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `check` notes a result, or a field it guarantees, that holds any text on the lines around one
+  of its strings, as a `pattern` with no anchor lets it: a pattern is a search, not anchored
+  (JSON Schema 2020-12 Validation, §6.3.3), so a `detect` result's `object_id` typed
+  `obj_[0-9]+` carries `obj_1` and any instruction on a line after it to an agent, and passed
+  `check` in silence where `{"type": "string"}` was noted; `check` says
+  `detect.object_id may return any text on the lines around 'obj_892': an agent reads it unbounded`.
+  `^obj_[0-9]+$` and `^(obj_[0-9]+|grs_[0-9]+)$` hold one line, and a bound on the length holds no
+  line beside one, so neither is noted. Each side is read from a string the field's schema draws, asked of
+  valgebra, so the note names a value the schema admits and not a spelling. A contract's result
+  is read once a process: a `findings` call past the first takes 0.84 of the instructions on the
+  parcels and 0.66 on the bookings of one reading every place again, and the first, which draws,
+  1.14 and 1.19 (`tools/perf.py findings:parcels:0`, `findings:bookings:0`).
 - `check` notes a keyword of an input or an output schema that asserts nothing, as its draft names
   no such keyword, and that comes near one that does: `{"type": "number", "maximun": 0.5}` caps
   nothing, a JSON Schema annotation, so a walk at speed 9 passed every check in silence; `check`
