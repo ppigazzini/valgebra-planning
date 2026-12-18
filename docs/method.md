@@ -720,11 +720,14 @@ ones.
   companion's reader of the whole schema closes; a field whose record's `properties` do not declare it, which takes any JSON
   value, as one an `anyOf` below a result's root alone declares; and a program the planner writes
   holds no constant but those its task fixes, reads a result to three levels, tests a key only
-  toward a field that meets the goal or an argument, on the side lacking a key tests no other key
-  of its record and holds another only where every value lacking the key carries it, reads no key
-  each branch of a result's schema requires and none of its objects declares, loops over no
-  array, and writes an optional argument only where its
-  task fixes it or an input the task requires read fills it. A program written elsewhere may do
+  toward a field that meets the goal or an argument, on the side lacking a key tests no other key of
+  its record and holds another only where every value lacking the key carries it, reads no key each
+  branch of a result's schema requires and none of its objects declares, tests one its objects
+  declare and each branch requires as a key a value may lack, with a gap on the side no value
+  reaches, so the program is weak, reads a key one branch alone names as a value of the set the
+  branches give it, with no field below it and no test of its members, loops over no array, and
+  writes an optional argument only where its task fixes it or an input the task requires read fills
+  it. A program written elsewhere may do
   each, and each is checked like any value. Where the search finds no program and a field past those
   levels meets the goal, the reason names it. It tests a key only of a value valgebra proves an
   object, since `in` reads an array's items, a string's text and no null, and the reason names a

@@ -29,13 +29,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   result that carries `mail` or `phone`, as an `anyOf` of two records or `"anyOf": [{"required":
   ["mail"]}, {"required": ["phone"]}]` beside both declared, a plan tested `mail` and stopped on the
   record lacking it; it returns `c1.phone` there now, and the program is strong. Where valgebra
-  proves that every value lacking a key carries another field, that side holds the field. A
-  result's own keys are read through each branch of its schema, so a key one branch alone names is
-  tested as one the result declares. Of three keys a value carries one of, the absence of one shows
-  no other. Over 1,000 drawn tasks whose results are unions, 37 gain a program and 16 turn strong;
-  of those planned before, 18 stop on less, none on more, and none loses one; each program is
-  proven. Planning and verifying 150 of them takes 1.47 times the instructions past the import,
-  most of it in reading each tool's branches, once a contract; the examples read 1.00.
+  proves that every value lacking a key carries another field, that side holds the field. A result's
+  own keys are read through each branch of its schema, so a key one branch alone names is tested and
+  read as a value of the set the branches give it, with no field below it and none of its members
+  tested. Of three keys a value carries one of, the absence of one shows no other. Over 1,000 drawn
+  tasks whose results are unions, 37 gain a program and 16 turn strong; of those planned before, 18
+  stop on less, none on more, and none loses one; each program is proven. Planning and verifying 150
+  of them takes 1.47 times the instructions past the import, most of it in reading each tool's
+  branches, once a contract; the examples read 1.00.
 - A program stops after a tool's error on a value it holds where the call was given none, and leaves
   the call bare where it holds none. Over a tool that may refuse, called first with no argument or
   with constants the task fixes, a plan found no program, its reason `count may refuse, and the task
@@ -50,6 +51,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   Planning and verifying 150 drawn libraries whose results are unions takes 1.23 times the
   instructions past the import, in the programs found and in one task whose search ranks a refusing
   tool's bare call after the program it returns; the examples read 1.00.
+- A test holds the search to the programs the method page says it writes. Over 600 drawn libraries,
+  half of whose results are unions of records, an enumeration of every program of at most two calls
+  within the page's limits, judged by the critic alone and sharing no code with the search, finds
+  one for 302 tasks: each is planned, strong where the one found is, and the critic verifies each
+  program planned, strong where the plan says it is. A field below a key one branch of a union alone
+  names, a test of its members, and a key every branch requires are among the limits the page names.
 
 ### Changed
 
