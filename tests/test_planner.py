@@ -5325,6 +5325,21 @@ def test_a_program_leaves_the_share_of_the_outcomes_its_stops_end() -> None:
     assert left(Block((erring,), Stop(text))) == ["1", "1/2", "1"]
 
 
+def test_a_call_whose_error_ends_the_run_counts_its_share_past_the_errors_on_the_way() -> None:
+    """Each error the run may end in takes the outcomes that come to it, one error past those on
+    the way: two in a row take twice as many, and one in an error block counts one error more."""
+    tools = {"count": _counting({})}
+    search, start = _searched(tools, read_task("how many", {}, {"type": "integer"}))
+    bare, again = Call("count", (), "c1"), Call("count", (), "c2")
+    returned = Return(Ref("c1", ("n",)))
+    assert [str(share) for share in _left(search, start, Block((bare,), returned))] == ["0", "1"]
+    twice = Block((bare, again), returned)
+    assert [str(share) for share in _left(search, start, twice)] == ["0", "2"]
+    inner = replace(bare, on_error=Block((again,), Return(Ref("c2", ("n",)))))
+    blocked = Block((inner,), returned)
+    assert [str(share) for share in _left(search, start, blocked)] == ["0", "0", "1"]
+
+
 def test_a_program_stopping_on_part_of_what_another_stops_on_is_returned() -> None:
     """`rate` takes a ref starting with c, and `find` one starting with e, for what `rate` may
     take. The program looking the ref up stops on every ref the one testing it for `rate` alone
@@ -7843,46 +7858,231 @@ def _counting(arguments: dict[str, Any], name: str = "count") -> Contract:
     )
 
 
-def test_a_task_holding_no_value_whose_call_may_refuse_names_the_tool() -> None:
-    # A path ends in a return or a stop naming a value the program holds, and an error binds
-    # nothing: over a tool that may refuse, a task holding no value has no program.
-    found = plan({"count": _counting({})}, read_task("how many", {}, {"type": "integer"}))
-    assert found.program is None
-    assert found.reason is not None
-    assert found.reason.startswith("no program: ")
-    assert found.reason.endswith("; count may refuse, and the task holds no value to stop on")
+@pytest.mark.parametrize("constants", [{}, {"count": {"scope": "all"}}])
+def test_a_call_that_may_refuse_ends_the_run_where_the_path_holds_no_value(
+    constants: dict[str, Any],
+) -> None:
+    # An error binds nothing, and neither the task nor a constant it fixes gives a value to stop
+    # on: the error ends the run, a state no action applies in (Cimatti et al. 2003, Def. 2.10).
+    arguments = {"scope": {"type": "string"}} if constants else {}
+    tools = {"count": _counting(arguments)}
+    task = read_task("how many", {}, {"type": "integer"}, constants=constants)
+    found = plan(tools, task)
+    assert found.program is not None
+    assert not found.strong
+    called = "c1 = count(scope='all')" if constants else "c1 = count()"
+    assert render(found.program) == f"{called}\nreturn c1.n"
+    assert found.uncovered == (Uncovered("", "an error of count", (), 0),)
+    checked = verify(found.program, tools, task)
+    assert [(gap.where, gap.ref) for gap in checked.gaps] == [("", "an error of count")]
+    assert checked.verified
+    assert plan(tools, task, weak=False).program is None
 
 
-def test_a_task_holding_no_value_names_each_tool_that_may_refuse() -> None:
-    tools = {name: _counting({}, name) for name in ("tally", "count")}
-    found = plan(tools, read_task("how many", {}, {"type": "integer"}))
-    assert found.program is None
-    assert found.reason is not None
-    assert found.reason.endswith(
-        "; each of count, tally may refuse, and the task holds no value to stop on"
+def test_no_call_is_left_bare_where_its_error_leaves_an_obligation_open() -> None:
+    # `count` owes a `settle`, which takes the number it returned: after its error nothing can
+    # pay what is owed and the task holds no value, so the error may not end the run.
+    number = {"type": "integer"}
+    tools = {"count": _counting({}), "settle": _closed("settle", {"n": number}, {"out": number})}
+    policy = read_policy(
+        {
+            "name": "settled",
+            "initial": "even",
+            "pending": ["owed"],
+            "bad": [],
+            "transitions": [
+                {"from": "even", "tool": "count", "to": "owed"},
+                {"from": "owed", "tool": "settle", "to": "even"},
+            ],
+        }
     )
+    task = read_task("how many", {}, number)
+    assert plan(tools, task).program is not None
+    found = plan(tools, task, policies=(policy,))
+    assert found.program is None
+    assert found.reason is not None
+    assert "refuse" not in found.reason
 
 
-def test_a_refusal_the_search_stops_on_nothing_of_names_the_program_past_it() -> None:
-    # The search stops after an error on a value the call was given, never a constant the task
-    # fixes; a program stopping on the task's input is read, weak, by the critic.
+def test_a_refusal_of_a_call_given_no_value_stops_on_the_task_s_first_input_by_name() -> None:
+    # A constant the task fixes names no value of the program, and no call is made before, so
+    # the stop names an input, though no argument reads it.
     tools = {"count": _counting({"scope": {"type": "string"}})}
     task = read_task(
         "how many",
-        {"k": {"type": "string"}},
+        {"k": {"type": "string"}, "a": {"type": "string"}},
         {"type": "integer"},
         constants={"count": {"scope": "all"}},
     )
     found = plan(tools, task)
-    assert found.program is None
-    assert found.reason is not None
-    assert found.reason.startswith("no program the search writes: ")
-    assert found.reason.endswith(
-        "; count may refuse and takes no value to stop on: a program stops after its error on a "
-        "value the task holds, which the search does not write"
+    assert found.program is not None
+    written = "try:\n    c1 = count(scope='all')\nexcept ToolError:\n    stop(a)\nreturn c1.n"
+    assert render(found.program) == written
+    assert [(gap.where, gap.ref) for gap in found.uncovered] == [("error:count", "a")]
+    assert critique(written, tools, task).notes == ("uncovered: a (at error:count)",)
+
+
+def test_a_refusal_past_calls_stops_on_the_last_result_the_path_holds() -> None:
+    # The policy lets no `count` come before `open` and `look`, and the stop after `count` errs
+    # names the result of the last of them rather than the task's input.
+    tools = {
+        "count": _counting({}),
+        "open": _reading("open", {"type": "object"}),
+        "look": _reading("look", {"type": "object"}),
+    }
+    policy = read_policy(
+        {
+            "name": "open, then look",
+            "initial": "shut",
+            "bad": ["early"],
+            "transitions": [
+                {"from": "shut", "tool": "open", "to": "opened"},
+                {"from": "opened", "tool": "look", "to": "looked"},
+                {"from": "shut", "tool": "count", "to": "early"},
+                {"from": "opened", "tool": "count", "to": "early"},
+            ],
+        }
     )
-    written = 'try:\n    c1 = count(scope="all")\nexcept ToolError:\n    stop(k)\nreturn c1.n\n'
-    assert critique(written, tools, task).notes == ("uncovered: k (at error:count)",)
+    task = read_task("how many", {"k": {"type": "string"}}, {"type": "integer"})
+    found = plan(tools, task, policies=(policy,))
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = open()\nc2 = look()\ntry:\n    c3 = count()\nexcept ToolError:\n    stop(c2)\n"
+        "return c3.n"
+    )
+
+
+def test_an_error_nothing_handles_ranks_after_no_stop_and_before_a_stop_no_error_leads_to() -> None:
+    # `a` stops on half of what it returns where no tool errs; `b` reaches the goal wherever it
+    # answers, and its error ends the run where the policy lets no `a` follow it.
+    halved = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    tools = {"a": _reading("a", halved), "b": _counting({}, "b")}
+    policy = read_policy(
+        {
+            "name": "no a past b",
+            "initial": "free",
+            "bad": ["late"],
+            "transitions": [
+                {"from": "free", "tool": "b", "to": "past"},
+                {"from": "past", "tool": "a", "to": "late"},
+            ],
+        }
+    )
+    task = read_task("how many", {}, {"type": "integer"})
+    found = plan(tools, task, policies=(policy,))
+    assert found.program is not None
+    assert render(found.program) == "c1 = b()\nreturn c1.n"
+    # Past `b`'s error, `a` stops on half where it errs, less than all.
+    answered = plan(tools, task)
+    assert answered.program is not None
+    assert render(answered.program).startswith(
+        "try:\n    c1 = b()\nexcept ToolError:\n    c1 = a()"
+    )
+
+
+def test_a_call_whose_error_ends_the_run_ranks_after_a_retried_one_stopping_on_as_much() -> None:
+    # Each stops on the half of what it returns that lacks `n`; `b` refuses, and where the policy
+    # lets no `r` follow it, its error ends the run, where `r`'s attempts end in an answer.
+    lacking = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    tools = {
+        "b": read_contract(
+            {"name": "b", "inputSchema": {"type": "object"}, "outputSchema": lacking},
+            refuses=True,
+        ),
+        "r": read_contract(
+            {
+                "name": "r",
+                "inputSchema": {"type": "object"},
+                "outputSchema": lacking,
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+    }
+    policy = read_policy(
+        {
+            "name": "no r past b",
+            "initial": "free",
+            "bad": ["late"],
+            "transitions": [
+                {"from": "free", "tool": "b", "to": "past"},
+                {"from": "past", "tool": "r", "to": "late"},
+            ],
+        }
+    )
+    task = read_task("how many", {}, {"type": "integer"})
+    found = plan(tools, task, errors=True, policies=(policy,))
+    assert found.program is not None
+    assert render(found.program).startswith("c1 = retry(r())\n")
+
+
+def test_a_call_that_may_err_ends_the_run_where_the_path_holds_no_value() -> None:
+    tools = {"tally": _closed("tally", {}, {"n": {"type": "integer"}})}
+    found = plan(tools, read_task("how many", {}, {"type": "integer"}), errors=True)
+    assert found.program is not None
+    assert render(found.program) == "c1 = tally()\nreturn c1.n"
+    assert [(gap.where, gap.ref) for gap in found.uncovered] == [("", "an error of tally")]
+
+
+def test_a_search_toward_a_later_goal_leaves_a_call_bare() -> None:
+    task = read_task("how many", {}, {"type": "boolean"}, fallbacks=[{"type": "integer"}])
+    found = plan({"count": _counting({})}, task)
+    assert found.program is not None
+    assert render(found.program) == "c1 = count()\nreturn c1.n"
+
+
+@pytest.mark.parametrize("depth", range(1, 5))
+def test_an_error_nothing_answers_toward_the_goal_is_answered_toward_a_later_one(
+    depth: int,
+) -> None:
+    # The block counts from what the failed call's own step leaves, and `name` is one step more:
+    # within one step the error ends the run, bare.
+    tools = {"count": _counting({}), "name": _reading("name", {"type": "string"})}
+    task = read_task("how many", {}, {"type": "integer"}, fallbacks=[{"type": "string"}])
+    found = plan(tools, task, depth=depth)
+    assert found.program is not None
+    assert _longest(found.program) <= depth
+    written = (
+        "try:\n    c1 = count()\nexcept ToolError:\n    c1 = name()\n    return c1\nreturn c1.n"
+    )
+    assert render(found.program) == (written if depth > 1 else "c1 = count()\nreturn c1.n")
+
+
+@pytest.mark.parametrize("before", [None, {"type": "boolean"}])
+def test_a_stop_on_a_value_no_call_was_given_is_written_in_a_search_s_last_pass(
+    before: dict[str, Any] | None,
+) -> None:
+    # The first pass tests one key of a result; were a stop on `i` written there, `f`'s error
+    # would end in it, where the last answers it with `h`, which may reach the goal. A search
+    # toward a later goal makes its passes as the first does.
+    once = {"enum": ["a"]}
+    tools = {
+        "f": read_contract(
+            {
+                "name": "f",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {"u": once, "v": {"type": "integer"}},
+                    "required": ["v"],
+                },
+            }
+        ),
+        "h": read_contract(
+            {
+                "name": "h",
+                "inputSchema": {"type": "object", "properties": {}},
+                "outputSchema": {"type": "object", "properties": {"v": {"enum": ["a", "b"]}}},
+                "annotations": {"readOnlyHint": True},
+            }
+        ),
+    }
+    goals = (once, []) if before is None else (before, [once])
+    task = read_task("t", {"i": {"enum": ["a", "b"]}}, goals[0], fallbacks=goals[1])
+    found = plan(tools, task, errors=True)
+    assert found.program is not None
+    call = found.program.calls[0]
+    assert call.on_error is not None
+    assert call.on_error.calls[0].tool == "h"
 
 
 def test_a_refusal_of_a_call_given_a_value_stops_on_it() -> None:

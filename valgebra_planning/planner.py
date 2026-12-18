@@ -436,6 +436,10 @@ class _Search:
     expanded: int = 0
     #: How many paths the depth bound cut in the search last run, short of the goal.
     cut: int = 0
+    #: The task's first input by name, which a stop after an error past no call names, or None.
+    given_input: Ref | None = None
+    #: Whether the pass running is the last the search makes (`unhandled`).
+    final: bool = True
     #: The cells each stop leaves uncovered, by the stop's identity: a stop is made once
     #: and read back only from the program returned, which keeps it alive.
     stops: dict[int, frozenset[int]] = field(default_factory=dict)
@@ -1525,10 +1529,11 @@ class _Search:
 
         A tool that is read-only or idempotent is retried. Any other gets a block searched
         from the state before the call, the call itself excluded, and a weak program may stop
-        there on the value the call was given. A tool whose contract `refuses` errs whatever
-        ``errors`` says and is never retried, a strong solution being strong of the outcomes
-        the model holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10). ``state`` is the state the
-        call is made from and ``policed`` the policy states its result leaves.
+        there on the value the call was given, or, given none, on another the path holds or at
+        the error itself (`unhandled`). A tool whose contract `refuses` errs whatever ``errors``
+        says and is never retried, a strong solution being strong of the outcomes the model
+        holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10). ``state`` is the state the call is
+        made from and ``policed`` the policy states its result leaves.
         """
         if not self.errors and not contract.refuses:
             return Call(contract.name, bindings, result)
@@ -1542,9 +1547,18 @@ class _Search:
         fallback = self.solve(without, depth - 1, weak=weak)
         if fallback is None and weak:
             fallback = self.stopped(without, bindings, depth - 1)
+            if fallback is None:
+                return self.unhandled(without, Call(contract.name, bindings, result), depth - 1)
         if fallback is None:
             return None
         return Call(contract.name, bindings, result, on_error=fallback)
+
+    def ending(self, call: Call) -> bool:
+        """Return whether ``call``, written with no error block, may end the run in an error.
+
+        A retried call ends in its attempts' last answer, which the retry takes to be no error.
+        """
+        return not call.retry and (self.errors or self.contracts[call.tool].refuses)
 
     def failing(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
@@ -1624,6 +1638,27 @@ class _Search:
         if not held or not self.settled(state):
             return None
         return self.stopping(state, held[0], depth)
+
+    def unhandled(self, state: _State, call: Call, depth: int) -> Call | None:
+        """Return ``call`` ending, where it errs, in a stop on a value the path holds, or None.
+
+        The stop names the last result the path holds, else the task's first input by name, each
+        a value the program holds, where a constant the call was given is not. Where the path
+        holds neither, the error ends the run, a terminal state outside the goal, which a weak
+        solution may leave (Cimatti et al. 2003, Def. 2.7, Def. 2.10), unless a program toward a
+        later goal takes its place. Neither is written where a policy holds an obligation open,
+        and both only in the last pass a search makes, so a block a later pass finds stands
+        before them.
+        """
+        if not self.final or not self.settled(state):
+            return None
+        ref = Ref(state.origins[-1][0]) if state.origins else self.given_input
+        if ref is None:
+            return replace(call, on_error=self.filled(state, depth))
+        if ref not in dict(state.refs):
+            # A value no argument and no goal reads is held under no cells: the stop names it.
+            state = state._replace(refs=(*state.refs, (ref, frozenset())))
+        return replace(call, on_error=self.stopping(state, ref, depth))
 
     def checked(
         self,
@@ -1753,21 +1788,25 @@ class _Search:
         2003, Def. 2.10), as one table is strong for one goal and weak for a part of it (Cimatti
         et al. 2003, Ex. 2.12).
         """
-        if self.fallback is not None:
-            filled = self.fallback.toward(state, depth)
-            if filled is not None:
-                return filled
+        filled = self.filled(state, depth)
+        if filled is not None:
+            return filled
         stop = Stop(ref)
         self.stops[id(stop)] = state.cells(ref)
         return Block((), stop)
+
+    def filled(self, state: _State, depth: int) -> Block | None:
+        """Return a program from ``state`` toward a goal the task accepts after this search's."""
+        return None if self.fallback is None else self.fallback.toward(state, depth)
 
     def toward(self, state: _State, depth: int) -> Block | None:
         """Return a program from ``state`` toward this search's goal: strong, else weak.
 
         Where there is neither, the one returned is toward the goal after it.
         """
-        for asks in (0, *self.passes()):
-            self.asks = asks
+        passes = self.passes()
+        for asks in (0, *passes):
+            self.asks, self.final = asks, asks == passes[-1]
             found = self.solve(state, depth, weak=asks > 0)
             if found is not None:
                 return found
@@ -2142,14 +2181,10 @@ def _reason(
     members, which the search tests into the goal on none (`_Search.observed`). A field that
     meets the goal past the levels of a result the search reads, or in a value that may be no
     object, is one a program may read and the search does not (`_beyond`): a program reaching the
-    goal through it exists past what the search writes, so the reason names it and says so. So it
-    does of each tool the goal may be reached through that may refuse and takes no value to stop
-    on (`_unstoppable`): where the task holds none, the reason says so; where it holds some, a
-    program stops on one of them, which the search does not write.
+    goal through it exists past what the search writes, so the reason names it and says so.
     """
     beyond, untold = _beyond(listed, task)
-    refusing = _unstoppable(listed, mattering, task)
-    unwritten = bool(beyond or untold) or (bool(refusing) and bool(task.held))
+    unwritten = bool(beyond or untold)
     if cut:
         reason = (
             f"no program within the bound of {depth} calls and tests, which cut paths short of "
@@ -2198,34 +2233,7 @@ def _reason(
             f"; {meets} meets the goal where present, in a value that may be no object: a key is "
             "tested of an object alone, and the search writes no test that tells one apart"
         )
-    if refusing:
-        named = refusing[0] if len(refusing) == 1 else f"each of {', '.join(refusing)}"
-        if task.held:
-            reason += (
-                f"; {named} may refuse and takes no value to stop on: a program stops after its "
-                "error on a value the task holds, which the search does not write"
-            )
-        else:
-            reason += f"; {named} may refuse, and the task holds no value to stop on"
     return reason
-
-
-def _unstoppable(contracts: Mapping[str, Contract], tools: frozenset[str], task: Task) -> list[str]:
-    """Return each of ``tools`` that may refuse and takes no value to stop on, by name.
-
-    A weak plan may end where no action applies (Cimatti et al. 2003, Def. 2.10); a path here
-    ends in a return or a stop naming a value the program holds, and an error binds nothing.
-    The search stops after an error on a value the call was given, never a constant the task
-    fixes (`_Search.stopped`), so a refusal of a tool given only constants, or no argument at
-    all, ends no path unless a program reaches the goal from there.
-    """
-    fixed = {(tool, argument) for tool, argument, _ in task.constants}
-    return sorted(
-        name
-        for name in tools
-        if contracts[name].refuses
-        and all((name, slot.path[0]) in fixed for slot in contracts[name].arguments)
-    )
 
 
 def _beyond(listed: Mapping[str, Contract], task: Task) -> tuple[list[str], list[str]]:
@@ -2593,8 +2601,9 @@ def _weakly(
     """
     search.failed.clear()
     search.cut = 0
-    for asks in search.passes():
-        search.asks = asks
+    passes = search.passes()
+    for asks in passes:
+        search.asks, search.final = asks, asks == passes[-1]
         program = _ranked(search, start, depth, tidied)
         if program is not None:
             return program
@@ -3298,6 +3307,9 @@ def _left(search: _Search, start: _State, program: Block) -> tuple[Fraction, ...
         for call in block.calls:
             if call.on_error is not None:
                 count(call.on_error, held, share, errors + 1)
+            elif search.ending(call):
+                left.extend([Fraction(0)] * (errors + 2 - len(left)))
+                left[errors + 1] += share
             given = search.given(search.contracts[call.tool])
             held = held | {Ref(call.result, path): cells for path, cells in given}
         end = block.end
@@ -3474,6 +3486,8 @@ def _uncovered(
         if call.on_error is not None:
             at = f"{where}.error:{call.tool}" if where else f"error:{call.tool}"
             found += _uncovered(call.on_error, search, at, made)
+        elif search.ending(call):
+            found.append(Uncovered(where, f"an error of {call.tool}", (), 0))
         made[call.result] = call.tool
     return found + _ending_uncovered(block, search, where, made)
 
@@ -3684,6 +3698,7 @@ def plan(
         one.fixed, one.literals, one.guards = fixed, literals, guards
         one.fresh, one.postconditions = frozenset(task.fresh), tuple(postconditions)
         one.goal_values = goal
+        one.given_input = min(map(Ref, task.held), key=str, default=None)
     for one, after in itertools.pairwise(searches):
         one.fallback = after
         after.stops = searches[0].stops

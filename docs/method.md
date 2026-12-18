@@ -322,26 +322,25 @@ verifier, which adds a link for it.
   round-trip request is the client's loop around one call and leaves the plan unchanged.
 - **Refusals** (`Contract.refuses`, set for each tool a library's `tools.json` lists under
   `"refuses"`, by `read_contract(..., refuses=True)` or for the tools `read_server(...,
-  refuses=...)` names). A tool that refuses some arguments its
-  contract admits, as a tool reading a tune's parameters refuses a run that is no tune, has an
-  outcome its contract does not state. A strong solution is strong of the model it is planned in
-  (Cimatti et al. 2003, Def. 2.1, Def. 2.10), and a contract holding only argument schemas puts
-  no such refusal there, so a plan over the tool reads strong where the server refuses. Where its
-  contract `refuses`, the tool's error is an outcome whatever `errors` says: a call to it needs an
-  error block, a program is strong over it only where that block reaches the goal too, and a
-  bare retry of it is refuted, since the same arguments are refused again. Inside a `try` the
-  attempts end in the block, which takes the refusal, and the retry rests on the annotations
-  alone. A run given the set a tool's refusal text lies in (`refusal_texts`, a library's
-  `"refusalTexts"`) makes the call no more once it answers one. A path ends in a return or a
-  stop naming a value the program holds, and an error binds nothing, so a task that holds no
-  value and whose first call may refuse has no program, and the plan's reason says so: `count
-  may refuse, and the task holds no value to stop on`. `stop(count)` names no value the
-  program holds and is refuted, and `stop()` and `stop(None)` are no program the reader reads.
-  A caller gives the task an input to stop on, which its `stops` may tolerate, or calls first a
-  tool whose result a stop may name. The planner stops after an error only on a value the call
-  was given, never a constant the task fixes, so over a tool given neither it writes no such
-  stop, and its reason names the tool and the program past it; the critic reads that program,
-  weak where `stops` does not tolerate its stop.
+  refuses=...)` names). A tool that refuses some arguments its contract admits, as a tool reading a
+  tune's parameters refuses a run that is no tune, has an outcome its contract does not state. A
+  strong solution is strong of the model it is planned in (Cimatti et al. 2003, Def. 2.1, Def.
+  2.10), and a contract holding only argument schemas puts no such refusal there, so a plan over the
+  tool reads strong where the server refuses. Where its contract `refuses`, the tool's error is an
+  outcome whatever `errors` says: a program is strong over it only where an error block reaches
+  the goal too, and a bare retry of it is refuted, since the same
+  arguments are refused again. Inside a `try` the attempts end in the block, which takes the
+  refusal, and the retry rests on the annotations alone. A run given the set a tool's refusal text
+  lies in (`refusal_texts`, a library's `"refusalTexts"`) makes the call no more once it answers
+  one. A path ends in a return, a stop naming a value the program holds, or an error nothing
+  handles, which ends the run (Cimatti et al. 2003, Def. 2.10). An error binds nothing, so after a
+  refusal the planner stops on the value the call was given, else on the last result the path holds,
+  else on the task's first input by name, never on a constant the task fixes. Where the path holds
+  none, the call is left bare, `c1 = count()`, the run ends in its error, and the plan names the gap
+  `an error of count`, unless a policy holds an obligation open there or a later goal is reached
+  instead. `stop(count)` names no value the program holds and is refuted, and `stop()` and
+  `stop(None)` are no program the reader reads. Each such program is weak, so `weak=False` plans
+  none; a caller gives the task an input whose `stops` tolerate a stop on it.
 - **Policies** (`valgebra_planning/policy.py`). An automaton over a program's calls whose guards
   are valgebra sets over the argument record. Along each path a guard is taken surely, possibly or
   never, and a path surely reaching a bad state is refuted, possibly undecided. A state's
@@ -771,7 +770,8 @@ ones.
   returned, a parcel's state or country. Asking the user for one inside the set the next call
   takes would put a value they make up where the tool's must be: the integrity leak a flow rule
   with `only` refutes. A stop on a task input says the task admits inputs no tool takes, which
-  its input schema fixes before any run.
+  its input schema fixes before any run; after an error of a call given no value, it says only
+  that the call erred, as the error of a call left bare does.
 - **A stop is not replanned.** The cells are exact for every argument set, so a run's value in
   a stopped cell meets no argument the search did not try: a plan from the run's values gains
   only past the depth bound, which a larger bound gives, or where valgebra left a cell

@@ -36,9 +36,25 @@ All notable changes to valgebra-planning are recorded here. The format follows
   of those planned before, 18 stop on less, none on more, and none loses one; each program is
   proven. Planning and verifying 150 of them takes 1.47 times the instructions past the import,
   most of it in reading each tool's branches, once a contract; the examples read 1.00.
+- A program stops after a tool's error on a value it holds where the call was given none, and leaves
+  the call bare where it holds none. Over a tool that may refuse, called first with no argument or
+  with constants the task fixes, a plan found no program, its reason `count may refuse, and the task
+  holds no value to stop on`. It writes `c1 = count()` there now, the run ending in the error, and
+  names the gap `an error of count`, as the verification does, unless a policy holds an obligation
+  open or a later goal is reached in its place; past another call it stops on that call's result,
+  and before any on the task's first input by name. Such a program is weak, so `weak=False` plans
+  none, and a search writes it only in its last pass, so a block a later pass finds stands before
+  it. Over 7,000 drawn tasks, 844 gain a program, none loses one and none turns weak; of those
+  planned before, 19 stop on less, 22 reach the first goal on some outcome where they reached only a
+  later one, and 17 make fewer calls or answer an error with another; each program is proven.
+  Planning and verifying 150 drawn libraries whose results are unions takes 1.23 times the
+  instructions past the import, in the programs found and in one task whose search ranks a refusing
+  tool's bare call after the program it returns; the examples read 1.00.
 
 ### Changed
 
+- The reason of a plan that finds no program names no tool that may refuse, and no longer says that
+  a program stops on a value the task holds past what the search writes: such a task has a program.
 - A strong search writes no test of a key whose absence shows nothing of the others: the side
   lacking it holds what the path held before, so a program strong past the test is strong without
   it. No program moves. The robot's

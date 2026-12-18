@@ -117,10 +117,11 @@ where it proves that none carries every key a program reads, no path tests them 
 is searched for again with one of them left out, and each test past it. Their completeness theorems
 are of actions with one outcome (Bonet and Geffner 2011, Thm. 11; Muise et al. 2014, Thm. 2), which
 a call is not, so none is claimed here. A stop on a value no predicate splits leaves its one cell
-uncovered, and of two weak programs the one whose stops all lie in error blocks ranks first: it
-reaches the goal on every outcome of the calls that answer, strong over the domain with no error
-(Cimatti et al. 2003, Def. 2.1), as a booking does where a read of one that may not exist does not.
-Of two leaving as much there, the one making fewer calls where no tool errs ranks first, and then
+uncovered, and of two weak programs the one stopping only past an error, in its block or at the
+error itself, ranks first: it reaches the goal on every outcome of the calls that answer, strong
+over the domain with no error (Cimatti et al. 2003, Def. 2.1), as a booking does where a read of
+one that may not exist does not. Of two
+leaving as much there, the one making fewer calls where no tool errs ranks first, and then
 the one whose stops lie past more errors: it calls another tool where the first errs, and stops only
 where both do. A field past the levels of a result a slot holds is read by no search; where none
 finds a program and such a field meets the goal, the reason names it. A strong program found, each
@@ -165,21 +166,24 @@ IMPLEMENTED-BY: _distance.py, _distance.py::Distances
 
 HELD-BY: test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does, test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follow_within_it, test_the_steps_left_are_the_calls_and_tests_of_the_shortest_path, test_a_call_needs_a_value_for_every_argument_it_must_be_given, test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there, test_a_value_no_path_returns_fills_arguments_alone, test_a_field_a_key_test_opens_is_held_a_step_after_its_call, test_no_call_is_made_that_takes_a_policy_to_a_bad_state, test_a_policy_s_own_instance_is_stepped_by_the_call_on_its_value, test_each_policy_is_left_in_a_state_it_may_end_in, test_a_path_ends_in_no_pending_state, test_a_state_a_result_decides_is_held_a_test_of_the_result_later, test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps, test_a_loose_reading_reads_a_value_past_a_test_s_other_side, test_a_loose_reading_holds_a_state_a_result_decides_at_once
 
-**A path that does not return stops on a value the program holds.** A weak plan need only
-reach the goal on some execution from each initial state, and may leave a state where no action
-applies (Cimatti et al. 2003, Def. 2.10). A program ends every path in a return or a stop, and a
-stop names a value the program holds, the outcome its caller reads and a task's `stops` may
-tolerate; an error binds nothing, so a stop names no call that raised, and none names nothing.
-The cost: a task that holds no value, whose first call may refuse, has no program, where the
-paper's weak plan ends at the refusal. The search stops after an error only on a value the call
-was given, never a constant the task fixes, so where it finds no program and such a tool may be
-called toward the goal, the reason names the tool: `count may refuse, and the task holds no
-value to stop on`, or, where the task holds one, that a program stops on it past what the search
-writes. **[DEVIATION: stops-name-held-values]**
+**A path that does not return stops on a value the program holds, or at an error nothing handles.**
+A weak plan need only reach the goal on some execution from each initial state, and a plan's
+execution ends in a terminal state, one the plan names no action in, which need not be a goal
+(Cimatti et al. 2003, Def. 2.7, Def. 2.10). A stop names a value the program holds, the outcome its
+caller reads and a task's `stops` may tolerate; an error binds nothing, so a stop names no call that
+raised, and none names nothing. After an error a program stops on the first value the call was
+given. Past a call given none, a constant the task fixes being no value of the program, it stops on
+the last result the path holds, else on the task's first input by name, and where the path holds
+neither the error ends the run unhandled, the paper's terminal state outside the goal, unless a
+program toward a later goal takes its place. Those two are written in the last pass a search makes
+alone, so a block a later pass finds stands before them. No path ends where a policy holds an
+obligation open, a strong search ends none outside the goal (Cimatti et al. 2003, Def. 2.10), and an
+error ending the run is a gap of the plan as it is the verifier's.
+**[LOAD-BEARING: stops-name-held-values]**
 
-IMPLEMENTED-BY: planner.py::_unstoppable
+IMPLEMENTED-BY: planner.py::_Search.failure, planner.py::_Search.unhandled
 
-HELD-BY: test_a_task_holding_no_value_whose_call_may_refuse_names_the_tool, test_a_refusal_the_search_stops_on_nothing_of_names_the_program_past_it, test_a_refusal_of_a_call_given_a_value_stops_on_it
+HELD-BY: test_a_call_that_may_refuse_ends_the_run_where_the_path_holds_no_value, test_no_call_is_left_bare_where_its_error_leaves_an_obligation_open, test_a_refusal_of_a_call_given_no_value_stops_on_the_task_s_first_input_by_name, test_a_refusal_past_calls_stops_on_the_last_result_the_path_holds, test_an_error_nothing_handles_ranks_after_no_stop_and_before_a_stop_no_error_leads_to, test_a_call_whose_error_ends_the_run_ranks_after_a_retried_one_stopping_on_as_much, test_a_call_that_may_err_ends_the_run_where_the_path_holds_no_value, test_a_search_toward_a_later_goal_leaves_a_call_bare, test_an_error_nothing_answers_toward_the_goal_is_answered_toward_a_later_one, test_a_stop_on_a_value_no_call_was_given_is_written_in_a_search_s_last_pass, test_a_refusal_of_a_call_given_a_value_stops_on_it
 
 **The verifier reads a program as belief execution.** The set a reference lies in at a point of
 a program is its belief there: a call's result enters as its output set, replacing every belief
