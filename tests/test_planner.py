@@ -894,12 +894,15 @@ def test_a_plan_with_no_program_says_whether_the_bound_cut_a_path() -> None:
     assert shallow.reason.startswith(
         "no program the search writes within the bound of 1 calls and tests, which cut"
     )
+    # No path of any length reaches a value inside this goal, so the count from the start is
+    # none and no deeper search finds a program, at any binding.
     unreachable = plan(tools, read_task("never", {}, {"type": "string", "pattern": "^zz_"}))
     assert unreachable.program is None
+    assert not unreachable.cut
     assert unreachable.reason == (
-        "no program the search writes: no path reached the bound of 6, so no deeper search finds "
-        "one from the first 16 bindings of each call the search tries; each of ask.v, other.v "
-        "meets the goal and lies outside it, and lists no members a test into the goal could name"
+        "no program the search writes: no path it writes returns at any bound, so no deeper "
+        "search finds one; each of ask.v, other.v meets the goal and lies outside it, and lists "
+        "no members a test into the goal could name"
     )
     assert plan(tools, ACTED).reason is None
 
@@ -914,7 +917,11 @@ def test_a_reason_claims_no_program_but_of_those_the_search_writes() -> None:
     found = plan(tools, task)
     assert found.program is None
     assert found.reason is not None
-    assert found.reason.startswith("no program the search writes: no path reached the bound of 6")
+    assert found.reason == (
+        "no program the search writes: no path it writes returns at any bound, so no deeper "
+        "search finds one; f.items[] meets the goal in an item of an array, and the search writes "
+        "no loop, where a program written elsewhere may read it"
+    )
     looped = "c1 = f()\nfor x in c1.items:\n    return x\nstop(c1.items)\n"
     checked = critique(looped, tools, task).verification
     assert checked.verified
@@ -1234,10 +1241,9 @@ def test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads(
     found = plan(deep, task)
     assert found.program is None
     assert found.reason == (
-        "no program the search writes: no path reached the bound of 6, so no deeper search finds "
-        "one from the first 16 bindings of each call the search tries; f.r.s.t.a meets the goal "
-        "and lies past the 3 levels of a result the search reads, where a program written "
-        "elsewhere may read it"
+        "no program the search writes: no path it writes returns at any bound, so no deeper "
+        "search finds one; f.r.s.t.a meets the goal and lies past the 3 levels of a result the "
+        "search reads, where a program written elsewhere may read it"
     )
     assert critique(written, deep, task).verification.verified
     # One level above, the search writes that program.
@@ -1250,6 +1256,445 @@ def test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads(
     assert "levels" not in (plan(deep, flag).reason or "")
     locked = {"g": _closed("g", {"key": {"type": "string"}}, {"r": _nested("s", "t", below=inner)})}
     assert "levels" not in (plan(locked, task).reason or "")
+
+
+LABEL = {"type": "string", "pattern": "^lbl_[0-9]+$"}
+NO_DEEPER = "no path it writes returns at any bound, so no deeper search finds one"
+NOT_KNOWN = "whether a deeper search finds one is not known"
+
+
+def _tool(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> Contract:
+    """Return a read-only tool of the input schema keywords ``inputs``, returning ``output``."""
+    return read_contract(
+        {
+            "name": name,
+            "inputSchema": {"type": "object", **inputs},
+            "outputSchema": output,
+            "annotations": {"readOnlyHint": True},
+        }
+    )
+
+
+def _shut(properties: dict[str, Any], *required: str) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(required)} | {
+        "additionalProperties": False
+    }
+
+
+#: Two tools whose free text meets the goal and lies outside it, so paths reach any bound.
+FILLERS = {
+    "seed": _tool("seed", {"properties": {}}, _shut({"ref": {"type": "string"}}, "ref")),
+    "lookup": _tool(
+        "lookup",
+        {"properties": {"q": {"type": "string"}}, "required": ["q"]},
+        _shut({"ref": {"type": "string"}}, "ref"),
+    ),
+}
+FREE_TEXT = (
+    "; each of lookup.ref, seed.ref meets the goal and lies outside it, and lists no members a "
+    "test into the goal could name"
+)
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["cut", "not-cut"])
+def test_a_reason_says_no_deeper_search_finds_one_where_no_path_of_any_length_returns(
+    *, cut: bool
+) -> None:
+    """The goal lies in an item of an array alone, which the search writes no loop over: the
+    count of steps to a return is none from the start (Canonaco et al. 2026, §5.4), so no deeper
+    search finds a program, the bound cutting a path or not, and the reason names the item."""
+    items = {"type": "array", "items": _shut({"label": LABEL}, "label")}
+    tools = {"f": _tool("f", {"properties": {}}, _shut({"items": items}, "items"))}
+    tools |= FILLERS if cut else {}
+    found = plan(tools, read_task("label", {}, LABEL))
+    assert found.program is None
+    assert bool(found.cut) is cut
+    assert found.reason == (
+        f"no program the search writes: {NO_DEEPER}{FREE_TEXT if cut else ''}; f.items[].label "
+        "meets the goal in an item of an array, and the search writes no loop, where a program "
+        "written elsewhere may read it"
+    )
+    looped = "c1 = f()\nfor item in c1.items:\n    return item.label\nstop(c1)\n"
+    assert critique(looped, tools, read_task("label", {}, LABEL)).verification.verified
+
+
+@pytest.mark.parametrize(
+    ("output", "named"),
+    [
+        (_shut({"items": {"type": "array", "items": _shut({"label": LABEL})}}), "f.items[].label"),
+        (_shut({"items": {"type": "array", "items": LABEL}}), "f.items[]"),
+        (_shut({"r": _shut({"items": {"type": "array", "items": LABEL}}, "items")}), "f.r.items[]"),
+        (
+            _shut(
+                {"items": {"type": "array", "items": _shut({"d": _shut({"l": LABEL}, "l")}, "d")}}
+            ),
+            "f.items[].d.l",
+        ),
+        (
+            _shut({"items": {"type": "array", "items": _shut({"l": LABEL, "m": LABEL}, "l", "m")}}),
+            "each of f.items[].l, f.items[].m",
+        ),
+    ],
+    ids=[
+        "a-field-an-item-may-lack",
+        "an-array-a-result-may-lack",
+        "below-a-key-a-test-opens",
+        "two-steps-below-an-item",
+        "two-fields-of-an-item",
+    ],
+)
+def test_a_reason_names_an_item_s_field_an_item_or_its_array_may_lack(
+    output: dict[str, Any], named: str
+) -> None:
+    """An item's field its record declares, an item of an array a result may lack, and one below
+    a key a test opens: each meets the goal in an item of an array, and is named, a field two
+    steps below an item by both, and two fields of an item each."""
+    found = plan({"f": _tool("f", {"properties": {}}, output)}, read_task("label", {}, LABEL))
+    assert found.reason is not None
+    assert found.reason.endswith(
+        f"; {named} meets the goal in an item of an array, and the search writes no loop, where a "
+        "program written elsewhere may read it"
+    )
+
+
+def test_an_item_meeting_the_goal_beside_a_field_the_search_reads_leaves_the_plan_as_before() -> (
+    None
+):
+    """An array beside a guaranteed field: the plan returns the field, and names no item."""
+    items = {"type": "array", "items": _shut({"label": LABEL}, "label")}
+    tools = {"f": _tool("f", {"properties": {}}, _shut({"items": items, "label": LABEL}, "label"))}
+    found = plan(tools, read_task("label", {}, LABEL))
+    assert found.strong
+    assert found.program is not None
+    assert render(found.program) == "c1 = f()\nreturn c1.label"
+    # One no program can call, or whose item lies outside the goal's set, is not named.
+    locked = {"g": _tool("g", {"properties": {"k": LABEL}, "required": ["k"]}, items)}
+    flags = {"f": _tool("f", {"properties": {}}, {"type": "array", "items": {"type": "boolean"}})}
+    for library in (locked, flags):
+        assert "an item of an array" not in (plan(library, read_task("l", {}, LABEL)).reason or "")
+
+
+UNREACHED = {"type": "string", "pattern": "^zz_"}
+
+
+MEMBERS = {"enum": ["lbl_1", "x"]}
+
+
+@pytest.mark.parametrize(
+    ("output", "goal", "fallbacks", "depth"),
+    [
+        (_shut({"u": LABEL}), LABEL, [], 1),
+        (_shut({"u": LABEL}), UNREACHED, [LABEL], 1),
+        (_shut({"u": MEMBERS}), LABEL, [], 2),
+    ],
+    ids=["one-goal", "a-later-goal", "a-test-of-members-past-a-key"],
+)
+def test_a_reason_keeps_a_deeper_search_open_where_some_pass_counts_a_path(
+    output: dict[str, Any], goal: dict[str, Any], fallbacks: list[dict[str, Any]], depth: int
+) -> None:
+    """The goal lies past a test of a key, which the strong pass writes none of, or toward a goal
+    the task accepts after one no path reaches, or past a test of the members of a field a test
+    of its key opens, which the last weak pass alone writes: that pass counts a path, so a deeper
+    search may find a program, and one does."""
+    optional = {"f": _tool("f", {"properties": {}}, output)}
+    task = read_task("t", {}, goal, fallbacks=fallbacks)
+    shallow = plan(optional, task, depth=depth)
+    assert shallow.program is None
+    assert shallow.reason is not None
+    assert NOT_KNOWN in shallow.reason
+    assert plan(optional, task, depth=depth + 1).program is not None
+
+
+def test_a_reason_reads_the_count_of_a_path_past_a_test_s_other_side() -> None:
+    """Past the other side of a test of `x` for `t.p`, `x` lies in the goal: the count every path
+    is held to reads that side, so it counts a path, and whether a deeper search finds one stays
+    open. The program returning there is one the critic proves and the search does not write,
+    its call's side reaching no goal; the count the search's returns are held to, on the side
+    each test holds on, is none."""
+    free = {"type": "object", "properties": {"v": {"type": "string"}}, "required": ["v"]}
+    tools = {"t": _tool("t", {"properties": {"p": {"enum": ["b"]}}, "required": ["p"]}, free)}
+    task = read_task("t", {"x": {"enum": ["a", "b"]}}, {"enum": ["a"]})
+    found = plan(tools, task, depth=1)
+    assert found.reason is not None
+    assert NOT_KNOWN in found.reason
+    written = "if x in ('b',):\n    c1 = t(p=x)\n    stop(c1)\nelse:\n    return x\n"
+    assert critique(written, tools, task).verification.returns == ("else",)
+
+
+def _guarded(guard: dict[str, Any], *, to: str = "approved", start: str = "start") -> Policy:
+    """Return a policy refusing `act` in its start, and stepping on a result of `ask` past
+    ``guard`` from ``start`` to ``to``."""
+    return read_policy(
+        {
+            "name": "approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": start, "tool": "ask", "result": guard, "to": to},
+                {"from": "start", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+
+
+GUARDED = {
+    "ask": _tool("ask", {"properties": {}}, _shut({"approved": {"type": "boolean"}})),
+    "act": _tool("act", {"properties": {}}, _shut({"label": LABEL}, "label")),
+}
+GUARD = (
+    "; policy approved first refuses act in start and allows it past a guard on a result of ask "
+    "that lists no members, which the search takes possibly at most, where a program written "
+    "elsewhere may test it"
+)
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["cut", "not-cut"])
+def test_a_reason_names_a_guard_a_policy_allows_a_needed_tool_past_and_the_search_does_not_test(
+    *, cut: bool
+) -> None:
+    """`act` reaches the goal, and the policy allows it only once a result of `ask` carries
+    `approved`: a guard listing no members, so the search takes it possibly at most and calls
+    `act` on no path. A path is counted, so whether a deeper search finds one stays open."""
+    tools = GUARDED | (FILLERS if cut else {})
+    task = read_task("label", {}, LABEL)
+    policy = _guarded({"required": ["approved"]})
+    found = plan(tools, task, policies=[policy])
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(f"{FREE_TEXT if cut else ''}{GUARD}")
+    assert (NOT_KNOWN in found.reason) is cut
+    written = (
+        'c1 = ask()\nif "approved" in c1:\n    c2 = act()\n    return c2.label\nelse:\n'
+        "    stop(c1)\n"
+    )
+    assert critique(written, tools, task, policies=[policy]).verification.verified
+
+
+def test_a_guard_two_steps_from_the_start_or_past_a_hint_s_refusal_is_named() -> None:
+    """The guard's state is reached past two calls of `ask`, and named; and a destructive `act`
+    is refused in `start` by a transition on the hint, and allowed past the guard."""
+    deep = read_policy(
+        {
+            "name": "approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "to": "asked"},
+                {"from": "asked", "tool": "ask", "to": "deep"},
+                {"from": "deep", "tool": "ask", "result": {"required": ["approved"]}}
+                | {"to": "approved"},
+                {"from": "deep", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(GUARDED, read_task("label", {}, LABEL), depth=0, policies=[deep])
+    assert found.reason is not None
+    assert found.reason.endswith(GUARD.replace("act in start", "act in deep"))
+    hinted = read_policy(
+        {
+            "name": "approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "result": {"required": ["approved"]}}
+                | {"to": "approved"},
+                {"from": "start", "hint": "destructiveHint", "to": "violated"},
+            ],
+        }
+    )
+    act = read_contract(
+        {
+            "name": "act",
+            "inputSchema": {"type": "object", "properties": {}},
+            "outputSchema": _shut({"label": LABEL}, "label"),
+        }
+    )
+    found = plan(GUARDED | {"act": act}, read_task("l", {}, LABEL), depth=0, policies=[hinted])
+    assert found.reason is not None
+    assert found.reason.endswith(GUARD)
+
+
+def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
+    tools = GUARDED | {"act2": _tool("act2", {"properties": {}}, _shut({"label": LABEL}, "label"))}
+    policy = read_policy(
+        {
+            "name": "approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "result": {"required": ["approved"]}, "to": "on"},
+                {"from": "start", "tool": "act", "to": "violated"},
+                {"from": "start", "tool": "act2", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("label", {}, LABEL), depth=0, policies=[policy])
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; policy approved first refuses act, act2 in start and allows them past a guard on a "
+        "result of ask that lists no members, which the search takes possibly at most, where a "
+        "program written elsewhere may test it"
+    )
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        _guarded({"properties": {"approved": {"const": True}}}),
+        _guarded({"required": ["approved"]}, to="violated"),
+        _guarded({"required": ["approved"]}, start="elsewhere"),
+        read_policy(
+            {
+                "name": "approved first",
+                "initial": "start",
+                "bad": ["violated"],
+                "transitions": [
+                    {"from": "elsewhere", "tool": "ask", "to": "middle"},
+                    {"from": "middle", "tool": "ask", "result": {"required": ["approved"]}}
+                    | {"to": "approved"},
+                    {"from": "middle", "tool": "act", "to": "violated"},
+                    {"from": "start", "tool": "act", "to": "violated"},
+                ],
+            }
+        ),
+        read_policy(
+            {
+                "name": "approved first",
+                "initial": "start",
+                "bad": ["violated"],
+                "transitions": [
+                    {"from": "start", "tool": "ask", "to": "approved"},
+                    {"from": "start", "tool": "act", "to": "violated"},
+                ],
+            }
+        ),
+        read_policy(
+            {
+                "name": "approved first",
+                "initial": "start",
+                "bad": ["violated"],
+                "transitions": [
+                    {
+                        "from": "start",
+                        "tool": "ask",
+                        "result": {"required": ["approved"]},
+                        "to": "on",
+                    },
+                ],
+            }
+        ),
+    ],
+    ids=[
+        "a-guard-it-tests",
+        "to-a-bad-state",
+        "from-no-state-reached",
+        "from-a-state-only-one-no-state-reaches-leads-to",
+        "on-the-call",
+        "no-refusal",
+    ],
+)
+def test_a_guard_the_search_tests_or_that_allows_nothing_refused_is_not_named(
+    policy: Policy,
+) -> None:
+    found = plan(GUARDED, read_task("label", {}, LABEL), depth=0, policies=[policy])
+    assert found.reason is not None
+    assert "policy approved first" not in found.reason
+
+
+def test_a_guard_allowing_a_tool_the_goal_does_not_need_is_not_named() -> None:
+    tools = GUARDED | {"act": _tool("act", {"properties": {}}, _shut({"n": {"type": "integer"}}))}
+    tools |= {"other": _tool("other", {"properties": {}}, _shut({"label": LABEL}, "label"))}
+    other = read_policy(
+        {
+            "name": "approved first",
+            "initial": "start",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "start", "tool": "ask", "result": {"required": ["approved"]}, "to": "on"},
+                {"from": "start", "tool": "act", "to": "violated"},
+                {"from": "start", "tool": "other", "to": "violated"},
+                {"from": "on", "tool": "other", "to": "violated"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("label", {}, LABEL), depth=0, policies=[other])
+    assert found.reason is not None
+    assert "policy approved first" not in found.reason
+
+
+ID = {"type": "string", "pattern": "^id_"}
+UNREAD = (
+    "; get takes no call without an optional argument, and only id, which the task does not "
+    "read, fills get.id: the search writes an optional argument from an input the task reads "
+    "alone"
+)
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["cut", "not-cut"])
+def test_a_reason_names_an_input_the_task_does_not_read_that_alone_fills_a_needed_call(
+    *, cut: bool
+) -> None:
+    """`get` takes no record without `id`, and only the input `id` fills it: the search writes an
+    optional argument from an input the task reads alone, so it calls `get` on no path."""
+    tools = {
+        "get": _tool(
+            "get", {"properties": {"id": ID}, "minProperties": 1}, _shut({"label": LABEL}, "label")
+        )
+    }
+    tools |= FILLERS if cut else {}
+    task = read_task("label", {"id": ID}, LABEL)
+    found = plan(tools, task)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(f"{FREE_TEXT if cut else ''}{UNREAD}")
+    assert (NOT_KNOWN in found.reason) is cut
+    read = plan(tools, read_task("label", {"id": ID}, LABEL, reads=["id"])).program
+    assert read is not None
+    assert render(read) == "c1 = get(id=id)\nreturn c1.label"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "named", "reads"),
+    [
+        ({"properties": {"id": ID}}, {"id": ID}, ()),
+        ({"properties": {"id": ID}, "minProperties": 1}, {"id": ID}, ("id",)),
+        ({"properties": {"id": ID}, "minProperties": 1}, {"id": {"type": "integer"}}, ()),
+        ({"properties": {"id": ID}, "dependentRequired": {"id": ["x"]}}, {"id": ID}, ()),
+        ({"properties": {"x": {"not": {}}, "id": ID}, "required": ["x"]}, {"id": ID}, ()),
+        (
+            {"properties": {"name": ID, "id": ID}, "required": ["name"], "minProperties": 1},
+            {"id": ID},
+            (),
+        ),
+    ],
+    ids=[
+        "a-call-taking-none",
+        "an-input-the-task-reads",
+        "no-input-filling-it",
+        "a-bare-call-taken",
+        "a-call-taking-no-record",
+        "a-required-argument-enough",
+    ],
+)
+def test_an_optional_argument_the_search_needs_no_unread_input_for_is_not_named(
+    inputs: dict[str, Any], named: dict[str, Any], reads: tuple[str, ...]
+) -> None:
+    tools = {"get": _tool("get", inputs, _shut({"label": LABEL}, "label"))}
+    found = plan(tools, read_task("label", named, LABEL, reads=reads), depth=0)
+    assert found.reason is not None
+    assert "takes no call without" not in found.reason
+
+
+def test_a_required_argument_an_unread_input_fills_is_not_named_as_optional() -> None:
+    inputs = {"properties": {"name": ID, "id": ID}, "required": ["name"], "minProperties": 2}
+    tools = {"get": _tool("get", inputs, _shut({"label": LABEL}, "label"))}
+    found = plan(tools, read_task("label", {"name": ID, "id": ID}, LABEL), depth=0)
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; get takes no call without an optional argument, and only id, name, which the task does "
+        "not read, fill get.id: the search writes an optional argument from an input the task "
+        "reads alone"
+    )
 
 
 def test_render_takes_a_program_and_refuses_none() -> None:

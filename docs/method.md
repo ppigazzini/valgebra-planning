@@ -880,9 +880,12 @@ ones.
   looping over an array, which the search does not write, may reach the goal. Where each program
   the search writes returns on no execution valgebra proves, it says none of them `returns on an
   execution valgebra proves`, and names one's return, the values tested on the way, and whether
-  valgebra proves no value meets those tests or leaves that open. The bound cut a path
-  short of the goal, and whether a deeper search finds one is not known, or no path reached it, so
-  none does from the bindings the search tries. `Plan.cut` counts the paths cut, which follows the
+  valgebra proves no value meets those tests or leaves that open. Where the count of steps to a
+  return the search reads is none from the start, on every pass toward each goal the task accepts,
+  no path the search writes returns at any bound (Canonaco et al. 2026, §5.4), and the reason says
+  no deeper search finds one, whatever the bindings. Otherwise the bound cut a path short of the
+  goal, and whether a deeper search finds one is not known, or no path reached it, so none does
+  from the bindings the search tries. `Plan.cut` counts the paths cut, which follows the
   calls the search tries and what its memo keys on, and so moves with its speed; the reason's words
   do not. It also names each argument of a tool the goal needs that no tool's result guarantees a
   value for, which a task input fills only under a test, as a free-text name tested into
@@ -892,4 +895,11 @@ ones.
   input fills, so an argument of a tool that could only fill what an input already fills is not
   named. It names apart those of a tool only a policy names, whose results lead to no goal, and each
   result field that meets the goal and lies outside it, and lists no members a test into the goal
-  could name.
+  could name. It names each form a program written elsewhere may take and the search does not
+  write, a claim of the library at every bound: a field of an item of an array a callable tool's
+  result holds that meets the goal, `f.items[].label`, since the search writes no loop; a guard on
+  a result that lists no members, past which a policy allows a tool the goal needs that it refuses
+  before, as `{"required": ["approved"]}`, which the search takes possibly at most; and an
+  optional argument of a tool the goal needs that takes no call without one, which only an input
+  the task does not read fills, naming the input, since the search writes an optional argument
+  from an input the task reads alone.

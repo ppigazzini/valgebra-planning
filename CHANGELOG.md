@@ -8,6 +8,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A plan with no program says no deeper search finds one where no path it writes returns at any
+  bound, and names the forms a program written elsewhere may take and the search does not write.
+  Over a result whose `items` hold the goal's label, its reason said whether a deeper search finds
+  one was not known and named neither; it says `no path it writes returns at any bound, so no
+  deeper search finds one` and names `f.items[].label`, in an item of an array, where the search
+  writes no loop. It names a guard on a result that lists no members, past which a policy allows a
+  tool the goal needs, as `{"required": ["approved"]}`, which the search takes possibly at most,
+  and an optional argument of a tool taking no call without one that only an input the task does
+  not read fills, as `get.id` under `minProperties: 1`, a plan reaching the goal once the task
+  reads `id`. The count of steps to a return is read on every pass toward each goal the task
+  accepts, so where a weak pass or a later goal counts a path, whether a deeper search finds one
+  stays open. Over 1,000 drawn tasks under policies, 21 of the 63 reasons that left a deeper
+  search open say no deeper search finds one, and none of the 21 finds a program at a depth of 9;
+  no program changes.
 - A plan reads a key one branch of a result's union alone names in the schema the branches give
   it, past the test showing the key. Over an `anyOf` of closed records, two of which name `u`, a
   record of `x` and an optional boolean `y`, it found no program toward a boolean, `u` read as any
