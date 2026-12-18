@@ -295,6 +295,23 @@ IMPLEMENTED-BY: contracts.py::_shared
 
 HELD-BY: test_a_field_every_branch_of_a_union_requires_is_one_every_result_carries, test_a_result_s_field_is_carried_by_every_value_the_schema_accepts_in_its_set, test_a_union_whose_branch_reaches_itself_in_place_shares_no_field, test_a_key_every_branch_of_a_result_requires_is_returned_with_no_test
 
+**A key one branch alone names holds a value of the set the branches give it.** A value
+carrying a key meets, in each union of its schema, a branch letting a value carry the key, so
+past the test showing the key its value lies in the union of what those branches give it
+(Castagna 2023, §4.2, eq. (14)), met across the unions. A branch gives the key its declaration,
+or, where it declares none, its `additionalProperties` (JSON Schema 2020-12 Core, §10.3.2.3),
+any value where a `patternProperties` may name the key; a branch closed to the key, or `false`,
+gives no value, and a union no branch of which gives one lets no value carry the key. The set is
+an upper bound of the key's, which the companion reads as the walk reads the record, so the
+fields below the key are read from it and kept only where valgebra proves the key's set inside
+them, as a declared field's are, and the key's members are tested as a declared field's are.
+Where the companion refuses the set compiled apart, the key is read as any value.
+**[LOAD-BEARING: branch-key-schema]**
+
+IMPLEMENTED-BY: contracts.py::_given
+
+HELD-BY: test_a_key_a_branch_alone_names_takes_the_schema_the_branches_give_it, test_a_key_a_branch_alone_names_holds_a_value_of_the_schema_its_slot_reads, test_a_key_a_branch_alone_names_the_companion_refuses_apart_opens_nothing_below, test_a_key_one_branch_alone_names_is_read_in_the_schema_its_branches_give_it
+
 **A link on a field is asked of the value it belongs to.** The projection of a type on a label
 is the least type the record holding that label under it includes (Castagna 2023, §4.2), so the
 field lies inside a set on every value carrying it exactly when the value's set lies inside the

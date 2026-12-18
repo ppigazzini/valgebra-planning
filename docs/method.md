@@ -235,11 +235,15 @@ carries two keys at once, as a `oneOf` requiring one or the other, no path tests
 lacking a key holds what the schema says of the others there: where valgebra proves that every value
 lacking `mail` carries `phone`, as an `anyOf` requiring one or the other, that side reads
 `c1.phone`, and a strong search writes `if "mail" in c1:` where no program is strong without it. A
-result's own keys are read through each branch of its schema, as a tool's arguments are. The planner
-writes no test into the goal of a task input, a constant or a field no members tell the goal's
-values of, since a free-text value equal to the goal's member is no outcome a tool reported, and a
-plan with no program names each such field that meets the goal. Where a test of an input for a
-tool's argument leaves it inside the goal, a program may return the input.
+result's own keys are read through each branch of its schema, as a tool's arguments are: past a test
+showing a key one branch alone names, its value lies in a branch letting a value carry it, so it is
+read in the union of what those branches give it, met across the unions (Castagna 2023, §4.2), and
+the program reads the fields below it and tests its members as it does a key the record declares,
+`if "u" in c1: if "y" in c1.u: return c1.u.y`. The planner writes no test into the goal of a task
+input, a constant or a field no members tell the goal's values of, since a free-text value equal to
+the goal's member is no outcome a tool reported, and a plan with no program names each such field
+that meets the goal. Where a test of an input for a tool's argument leaves it inside the goal, a
+program may return the input.
 A program is strong when every path returns a value whose cells lie inside the goal's: strong
 planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being an observation
 (Bertoli et al. 2006). The search deepens on the calls and tests along a path, so the first strong
@@ -747,8 +751,7 @@ ones.
   holds no constant but those its task fixes, reads a result to three levels, tests a key only
   toward a field that meets the goal or an argument, on the side lacking a key tests another of the
   result toward a goal and none toward an argument, and holds one only where every value lacking the
-  keys tested carries it, reads a key one branch alone names as a value of the set the
-  branches give it, with no field below it and no test of its members, loops over no array, and
+  keys tested carries it, loops over no array, and
   writes an optional argument only where its task fixes it or an input the task requires read fills
   it, and keeps the first program each opening of its search reaches only where valgebra proves a
   return of it reached, so an opening whose program valgebra leaves open past its tests has none.

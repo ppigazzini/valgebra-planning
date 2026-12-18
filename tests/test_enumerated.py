@@ -9,8 +9,7 @@ returns on some path. It shares no code with the search: what it shares with the
 contracts' reading and the critic that judges, so a defect in those two answers both alike.
 
 It draws no policy, flow rule, mined type, loop, array, nullable record or optional argument, and
-writes no program the method's limits leave out: a field below a key a branch alone names, or a
-test of its members.
+writes no program the method's limits leave out.
 """
 
 from __future__ import annotations
@@ -143,33 +142,29 @@ class _Key(NamedTuple):
     schema: dict[str, Any]
     #: Whether every value of the record carries the key.
     carried: bool
-    #: Whether the key's schema is read: below it, and for its members.
-    read: bool
 
 
 def _keys(schema: Mapping[str, Any]) -> dict[str, _Key]:
     """Return the keys of a record a program may read, each with what is known of it.
 
-    A key every branch of a union requires is carried, of the schema each branch gives it, one
-    object in every draw, and a key a branch alone names is read as a value nothing is known of but
-    its set, as the method's limits say the planner reads it.
+    A key every branch of a union requires is carried, and a key a branch alone names is read past
+    a test showing it, each of the schema the branches naming it give it, one object in every draw.
     """
     if _leaf(schema):
         return {}
     branches = schema.get("anyOf", schema.get("oneOf", []))
     if not branches:
         return {
-            key: _Key(field, key in schema["required"], read=True)
+            key: _Key(field, key in schema["required"])
             for key, field in schema["properties"].items()
         }
     every = set.intersection(*(set(branch["required"]) for branch in branches))
     if "properties" in schema:
         return {
-            key: _Key(field, carried=key in every, read=True)
-            for key, field in schema["properties"].items()
+            key: _Key(field, carried=key in every) for key, field in schema["properties"].items()
         }
     return {
-        key: _Key(field, carried=key in every, read=key in every)
+        key: _Key(field, carried=key in every)
         for branch in branches
         for key, field in branch["properties"].items()
     }
@@ -181,7 +176,6 @@ class _Value(NamedTuple):
     ref: str
     schema: dict[str, Any]
     tests: tuple[tuple[str, str], ...]
-    read: bool = True
 
 
 def _values(ref: str, schema: dict[str, Any]) -> Iterator[_Value]:
@@ -190,16 +184,14 @@ def _values(ref: str, schema: dict[str, Any]) -> Iterator[_Value]:
     while pending:
         value = pending.pop(0)
         yield value
-        if value.read:
-            pending += [
-                _Value(
-                    f"{value.ref}.{key}",
-                    one.schema,
-                    value.tests if one.carried else (*value.tests, (value.ref, key)),
-                    one.read,
-                )
-                for key, one in _keys(value.schema).items()
-            ]
+        pending += [
+            _Value(
+                f"{value.ref}.{key}",
+                one.schema,
+                value.tests if one.carried else (*value.tests, (value.ref, key)),
+            )
+            for key, one in _keys(value.schema).items()
+        ]
 
 
 class _Test(NamedTuple):
@@ -287,8 +279,7 @@ def _endings(value: _Value, held: Sequence[_Value], drawn: _Drawn) -> Iterator[S
                     yield [*_keyed(value, f"return {other.ref}"), _Return(value.ref)]
         yield [*_keyed(value), _Return(value.ref)]
     elif (
-        value.read
-        and value.ref not in drawn.inputs
+        value.ref not in drawn.inputs
         and "enum" in value.schema
         and (members := [one for one in value.schema["enum"] if _holds(goal, one)])
     ):
@@ -347,7 +338,6 @@ def _following(
                 for chosen in choices
                 for value in held
                 if _meets(value.schema, argument)
-                and (value.read or _inside(value.schema, argument))
             ][:20]
         for chosen in choices:
             arguments = tuple((key, value.ref) for key, value in chosen)

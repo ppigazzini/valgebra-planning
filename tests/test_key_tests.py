@@ -901,6 +901,58 @@ def test_a_key_every_branch_of_a_result_requires_is_returned_with_no_test(
     assert (_rendered(found), found.strong) == (f"c1 = f()\n{written}", True)
 
 
+def _closed(properties: dict[str, Any], *required: str) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(required)} | {
+        "additionalProperties": False
+    }
+
+
+_HELD = _closed({"x": {"enum": ["a"]}, "y": {"type": "boolean"}}, "x")
+_NAMING_U = {
+    "type": "object",
+    "anyOf": [
+        _closed({"u": _HELD, "v": {"enum": ["b"]}}, "u", "v"),
+        _closed({"u": _HELD}, "u"),
+        _closed({"w": {"type": "integer"}}, "w"),
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("output", "goal", "written"),
+    [
+        (
+            _NAMING_U,
+            {"type": "boolean"},
+            (
+                'if "u" in c1:\n    if "y" in c1.u:\n        return c1.u.y\n    else:\n'
+                "        stop(c1.u)\nelse:\n    stop(c1)"
+            ),
+        ),
+        (_NAMING_U, {"enum": ["a"]}, 'if "u" in c1:\n    return c1.u.x\nelse:\n    stop(c1)'),
+        (
+            {
+                "type": "object",
+                "anyOf": [_closed({"u": {"enum": ["a", "b"]}}, "u"), _closed({"w": OPEN}, "w")],
+            },
+            {"enum": ["a"]},
+            (
+                "if \"u\" in c1:\n    if c1.u in ('a',):\n        return c1.u\n    else:\n"
+                "        stop(c1.u)\nelse:\n    stop(c1)"
+            ),
+        ),
+    ],
+    ids=["a-field-below-it", "a-field-it-guarantees", "a-test-of-its-members"],
+)
+def test_a_key_one_branch_alone_names_is_read_in_the_schema_its_branches_give_it(
+    output: dict[str, Any], goal: dict[str, Any], written: str
+) -> None:
+    """Past the test showing `u`, its value lies in a branch naming it, so the program reads the
+    fields that branch gives `u`, and tests its members, as it does a key the record declares."""
+    found = _planned([_tool("f", output)], goal)
+    assert _rendered(found) == f"c1 = f()\n{written}"
+
+
 def test_no_key_is_tested_on_a_side_no_value_carrying_it_reaches() -> None:
     """A value carrying `b` carries `a` (`dependentRequired`), so the side lacking `a` lacks `b`."""
     output = _record({"a": _X, "b": _X}) | {"dependentRequired": {"b": ["a"]}}

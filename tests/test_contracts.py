@@ -2407,12 +2407,13 @@ _UNION_FIELDS = [{"const": "a"}, {"enum": ["a", 1]}, {"type": "integer"}, True]
 
 @st.composite
 def _unions(draw: st.DrawFn) -> dict[str, Any]:
-    """Draw an object schema holding one union of records over `a` and `b`."""
+    """Draw an object schema holding one union of records over `a` and `b`, some closed."""
     branch = st.fixed_dictionaries(
         {
             "properties": st.dictionaries(st.sampled_from("ab"), st.sampled_from(_UNION_FIELDS)),
             "required": st.lists(st.sampled_from("ab"), unique=True),
-        }
+        },
+        optional={"additionalProperties": st.sampled_from([False, *_UNION_FIELDS])},
     )
     branches = draw(st.lists(branch | st.just(False), min_size=1, max_size=3))
     kind = draw(st.sampled_from(["anyOf", "oneOf", "if"]))
@@ -2442,6 +2443,195 @@ def test_a_result_s_field_is_carried_by_every_value_the_schema_accepts_in_its_se
         for one in accepted:
             assert key in one, (schema, one)
             assert slot.values.is_valid(one[key]), (schema, one, key)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    schema=_unions(),
+    values=st.lists(
+        st.dictionaries(st.sampled_from("ab"), st.sampled_from(["a", "b", 1, 2.5, None])),
+        min_size=1,
+        max_size=12,
+    ),
+)
+def test_a_key_a_branch_alone_names_holds_a_value_of_the_schema_its_slot_reads(
+    *, schema: dict[str, Any], values: list[dict[str, Any]]
+) -> None:
+    """Past a test showing the key, every value jsonschema takes holds there one the schema the
+    branches give it admits: the schema is an upper bound of the key's set, read for its fields
+    and members."""
+    compiler = Compiler(schema)
+    accepted = [one for one in values if Draft202012Validator(schema).is_valid(one)]
+    for slot in branch_slots(_returning(schema).result()):
+        (key,) = slot.path
+        held = contracts_module.compiled(compiler, slot.schema)
+        for one in accepted:
+            if key in one:
+                assert held.is_valid(one[key]), (schema, one, key, slot.schema)
+
+
+def _closed(properties: dict[str, Any], *required: str) -> dict[str, Any]:
+    """Return a record declaring ``properties`` and no other key, requiring ``required``."""
+    return {"properties": properties, "required": list(required), "additionalProperties": False}
+
+
+_C = {"enum": ["a", 1]}
+
+
+@pytest.mark.parametrize(
+    ("union", "schema"),
+    [
+        (
+            {
+                "anyOf": [
+                    _closed({"a": _A, "b": _B}, "a", "b"),
+                    _closed({"a": _A}, "a"),
+                    _closed({"c": TOTAL}, "c"),
+                ]
+            },
+            _A,
+        ),
+        (
+            {
+                "anyOf": [
+                    _closed({"a": _A}, "a"),
+                    _closed({"a": _B}, "a"),
+                    _closed({"c": TOTAL}, "c"),
+                ]
+            },
+            {"anyOf": [_A, _B]},
+        ),
+        (
+            {"anyOf": [_closed({"a": _A}, "a"), {"properties": {"c": TOTAL}, "required": ["c"]}]},
+            True,
+        ),
+        (
+            {
+                "anyOf": [
+                    _closed({"a": _A}, "a"),
+                    {**_closed({"c": TOTAL}, "c"), "additionalProperties": _B},
+                ]
+            },
+            {"anyOf": [_A, _B]},
+        ),
+        (
+            {
+                "anyOf": [
+                    _closed({"a": _A}, "a"),
+                    {**_closed({}, "c"), "patternProperties": {"^c": TOTAL}},
+                ]
+            },
+            True,
+        ),
+        ({"anyOf": [_closed({"a": _A}, "a"), False, _closed({"c": TOTAL}, "c")]}, _A),
+        (
+            {
+                "anyOf": [_closed({"a": _C}, "a"), _closed({"c": TOTAL}, "c")],
+                "oneOf": [_closed({"a": _B}, "a"), _closed({"c": TOTAL}, "c")],
+            },
+            {"allOf": [_C, _B]},
+        ),
+        (
+            {
+                "anyOf": [_closed({"a": _A}, "a"), _closed({"c": TOTAL}, "c")],
+                "oneOf": [_closed({"c": TOTAL}, "c"), _closed({"d": TOTAL}, "d")],
+            },
+            False,
+        ),
+        ({"anyOf": [_closed({"a": _A}, "a"), True]}, True),
+        (
+            {
+                "anyOf": [
+                    {"allOf": [_closed({"a": _A}, "a"), {"type": "object"}]},
+                    _closed({"c": TOTAL}, "c"),
+                ]
+            },
+            _A,
+        ),
+    ],
+    ids=[
+        "one-schema-twice",
+        "two-schemas",
+        "a-branch-open-to-it",
+        "a-branch-s-additional-properties",
+        "a-branch-a-pattern-may-name-it",
+        "a-false-branch",
+        "two-unions",
+        "a-union-letting-no-value-carry-it",
+        "a-true-branch",
+        "a-branch-declaring-it-beside-a-record-open-to-it",
+    ],
+)
+def test_a_key_a_branch_alone_names_takes_the_schema_the_branches_give_it(
+    union: dict[str, Any], schema: object
+) -> None:
+    """Each branch a value carrying the key may meet gives it its declaration, or what the
+    branch gives an undeclared key, and the key takes their union, met across the unions; a
+    record open to the key beside one declaring it gives the declaration alone."""
+    slots = {
+        slot.path: slot for slot in branch_slots(_returning({"type": "object", **union}).result())
+    }
+    assert slots[("a",)].schema == schema
+
+
+def test_a_key_a_branch_alone_names_the_companion_refuses_apart_opens_nothing_below() -> None:
+    """The branches give `k` one object held under two resources' bases, which compiled apart the
+    companion refuses: the key's test opens the key alone, read as any value."""
+    output, shared = _held_twice("record", required=True)
+    branches = [output["properties"][name] | {"additionalProperties": False} for name in "ab"]
+    union = {
+        "$id": output["$id"],
+        "type": "object",
+        "anyOf": [*branches, _closed({"c": TOTAL}, "c")],
+    }
+    get = _returning(union)
+    assert {slot.path: slot.schema for slot in branch_slots(get.result())}[("k",)] is shared
+    opened = [[(slot.path, slot.schema) for slot in one.opened] for one in get.optional()]
+    assert opened == [[(("c",), TOTAL)], [(("k",), True)]]
+
+
+def test_a_key_a_branch_alone_names_reads_its_fields_under_the_root_with_its_formats() -> None:
+    """The branch names `u` through a definition whose `d` is a date: the key's test opens `u`
+    and `u.d`, read under the root with `format` asserted, so `x` is no value of `u.d`."""
+    dated = {
+        "type": "object",
+        "properties": {"d": {"type": "string", "format": "date"}},
+        "required": ["d"],
+    }
+    union = {
+        "type": "object",
+        "$defs": {"U": dated},
+        "anyOf": [_closed({"u": {"$ref": "#/$defs/U"}}, "u"), _closed({"c": TOTAL}, "c")],
+    }
+    get = read_contract(
+        {"name": "get", "inputSchema": {"type": "object"}, "outputSchema": union},
+        assert_format=True,
+    )
+    opened = {slot.path: slot for one in get.optional() for slot in one.opened}
+    assert set(opened) == {("c",), ("u",), ("u", "d")}
+    assert opened[("u", "d")].values.is_valid("2026-12-18")
+    assert not opened[("u", "d")].values.is_valid("x")
+
+
+def test_a_branch_whose_reference_its_object_cannot_resolve_gives_a_key_any_value() -> None:
+    """A branch held under two resources' bases resolves its `$ref` under the root's, which
+    defines none, though the walk reads it under the one it entered: it gives each key any value,
+    an upper bound of what it gives."""
+    shared: dict[str, Any] = {"$ref": "#/$defs/R"}
+    held = {"$defs": {"R": _closed({"u": TOTAL}, "u")}}
+    output = {
+        "$id": "https://example.com/root",
+        "type": "object",
+        "allOf": [
+            {"$id": "https://example.com/one", **held, "anyOf": [shared, _closed({"c": _B}, "c")]}
+        ],
+        "properties": {"t": {"$id": "https://example.com/two", **held, "anyOf": [shared]}},
+    }
+    get = _returning(output)
+    assert [(slot.path, slot.schema) for slot in branch_slots(get.result())] == [
+        (("c",), True),
+        (("u",), True),
+    ]
 
 
 def _held_twice(shape: str, *, required: bool) -> tuple[dict[str, Any], dict[str, Any]]:

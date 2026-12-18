@@ -427,10 +427,10 @@ class Contract:
                     if len(record.path) >= RESULT_DEPTH:
                         continue
                     lacked = [k for k in record.declared() if (*record.path, k) not in carried]
-                    branches = [(one,) for one in branch_slots(record)]
+                    branches = [_below_branch(one) for one in branch_slots(record)]
                     if (lacked or branches) and is_record(record):
-                        opened = [_opened(record, key) for key in lacked]
-                        found += [Opening(record, one) for one in (*opened, *branches) if one]
+                        opened = [*(_opened(record, key) for key in lacked), *branches]
+                        found += [Opening(record, one) for one in opened if one]
                         pending += opened
                     elif (tested := _unlisted(record)) is not None and tested.narrowed is not None:
                         found.append(tested)
@@ -1071,6 +1071,22 @@ def _opened(record: Slot, key: str) -> tuple[Slot, ...]:
     return (slot, *_guaranteed(record.tool, compiler, slot.schema, slot.values, slot.path)[1:])
 
 
+def _below_branch(slot: Slot) -> tuple[Slot, ...]:
+    """Return the slot of a key a branch alone names and each field valgebra proves it carries.
+
+    The fields are read from the schema the branches give the key (`_given`), each kept only
+    where valgebra proves the key's set, as the companion reads it, inside it (`_guaranteed`).
+    Where the companion refuses that schema compiled apart, as one object held under two bases,
+    the key is read as `unread_below` reads it, any JSON value with no field below.
+    """
+    try:
+        compiler = Compiler(slot.root, assert_format=slot.asserted)
+        below = _guaranteed(slot.tool, compiler, slot.schema, slot.values, slot.path)[1:]
+    except Unsupported:
+        return (replace(slot, schema=True),)
+    return (slot, *below)
+
+
 def _passing(path: tuple[str, ...], members: tuple[Any, ...]) -> Validator[Any]:
     """Return the values a test passes: those carrying the key at ``path``, or outside members."""
     return selecting(path, complement(listed(list(members))) if members else anything)
@@ -1164,11 +1180,64 @@ def branch_slots(record: Slot) -> tuple[Slot, ...]:
     except Unsupported:
         return ()
     own = set(record.declared())
+    nodes = _objects(compiler, record.schema)
     return tuple(
-        replace(unread_below(record, name), values=values)
+        replace(unread_below(record, name), schema=_given(compiler, nodes, name), values=values)
         for name, values in sorted(named.items())
         if name not in own and inside(record.values, having(name)) != "subset"
     )
+
+
+def _given(compiler: Compiler, nodes: Sequence[dict[str, Any]], name: str) -> object:
+    """Return a schema of the values a key takes where a value carries it, as unions give it.
+
+    Past a test showing the key, a value lies in a branch of each union among ``nodes`` that
+    lets it carry the key, so the key's value lies in the union of what those branches give it,
+    the fields of the records defining the label (Castagna 2023, §4.2, eq. (14)), met across the
+    unions, and no value where some union holds none. Any JSON value where no union is read, as a
+    key a dependency names.
+    """
+    found: object = True
+    for node in nodes:
+        for branches in _unions(node):
+            gives = [
+                one
+                for one in (_gives(compiler, branch, name) for branch in branches)
+                if one is not False
+            ]
+            if not gives:
+                return False
+            found = _met(found, _united(gives))
+    return found
+
+
+def _gives(compiler: Compiler, branch: object, name: str) -> object:
+    """Return a schema of the values ``branch`` lets a value carry at ``name``.
+
+    The meet of what each object holding of its values gives the name: its declaration, or the
+    set `additionalProperties` gives a name no property declares (JSON Schema 2020-12 Core,
+    §10.3.2.3), any JSON value beside `patternProperties`. `false` where a branch admits no
+    value or no value of it carries the name, and any JSON value where it is `true`, or a
+    reference in it resolves under no one base of its own, as in an object held under two.
+    """
+    if branch is False:
+        return False
+    if not isinstance(branch, dict):
+        return True
+    try:
+        nodes = _objects(compiler, branch)
+    except Unsupported:
+        return True
+    schemas = []
+    for node in nodes:
+        properties, _ = _properties(node)
+        if name in properties:
+            schemas.append(properties[name])
+        elif "patternProperties" not in node:
+            schemas.append(node.get("additionalProperties", True))
+    if any(one is False for one in schemas):
+        return False
+    return _meet(kept) if (kept := [one for one in schemas if one is not True]) else True
 
 
 def item_slots(slot: Slot) -> tuple[Slot, ...]:

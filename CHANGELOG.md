@@ -8,6 +8,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A plan reads a key one branch of a result's union alone names in the schema the branches give
+  it, past the test showing the key. Over an `anyOf` of closed records, two of which name `u`, a
+  record of `x` and an optional boolean `y`, it found no program toward a boolean, `u` read as any
+  value, and none toward `x`; it writes `if "u" in c1: if "y" in c1.u: return c1.u.y` and `if "u"
+  in c1: return c1.u.x`, and tests the members of such a key into the goal. The key's schema is the
+  union of what each branch letting a value carry it gives it, met across the unions, and any value
+  where the companion refuses it compiled apart. Over 1,000 drawn tasks of each of two families of
+  union results, 67 and 74 gain a program and 3 and 2 turn strong; none loses one, and each
+  verifies.
 - A plan reads a key every branch of a result's union requires as a field the result carries, at
   any depth: under an `anyOf`, a `oneOf`, or the `then` and the `else` of an `if` holding both. Over
   `{"anyOf": [{"properties": {"u": S, "v": {}}, "required": ["u", "v"]}, {"properties": {"u": S},
@@ -54,10 +63,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   ["mail"]}, {"required": ["phone"]}]` beside both declared, a plan tested `mail` and stopped on the
   record lacking it; it returns `c1.phone` there now, and the program is strong. Where valgebra
   proves that every value lacking a key carries another field, that side holds the field. A result's
-  own keys are read through each branch of its schema, so a key one branch alone names is tested and
-  read as a value of the set the branches give it, with no field below it and none of its members
-  tested. Of three keys a value carries one of, the absence of one shows no other. Over 1,000 drawn
-  tasks whose results are unions, 37 gain a program and 16 turn strong; of those planned before, 18
+  own keys are read through each branch of its schema, so a key one branch alone names is tested. Of
+  three keys a value carries one of, the absence of one shows no other. Over 1,000 drawn tasks whose
+  results are unions, 37 gain a program and 16 turn strong; of those planned before, 18
   stop on less, none on more, and none loses one; each program is proven. Planning and verifying 150
   of them takes 1.47 times the instructions past the import, most of it in reading each tool's
   branches, once a contract; the examples read 1.00.
@@ -78,9 +86,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A test holds the search to the programs the method page says it writes. Over 600 drawn libraries,
   half of whose results are unions of records, an enumeration of every program of at most two calls
   within the page's limits, judged by the critic alone and sharing no code with the search, finds
-  one for 347 tasks: each is planned, strong where the one found is, and the critic verifies each
-  program planned, strong where the plan says it is. A field below a key one branch of a union alone
-  names and a test of its members are among the limits the page names.
+  one for 371 tasks: each is planned, strong where the one found is, and the critic verifies each
+  program planned, strong where the plan says it is.
 
 ### Changed
 
