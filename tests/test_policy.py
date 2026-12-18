@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from reached_part import reached_part
 
@@ -2166,6 +2166,159 @@ def test_a_refused_call_on_a_value_takes_back_its_value_s_instance_alone() -> No
     assert monitor.snapshot() == whole
 
 
+#: A grasp needs a yes on its object. A reset, carrying no object, takes every yes back, and a
+#: grasp answering that it let go leaves its object unasked.
+_LETTING_GO_SPEC: dict[str, Any] = {
+    "name": "a grasp needs a yes",
+    "initial": "unasked",
+    "bad": ["refused"],
+    "per": "object_id",
+    "transitions": [
+        {
+            "from": "unasked",
+            "tool": "confirm",
+            "result": {"properties": {"status": {"const": "yes"}}},
+            "to": "asked",
+        },
+        {"from": "asked", "tool": "grasp", "to": "held"},
+        {"from": "unasked", "tool": "grasp", "to": "refused"},
+        {
+            "from": "held",
+            "tool": "grasp",
+            "result": {"properties": {"status": {"const": "let go"}}},
+            "to": "unasked",
+        },
+        {"from": "held", "tool": "walk", "to": "refused"},
+        {"from": "held", "tool": "release", "to": "unasked"},
+        {"from": "asked", "tool": "reset", "to": "unasked"},
+    ],
+}
+_LETTING_GO = read_policy(_LETTING_GO_SPEC)
+
+_OBJECTS = ["cup", "mug", "pen"]
+
+
+class _Keeping(Monitor):
+    """A monitor keeping every instance it made, as one dropping none does."""
+
+    def forget(self) -> None:
+        pass
+
+
+def _read(monitor: Monitor) -> tuple[object, ...]:
+    """Return what a monitor answers: its states, each object's, its ways out, its violations."""
+    objects = [{"object_id": name} for name in _OBJECTS]
+    return (
+        monitor.held(),
+        [monitor.instance_held(each) for each in objects],
+        [monitor.ways_out("grasp", arguments=each) for each in objects],
+        list(monitor.violations),
+    )
+
+
+@settings(max_examples=400, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(["confirm", "grasp", "release", "walk", "reset"]),
+            st.sampled_from([None, *_OBJECTS]),
+            st.sampled_from(["yes", "no", "let go", "error", "unread", "let go, unread"]),
+        ),
+        max_size=12,
+    )
+)
+# A value dropped and asked of again is made after one kept, and both reach the bad state.
+@example(
+    calls=[
+        ("confirm", None, "yes"),
+        ("confirm", "pen", "yes"),
+        ("grasp", "cup", "yes"),
+        ("grasp", "pen", "yes"),
+        ("walk", None, "yes"),
+    ]
+)
+def test_an_instance_dropped_where_a_new_one_would_start_changes_no_answer(
+    calls: list[tuple[str, str | None, str]],
+) -> None:
+    # The two monitors are bisimilar (Roşu and Chen 2012, Cor. 4): each call, refused and
+    # taken back as a proxy takes one back, or answered, unread, or read and then left unread as
+    # a gate's fault leaves it, gets one answer of both, and every object reads one set of states.
+    dropping, keeping = Monitor(_LETTING_GO), _Keeping(_LETTING_GO)
+    for tool, name, outcome in calls:
+        arguments = {} if name is None else {"object_id": name}
+        answers = []
+        for monitor in (dropping, keeping):
+            kept = monitor.snapshot(arguments)
+            refused = monitor.observe(tool, arguments)
+            if refused:
+                monitor.undo(arguments, kept)
+            elif outcome == "error":
+                monitor.errored()
+            elif outcome == "unread":
+                refused = monitor.unread(tool, arguments, frozenset())
+            else:
+                status = outcome.removesuffix(", unread")
+                refused = monitor.returned(tool, arguments, {"status": status})
+                if status != outcome:
+                    refused = monitor.unread(tool, arguments, frozenset()) or refused
+            answers.append(refused)
+        assert answers[0] == answers[1]
+        assert _read(dropping) == _read(keeping)
+        assert len(dropping.instances) <= len(keeping.instances)
+    assert dropping.ended() == keeping.ended()
+
+
+def test_a_value_answered_no_leaves_no_instance_past_the_next_call() -> None:
+    monitor = Monitor(_LETTING_GO)
+    for name in ("mug", *(f"o{n}" for n in range(1000))):
+        asked = {"object_id": name}
+        monitor.observe("confirm", asked)
+        monitor.returned("confirm", asked, {"status": "yes" if name == "mug" else "no"})
+        # The mug's yes is kept, and of the values answered no the last one alone.
+        assert len(monitor.instances) == 1 + (name != "mug")
+    assert monitor.instance_held({"object_id": "mug"}) == {"asked"}
+    assert not monitor.observe("grasp", {"object_id": "mug"})
+    assert monitor.observe("grasp", {"object_id": "o7"})
+    # A reset carries no object and takes every yes back: the call after it finds each instance
+    # where a new one starts, and drops them all.
+    monitor = Monitor(_LETTING_GO)
+    for name in _OBJECTS:
+        monitor.observe("confirm", {"object_id": name})
+        monitor.returned("confirm", {"object_id": name}, {"status": "yes"})
+    monitor.observe("reset", {})
+    assert len(monitor.instances) == len(_OBJECTS)
+    monitor.observe("walk", {})
+    assert not monitor.instances
+    # Under a lapse none is dropped: an unread result read after a later call reads when its own
+    # call was made, which a new instance does not hold.
+    lapse = {"from": "asked", "after_s": 30, "to": "unasked"}
+    spec = {**_LETTING_GO_SPEC, "transitions": [*_LETTING_GO_SPEC["transitions"], lapse]}
+    timed = Monitor(read_policy(spec), clock=_Clock())
+    for name in _OBJECTS:
+        timed.observe("confirm", {"object_id": name})
+        timed.returned("confirm", {"object_id": name}, {"status": "no"})
+    assert len(timed.instances) == len(_OBJECTS)
+
+
+def test_a_result_left_unread_after_it_was_read_holds_the_states_before_its_call() -> None:
+    # A grasp of a cup answering that it let go leaves the cup unasked, as a new instance starts,
+    # and a fault of the gate past that step leaves the result unread: the grasp may not have
+    # acted, so the cup may still be asked. Dropped at its result, the instance would read only
+    # what a new one does.
+    monitor = Monitor(_LETTING_GO)
+    cup = {"object_id": "cup"}
+    monitor.observe("confirm", cup)
+    monitor.returned("confirm", cup, {"status": "yes"})
+    monitor.observe("grasp", cup)
+    monitor.returned("grasp", cup, {"status": "let go"})
+    assert monitor.instance_held(cup) == {"unasked"}
+    monitor.unread("grasp", cup, frozenset())
+    assert monitor.instance_held(cup) == {"unasked", "asked"}
+    # The next call reads the cup where its states are no new instance's.
+    monitor.observe("confirm", {"object_id": "mug"})
+    assert json_key("cup") in monitor.instances
+
+
 def test_a_refused_call_under_a_lapse_takes_back_every_instance() -> None:
     # Time moves an instance the call does not step, so each is taken back with when it began.
     clock = _Clock()
@@ -3176,3 +3329,81 @@ def test_a_policy_s_step_does_not_depend_on_the_hash_seed() -> None:
             check=True,
         )
         assert child.stdout.strip() == here, seed
+
+
+#: An object grasped is held until a walk that falls drops it, each object apart: a result, an
+#: unread result, a lapse or the run's end reaching two objects moves both.
+_FALLING: dict[str, Any] = {
+    "name": "nothing held falls",
+    "initial": "free",
+    "bad": ["dropped"],
+    "pending": ["held"],
+    "per": "object_id",
+    "transitions": [
+        {"from": "free", "tool": "grasp", "to": "held"},
+        {
+            "from": "held",
+            "tool": "walk",
+            "result": {"properties": {"status": {"const": "fell"}}},
+            "to": "dropped",
+        },
+    ],
+}
+
+
+def _holding(spec: dict[str, Any] = _FALLING, clock: _Clock | None = None) -> Monitor:
+    """Return a monitor holding the pen, then the cup, whose JSON text comes first."""
+    monitor = (
+        Monitor(read_policy(spec)) if clock is None else Monitor(read_policy(spec), clock=clock)
+    )
+    for name in ("pen", "cup"):
+        assert not monitor.observe("grasp", {"object_id": name})
+        assert not monitor.returned("grasp", {"object_id": name}, {"status": "ok"})
+    return monitor
+
+
+def _named_and_held(monitor: Monitor) -> tuple[str, list[frozenset[str]]]:
+    """Return the violation a monitor recorded last, and the states of the pen and the cup."""
+    return monitor.violations[-1], [
+        monitor.instance_held({"object_id": name}) for name in ("pen", "cup")
+    ]
+
+
+def test_a_result_breaking_the_policy_for_two_values_moves_both_and_names_the_first() -> None:
+    monitor = _holding()
+    assert not monitor.observe("walk", {})
+    assert monitor.returned("walk", {}, {"status": "fell"})
+    assert _named_and_held(monitor) == (
+        'nothing held falls for object_id "cup": walk returned into dropped',
+        [frozenset({"dropped"}), frozenset({"dropped"})],
+    )
+
+
+def test_an_unread_result_breaking_the_policy_for_two_values_moves_both() -> None:
+    monitor = _holding()
+    assert not monitor.observe("walk", {})
+    assert monitor.unread("walk", {}, frozenset())
+    named, held = _named_and_held(monitor)
+    assert named == 'nothing held falls for object_id "cup": walk may have returned into dropped'
+    assert all("dropped" in states for states in held)
+
+
+def test_a_lapse_breaking_the_policy_for_two_values_moves_both_and_names_the_first() -> None:
+    lapsing = {
+        **_FALLING,
+        "transitions": [*_FALLING["transitions"], {"from": "held", "after_s": 10, "to": "dropped"}],
+    }
+    clock = _Clock()
+    monitor = _holding(lapsing, clock)
+    clock.now = 10
+    assert monitor.observe("walk", {})
+    assert _named_and_held(monitor) == (
+        'nothing held falls for object_id "cup": a state lapsed into dropped',
+        [frozenset({"dropped"}), frozenset({"dropped"})],
+    )
+
+
+def test_a_run_ending_with_two_values_owed_names_the_first() -> None:
+    monitor = _holding()
+    assert monitor.ended()
+    assert monitor.violations == ['nothing held falls for object_id "cup": the run ended in held']

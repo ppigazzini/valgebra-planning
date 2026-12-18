@@ -403,7 +403,9 @@ verifier, which adds a link for it.
   named. A policy reads one program's calls in order
   and, before the
   run, carries no value from one call to another; with `per`, the runner holds one instance per
-  value. A transition may read an annotation hint, `destructiveHint` or
+  value, and drops one holding the states a new one starts in as the next call is read, so an
+  object asked of and answered no holds none; under a lapse it keeps each. A call breaking the
+  policy for several values moves each, and its refusal names the first by its JSON text. A transition may read an annotation hint, `destructiveHint` or
   another, on any tool giving it, MCP's default read where a tool sets none: a tool setting no
   annotation is destructive and open-world, and read-only only where it says so; the policy's link
   then lists the hints it reads as an assumption. A transition may read the call's result instead,

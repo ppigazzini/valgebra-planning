@@ -139,6 +139,9 @@ _UNRETURNED: Any = object()
 #: The state of a monitor, read of each instance.
 _STATE = operator.attrgetter("state")
 
+#: What `Monitor.last` holds where the call it read last stepped every instance.
+_EVERY: Any = object()
+
 
 @dataclass(frozen=True, slots=True)
 class Transition:
@@ -608,7 +611,8 @@ class Monitor:
     A policy with ``per`` holds an instance for each value its argument takes, in ``instances``
     by the value's JSON text, each started where the calls carrying no value left the policy;
     ``state`` and ``also`` are then the instance those calls step, which every other is too.
-    ``instances`` keys each by the value under JSON equality, and ``value`` names it.
+    ``instances`` keys each by the value under JSON equality, and ``value`` names it. An instance
+    holding the states a new one would start in is dropped as the next call is read (`forget`).
 
     Where the policy has lapses, ``entered`` holds when each state held that lapses may have been
     entered, by ``clock``, and a state held for its lapse's seconds moves to the lapse's target
@@ -624,10 +628,13 @@ class Monitor:
     before: frozenset[str] = field(default=frozenset(), init=False, repr=False)
     #: The instance of each value the ``per`` argument took, by the value under JSON equality.
     instances: dict[object, Monitor] = field(default_factory=dict, repr=False)
-    #: The value an instance holds the policy for, as JSON text; empty for the policy's own.
+    #: The value an instance holds the policy for, as JSON text; empty for the policy's own. A
+    #: violation names the first instance breaking the policy in this order.
     value: str = ""
     #: The instances the call observed last stepped.
     touched: list[Monitor] = field(default_factory=list, init=False, repr=False)
+    #: The key of the value whose instance the call read last stepped alone, or `_EVERY`.
+    last: object = field(default=_EVERY, init=False, repr=False)
     #: The clock lapses are read by, in seconds: `LAPSE_CLOCK` where none is given.
     clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
     #: When each state held that lapses may have been entered, and each held before the call
@@ -683,14 +690,17 @@ class Monitor:
         """
         if not self.policy.lapses:
             return False
+        found = []
         for instance in [self, *self.instances.values()]:
             before = instance.also | {instance.state}
             first, moved = instance.lapsed(at)
             instance.hold(first, moved)
             if bad := sorted((moved.keys() - before) & self.policy.bad):
-                self.violations.append(f"{self.named(instance)}: a state lapsed into {bad[0]}")
-                return True
-        return False
+                found.append((instance, bad[0]))
+        if not found:
+            return False
+        self.broken(found, "a state lapsed into")
+        return True
 
     def lapsed(self, at: Span) -> tuple[str, dict[str, set[Span]]]:
         """Return this instance's own states past their lapses, as of ``at``, each with its entry.
@@ -889,8 +899,9 @@ class Monitor:
         """
         per = self.policy.per
         if not per or per not in arguments:
+            self.last = _EVERY
             return [self, *self.instances.values()]
-        key = json_key(arguments[per])
+        key = self.last = json_key(arguments[per])
         instance = self.instances.get(key)
         if instance is None:
             value = json.dumps(arguments[per], sort_keys=True)
@@ -950,7 +961,7 @@ class Monitor:
         at: Span | None = None,
         entered: Span | None = None,
     ) -> bool:
-        """Step every instance a call reaches; record the first bad state one reaches.
+        """Step every instance a call reaches; record a bad state one reaches, by `broken`.
 
         The states past their lapses are moved first, as of ``at``, the time now where it is
         None; a state the step enters is entered at ``entered``, at ``at`` where it is None.
@@ -958,16 +969,61 @@ class Monitor:
         at = self.now() if at is None else at
         if self.policy.lapses and self.elapse(at):
             return True
+        if result is _UNRETURNED:
+            self.forget()
         stepped = self.stepping(arguments)
         if result is _UNRETURNED:
             self.touched = stepped
-        for instance in stepped:
-            reached = instance.moved(tool, arguments, hints, result, entered or at)
-            if reached:
-                verb = "reached" if result is _UNRETURNED else "returned into"
-                self.violations.append(f"{self.named(instance)}: {tool} {verb} {reached[0]}")
-                return True
-        return False
+        found = [
+            (instance, reached[0])
+            for instance in stepped
+            if (reached := instance.moved(tool, arguments, hints, result, entered or at))
+        ]
+        if not found:
+            return False
+        self.broken(found, f"{tool} {'reached' if result is _UNRETURNED else 'returned into'}")
+        return True
+
+    def broken(self, found: Sequence[tuple[Monitor, str]], says: str) -> None:
+        """Record how the first of ``found`` by `Monitor.value` breaks the policy.
+
+        ``found`` pairs each instance an event reached a bad or pending state in with that state,
+        and ``says`` what the event did, the state written past it. Each instance the event
+        reaches was moved, as an event is one of each (Roşu and Chen 2012, Def. 11), and the
+        violation names the policy's own instance first, then the values by their JSON text, so
+        a monitor that dropped an instance (`forget`) names the one a monitor keeping it does.
+        """
+        instance, state = min(found, key=lambda each: each[0].value)
+        self.violations.append(f"{self.named(instance)}: {says} {state}")
+
+    def forget(self) -> None:
+        """Drop each instance the call read last stepped that holds the states this one holds.
+
+        A value with no instance is read in the states the calls carrying none left the policy
+        in, where its instance starts (`stepping`), as a parameter instance outside a monitor's
+        table reads the state of the greatest one inside it below it (Roşu and Chen 2012, Cor. 4).
+        An instance holding those states is stepped as they are by every later call, a call
+        carrying no value stepping both and one carrying its value starting a new instance there,
+        so a value asked of and answered no leaves none. It is dropped as the next call is read,
+        once the outcome of its own is: an error, or a result left unread, holds the states it
+        held before that call (`errored`). Under a lapse none is dropped: an unread result of a
+        call a preempting call overtook is read after that one, from when its own call was made,
+        which a new instance does not hold (`reach`).
+        """
+        if self.policy.lapses or not self.instances:
+            return
+        state, also, last = self.state, self.also, self.last
+        if last is not _EVERY:
+            # A value's call allocates nothing: comparing pairs built two tuples and a list a call,
+            # which took a gate's session of 2,000 new objects 2.5 M instructions more, its
+            # collector run more often over the instances it holds.
+            each = self.instances.get(last)
+            if each is not None and each.state == state and each.also == also:
+                del self.instances[last]
+            return
+        items = self.instances.items()
+        for key in [key for key, each in items if each.state == state and each.also == also]:
+            del self.instances[key]
 
     def named(self, instance: Monitor) -> str:
         """Return how a violation names the policy: with the value, for a value's instance."""
@@ -1152,6 +1208,7 @@ class Monitor:
         A result not read arrived at no time known: a state it entered was entered between the
         call and ``at``.
         """
+        found = []
         for instance, held in left:
             span = (min(instance.called[0], at[0]), at[1])
             reached = frozenset(
@@ -1165,22 +1222,25 @@ class Monitor:
             )
             instance.add(reached, dict.fromkeys(reached, (span,)))
             if bad := sorted(reached & self.policy.bad):
-                self.violations.append(
-                    f"{self.named(instance)}: {tool} may have returned into {bad[0]}"
-                )
-                return True
-        return False
+                found.append((instance, bad[0]))
+        if not found:
+            return False
+        self.broken(found, f"{tool} may have returned into")
+        return True
 
     def ended(self) -> bool:
         """Return whether the run may end in a pending state: an obligation it leaves open."""
         if self.elapse(self.now()):
             return True
-        for instance in [self, *self.instances.values()]:
-            pending = sorted((instance.also | {instance.state}) & self.policy.pending)
-            if pending:
-                self.violations.append(f"{self.named(instance)}: the run ended in {pending[0]}")
-                return True
-        return False
+        found = [
+            (instance, pending[0])
+            for instance in [self, *self.instances.values()]
+            if (pending := sorted((instance.also | {instance.state}) & self.policy.pending))
+        ]
+        if not found:
+            return False
+        self.broken(found, "the run ended in")
+        return True
 
 
 def check_policy(policy: Policy, contracts: Mapping[str, Contract]) -> None:

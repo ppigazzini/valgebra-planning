@@ -182,6 +182,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A monitor of a policy naming `per` drops an instance holding the states a new one starts in as the
+  next call is read. An object asked of and answered no kept its instance for the whole session, so
+  100,000 such objects held 100,000 instances and 93.4 MB; they hold one, 0.01 MB. A value with no
+  instance reads where a new one starts (Roşu and Chen 2012, Cor. 4), so the two monitors answer
+  every call alike, as a test stepping both on drawn calls holds; under a lapse every instance is
+  kept. A call breaking the policy for several values moves each, where the monitor stopped at the
+  first it made, and the violation names the first by its JSON text. A gate reads each instance at
+  each call, so a session of 2,000 objects answered no takes 0.229 of the instructions it took, and
+  one of objects answered yes 1.005.
 - A weak program asks a question a policy's guard reads once, whatever the bound. Past a call the
   search searches on before it tests the guard, so it reached the test only where no further call
   fit: a consent library's plan asked `c1 = confirm(question=place)`, then `c2 =

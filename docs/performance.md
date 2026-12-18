@@ -585,6 +585,13 @@ unasked, and is named with the code that owns it.
   that preempts, each policy already holds what an error or an unread outcome reads (`Gate.opened`
   in `valgebra_planning/proxy.py`,
   `test_a_gate_holds_the_states_the_executions_of_its_calls_leave`).
+- **An instance a new one would be is not held.** A gate reads every instance at each call, so an
+  instance holding the states a new one starts in is dropped as the next call is read, and a
+  session of 2,000 objects answered no takes 0.229 of the instructions it took keeping each. The
+  check of a value's call builds no tuple: comparing pairs took that session, answered yes, 2.5 M
+  instructions more, its collector run more often over the instances it holds (`Monitor.forget`
+  in `valgebra_planning/policy.py`,
+  `test_a_value_answered_no_leaves_no_instance_past_the_next_call`).
 
 ## Measured and not taken
 
