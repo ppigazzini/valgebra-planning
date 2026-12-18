@@ -268,7 +268,8 @@ def test_a_plan_bounded_at_no_calls_calls_no_tool() -> None:
     assert (bounded.program, bounded.strong, bounded.cut) == (None, False, 1)
     assert bounded.reason is not None
     assert bounded.reason.startswith(
-        "no program within the bound of 0 calls and tests, which cut paths short of the goal"
+        "no program the search writes within the bound of 0 calls and tests, which cut paths short "
+        "of the goal"
     )
     with pytest.raises(ValueError, match="a path may take, 0 or more, not -1"):
         plan(tools, chained, depth=-1)
@@ -318,7 +319,8 @@ def test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so() 
     assert (bounded.program, bounded.cut) == (None, 1)
     assert bounded.reason is not None
     assert bounded.reason.startswith(
-        "no program within the bound of 2 calls and tests, which cut paths short of the goal"
+        "no program the search writes within the bound of 2 calls and tests, which cut paths short "
+        "of the goal"
     )
     found = plan(tools, task, policies=policies, depth=3)
     assert found.program is not None
@@ -669,7 +671,8 @@ def test_a_call_under_a_test_of_its_argument_is_cut_by_the_bound_and_said_so() -
     assert (bounded.program, bounded.cut) == (None, 1)
     assert bounded.reason is not None
     assert bounded.reason.startswith(
-        "no program within the bound of 1 calls and tests, which cut paths short of the goal"
+        "no program the search writes within the bound of 1 calls and tests, which cut paths short "
+        "of the goal"
     )
     found = plan(tools, task, depth=2)
     assert found.program is not None
@@ -884,15 +887,45 @@ def test_a_plan_with_no_program_says_whether_the_bound_cut_a_path() -> None:
     shallow = plan(tools, ACTED, depth=1)
     assert shallow.program is None
     assert shallow.reason is not None
-    assert shallow.reason.startswith("no program within the bound of 1 calls and tests, which cut")
+    assert shallow.reason.startswith(
+        "no program the search writes within the bound of 1 calls and tests, which cut"
+    )
     unreachable = plan(tools, read_task("never", {}, {"type": "string", "pattern": "^zz_"}))
     assert unreachable.program is None
     assert unreachable.reason == (
-        "no program: no path reached the bound of 6, so no deeper search finds one from the "
-        "first 16 bindings of each call the search tries; each of ask.v, other.v meets the goal "
-        "and lies outside it, and lists no members a test into the goal could name"
+        "no program the search writes: no path reached the bound of 6, so no deeper search finds "
+        "one from the first 16 bindings of each call the search tries; each of ask.v, other.v "
+        "meets the goal and lies outside it, and lists no members a test into the goal could name"
     )
     assert plan(tools, ACTED).reason is None
+
+
+def test_a_reason_claims_no_program_but_of_those_the_search_writes() -> None:
+    # The search loops over no array, so it writes no program reading `items`; the critic reads
+    # one, which reaches the goal where the array holds an item.
+    number = {"type": "integer"}
+    items = {"type": "object", "properties": {"items": {"type": "array", "items": number}}}
+    tools = {"f": _reading("f", {**items, "required": ["items"]})}
+    task = read_task("a number", {}, number)
+    found = plan(tools, task)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.startswith("no program the search writes: no path reached the bound of 6")
+    looped = "c1 = f()\nfor x in c1.items:\n    return x\nstop(c1.items)\n"
+    checked = critique(looped, tools, task).verification
+    assert checked.verified
+    assert checked.returns
+
+
+def test_a_plan_asked_for_a_strong_program_alone_claims_no_strong_one() -> None:
+    number = {"type": "integer"}
+    tools = {"f": _reading("f", {"type": "object", "properties": {"n": number}})}
+    task = read_task("a number", {}, number)
+    assert plan(tools, task).program is not None
+    found = plan(tools, task, weak=False)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.startswith("no strong program the search writes: no path reached")
 
 
 def _reading(name: str, output: dict[str, Any]) -> Contract:
@@ -1354,7 +1387,7 @@ def test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals()
     refused = plan(unsaid, ordered, depth=8, weak=False)
     assert (refused.program, refused.cut, refused.expanded) == (None, 4, 97)
     assert refused.reason is not None
-    assert refused.reason.startswith("no program within the bound of 8 calls and tests")
+    assert refused.reason.startswith("no strong program the search writes within the bound of 8")
 
 
 def _wagering(*saying: str) -> tuple[dict[str, Contract], Policy]:
@@ -5651,8 +5684,8 @@ def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_past
     found = plan(tools, task, depth=3, weak=False)
     assert found.program is None
     assert found.reason == (
-        "no program the search writes: no path reached the bound of 3, so no deeper search finds "
-        "one from the first 16 bindings of each call the search tries; no tool's result "
+        "no strong program the search writes: no path reached the bound of 3, so no deeper search "
+        "finds one from the first 16 bindings of each call the search tries; no tool's result "
         "guarantees a value for g.a, g.b, which a task input fills only under a test; each of "
         "h.r.s.t.p, h.r.s.t.q meets the goal and lies past the 3 levels of a result the search "
         "reads, where a program written elsewhere may read it"
@@ -7437,7 +7470,8 @@ def test_a_key_test_s_other_side_past_an_owed_call_takes_no_step_past_the_bound(
     short = plan(tools, task, depth=3, policies=[owed])
     assert short.program is None
     assert short.reason == (
-        "no program within the bound of 3 calls and tests, which cut paths short of the goal: "
+        "no program the search writes within the bound of 3 calls and tests, which cut paths short "
+        "of the goal: "
         "whether a deeper search finds one is not known"
     )
     found = plan(tools, task, depth=4, policies=[owed])

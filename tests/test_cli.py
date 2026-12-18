@@ -226,7 +226,10 @@ def test_plan_takes_a_depth_and_says_why_no_program_was_found(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main(["plan", PARCELS, "--task", "settle a parcel", "--depth", "1"]) == 1
-    assert "no program within the bound of 1 calls and tests, which cut" in capsys.readouterr().out
+    assert (
+        "no program the search writes within the bound of 1 calls and tests, which cut"
+        in capsys.readouterr().out
+    )
     assert main(["plan", PARCELS, "--task", "settle a parcel"]) == 0
 
 
@@ -793,7 +796,8 @@ def test_run_with_no_program_prints_why_and_runs_nothing(
         "## settle a parcel",
         "",
         (
-            "no program within the bound of 1 calls and tests, which cut paths short of the goal:"
+            "no program the search writes within the bound of 1 calls and tests, which cut paths "
+            "short of the goal:"
             " whether a deeper search finds one is not known"
         ),
     ]
@@ -1099,7 +1103,9 @@ def test_a_row_with_no_program_holds_why_and_the_paths_the_bound_cut(
     assert main(["plan", PARCELS, "--task", "settle a parcel", "--depth", "1", "--json"]) == 1
     [row] = json.loads(capsys.readouterr().out)
     assert set(row) == {"task", "program", "reason", "cut"}
-    assert row["reason"].startswith("no program within the bound of 1 calls and tests, which cut")
+    assert row["reason"].startswith(
+        "no program the search writes within the bound of 1 calls and tests, which cut"
+    )
     assert row["cut"] > 0
 
 

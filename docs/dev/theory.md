@@ -67,83 +67,86 @@ them. Any set of states is a goal (Cimatti et al. 2003, Def. 2.9), so a program 
 returns in one of them is a strong solution for their union, as one table is strong for one goal and
 weak for a part of it (Cimatti et al. 2003, Ex. 2.12): the planner searches a strong program for the
 first, else a weak one whose stops a program toward the next fills, the goal after it where one has
-neither, and verifies the whole against the union; one it leaves no stop in is strong for the union, so a search asked for a strong program
-alone returns it. Where each leaves a stop, as where a call toward the first goal rules the next
-out, that search returns a program strong for the union, which wins the goal it can be sure of as an
-adaptive strategy does before it keeps a better one open (De Giacomo et al. 2025, Def. 4); it is the
-first at the least bound, so it may try for no better goal where a longer one would. No program is
-strong for a goal, nor with its stops filled, where none is for the union within the same bound, so
-the union is searched first. A test goes where one side of it stands alone with the same links proven and no
-larger a share left: an observation splits a belief for a program on each side (Bertoli et al. 2006,
-Def. 3.6), and one program good from the whole belief needs none. A call the search makes before a
-test that only one branch needs moves into that branch, since one action can always be postponed to
-observing (Bertoli et al. 2006, §6.2); the program is verified again, and the move kept only where
-every link and every stop read as before. A read is made again after an action, to see what the
-action left (Mansoor et al. 2026, §4.1), so one made again with no call that may act between the two
-is the observation made already, and a test the path took splits the belief no further (Bertoli et
-al. 2006, Def. 3.6). A field of a call's result whose declared set lists its members and meets the
-goal without lying inside it is tested on the members it lists that the goal holds, an observation
-splitting the belief (Bertoli et al. 2006, Def. 3.6): one side returns, the other takes a strong
-program or stops, as a weak plan may (Cimatti et al. 2003, Def. 2.10). Where it lists some members
-beside a set the goal holds, as a `null` beside an identifier, the test names those the goal does
-not hold, the same observation with its sides the other way round. The members are the tool's own,
-so the test narrows what a call returned; the planner writes no such test of a task input or a
-free-text field, since a value equal to the goal's member is then no outcome any call reported. A
-test of an input for a tool's argument may still leave it inside the goal, where that argument's set
-lies there, and a program may then return the input. A field its record declares and does not
-require is held only on the side of a key test, the same observation on whether the key is present.
-The test leaves of the record the values carrying the key (Bertoli et al. 2006, Def. 3.4), and the
-`then` side holds the field and each one below it every such value carries (Castagna 2023, §3.2.2).
-A weak search writes the test toward a field it opens that meets the goal, on a call's result, on a
-field the result guarantees, or on one another key test opens, and its other side takes a strong
-program or stops (Cimatti et al. 2003, Def. 2.10). A strong search writes one only where the side
-lacking the key holds more than the path did before the test. A schema may relate two keys, as an
-`anyOf` requiring one or the other, and an invariant `¬a ⊃ b` makes `b` known wherever `¬a` is
-(Muise et al. 2014, Def. 2): where valgebra proves that every value of the record lacking the key
-carries another field, the side lacking it holds that field, and a program strong on both sides is
-strong past the test. Elsewhere that side holds what the path held before, so a program strong past
-the test is strong without it. With three keys a value carries one of, the absence of one makes no
-single other known, and the side lacking it holds none. The result's own keys are read through each
-branch of its schema, and below the result only the keys its records declare. Each test parts the
-outcomes that came to it, so a program under several of one result is searched for only where none
-toward that goal is found under one. What a path knows of a result
-stays known (Bonet and Geffner 2011, Prop. 3), so a program past some tests is one past all: one
-search with the fields of each shown answers for every choice of them, and its program is written
-under the tests of the fields it reads, a field filling an argument as one meeting the goal does. A
-sensing action applies only where what it senses is not known (Muise et al. 2014, Def. 2), and a
-value of a result may be known to lack a key its record declares, or to lack one where it carries
-another: where valgebra proves that no value of the result carries a key, no path tests it, and
-where it proves that none carries every key a program reads, no path tests them all, and the program
-is searched for again with one of them left out, and each test past it. Their completeness theorems
-are of actions with one outcome (Bonet and Geffner 2011, Thm. 11; Muise et al. 2014, Thm. 2), which
-a call is not, so none is claimed here. A stop on a value no predicate splits leaves its one cell
-uncovered, and of two weak programs the one stopping only past an error, in its block or at the
-error itself, ranks first: it reaches the goal on every outcome of the calls that answer, strong
-over the domain with no error (Cimatti et al. 2003, Def. 2.1), as a booking does where a read of
-one that may not exist does not. Of two
-leaving as much there, the one making fewer calls where no tool errs ranks first, and then
-the one whose stops lie past more errors: it calls another tool where the first errs, and stops only
-where both do. A field past the levels of a result a slot holds is read by no search; where none
-finds a program and such a field meets the goal, the reason names it. A strong program found, each
-other tool a strong program within the same bound calls first is named beside it (Cimatti et al.
-2003, Def. 2.10). Of them all the one returned has the least worst case, the cost of its dearest run
-(Aineto and Scala 2025, Def. 6), where a call to a tool that may act costs one and a read nothing,
-since a read leaves the world as it was; the work gives each action a positive cost. So a value a
-read gives is read, not acted for, and the names' order decides between two that act as much. A
-program is strong of the transitions its domain holds (Cimatti et al. 2003, Def. 2.1), so a tool
-whose contract `refuses` some arguments it admits, an outcome no schema states, has its error read
-as one whatever the errors flag says, and is never retried. An input the task requires read is
-written into an optional argument whose set it lies inside before one it only meets, the narrowest
-first: a value of a set is a value of each set holding it (Castagna and Frisch 2005, §2.5), and the
-narrowest is the argument a value of the input's set was meant for most nearly, where the order of
-an object's members means nothing. Two arguments its set lies in alike are a choice no set makes,
-and the plan names it. So is a return, the first value held inside the goal by the order the values
-were read: each other value the walk shows held there and inside the goal lies in it as the one
-returned does, and a verification asked for ties names it. **[LOAD-BEARING: strong-programs]**
+neither, and verifies the whole against the union; one it leaves no stop in is strong for the union,
+so a search asked for a strong program alone returns it. Where each leaves a stop, as where a call
+toward the first goal rules the next out, that search returns a program strong for the union, which
+wins the goal it can be sure of as an adaptive strategy does before it keeps a better one open (De
+Giacomo et al. 2025, Def. 4); it is the first at the least bound, so it may try for no better goal
+where a longer one would. No program is strong for a goal, nor with its stops filled, where none is
+for the union within the same bound, so the union is searched first. A test goes where one side of
+it stands alone with the same links proven and no larger a share left: an observation splits a
+belief for a program on each side (Bertoli et al. 2006, Def. 3.6), and one program good from the
+whole belief needs none. A call the search makes before a test that only one branch needs moves into
+that branch, since one action can always be postponed to observing (Bertoli et al. 2006, §6.2); the
+program is verified again, and the move kept only where every link and every stop read as before. A
+read is made again after an action, to see what the action left (Mansoor et al. 2026, §4.1), so one
+made again with no call that may act between the two is the observation made already, and a test the
+path took splits the belief no further (Bertoli et al. 2006, Def. 3.6). A field of a call's result
+whose declared set lists its members and meets the goal without lying inside it is tested on the
+members it lists that the goal holds, an observation splitting the belief (Bertoli et al. 2006, Def.
+3.6): one side returns, the other takes a strong program or stops, as a weak plan may (Cimatti et
+al. 2003, Def. 2.10). Where it lists some members beside a set the goal holds, as a `null` beside an
+identifier, the test names those the goal does not hold, the same observation with its sides the
+other way round. The members are the tool's own, so the test narrows what a call returned; the
+planner writes no such test of a task input or a free-text field, since a value equal to the goal's
+member is then no outcome any call reported. A test of an input for a tool's argument may still
+leave it inside the goal, where that argument's set lies there, and a program may then return the
+input. A field its record declares and does not require is held only on the side of a key test, the
+same observation on whether the key is present. The test leaves of the record the values carrying
+the key (Bertoli et al. 2006, Def. 3.4), and the `then` side holds the field and each one below it
+every such value carries (Castagna 2023, §3.2.2). A weak search writes the test toward a field it
+opens that meets the goal, on a call's result, on a field the result guarantees, or on one another
+key test opens, and its other side takes a strong program or stops (Cimatti et al. 2003, Def. 2.10).
+A strong search writes one only where the side lacking the key holds more than the path did before
+the test. A schema may relate two keys, as an `anyOf` requiring one or the other, and an invariant
+`¬a ⊃ b` makes `b` known wherever `¬a` is (Muise et al. 2014, Def. 2): where valgebra proves that
+every value of the record lacking the key carries another field, the side lacking it holds that
+field, and a program strong on both sides is strong past the test. Elsewhere that side holds what
+the path held before, so a program strong past the test is strong without it. With three keys a
+value carries one of, the absence of one makes no single other known, and the side lacking it holds
+none. The result's own keys are read through each branch of its schema, and below the result only
+the keys its records declare. Each test parts the outcomes that came to it, so a program under
+several of one result is searched for only where none toward that goal is found under one. What a
+path knows of a result stays known (Bonet and Geffner 2011, Prop. 3), so a program past some tests
+is one past all: one search with the fields of each shown answers for every choice of them, and its
+program is written under the tests of the fields it reads, a field filling an argument as one
+meeting the goal does. A sensing action applies only where what it senses is not known (Muise et al.
+2014, Def. 2), and a value of a result may be known to lack a key its record declares, or to lack
+one where it carries another: where valgebra proves that no value of the result carries a key, no
+path tests it, and where it proves that none carries every key a program reads, no path tests them
+all, and the program is searched for again with one of them left out, and each test past it. Their
+completeness theorems are of actions with one outcome (Bonet and Geffner 2011, Thm. 11; Muise et al.
+2014, Thm. 2), which a call is not, so none is claimed here. A stop on a value no predicate splits
+leaves its one cell uncovered, and of two weak programs the one stopping only past an error, in its
+block or at the error itself, ranks first: it reaches the goal on every outcome of the calls that
+answer, strong over the domain with no error (Cimatti et al. 2003, Def. 2.1), as a booking does
+where a read of one that may not exist does not. Of two leaving as much there, the one making fewer
+calls where no tool errs ranks first, and then the one whose stops lie past more errors: it calls
+another tool where the first errs, and stops only where both do. A field past the levels of a result
+a slot holds is read by no search; where none finds a program and such a field meets the goal, the
+reason names it. A complete planner's failure says no weak solution exists (Cimatti et al. 2003,
+Thm. 3.8); this search writes no loop and reads a result to its levels alone, so a plan with none
+says that no program the search writes reaches the goal, and no strong one where a strong one alone
+is asked. A strong program found, each other tool a strong program within the same bound calls first
+is named beside it (Cimatti et al. 2003, Def. 2.10). Of them all the one returned has the least
+worst case, the cost of its dearest run (Aineto and Scala 2025, Def. 6), where a call to a tool that
+may act costs one and a read nothing, since a read leaves the world as it was; the work gives each
+action a positive cost. So a value a read gives is read, not acted for, and the names' order decides
+between two that act as much. A program is strong of the transitions its domain holds (Cimatti et
+al. 2003, Def. 2.1), so a tool whose contract `refuses` some arguments it admits, an outcome no
+schema states, has its error read as one whatever the errors flag says, and is never retried. An
+input the task requires read is written into an optional argument whose set it lies inside before
+one it only meets, the narrowest first: a value of a set is a value of each set holding it (Castagna
+and Frisch 2005, §2.5), and the narrowest is the argument a value of the input's set was meant for
+most nearly, where the order of an object's members means nothing. Two arguments its set lies in
+alike are a choice no set makes, and the plan names it. So is a return, the first value held inside
+the goal by the order the values were read: each other value the walk shows held there and inside
+the goal lies in it as the one returned does, and a verification asked for ties names it.
+**[LOAD-BEARING: strong-programs]**
 
-IMPLEMENTED-BY: planner.py, planner.py::plan, planner.py::_sought, planner.py::_united, planner.py::_ranked, planner.py::_left, planner.py::_unrepeated, planner.py::_untested, planner.py::_Search.opened, planner.py::_Search.reading, planner.py::_Search.stopping, planner.py::_test_first, planner.py::_Search.observed, planner.py::_ties, planner.py::_Search.acting, planner.py::_Search.failure, planner.py::_Search.present, planner.py::_Search.shown, planner.py::_Search.under, planner.py::_Search.clashing, planner.py::_Search.without, planner.py::_Search.shows, contracts.py::Contract.optional, contracts.py::Contract.absence, verify.py::_Walk.tied
+IMPLEMENTED-BY: planner.py, planner.py::plan, planner.py::_sought, planner.py::_united, planner.py::_ranked, planner.py::_left, planner.py::_unrepeated, planner.py::_untested, planner.py::_Search.opened, planner.py::_Search.reading, planner.py::_Search.stopping, planner.py::_test_first, planner.py::_Search.observed, planner.py::_ties, planner.py::_Search.acting, planner.py::_Search.failure, planner.py::_Search.present, planner.py::_Search.shown, planner.py::_Search.under, planner.py::_Search.clashing, planner.py::_Search.without, planner.py::_Search.shows, contracts.py::Contract.optional, contracts.py::Contract.absence, verify.py::_Walk.tied, planner.py::_reason
 
-HELD-BY: test_a_goal_is_planned_toward_where_no_program_reaches_one_before_it, test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals, test_a_strong_program_toward_a_later_goal_is_found_where_the_first_rules_it_out, test_a_strong_program_alone_tries_the_first_goal_where_the_bound_holds_its_stop, test_a_strong_program_is_found_wherever_a_goal_or_a_filled_stop_has_one, test_the_reason_reads_each_test_of_a_field_into_a_later_goal, test_a_block_verifying_before_a_booking_again_takes_no_path_past_the_bound, test_a_strong_program_branches_on_every_status_and_verifies, test_a_strong_program_names_the_other_tools_one_could_start_with, test_a_strong_program_reads_where_another_acts, test_a_strong_program_is_held_to_the_path_it_acts_most_on, test_a_tool_that_refuses_arguments_it_admits_is_planned_with_its_error_block, test_a_weak_program_names_the_status_no_tool_settles, test_a_strong_program_breaks_no_contract_whatever_the_tools_return, test_the_depth_bounds_the_calls_and_tests_on_a_path, test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls, test_the_program_is_the_same_whatever_order_the_tools_are_listed_in, test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned, test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_returns, test_a_program_leaves_the_share_of_the_outcomes_its_stops_end, test_a_field_is_tested_into_the_goal_on_the_members_beside_it, test_a_read_made_again_is_the_first_where_nothing_acted_between, test_a_call_more_of_a_weak_program_takes_a_hundredth_off_the_odds_of_its_stop, test_a_program_stopping_on_part_of_what_another_stops_on_is_returned, test_one_test_of_a_value_two_arguments_take_opens_a_program_within_the_bound, test_a_program_opens_with_the_test_leaving_the_fewest_cells_uncovered, test_no_program_a_test_opens_returns_a_value_the_task_gave, test_no_program_a_test_opens_stops_while_the_start_owes_a_call, test_the_programs_a_test_opens_leave_no_plan_covering_less, test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_stops, test_where_no_program_reaches_the_preferred_goal_the_plan_returns_in_the_next, test_a_call_one_branch_alone_needs_is_made_after_the_test_that_decides_it, test_a_call_every_path_needs_stays_before_the_test, test_a_test_one_side_of_which_does_for_both_is_left_out, test_a_test_goes_only_where_a_side_may_stand_alone, test_a_weak_program_tests_a_value_for_the_tool_it_calls, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists, test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal, test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads, test_a_key_of_a_result_is_tested_into_the_goal, test_a_field_is_read_under_a_test_of_each_key_on_the_way_a_record_may_lack, test_a_field_a_key_test_shows_is_tested_on_its_members, test_a_goal_is_read_past_two_tests_before_one_after_it_is_read_past_one, test_a_strong_search_tests_no_key_whose_absence_shows_nothing, test_a_key_no_value_carries_is_tested_on_no_path, test_a_field_a_key_test_opens_fills_an_argument, test_keys_no_value_carries_at_once_are_tested_on_no_path, test_a_key_left_out_leaves_out_each_below_it, test_a_key_absent_shows_the_one_the_other_branch_requires, test_an_absent_key_shows_no_key_no_keyword_requires_in_its_stead, test_what_a_key_s_absence_shows_is_held_of_its_own_record_alone, test_a_key_below_one_a_record_may_lack_shows_another_past_both_tests, test_the_side_lacking_a_key_calls_on_with_what_its_absence_shows, test_a_strong_search_searches_no_side_lacking_a_key_whose_absence_shows_nothing, test_a_strong_search_s_distance_counts_the_fields_a_key_s_absence_may_show, test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_carries, test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack, test_every_drawn_field_a_search_reads_is_planned_and_proven, test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at, test_an_input_is_written_where_its_set_lies_in_any_member_order, test_an_input_two_arguments_hold_alike_names_the_choice, test_a_return_names_each_other_value_held_inside_the_goal_where_asked, test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it, test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does, test_every_failure_read_again_is_one_a_search_reading_none_comes_to, test_a_failure_past_an_error_answers_no_state_the_failed_call_is_open_to, test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again, test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs, test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made, test_a_strong_program_toward_a_goal_keyed_by_a_pattern_is_proven, test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven, test_a_call_on_a_value_told_apart_is_like_no_call_on_another, test_a_value_more_than_a_failure_held_is_one_more_to_call_on, test_a_value_a_test_narrowed_is_no_other_value_of_the_set_it_left, test_a_value_in_a_constant_s_cells_is_read_beside_it, test_a_stop_two_errors_lead_to_is_counted_after_one_a_single_error_leads_to, test_no_call_is_made_where_no_tool_errs_for_a_value_to_try_again_with
+HELD-BY: test_a_goal_is_planned_toward_where_no_program_reaches_one_before_it, test_a_strong_search_returns_the_program_strong_for_the_union_of_the_goals, test_a_strong_program_toward_a_later_goal_is_found_where_the_first_rules_it_out, test_a_strong_program_alone_tries_the_first_goal_where_the_bound_holds_its_stop, test_a_strong_program_is_found_wherever_a_goal_or_a_filled_stop_has_one, test_the_reason_reads_each_test_of_a_field_into_a_later_goal, test_a_block_verifying_before_a_booking_again_takes_no_path_past_the_bound, test_a_strong_program_branches_on_every_status_and_verifies, test_a_strong_program_names_the_other_tools_one_could_start_with, test_a_strong_program_reads_where_another_acts, test_a_strong_program_is_held_to_the_path_it_acts_most_on, test_a_tool_that_refuses_arguments_it_admits_is_planned_with_its_error_block, test_a_weak_program_names_the_status_no_tool_settles, test_a_strong_program_breaks_no_contract_whatever_the_tools_return, test_the_depth_bounds_the_calls_and_tests_on_a_path, test_a_return_of_what_the_task_holds_is_strong_at_the_bound_of_no_calls, test_the_program_is_the_same_whatever_order_the_tools_are_listed_in, test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned, test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_returns, test_a_program_leaves_the_share_of_the_outcomes_its_stops_end, test_a_field_is_tested_into_the_goal_on_the_members_beside_it, test_a_read_made_again_is_the_first_where_nothing_acted_between, test_a_call_more_of_a_weak_program_takes_a_hundredth_off_the_odds_of_its_stop, test_a_program_stopping_on_part_of_what_another_stops_on_is_returned, test_one_test_of_a_value_two_arguments_take_opens_a_program_within_the_bound, test_a_program_opens_with_the_test_leaving_the_fewest_cells_uncovered, test_no_program_a_test_opens_returns_a_value_the_task_gave, test_no_program_a_test_opens_stops_while_the_start_owes_a_call, test_the_programs_a_test_opens_leave_no_plan_covering_less, test_a_preferred_goal_is_returned_where_it_can_be_and_the_next_fills_its_stops, test_where_no_program_reaches_the_preferred_goal_the_plan_returns_in_the_next, test_a_call_one_branch_alone_needs_is_made_after_the_test_that_decides_it, test_a_call_every_path_needs_stays_before_the_test, test_a_test_one_side_of_which_does_for_both_is_left_out, test_a_test_goes_only_where_a_side_may_stand_alone, test_a_weak_program_tests_a_value_for_the_tool_it_calls, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists, test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal, test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads, test_a_key_of_a_result_is_tested_into_the_goal, test_a_field_is_read_under_a_test_of_each_key_on_the_way_a_record_may_lack, test_a_field_a_key_test_shows_is_tested_on_its_members, test_a_goal_is_read_past_two_tests_before_one_after_it_is_read_past_one, test_a_strong_search_tests_no_key_whose_absence_shows_nothing, test_a_key_no_value_carries_is_tested_on_no_path, test_a_field_a_key_test_opens_fills_an_argument, test_keys_no_value_carries_at_once_are_tested_on_no_path, test_a_key_left_out_leaves_out_each_below_it, test_a_key_absent_shows_the_one_the_other_branch_requires, test_an_absent_key_shows_no_key_no_keyword_requires_in_its_stead, test_what_a_key_s_absence_shows_is_held_of_its_own_record_alone, test_a_key_below_one_a_record_may_lack_shows_another_past_both_tests, test_the_side_lacking_a_key_calls_on_with_what_its_absence_shows, test_a_strong_search_searches_no_side_lacking_a_key_whose_absence_shows_nothing, test_a_strong_search_s_distance_counts_the_fields_a_key_s_absence_may_show, test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_carries, test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack, test_every_drawn_field_a_search_reads_is_planned_and_proven, test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at, test_an_input_is_written_where_its_set_lies_in_any_member_order, test_an_input_two_arguments_hold_alike_names_the_choice, test_a_return_names_each_other_value_held_inside_the_goal_where_asked, test_a_value_held_under_no_cells_meets_no_goal_and_no_fallback_returns_it, test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does, test_every_failure_read_again_is_one_a_search_reading_none_comes_to, test_a_failure_past_an_error_answers_no_state_the_failed_call_is_open_to, test_a_second_value_of_a_set_a_call_was_made_on_lets_the_call_be_made_again, test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs, test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made, test_a_strong_program_toward_a_goal_keyed_by_a_pattern_is_proven, test_every_strong_program_toward_a_drawn_goal_keyed_by_patterns_is_proven, test_a_call_on_a_value_told_apart_is_like_no_call_on_another, test_a_value_more_than_a_failure_held_is_one_more_to_call_on, test_a_value_a_test_narrowed_is_no_other_value_of_the_set_it_left, test_a_value_in_a_constant_s_cells_is_read_beside_it, test_a_stop_two_errors_lead_to_is_counted_after_one_a_single_error_leads_to, test_no_call_is_made_where_no_tool_errs_for_a_value_to_try_again_with, test_a_reason_claims_no_program_but_of_those_the_search_writes, test_a_plan_asked_for_a_strong_program_alone_claims_no_strong_one
 
 **A call past which no path returns within the bound is left out.** A lower bound that is no higher
 than what any path costs, an admissible one, proves that no path does within a budget it exceeds,

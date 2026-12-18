@@ -2172,8 +2172,15 @@ def _reason(
     task: Task,
     mattering: frozenset[str],
     listed: Mapping[str, Contract],
+    *,
+    weak: bool,
 ) -> str:
     """Return why a search found no program: the bound, and what keeps the goal out of reach.
+
+    It claims no program only of those the search writes, and no strong one where ``weak`` is
+    not asked: a planner may say no weak solution exists where its search is complete (Cimatti
+    et al. 2003, Thm. 3.8), and this one writes no loop, no constant the task does not fix and
+    no read past the levels it reads, so a program the critic proves may lie outside it.
 
     Beside the bound, it names each required argument of a tool of ``listed`` the goal needs
     (`_needed`), callable or not, that only a tested input fills, then those of a tool only a
@@ -2184,17 +2191,16 @@ def _reason(
     goal through it exists past what the search writes, so the reason names it and says so.
     """
     beyond, untold = _beyond(listed, task)
-    unwritten = bool(beyond or untold)
+    none = f"no {'' if weak else 'strong '}program the search writes"
     if cut:
         reason = (
-            f"no program within the bound of {depth} calls and tests, which cut paths short of "
-            "the goal: whether a deeper search finds one is not known"
+            f"{none} within the bound of {depth} calls and tests, which cut paths short of the "
+            "goal: whether a deeper search finds one is not known"
         )
     else:
         reason = (
-            f"no program{' the search writes' if unwritten else ''}: no path reached the "
-            f"bound of {depth}, so no deeper search finds one from the first {MAX_BINDINGS} "
-            "bindings of each call the search tries"
+            f"{none}: no path reached the bound of {depth}, so no deeper search finds one from "
+            f"the first {MAX_BINDINGS} bindings of each call the search tries"
         )
     needed = _needed(listed, task)
     sourceless = _sourceless(listed, task, needed)
@@ -3777,6 +3783,6 @@ def plan(
         uncovered=(),
         abstraction=abstraction,
         expanded=sum(one.expanded for one in searches),
-        reason=_reason(search.cut, depth, contracts, task, mattering, listed),
+        reason=_reason(search.cut, depth, contracts, task, mattering, listed, weak=weak),
         cut=search.cut,
     )

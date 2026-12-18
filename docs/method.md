@@ -838,17 +838,20 @@ ones.
   a connection of its own, so no client's token goes upstream. Which client holds a value is
   read by no rule, so a value one client was returned grounds another's call.
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call.
-  `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`;
-  `plan`'s may be 0, which plans a return of a value the task holds or no program. A plan
-  with no program says why in `Plan.reason`: the bound cut a path short of the goal, and whether
-  a deeper search finds one is not known, or no path reached it, so none does from the bindings
-  the search tries. `Plan.cut` counts the paths cut, which follows the calls the search tries and
-  what its memo keys on, and so moves with its speed; the reason's words do not. It also names each argument of a tool the goal needs that no tool's result
-  guarantees a value for, which a task input fills only under a test, as a free-text name tested
-  into `left|right`, or which no value the task holds meets, naming apart the two: the planner
-  writes no constant, so such an argument wants a task input of its own. The goal needs a tool
-  whose result meets it, callable or not, and one whose result fills a required argument of such
-  a tool that no input fills, so an argument of a tool that could only
-  fill what an input already fills is not named. It names apart those of a tool only a policy names, whose
-  results lead to no goal, and each result field that meets the goal and lies outside it, and lists
-  no members a test into the goal could name.
+  `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s
+  may be 0, which plans a return of a value the task holds or no program. A plan with no program
+  says why in `Plan.reason`, which claims no program but of those the search writes, `no program the
+  search writes`, and under `weak=False` no strong one, `no strong program the search writes`: one
+  looping over an array, which the search does not write, may reach the goal. The bound cut a path
+  short of the goal, and whether a deeper search finds one is not known, or no path reached it, so
+  none does from the bindings the search tries. `Plan.cut` counts the paths cut, which follows the
+  calls the search tries and what its memo keys on, and so moves with its speed; the reason's words
+  do not. It also names each argument of a tool the goal needs that no tool's result guarantees a
+  value for, which a task input fills only under a test, as a free-text name tested into
+  `left|right`, or which no value the task holds meets, naming apart the two: the planner writes no
+  constant, so such an argument wants a task input of its own. The goal needs a tool whose result
+  meets it, callable or not, and one whose result fills a required argument of such a tool that no
+  input fills, so an argument of a tool that could only fill what an input already fills is not
+  named. It names apart those of a tool only a policy names, whose results lead to no goal, and each
+  result field that meets the goal and lies outside it, and lists no members a test into the goal
+  could name.

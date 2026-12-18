@@ -63,6 +63,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- The reason of a plan that finds no program claims none but of those the search writes: it opens
+  `no program the search writes`, and under `weak=False` `no strong program the search writes`. It
+  opened `no program`, false where a program the search does not write reaches the goal, as one
+  looping over an array, which the critic verifies, and under `weak=False` false wherever a weak
+  program exists.
 - A program that a tool's error ends with a policy's obligation open is no longer verified. An error
   no block handles ends the run, as a stop does, and the verification named it as a gap alone: a
   program that opens a box, counts it and shuts it read `proven` where an error of the count leaves
