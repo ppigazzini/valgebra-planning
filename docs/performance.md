@@ -275,11 +275,11 @@ unasked, and is named with the code that owns it.
 - **Cells are cut only for tools a program can use.** A tool is kept where every required
   argument meets a value the agent may hold, and where a result of it meets the goal or an
   argument of a kept tool; one a policy reads is kept wherever it can be called (`_reachable` in
-  `valgebra_planning/planner.py`, `test_the_cells_stay_fixed_as_distractors_are_added`). The cells
+  `valgebra_planning/_reach.py`, `test_the_cells_stay_fixed_as_distractors_are_added`). The cells
   of a planted chain of four stay at 12 as the library around it grows from 8 tools to 256.
 - **A reach is read from the goal back first, each pair of sets asked once.** Most sets of a large
   library share no value, and valgebra proves that a pair at a time. `_feeding` in
-  `valgebra_planning/planner.py` finds the tools that feed the goal, and `_callable` asks only
+  `valgebra_planning/_reach.py` finds the tools that feed the goal, and `_callable` asks only
   those which a program may call, so no argument of another tool is asked of the values held. Each
   pass asks the sets the pass before found (`_unasked`), and `_meets` keeps each answer for the
   next plan over the library
@@ -317,7 +317,7 @@ unasked, and is named with the code that owns it.
   (`test_a_relation_read_off_the_candidates_is_the_one_valgebra_answers`).
 - **What a search reads of a tool is read once.** The cells an argument takes and a result gives
   are read off the abstraction at the first call tried, and the arguments a task fixes are set
-  aside once (`taken`, `given` in `valgebra_planning/planner.py`,
+  aside once (`taken`, `given` in `valgebra_planning/_search.py`,
   `test_a_constant_the_task_fixes_fills_no_other_argument`). A search under no withdrawing rule,
   or with no failed call, reads neither.
 
@@ -326,7 +326,7 @@ unasked, and is named with the code that owns it.
   the states its policies are in, with what each call adds and nothing it takes away
   (`Distances` in `valgebra_planning/_distance.py`). That count is no higher than any path's, so
   a call past which it is more than the steps left is on no program, and the search neither makes
-  it nor tests a value for it (`_Search.reaching` in `valgebra_planning/planner.py`,
+  it nor tests a value for it (`_Search.reaching` in `valgebra_planning/_search.py`,
   `test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does`). It is
   kept by what the state holds, a set of bits, so states alike in it ask it once. Against a search
   trying every tool at every step, `plan:robot-skills:9`, the robot's confirmed grasp, takes 0.18
@@ -349,7 +349,7 @@ unasked, and is named with the code that owns it.
   answers a state only where the state can make no call the failure could not. A call past which no
   return fits the bound is one neither makes, so once a path was cut the two are compared by the
   calls to the tools some path of the steps left makes (`_Search.leading` and `_Search.answered`
-  in `valgebra_planning/planner.py`,
+  in `valgebra_planning/_search.py`,
   `test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps`). `plan:robot-skills:9`
   expands 1,558 states where a comparison of every call expands 1,830, in 0.94 of the
   instructions.
@@ -363,12 +363,12 @@ unasked, and is named with the code that owns it.
 - **A call's record is built for the first step that asks it.** A policy with `per` steps each
   instance once for a call's cells and keeps the step, so most calls a search tries step every
   instance from a kept one and build no record of their arguments (`_Search.argued` in
-  `valgebra_planning/planner.py`, `test_a_search_asks_an_instance_s_step_on_one_call_once`,
+  `valgebra_planning/_search.py`, `test_a_search_asks_an_instance_s_step_on_one_call_once`,
   `test_a_search_builds_a_call_s_record_only_for_a_step_it_asks`).
 - **What a result was read from is kept with it.** A task that requires its inputs read asks of
   each value held which of them it was read from, for the memo's key and for the return. The state
   keeps the answer for each result as the call returns, the union of its arguments' (`sources`, in
-  `_Search.after` in `valgebra_planning/planner.py`,
+  `_Search.after` in `valgebra_planning/_search.py`,
   `test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call`), where reading it back
   through the calls made walks the path again for each value of each state. Under a task requiring
   each of its inputs read, `plan:robot-skills:2` then takes 0.84 of the instructions. Which values
@@ -381,7 +381,7 @@ unasked, and is named with the code that owns it.
   found, a call left out, a test left out or a call moved past a test, stands only where the
   verifier reads the changed program as it read the one before. `plan` keeps each verification by
   the program's text, so the program one change leaves alone is not verified again for the next, and
-  neither is one two openings of a weak plan come to (`_once` in `valgebra_planning/planner.py`,
+  neither is one two openings of a weak plan come to (`_once` in `valgebra_planning/_tidying.py`,
   `test_a_plan_verifies_each_program_it_weighs_once`). The text is the key, since a test may list
   an array, which Python does not hash. A program no change moved is not tidied again either
   (`test_a_program_is_tidied_again_only_after_a_change`). Verifying and tidying at each change takes
@@ -390,7 +390,7 @@ unasked, and is named with the code that owns it.
 - **A change the cells refuse is not verified.** A test goes where one side of it does for both, and
   most sides rest on their test: they give the value to a tool that takes part of it, or read the
   key tested. The search holds the cells of every value, so `_fits` in
-  `valgebra_planning/planner.py` walks the program without the test and asks whether each call and
+  `valgebra_planning/_ranking.py` walks the program without the test and asks whether each call and
   each return takes every cell of what it is given, and the verifier is asked only of a program that
   fits (`test_a_test_each_side_rests_on_is_kept_with_no_verification`,
   `test_a_program_fits_where_the_cells_hold_each_value_it_uses`). The plans of the bookings and of
@@ -400,13 +400,13 @@ unasked, and is named with the code that owns it.
 - **What tells a field's values apart is read once a search.** Which members a test into the goal
   names, and which cells each test of a policy's guard parts, are the field's alone, so a search
   keeps them by the tool and the field (`_Search.telling` and `_Search.cuts` in
-  `valgebra_planning/planner.py`, `test_a_field_is_tested_into_the_goal_on_the_members_beside_it`,
+  `valgebra_planning/_search.py`, `test_a_field_is_tested_into_the_goal_on_the_members_beside_it`,
   `test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds`). A guard several
   transitions read is one guard, searched once.
 - **A flow rule reads an origin once a search.** Under a flow rule the memo's key
   holds, of each value, whether each rule holds its origin to it, and every field of one result has
   one origin: the key sets it beside the cells of each field, and each rule reads an origin once a
-  search (`_Search.ruled` in `valgebra_planning/planner.py`,
+  search (`_Search.ruled` in `valgebra_planning/_search.py`,
   `test_a_flow_rule_reads_each_origin_once_a_search`). Read again for each field of each state, they
   take `plan:robot-skills:2` 1.20 times the instructions, over tools returning two fields at most.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
@@ -417,7 +417,7 @@ unasked, and is named with the code that owns it.
 - **A step from what was read before is read back.** A policy's step after a call reads the
   states and instances held, the call's values and their cells, and the cells of each key an
   instance is told apart by, so a step asked again of all of them is kept, and the instances
-  are stepped once for it (`_Search.policed` in `valgebra_planning/planner.py`,
+  are stepped once for it (`_Search.policed` in `valgebra_planning/_search.py`,
   `test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_back`,
   `test_a_step_read_back_is_the_step_a_search_reading_none_back_takes`). A search asks a step of
   each binding of a call from one state in turn, so the cells of the state's keys are read once
@@ -437,7 +437,7 @@ unasked, and is named with the code that owns it.
 - **The failure memo keys a state by what a rule reads.** Which values are stale is in the key
   only under a rule that asks for fresh ones, which `_Search.reads_staleness` answers once a
   search, and the calls made are read only where the memo holds a failure under the key
-  (`_State.signature` in `valgebra_planning/planner.py`,
+  (`_State.signature` in `valgebra_planning/_search.py`,
   `test_the_planner_reads_again_after_a_call_that_may_act_under_a_fresh_rule`). On a listing
   whose every call may act, a search reads 593 states, where a key that always holds the stale
   values reads 1,148.
@@ -465,8 +465,9 @@ unasked, and is named with the code that owns it.
   they stand (`stepped` in `valgebra_planning/_instances.py`).
 - **The program that acts least is read off the ties.** To name each other tool a strong program
   may call first, the search finds that program, so the one that makes the fewest calls that may act
-  is chosen by one walk over each, and no search is made for it (`_sought` and `_Search.acting` in
-  `valgebra_planning/planner.py`, `test_a_strong_program_reads_where_another_acts`).
+  is chosen by one walk over each, and no search is made for it (`_sought` in
+  `valgebra_planning/planner.py` and `_Search.acting` in `valgebra_planning/_search.py`,
+  `test_a_strong_program_reads_where_another_acts`).
 - **The calls a failure could still make are read where it is compared.** A failure under a
   policy answers a later state by the calls of each tool the policy reads both may still make;
   most failures are never compared, so each reads its own at its first comparison. A state's
@@ -477,13 +478,13 @@ unasked, and is named with the code that owns it.
 - **A strong search tests no key whose absence shows nothing.** The side of a test lacking a key
   holds what the path held before it, unless the schema relates the key to another, so a program
   strong past the test is strong without it, and a strong search makes none
-  (`_Search.rest` in `valgebra_planning/planner.py`,
+  (`_Search.rest` in `valgebra_planning/_search.py`,
   `test_a_strong_search_tests_no_key_whose_absence_shows_nothing`).
   `plan:robot-skills:9`, the robot's confirmed grasp, expands 1,426 states where a strong search
   testing them expands 1,558, in 0.90 of the instructions, and `plan:bookings:0` takes 0.94.
 - **One search answers for every choice of keys.** What a path knows of a result stays known, so a
   program past some tests of its keys is one past all of them. `_Search.shown` in
-  `valgebra_planning/planner.py` searches once with the fields of each shown, and writes the tests
+  `valgebra_planning/_search.py` searches once with the fields of each shown, and writes the tests
   of those its program reads
   (`test_the_keys_of_a_result_are_searched_once_however_many_it_may_lack`), where a search past each
   choice of keys in turn grows with their number of subsets.
@@ -683,7 +684,7 @@ and stays out.
   once pays it once.
 - **The kept answers are bounded**: a library with more pairs of sets than `_PAIRS` in
   `valgebra_planning/contracts.py`, or a reach with more than `_MEETING` in
-  `valgebra_planning/planner.py`, asks some of them again, and reads no different answer.
+  `valgebra_planning/_reach.py`, asks some of them again, and reads no different answer.
 - **The cells are minterms**, so predicates that overlap one another cut more of them, and no kept
   answer changes how many ([the method](method.md#the-cells)).
 - **Predicates that cross one another double the cells.** n predicates of one kind cut at most

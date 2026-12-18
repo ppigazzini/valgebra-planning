@@ -44,7 +44,7 @@ suite and the studies ran on, `pip install "valgebra-planning[mcp]==0.0.17" -c c
 | search a strong program, or a weak one whose stops name what they leave | `valgebra_planning/planner.py` |
 | verify every link of a program with valgebra alone | `valgebra_planning/verify.py` |
 | read a program written in Python, verify it and critique it | `valgebra_planning/critic.py` |
-| hold a program to tool errors, policies, flow rules, mined types, fresh reads and postconditions | `planner.py`, `policy.py`, `flows.py`, `mining.py`, `contracts.py` |
+| hold a program to tool errors, policies, flow rules, mined types, fresh reads and postconditions | `_search.py`, `policy.py`, `flows.py`, `mining.py`, `contracts.py` |
 | run a program, failing closed on every contract and policy, a policy's lapses by a clock | `valgebra_planning/run.py` |
 | plan a library's tasks or critique a program from the command line | `valgebra_planning/cli.py` |
 | read a live MCP server's tools and run a program against it (`mcp` extra) | `valgebra_planning/servers.py` |

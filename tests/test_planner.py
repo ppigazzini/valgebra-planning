@@ -13,59 +13,75 @@ from typing import Any
 
 import pytest
 from reached_part import reached_part
+from rebinding import rebind
 
+from valgebra_planning import _instances as instances
+from valgebra_planning import _tidying as tidying
 from valgebra_planning import planner
 from valgebra_planning._instances import Instances
+from valgebra_planning._ranking import (
+    _called,
+    _fits,
+    _left,
+    _rank,
+    _ranked,
+    _returned,
+    _Shares,
+    _shortest,
+    _ties,
+)
+from valgebra_planning._reasons import _literal, _needed
+from valgebra_planning._search import (
+    MAX_BINDINGS,
+    _branch,
+    _guards,
+    _keyed,
+    _Search,
+    _State,
+    _telling,
+)
+from valgebra_planning._tidying import (
+    _alone,
+    _carry,
+    _changed,
+    _endings,
+    _improved,
+    _Known,
+    _named,
+    _once,
+    _pair_stops,
+    _prune,
+    _read_once,
+    _reads,
+    _sinkable,
+    _sunk,
+    _testing,
+    _unpadded,
+    _unread,
+    _unrepeated,
+    _untested,
+    _without,
+)
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import (
     Contract,
     Postcondition,
     Task,
+    apart,
     meet,
     read_contract,
     read_postcondition,
     read_task,
+    record_of,
     written,
 )
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.mining import Types, mine
-from valgebra_planning.planner import (
-    Plan,
-    Uncovered,
-    _alike,
-    _alone,
-    _among,
-    _assumed,
-    _branch,
-    _called,
-    _carry,
-    _changed,
-    _guards,
-    _Known,
-    _left,
-    _literal,
-    _named,
-    _needed,
-    _pair_stops,
-    _prune,
-    _rank,
-    _read_once,
-    _returned,
-    _Shares,
-    _shortest,
-    _sinkable,
-    _sunk,
-    _testing,
-    _unread,
-    _untested,
-    _without,
-    plan,
-    predicates,
-)
-from valgebra_planning.policy import Policy, read_policy
+from valgebra_planning.planner import Plan, Uncovered, _alike, _among, _assumed, plan, predicates
+from valgebra_planning.policy import Policy, listings, read_policy
 from valgebra_planning.program import (
     Block,
     Branch,
@@ -240,7 +256,7 @@ def test_a_call_is_tried_with_the_first_bindings_its_bound_allows(
     task = read_task("t", inputs | {"k": {"type": "string", "pattern": "^k"}}, NAMED)
     bounded = plan(tools, task, policies=[only_k], depth=1)
     assert (bounded.program is not None) is found
-    assert found or f"from the first {planner.MAX_BINDINGS} bindings" in (bounded.reason or "")
+    assert found or f"from the first {MAX_BINDINGS} bindings" in (bounded.reason or "")
 
 
 def test_the_depth_bounds_the_calls_and_tests_on_a_path() -> None:
@@ -382,7 +398,7 @@ def test_a_guard_s_field_holding_its_members_alone_is_tested_by_none() -> None:
     call alone takes the transition where every field does."""
 
     def taken(tools: dict[str, Contract], policy: Policy) -> bool:
-        search = planner._Search(tools, abstract(predicates(tools, task, [policy])), frozenset())
+        search = _Search(tools, abstract(predicates(tools, task, [policy])), frozenset())
         search.guards = _guards([policy])
         return search.tool(tools["ask"]).sure
 
@@ -447,11 +463,11 @@ def test_the_side_a_guard_s_second_test_fails_on_holds_what_its_first_left(
     and the second the others, and past the first the second is not read. Each test is a step."""
     tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["act", "wait"]})
     abstraction = abstract(predicates(tools, read_task("act", {}, NAMED), [agreed]))
-    search = planner._Search(tools, abstraction, frozenset(), policies=(agreed,))
+    search = _Search(tools, abstraction, frozenset(), policies=(agreed,))
     search.guards = _guards([agreed])
     ((_, tests),) = search.cuts(tools["ask"], "c1")
     answer, to = ((test.inside, test.cells - test.inside) for test in tests)
-    state = planner._State(tuple((test.ref, test.cells) for test in tests), frozenset(), 2)
+    state = _State(tuple((test.ref, test.cells) for test in tests), frozenset(), 2)
     read: list[tuple[str, object, int]] = []
 
     def solved(_self: Any, state: Any, depth: int, *, weak: bool) -> Any:
@@ -463,9 +479,9 @@ def test_the_side_a_guard_s_second_test_fails_on_holds_what_its_first_left(
         read.append((str(ref), tuple(cells for _, cells in state.refs), depth))
         return Block((), Stop(ref))
 
-    monkeypatch.setattr(planner._Search, "solve", solved)
-    monkeypatch.setattr(planner._Search, "stopping", stopped)
-    monkeypatch.setattr(planner._Search, "settled", lambda _self, _state: True)
+    monkeypatch.setattr(_Search, "solve", solved)
+    monkeypatch.setattr(_Search, "stopping", stopped)
+    monkeypatch.setattr(_Search, "settled", lambda _self, _state: True)
     assert search.sides(state, state, tests, 6, weak=True) is not None
     every = tests[1].cells
     assert read == [
@@ -476,12 +492,10 @@ def test_the_side_a_guard_s_second_test_fails_on_holds_what_its_first_left(
         ("c1.answer", (answer[1], every), 4),
     ]
     # Two tests and the call take three steps, and at three the yes side only returns.
-    monkeypatch.setattr(
-        planner._Search, "returnable", lambda _self, state: state.refs[1][1] == to[0]
-    )
+    monkeypatch.setattr(_Search, "returnable", lambda _self, state: state.refs[1][1] == to[0])
     assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, False, False]
     assert search.cut == 0
-    monkeypatch.setattr(planner._Search, "returnable", lambda _self, _state: None)
+    monkeypatch.setattr(_Search, "returnable", lambda _self, _state: None)
     assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, True, False]
     assert search.cut == 1
 
@@ -577,14 +591,14 @@ def test_a_guard_test_whose_yes_side_cannot_return_steps_no_policy_at_the_bound(
     # answer holds no value of the goal, the path is cut, and no side's policy is stepped. With
     # three, the sides are searched.
     sides: list[str] = []
-    policed = planner._Search.policed
+    policed = _Search.policed
 
     def stepped(self: Any, *args: Any) -> Any:
         if len(args) == 4:
             sides.append(args[1].name)
         return policed(self, *args)
 
-    monkeypatch.setattr(planner._Search, "policed", stepped)
+    monkeypatch.setattr(_Search, "policed", stepped)
     tools, task, policies = (
         _asking({"enum": ["yes", "no"]}),
         read_task("act", {}, NAMED),
@@ -641,7 +655,7 @@ def test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follo
     task = read_task("joined", {"x": start}, NAMED)
     made: list[tuple[int, str]] = []
     read: list[tuple[Any, int]] = []
-    call, reaching = planner._Search.call, planner._Search.reaching
+    call, reaching = _Search.call, _Search.reaching
 
     def called(self: Any, state: Any, contract: Contract, depth: int, *, weak: bool) -> Any:
         if self.cut:
@@ -652,8 +666,8 @@ def test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follo
         read.append((state, depth))
         return reaching(self, state, depth)
 
-    monkeypatch.setattr(planner._Search, "call", called)
-    monkeypatch.setattr(planner._Search, "reaching", asked)
+    monkeypatch.setattr(_Search, "call", called)
+    monkeypatch.setattr(_Search, "reaching", asked)
     # A value in the goal the task holds, read from no input it requires, is returned on no path.
     holding = read_task("joined", {"x": start, "y": NAMED}, NAMED, reads=["x"])
     assert (plan(tools, holding, depth=3, weak=False).program, len(made)) == (None, 2)
@@ -1119,14 +1133,14 @@ def test_a_test_for_an_argument_of_a_tool_no_value_is_a_result_of_takes_a_step(
         read_task("an n", {"i": {"enum": ["a", "b"]}}, {"type": "integer"}),
     )
     assert plan(tools, task, depth=2).program is None
-    guarded, found = planner._Search.guarded, []
+    guarded, found = _Search.guarded, []
 
-    def spied(search: planner._Search, *args: Any, weak: bool) -> Block | None:
+    def spied(search: _Search, *args: Any, weak: bool) -> Block | None:
         block = guarded(search, *args, weak=weak)
         found.append((args[1].name, args[-1], weak, block and render(block)))
         return block
 
-    monkeypatch.setattr(planner._Search, "guarded", spied)
+    monkeypatch.setattr(_Search, "guarded", spied)
     assert plan(tools, task, depth=3).program is not None
     nested = 'if "n" in c1:\n        return c1.n\n    else:\n        stop(c1)'
     written = f"if i in f.p:\n    c1 = g(p=i)\n    {nested}\nelse:\n    stop(i)"
@@ -1849,7 +1863,7 @@ def test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned(
     ranked = plan(tools, task, depth=2)
     assert ranked.program is not None
     assert render(ranked.program) == sending.format("bsend")
-    monkeypatch.setattr(planner, "RANKING", 0)
+    rebind(monkeypatch, "RANKING", 0)
     first = plan(tools, task, depth=2)
     assert first.program is not None
     assert render(first.program) == sending.format("asend")
@@ -1959,13 +1973,13 @@ def test_a_constant_the_task_fixes_is_held_in_the_cells_its_value_lies_in(
     # The search starts holding each constant under a reference no program names, its belief the
     # cells its value lies in, as a value the program holds is held in its set's.
     started: list[tuple[Any, Any]] = []
-    solve = planner._Search.solve
+    solve = _Search.solve
 
     def first(self: Any, state: Any, depth: int, *, weak: bool) -> Any:
         started.append((self, state))
         return solve(self, state, depth, weak=weak)
 
-    monkeypatch.setattr(planner._Search, "solve", first)
+    monkeypatch.setattr(_Search, "solve", first)
     tools = _library(
         {
             "name": "afind",
@@ -2534,7 +2548,7 @@ def _value_tests(block: Block) -> list[Branch]:
     ],
 )
 def test_a_guard_a_test_writes_is_of_fields_listing_their_members(schema: Any, read: Any) -> None:
-    assert planner._listings(schema) == read
+    assert listings(schema) == read
 
 
 REACHED = {"type": "number", "minimum": 0, "maximum": 20}
@@ -2807,17 +2821,17 @@ def test_the_first_field_a_test_tells_is_tested_past_every_one_none_does(
     tools = {"say": _closed("say", {"after": {"const": "lost"}}, fields)}
     task = read_task("say", {}, goal)
     asked: list[str] = []
-    telling = planner._telling
+    telling = _telling
 
     def told(slot: Any, values: Any) -> Any:
         asked.extend(slot.path)
         return telling(slot, values)
 
-    monkeypatch.setattr(planner, "_telling", told)
-    monkeypatch.setattr(planner._Search, "solve", lambda *_, **__: Block((), Return(Ref("x"))))
+    rebind(monkeypatch, "_telling", told)
+    monkeypatch.setattr(_Search, "solve", lambda *_, **__: Block((), Return(Ref("x"))))
     cut = abstract(predicates(tools, task))
-    search = planner._Search(tools, cut, cut.cells_of(cut.index(("goal",))), goal_values=task.goal)
-    after = search.after(planner._State((), frozenset(), 1), tools["say"], (), "c1")
+    search = _Search(tools, cut, cut.cells_of(cut.index(("goal",))), goal_values=task.goal)
+    after = search.after(_State((), frozenset(), 1), tools["say"], (), "c1")
     test = search.observed(after, tools["say"], "c1", 3, search.slots(tools["say"]), weak=True)
     assert test is not None
     assert isinstance(test.end, Branch)
@@ -2850,9 +2864,7 @@ def test_an_annotation_hides_no_member_of_an_enum(keyword: str, value: object) -
     own, as for the say a server describes.
     """
     noted = {**SAYING, keyword: value}
-    assert planner._listings({"properties": {"status": noted}}) == (
-        (("status",), tuple(SAYING["enum"])),
-    )
+    assert listings({"properties": {"status": noted}}) == ((("status",), tuple(SAYING["enum"])),)
     task = read_task("say", {"text": {"type": "string"}}, {"const": "spoken"})
     found = plan({"say": _said(noted)["say"]}, task, depth=4)
     assert found.program is not None
@@ -2932,7 +2944,7 @@ def test_a_test_into_the_goal_names_members_where_they_tell_its_values_apart() -
     value with it are told by none, and past the members outside every value must lie inside."""
 
     def told(shape: Any) -> object:
-        return planner._telling(_reading("t", shape).result(), read_task("t", {}, ORDER).goal)
+        return _telling(_reading("t", shape).result(), read_task("t", {}, ORDER).goal)
 
     assert told({"enum": ["none", "late"]}) is None
     assert told(ORDER) is None
@@ -2981,11 +2993,11 @@ def test_a_call_nothing_reads_goes_with_the_stop_of_its_error() -> None:
     def reading(needed: str) -> Any:
         return lambda block: (
             [] if needed in render(block) else [("a", "refuted")],
-            [*map(str, planner._endings(block))],
+            [*map(str, _endings(block))],
         )
 
-    assert render(renumber(planner._unpadded(program, reading("find")))) == smaller
-    assert planner._unpadded(program, reading("halt")) is program
+    assert render(renumber(_unpadded(program, reading("find")))) == smaller
+    assert _unpadded(program, reading("halt")) is program
 
 
 @pytest.mark.parametrize("errors", [False, True])
@@ -3118,24 +3130,24 @@ def test_a_read_made_again_is_the_first_where_nothing_acted_between(
     """Its result stands for both, and a test the path took already has one side."""
     tools = _ordering()
     task = read_task("open", {"label": {"type": "string"}}, {"type": "integer"})
-    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    search = _Search(tools, abstract(predicates(tools, task)), frozenset())
     label = search.cells_of(("held", "label"))
-    start = planner._State(((Ref("label"), label),), frozenset(), 1)
+    start = _State(((Ref("label"), label),), frozenset(), 1)
     program = read_program(body)
-    ends = [end for end in planner._endings(program) if isinstance(end, Stop)]
+    ends = [end for end in _endings(program) if isinstance(end, Stop)]
     cells = {id(end): frozenset({at}) for at, end in enumerate(ends)}
     search.stops |= cells
-    kept = planner._read_once(program, planner._Known({Ref("label"): label}, {}, {}, {}), search)
+    kept = _read_once(program, _Known({Ref("label"): label}, {}, {}, {}), search)
     assert render(renumber(kept)) == (body if once is None else once)
     # Each stop left keeps the cells it was found with, and no other ending holds one.
-    for end in planner._endings(kept):
+    for end in _endings(kept):
         held = search.stops.get(id(end), frozenset())
         assert held in cells.values() if isinstance(end, Stop) else held == frozenset()
     # It is kept where no link reads otherwise, and the program is the one given where it is not.
-    read = planner._unrepeated(program, lambda _: ([], []), search, start)
+    read = _unrepeated(program, lambda _: ([], []), search, start)
     assert (read is program) == (once is None)
     links = iter([([("a", "refuted")], []), ([], [])])
-    assert planner._unrepeated(program, lambda _: next(links), search, start) is program
+    assert _unrepeated(program, lambda _: next(links), search, start) is program
 
 
 def test_no_input_and_no_field_listing_no_members_is_tested_into_the_goal() -> None:
@@ -3937,13 +3949,13 @@ def test_a_result_lacking_a_key_is_returned_whole_where_the_next_goal_takes_it(
     object still, once and under the cells the search read it with, so the next goal returns
     it."""
     ended: list[list[str]] = []
-    stopping = planner._Search.stopping
+    stopping = _Search.stopping
 
     def kept(self: Any, state: Any, ref: Ref, depth: int, beside: Any = None) -> Block:
         ended.append([str(held) for held, _ in state.refs])
         return stopping(self, state, ref, depth, beside)
 
-    monkeypatch.setattr(planner._Search, "stopping", kept)
+    monkeypatch.setattr(_Search, "stopping", kept)
     count = {"type": "integer"}
     f = _reading("f", {"type": "object", "properties": {"a": count}})
     task = read_task("an a, else its record", {}, count, fallbacks=[{"type": "object"}])
@@ -4250,7 +4262,7 @@ def test_a_search_builds_a_call_s_record_only_for_a_step_it_asks(
     # kept builds no record: the search builds no more records than the steps it asks.
     built: list[object] = []
     asked: list[object] = []
-    record_of, step = planner.record_of, Policy.step
+    step = Policy.step
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
         built.append(args)
@@ -4260,7 +4272,7 @@ def test_a_search_builds_a_call_s_record_only_for_a_step_it_asks(
         asked.append(args)
         return step(self, *args, **kwargs)
 
-    monkeypatch.setattr(planner, "record_of", recorded)
+    rebind(monkeypatch, "record_of", recorded)
     monkeypatch.setattr(Policy, "step", stepped)
     tools, task = _hops(6)
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
@@ -4274,13 +4286,13 @@ def test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches(
     # The state an error of a call leaves holds either set of policy states, and only a block
     # run on the error starts from it: where no error is answered, none is built.
     states: list[object] = []
-    either = planner._Search.either
+    either = _Search.either
 
     def joined(self: Any, *args: Any) -> Any:
         states.append(args)
         return either(self, *args)
 
-    monkeypatch.setattr(planner._Search, "either", joined)
+    monkeypatch.setattr(_Search, "either", joined)
     tools, task = _hops(6)
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6, errors=errors).program is not None
     assert bool(states) is built
@@ -4294,7 +4306,7 @@ def test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_bac
     # fewer times than the search asks for a step with no result set narrowing it.
     asked: list[object] = []
     taken: list[object] = []
-    policed, stepped = planner._Search.policed, planner.instances.stepped
+    policed, stepped = _Search.policed, instances.stepped
 
     def asking(self: Any, state: Any, contract: Any, bindings: Any, result: Any = None) -> Any:
         if result is None:
@@ -4305,8 +4317,8 @@ def test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_bac
         taken.append(args)
         return stepped(*args)
 
-    monkeypatch.setattr(planner._Search, "policed", asking)
-    monkeypatch.setattr(planner.instances, "stepped", stepping)
+    monkeypatch.setattr(_Search, "policed", asking)
+    monkeypatch.setattr(instances, "stepped", stepping)
     tools, task = _hops(6)
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
     assert 0 < len(taken) < len(asked)
@@ -4316,13 +4328,13 @@ def test_a_search_makes_each_reference_to_a_result_s_field_once() -> None:
     # A result is named by its place on a path, so a search reads one field of one name in
     # many states: the reference is made once and keeps its hash.
     tools, task = _hops(2)
-    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    search = _Search(tools, abstract(predicates(tools, task)), frozenset())
     made = search.ref("c1", ("v",))
     assert search.ref("c1", ("v",)) is made
     assert search.ref("c2", ("v",)) is not made
     assert made == Ref("c1", ("v",))
     contract = next(iter(tools.values()))
-    start = planner._State((), frozenset(), 1)
+    start = _State((), frozenset(), 1)
     first = search.after(start, contract, (), "c1")
     again = search.after(start, contract, (), "c1")
     assert [ref for ref, _ in first.refs] == [ref for ref, _ in again.refs]
@@ -4357,8 +4369,8 @@ def test_a_search_asks_an_instance_s_step_on_one_call_once(
         return asked_apart
 
     monkeypatch.setattr(Policy, "step", stepped)
-    monkeypatch.setattr(planner, "verify", apart(planner.verify))
-    monkeypatch.setattr(planner._Search, "reaching", apart(planner._Search.reaching))
+    rebind(monkeypatch, "verify", apart(verify))
+    monkeypatch.setattr(_Search, "reaching", apart(_Search.reaching))
     tools, _ = _hops(6)
     task = read_task("the last object", {"object_id": _level(0), "other_id": _level(0)}, _level(6))
     assert plan(tools, task, policies=[HANDLED_ONCE], depth=6).program is not None
@@ -4409,7 +4421,7 @@ def test_a_step_read_back_is_the_step_a_search_reading_none_back_takes(
     # `handle(object_id=c1.id)` a handling of `x` may handle `c1.id`'s object again on the one
     # path and not on the other: the policy's states and instances are alike on both, and the
     # cells of the key `c1.id` tell the two steps apart.
-    policed = planner._Search.policed
+    policed = _Search.policed
     taken: list[bool] = []
 
     def stepped(
@@ -4422,7 +4434,7 @@ def test_a_step_read_back_is_the_step_a_search_reading_none_back_takes(
         taken.append(found == policed(fresh, state, contract, bindings, result))
         return found
 
-    monkeypatch.setattr(planner._Search, "policed", stepped)
+    monkeypatch.setattr(_Search, "policed", stepped)
     tools, task = _aliasing()
     assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
     assert taken
@@ -4436,7 +4448,7 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
     # a step of each binding of a call from one state in turn: it reads them once for the run.
     read: list[Any] = []
     asked: list[Any] = []
-    keyed, policed = planner._keyed, planner._Search.policed
+    keyed, policed = _keyed, _Search.policed
 
     def counted(state: Any) -> Any:
         read.append(state)
@@ -4449,8 +4461,8 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
             asked.append(state)
         return policed(self, state, contract, bindings, result)
 
-    monkeypatch.setattr(planner, "_keyed", counted)
-    monkeypatch.setattr(planner._Search, "policed", stepped)
+    rebind(monkeypatch, "_keyed", counted)
+    monkeypatch.setattr(_Search, "policed", stepped)
     tools, task = _aliasing()
     assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
     runs = sum(1 for at, state in enumerate(asked) if at == 0 or state is not asked[at - 1])
@@ -4467,7 +4479,7 @@ def test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it(
     searches: dict[int, Any] = {}
     keyed: list[bool] = []
     moved: list[Any] = []
-    policed, stepped = planner._Search.policed, planner.instances.stepped
+    policed, stepped = _Search.policed, instances.stepped
 
     def asked(self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None) -> Any:
         searches[id(self)] = self
@@ -4482,8 +4494,8 @@ def test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it(
             moved.append(args)
         return stepped(*args)
 
-    monkeypatch.setattr(planner._Search, "policed", asked)
-    monkeypatch.setattr(planner.instances, "stepped", counted)
+    monkeypatch.setattr(_Search, "policed", asked)
+    monkeypatch.setattr(instances, "stepped", counted)
     tools, task = _aliasing()
     assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
     (search,) = searches.values()
@@ -4878,7 +4890,7 @@ def test_a_strong_program_is_held_to_the_path_it_acts_most_on(
     assert first(tools | once) == ("audit", ("begin",))
     assert first(tools | once | {"audit": audit}) == ("begin", ("audit",))
     expanded = plan(tools | reading, task).expanded
-    monkeypatch.setattr(planner, "RANKING", 0)
+    rebind(monkeypatch, "RANKING", 0)
     assert plan(tools | reading, task).expanded == expanded
 
 
@@ -4888,7 +4900,7 @@ def test_the_other_first_tools_are_tried_only_within_the_expansions_ranking_spen
     task = read_task("t", {"id": {"type": "string"}}, {"type": "string", "pattern": "^v_[0-9]+$"})
     tools = {name: _tagging(name) for name in ("alpha", "beta")}
     assert plan(tools, task).ties == ("beta",)
-    monkeypatch.setattr(planner, "RANKING", 0)
+    rebind(monkeypatch, "RANKING", 0)
     spent = plan(tools, task)
     assert spent.strong
     assert spent.program is not None
@@ -4903,7 +4915,7 @@ def test_the_other_first_tools_are_tried_by_what_the_search_found_to_fail(
     with it, as the search found before `cgo` and `dgo` reached the goal: trying it for a tie
     expands no state again."""
     spent: list[int] = []
-    ties = planner._ties
+    ties = _ties
 
     def counted(search: Any, *given: Any) -> dict[str, Block]:
         before = search.expanded
@@ -4911,7 +4923,7 @@ def test_the_other_first_tools_are_tried_by_what_the_search_found_to_fail(
         spent.append(search.expanded - before)
         return tied
 
-    monkeypatch.setattr(planner, "_ties", counted)
+    rebind(monkeypatch, "_ties", counted)
     key, named, goal = _starting("^i"), _starting("^m"), _starting("^v_")
     tools = {
         "adraw": _closed("adraw", {"x": key}, {"k": _starting("^k")}),
@@ -4985,7 +4997,7 @@ def test_a_test_one_side_of_which_does_for_both_is_left_out() -> None:
 
     def needed(text: str) -> str:
         def reading(program: Block) -> Any:
-            return planner._reading(verify(program, tools, task))
+            return tidying._reading(verify(program, tools, task))
 
         # A task holding no mail has no program, and a search of it, to read the note's cells off.
         left = partial(_left, *_searched(tools, read_task("post", {"note": SHORT}, GREETING)))
@@ -5010,13 +5022,13 @@ def test_a_plan_verifies_each_program_it_weighs_once(monkeypatch: pytest.MonkeyP
         "post": _closed("post", {"to": _starting("^k"), "on": SHORT}, {"sent": GREETING}),
     }
     asked: Counter[str] = Counter()
-    verified = planner.verify
+    verified = verify
 
     def counted(program: Block, *args: Any, **kwargs: Any) -> Any:
         asked[render(program)] += 1
         return verified(program, *args, **kwargs)
 
-    monkeypatch.setattr(planner, "verify", counted)
+    rebind(monkeypatch, "verify", counted)
     task = read_task("post", {"mail": {"type": "string"}, "note": SHORT}, GREETING)
     assert plan(tools, task).program is not None
     assert len(asked) > 1
@@ -5034,7 +5046,7 @@ def test_a_test_each_side_rests_on_is_kept_with_no_verification(
         "mail": _closed("mail", {"to": _starting("^m[0-9]$")}, {"sent": GREETING}),
         "post": _closed("post", {"to": _starting("^k[0-9]$")}, {"sent": GREETING}),
     }
-    monkeypatch.setattr(planner, "verify", lambda *_, **__: pytest.fail("the verifier is asked"))
+    rebind(monkeypatch, "verify", lambda *_, **__: pytest.fail("the verifier is asked"))
     found = plan(tools, read_task("post", {"by": EMAIL}, GREETING))
     assert found.program is not None
     assert found.strong
@@ -5092,7 +5104,7 @@ def test_a_program_fits_where_the_cells_hold_each_value_it_uses(body: str, *, fi
     search, start = _searched(tools, read_task("post", {"note": SHORT}, GREETING))
     start = start.narrowed(Ref("mail"), search.taken(tools["look"], tools["look"].argument("by")))
     program = read_program(body)
-    assert planner._fits(search, start, program) is fits
+    assert _fits(search, start, program) is fits
     task = read_task("post", {"note": SHORT, "mail": EMAIL}, GREETING)
     if not fits:
         assert not verify(program, tools, task).verified
@@ -5107,10 +5119,10 @@ def test_a_program_fits_a_goal_its_stops_are_filled_toward() -> None:
     search, start = _searched(tools, read_task("post", {"note": SHORT}, GREETING))
     program = read_program("c1 = look(by=note)\nreturn c1.key")
     search.takes["look", "by"] = start.cells(Ref("note"))
-    assert not planner._fits(search, start, program)
+    assert not _fits(search, start, program)
     key = frozenset().union(*(cells for _, cells in search.given(tools["look"])))
     search.fallback = replace(search, goal=frozenset(), fallback=replace(search, goal=key))
-    assert planner._fits(search, start, program)
+    assert _fits(search, start, program)
 
 
 def test_a_program_is_told_apart_by_its_text_where_it_is_verified_once() -> None:
@@ -5121,7 +5133,7 @@ def test_a_program_is_told_apart_by_its_text_where_it_is_verified_once() -> None
         asked.append(render(program))
         return len(asked)
 
-    once = planner._once(checked)
+    once = _once(checked)
     texts = [
         f"if x in ({value},):\n    return x\nelse:\n    stop(x)" for value in ("[1]", "1", "True")
     ]
@@ -5147,9 +5159,9 @@ def test_a_program_is_tidied_again_only_after_a_change() -> None:
     def reading(_: Block) -> Any:
         return None
 
-    assert planner._improved(bare, reading, [same, same], tidy) is bare
+    assert _improved(bare, reading, [same, same], tidy) is bare
     assert not tidied
-    assert planner._improved(bare, reading, [same, calling, same], tidy) == Block(
+    assert _improved(bare, reading, [same, calling, same], tidy) == Block(
         called.calls, Return(Ref("y"))
     )
     assert tidied == [called]
@@ -5179,6 +5191,7 @@ def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
     erring = Block((replace(call, on_error=Block((), Stop(ref))),), Return(Ref("c1")))
     deep = Block((replace(call, on_error=given),), Return(Ref("c1")))
     early = Block((*given.calls, replace(call, on_error=Block((), Stop(Ref("y"))))), given.end)
+    before = Block(given.calls, Branch(Ref("y"), "t", "w", returning, returning))
     tested = Block((), Branch(Ref("y"), "t", "v", returning, given))
     under = [Branch(Ref("y"), "t", "v", *sides) for sides in ((bare, calling), (calling, bare))]
     swapped = Block((), Branch(Ref("y"), "t", "v", given, returning))
@@ -5188,6 +5201,7 @@ def test_a_test_goes_only_where_a_side_may_stand_alone() -> None:
         given,
         deep,
         early,
+        before,
         tested,
         swapped,
         *(Block((), end) for end in under),
@@ -5374,14 +5388,14 @@ def test_a_loop_s_body_and_what_follows_it_are_read_for_the_variables_they_read(
     # would be dropped as read by nothing. `x` is read in the body alone, `t` after it alone.
     program = read_program(LOOPING)
     assert render(program) == LOOPING
-    assert planner._reads(program) == {"c1", "x", "c2", "c3", "t", "c5", "c6"}
+    assert _reads(program) == {"c1", "x", "c2", "c3", "t", "c5", "c6"}
 
 
 def test_a_constant_s_literal_is_written_in_a_loop_s_body_and_after_it() -> None:
     # The search writes no loop, so no plan reaches this: a reference a constant is held under
     # is written as its literal inside a loop as outside one, or the program would read a name
     # it never binds.
-    written = planner._literal(read_program(LOOPING), {Ref("x"): 3, Ref("t"): "a"})
+    written = _literal(read_program(LOOPING), {Ref("x"): 3, Ref("t"): "a"})
     assert render(written) == LOOPING.replace("g(v=x)", "g(v=3)").replace("k(t=t)", "k(t='a')")
 
 
@@ -5389,12 +5403,12 @@ def test_a_call_nothing_reads_is_found_and_left_out_in_a_loop_s_body_and_after_i
     # The search writes no loop, so no plan reaches this: a call no later step reads is found
     # by its address inside a loop's body or after it, and that one call alone is left out.
     program = read_program(LOOPING)
-    unread = planner._unread(program)
+    unread = _unread(program)
     assert unread == [(BODY, ("then", 0), ("call", 0)), (AFTER, ("call", 2))]
-    assert render(planner._without(program, unread[0])) == LOOPING.replace(
+    assert render(_without(program, unread[0])) == LOOPING.replace(
         "        c4 = p(v=c3)\n", "        pass\n"
     )
-    assert render(planner._without(program, unread[1])) == LOOPING.replace("c7 = n()\n", "")
+    assert render(_without(program, unread[1])) == LOOPING.replace("c7 = n()\n", "")
 
 
 def test_a_call_one_branch_alone_reads_may_sink_into_it_in_a_loop_s_body_and_after_it() -> None:
@@ -5402,17 +5416,17 @@ def test_a_call_one_branch_alone_reads_may_sink_into_it_in_a_loop_s_body_and_aft
     # body or after it may move into the branch reading it, as one outside a loop may, and the
     # move changes that block alone.
     program = read_program(LOOPING)
-    assert planner._sinkable(program) == [
+    assert _sinkable(program) == [
         ((BODY, ("call", 1)), "then"),
         ((AFTER, ("call", 1)), "then"),
         ((AFTER, ("call", 2)), "then"),
         ((AFTER, ("call", 2)), "else"),
     ]
-    sunk = planner._changed(program, (BODY, ("call", 1)), planner._sunk("then"))
+    sunk = _changed(program, (BODY, ("call", 1)), _sunk("then"))
     assert render(sunk) == LOOPING.replace(
         "    c3 = h(v=c2)\n    if x in (1,):\n", "    if x in (1,):\n        c3 = h(v=c2)\n"
     )
-    sunk = planner._changed(program, (AFTER, ("call", 1)), planner._sunk("then"))
+    sunk = _changed(program, (AFTER, ("call", 1)), _sunk("then"))
     assert render(sunk) == LOOPING.replace("c6 = m()\n", "").replace(
         "    return c6", "    c6 = m()\n    return c6"
     )
@@ -5422,8 +5436,8 @@ def test_a_call_in_a_block_ending_in_no_test_is_not_moved() -> None:
     # `_sinkable` names only a call before a test, so the tidy moves no other: the guard keeps
     # a block with no branch to move a call into from losing the call.
     looping, returning = read_program(LOOPING), read_program("c1 = f()\nreturn c1")
-    assert planner._sunk("then")(looping, 0) is looping
-    assert planner._sunk("else")(returning, 0) is returning
+    assert _sunk("then")(looping, 0) is looping
+    assert _sunk("else")(returning, 0) is returning
 
 
 def test_an_address_naming_no_part_of_a_block_changes_nothing() -> None:
@@ -5432,7 +5446,7 @@ def test_an_address_naming_no_part_of_a_block_changes_nothing() -> None:
     # leaves out no call and keeps every part as it is.
     returning = read_program("c1 = f()\nreturn c1")
     for side in ("then", "body", "error"):
-        assert planner._without(returning, ((side, 0), ("call", 0))) == returning
+        assert _without(returning, ((side, 0), ("call", 0))) == returning
 
 
 def test_a_key_test_s_stop_shows_the_record_its_call_returns_lacking_the_key() -> None:
@@ -5441,7 +5455,7 @@ def test_a_key_test_s_stop_shows_the_record_its_call_returns_lacking_the_key() -
     count = {"type": "integer"}
     tools = {"f": _reading("f", {"type": "object", "properties": {"a": count}})}
     task = read_task("an a", {}, count, stops={"f": {}})
-    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    search = _Search(tools, abstract(predicates(tools, task)), frozenset())
     keyed = Branch(
         Ref("c1"),
         "",
@@ -5536,13 +5550,13 @@ def test_a_search_asks_the_cells_of_a_tested_field_alone_and_each_once(
     alone, whether a policy's guard names them or the goal does: the search asks of the cells the
     field holds, and of each once, however many programs it tries the test in."""
     asked: list[tuple[int, tuple[Any, ...]]] = []
-    inside = planner._Search._inside
+    inside = _Search._inside
 
     def asking(self: Any, cell: int, values: tuple[Any, ...]) -> bool:
         asked.append((cell, values))
         return inside(self, cell, values)
 
-    monkeypatch.setattr(planner._Search, "_inside", asking)
+    monkeypatch.setattr(_Search, "_inside", asking)
     tools = {
         "say": _closed("say", {"text": TEXT}, {"status": SAYING}),
         "look": _closed("look", {"name": SIGNER}, {"seen": {"enum": ["cup", "box"]}}),
@@ -5762,7 +5776,7 @@ def test_the_stops_of_two_sides_alike_are_paired_through_their_errors_and_branch
 
     (first, ends), (second, theirs) = side(), side()
     stops = {id(stop): frozenset({index}) for index, stop in enumerate(theirs)}
-    planner._pair_stops(first, second, stops)
+    _pair_stops(first, second, stops)
     assert [stops[id(stop)] for stop in ends] == [{0}, {1}, {2}]
 
 
@@ -5982,7 +5996,7 @@ def _searched(tools: dict[str, Any], task: Task) -> tuple[Any, Any]:
         found.append((search, start))
 
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(planner, "_ranked", read)
+        rebind(patched, "_ranked", read)
         plan(tools, task)
     return found[0]
 
@@ -6806,7 +6820,7 @@ def test_each_stop_a_program_leaves_is_named_with_what_it_leaves_wherever_it_sta
         "g": _reading("g", {"type": "object", "properties": {"a": count}, "required": ["a"]}),
     }
     task = read_task("an a", {}, count, stops={"f": {}})
-    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    search = _Search(tools, abstract(predicates(tools, task)), frozenset())
 
     def keyed(otherwise: Block | None = None) -> Branch:
         then = Block((), Return(Ref("c1", ("a",))))
@@ -6831,7 +6845,7 @@ def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> 
     """`c2` reads `q2` and, twice, `c1`, which reads `q1`: both the inputs the task requires. A
     result read from an input it does not require, or from none, was read from none of them."""
     tools = {"f": _reading("f", {"type": "object", "properties": {"a": NAMED}})}
-    search = planner._Search(
+    search = _Search(
         tools, abstract(predicates(tools, read_task("t", {"q": NAMED}, NAMED))), frozenset()
     )
 
@@ -6839,7 +6853,7 @@ def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> 
         bindings = tuple((name, Ref(variable)) for name, variable in given.items())
         return search.after(state, tools["f"], bindings, result)
 
-    both = planner._State((), frozenset(), 1, reading=frozenset({"q1", "q2"}))
+    both = _State((), frozenset(), 1, reading=frozenset({"q1", "q2"}))
     state = called(called(both, "c1", q="q1"), "c2", a="q2", b="c1", c="c1")
     assert [state.lineage(name) for name in ("q1", "c1", "c2")] == [{"q1"}, {"q1"}, {"q1", "q2"}]
     assert [state.fed(name) for name in ("q1", "c1", "c2")] == [False, False, True]
@@ -6856,10 +6870,8 @@ def test_a_state_reads_a_value_s_inputs_through_every_argument_of_its_call() -> 
 def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() -> None:
     count = {"type": "integer"}
     tools = {"f": _reading("f", {"type": "object", "properties": {"a": count}})}
-    search = planner._Search(
-        tools, abstract(predicates(tools, read_task("an a", {}, count))), frozenset()
-    )
-    before = planner._State(
+    search = _Search(tools, abstract(predicates(tools, read_task("an a", {}, count))), frozenset())
+    before = _State(
         (),
         frozenset(),
         1,
@@ -6870,7 +6882,7 @@ def test_a_call_s_error_leaves_the_states_and_instances_before_it_or_after_it() 
     either = search.either(before, after)
     assert either.policed == (frozenset({"a", "b"}), frozenset({"p", "q"}))
     assert either.instances == (Instances(frozenset({"a", "b"})), None)
-    plain = planner._State((), frozenset(), 1, policed=(frozenset({"a"}),))
+    plain = _State((), frozenset(), 1, policed=(frozenset({"a"}),))
     assert search.either(plain, ((frozenset({"b"}),), ())).policed == (frozenset({"a", "b"}),)
 
 
@@ -6907,8 +6919,8 @@ def test_the_search_tries_first_the_tools_that_settle_a_held_obligation() -> Non
     )
     task = read_task("n", {}, {"type": "integer"})
     abstraction = abstract(predicates(tools, task, [owed]))
-    search = planner._Search(tools, abstraction, frozenset(), policies=(owed,))
-    state = planner._State((), frozenset(), 1, policed=(frozenset({"pend", "idle"}),))
+    search = _Search(tools, abstraction, frozenset(), policies=(owed,))
+    state = _State((), frozenset(), 1, policed=(frozenset({"pend", "idle"}),))
     assert [contract.name for contract in search.settling(state)] == ["b", "d", "a", "c"]
 
 
@@ -6928,15 +6940,15 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
             "key": "id",
         }
     )
-    state = planner._State(
+    state = _State(
         ((Ref("v"), frozenset({1})),),
         frozenset(),
         1,
         origins=(("v", "s"),),
         given=(("v", (("id", Ref("k")),)),),
     )
-    assert planner._Search(tools, abstraction, frozenset()).read(state, state.refs) is None
-    ruled = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    assert _Search(tools, abstraction, frozenset()).read(state, state.refs) is None
+    ruled = _Search(tools, abstraction, frozenset(), flows=(rule,))
     assert ruled.read(state, state.refs) == {(frozenset({1}), ((False,), (Ref("k"),), None), None)}
 
 
@@ -6948,7 +6960,7 @@ def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyP
     rule = read_flow({"name": "r", "sources": ["s"], "sink": {"tool": "s", "argument": "a"}})
     one, two = frozenset({1}), frozenset({2})
     refs = ((Ref("c1", ("v",)), one), (Ref("c1", ("w",)), two), (Ref("x"), one))
-    state = planner._State(refs, frozenset(), 2, origins=(("c1", "s"),))
+    state = _State(refs, frozenset(), 2, origins=(("c1", "s"),))
     asked: list[str | None] = []
     holds = Flow.holds
 
@@ -6957,7 +6969,7 @@ def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyP
         return holds(self, origin)
 
     monkeypatch.setattr(Flow, "holds", counted)
-    search = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    search = _Search(tools, abstraction, frozenset(), flows=(rule,))
     tainted, own = ((True,), (), None), ((False,), (), None)
     for held in (refs, refs[:2]):
         kept = {(one, tainted, None), (two, tainted, None), (one, own, None)}
@@ -6971,7 +6983,7 @@ def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> No
     that were read, and the calls made to each tool whose call made again a reader tells apart, by
     the cells each value given holds."""
     one, two = frozenset({1}), frozenset({2})
-    state = planner._State(
+    state = _State(
         ((Ref("v"), one), (Ref("w"), two)),
         frozenset({("tag", (("a", Ref("v")),)), ("look", (("a", Ref("w")),))}),
         1,
@@ -7043,7 +7055,7 @@ def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
     """A reference the state holds is narrowed as that one, though another it holds is equal to
     it, and testing it reads it for a task requiring it read, and tests its origin."""
     mine, equal = Ref("x"), Ref("x")
-    state = planner._State(
+    state = _State(
         ((mine, frozenset({1})), (equal, frozenset({2}))),
         frozenset(),
         1,
@@ -7068,8 +7080,8 @@ def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
         }
     )
     abstraction = abstract(predicates({"act": act}, read_task("n", {"x": count}, count)))
-    search = planner._Search({"act": act}, abstraction, frozenset())
-    state = planner._State(
+    search = _Search({"act": act}, abstraction, frozenset())
+    state = _State(
         ((Ref("x"), frozenset({0})),),
         frozenset(),
         3,
@@ -7105,11 +7117,9 @@ def test_a_call_s_error_leaves_its_reads_to_make_again_and_its_acts_stale() -> N
         }
     )
     abstraction = abstract(predicates(tools, read_task("n", {"x": count}, count)))
-    search = planner._Search(tools, abstraction, frozenset(), flows=(rule,))
+    search = _Search(tools, abstraction, frozenset(), flows=(rule,))
     looked, given = ("look", (("a", Ref("y")),)), (("a", Ref("x")),)
-    state = planner._State(
-        ((Ref("x"), frozenset({0})),), frozenset({looked}), 3, stale=frozenset({"old"})
-    )
+    state = _State(((Ref("x"), frozenset({0})),), frozenset({looked}), 3, stale=frozenset({"old"}))
     read = search.failing(state, tools["look"], given)
     assert (read.made, read.stale, read.withdrawn) == (
         {looked, ("look", given)},
@@ -7146,13 +7156,11 @@ def test_a_source_s_value_is_current_where_its_rule_reads_when_it_was_returned()
             "fresh": ["t"],
         }
     )
-    took = planner._State((), frozenset(), 1, given=(("v", (("id", Ref("k1")),)),))
-    current = planner._Search.current
-    assert current(planner._State((), frozenset(), 1), keyed, (), Ref("v"), "elsewhere")
-    assert current(planner._State((), frozenset(), 1), listed, (), Ref("v"), "s")
-    assert not current(
-        planner._State((), frozenset(), 1), keyed, (("id", Ref("k1")),), Ref("v"), "s"
-    )
+    took = _State((), frozenset(), 1, given=(("v", (("id", Ref("k1")),)),))
+    current = _Search.current
+    assert current(_State((), frozenset(), 1), keyed, (), Ref("v"), "elsewhere")
+    assert current(_State((), frozenset(), 1), listed, (), Ref("v"), "s")
+    assert not current(_State((), frozenset(), 1), keyed, (("id", Ref("k1")),), Ref("v"), "s")
     assert current(took, keyed, (("id", Ref("k1")),), Ref("v"), "s")
     assert not current(took, keyed, (("id", Ref("k2")),), Ref("v"), "s")
 
@@ -7236,10 +7244,10 @@ def test_a_search_reads_staleness_withdrawals_and_retries_off_its_rules_and_the_
             "fresh": True,
         }
     )
-    assert not planner._Search(tools, abstraction, frozenset(), flows=(listed,)).reads_staleness()
-    assert planner._Search(tools, abstraction, frozenset(), flows=(plain,)).reads_staleness()
-    search = planner._Search(tools, abstraction, frozenset(), flows=(listed,))
-    state = planner._State(
+    assert not _Search(tools, abstraction, frozenset(), flows=(listed,)).reads_staleness()
+    assert _Search(tools, abstraction, frozenset(), flows=(plain,)).reads_staleness()
+    search = _Search(tools, abstraction, frozenset(), flows=(listed,))
+    state = _State(
         ((Ref("p"), frozenset({1})), (Ref("q"), frozenset({2}))),
         frozenset(),
         3,
@@ -7300,14 +7308,14 @@ def test_an_input_the_task_requires_read_is_written_into_one_optional_argument(
         "b": {"type": "string", "pattern": "^u"},
     }
     task = read_task("t", held, {"type": "string"}, reads=["a", "b"])
-    search = planner._Search({"t": tool}, abstract(predicates({"t": tool}, task)), frozenset())
+    search = _Search({"t": tool}, abstract(predicates({"t": tool}, task)), frozenset())
     refs = tuple(
         (Ref(var, slot.path), search.cells_of(planner._held_name(slot)))
         for var, slots in task.held.items()
         for slot in slots
         if search.holds(planner._held_name(slot))
     )
-    state = planner._State(refs, frozenset(), 1, reading=frozenset({"a", "b"}))
+    state = _State(refs, frozenset(), 1, reading=frozenset({"a", "b"}))
     assert search.reading(state, tool, frozenset({"a", "b"})) == written
 
 
@@ -7380,7 +7388,7 @@ def test_each_stop_an_error_block_holds_is_named_with_the_calls_made_before_it()
         "g": _reading("g", {"type": "object", "properties": {"b": count}, "required": ["b"]}),
     }
     task = read_task("an a", {}, count, stops={"f": {}})
-    search = planner._Search(tools, abstract(predicates(tools, task)), frozenset())
+    search = _Search(tools, abstract(predicates(tools, task)), frozenset())
     then = Block((), Return(Ref("c1", ("a",))))
     keyed = Branch(Ref("c1"), "", "", then, Block((), Stop(Ref("c1"))), key="a")
     program = Block(
@@ -7549,6 +7557,30 @@ def test_the_side_an_answer_test_leaves_outside_reaches_the_next_goal_within_the
         "    return c3.utterance_id"
     )
     assert (found.strong, found.preferred, found.expanded) == (True, ("then",), 46)
+
+
+def test_a_side_a_test_leaves_goes_on_to_the_next_goal_only_within_the_bound() -> None:
+    """A value tested for `t0` reaches the goal on one side. The other reaches the next goal past
+    three calls, for which a bound of two leaves no room: it stops there, and within four steps
+    each path returns in one goal or the other."""
+    string = {"type": "string"}
+    tools = {
+        "t0": _closed("t0", {"x": _starting("^b")}, {"y": _starting("^g")}),
+        "u1": _closed("u1", {"x": string}, {"y": _starting("^d")}),
+        "u2": _closed("u2", {"x": _starting("^d")}, {"y": _starting("^e")}),
+        "u3": _closed("u3", {"x": _starting("^e")}, {"y": _starting("^c")}),
+    }
+    task = read_task("t", {"v": string}, _starting("^g"), fallbacks=[_starting("^c")])
+    tested = "if v in t0.x:\n    c1 = t0(x=v)\n    return c1.y\nelse:\n"
+    short = plan(tools, task, depth=2)
+    assert short.program is not None
+    assert (short.strong, render(short.program)) == (False, tested + "    stop(v)")
+    whole = plan(tools, task, depth=4)
+    assert whole.program is not None
+    assert (whole.strong, render(whole.program)) == (
+        True,
+        tested + "    c1 = u1(x=v)\n    c2 = u2(x=c1.y)\n    c3 = u3(x=c2.y)\n    return c3.y",
+    )
 
 
 def test_a_tool_kept_for_a_policy_is_one_carrying_a_hint_the_policy_reads() -> None:
@@ -8025,14 +8057,14 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
     draw = random.Random(0)
     sets = ["^a", "^b", "^[ab]", "^[bc]", "^[ag]", ""]
     left: list[Fraction | None] = []
-    ranked, splits = planner._ranked, planner._Search.splits
+    ranked, splits = _ranked, _Search.splits
 
     def read(search: Any, start: Any, depth: int, tidied: Any, checked: Any) -> Block | None:
         program = ranked(search, start, depth, tidied, checked)
         left.append(None if program is None else _left(search, start, program).left[0])
         return program
 
-    monkeypatch.setattr(planner, "_ranked", read)
+    rebind(monkeypatch, "_ranked", read)
     moved = Counter[str]()
     for _ in range(400):
         tools = {
@@ -8047,7 +8079,7 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
         errors, depth = draw.random() < 0.3, draw.choice([2, 3])
         left.clear()
         for tests in (lambda *_: iter(()), splits):
-            monkeypatch.setattr(planner._Search, "splits", tests)
+            monkeypatch.setattr(_Search, "splits", tests)
             plan(tools, read_task("t", held, _starting("^g")), errors=errors, depth=depth)
         if not left or left == [None, None]:
             continue
@@ -9168,13 +9200,13 @@ def test_the_search_tells_a_test_of_true_from_a_test_of_1(monkeypatch: pytest.Mo
     # Python holds `(True,) == (1,)`, so the search keeps each answer by the values' types too:
     # a boolean's cells part with 1, which Python holds equal to True, and not with True.
     searches: list[Any] = []
-    solve = planner._Search.solve
+    solve = _Search.solve
 
     def seen(search: Any, *args: Any, **named: Any) -> Any:
         searches.append(search)
         return solve(search, *args, **named)
 
-    monkeypatch.setattr(planner._Search, "solve", seen)
+    monkeypatch.setattr(_Search, "solve", seen)
     tools = {
         "g": read_contract(
             {
@@ -9202,14 +9234,13 @@ def test_the_search_tells_a_test_of_true_from_a_test_of_1(monkeypatch: pytest.Mo
     ]
     # Each answer is kept: a test asked again asks valgebra nothing.
     asked = 0
-    apart = planner.apart
 
     def counted(*args: Any) -> bool:
         nonlocal asked
         asked += 1
         return apart(*args)
 
-    monkeypatch.setattr(planner, "apart", counted)
+    rebind(monkeypatch, "apart", counted)
     assert [search.parts(cells, values) for values in [(True,), (1,), (1.0,)]] == [
         False,
         True,

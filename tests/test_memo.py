@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 from reached_part import reached_part
 
-from valgebra_planning import planner
+from valgebra_planning._search import _Search, _State
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.mining import mine
@@ -167,7 +167,7 @@ def test_the_memo_finds_a_program_where_a_search_reading_no_failure_again_does()
         task = read_task("a goal", {name: sets[name] for name in named}, GOAL)
         policies = [read_policy(reached_part(spec))]
         found = plan(TOOLS, task, depth=2, policies=policies)
-        with mock.patch.object(planner._State, "signature", _forgetting):
+        with mock.patch.object(_State, "signature", _forgetting):
             every = plan(TOOLS, task, depth=2, policies=policies)
         planned.append(found.program is not None)
         if (found.program is None, found.strong) != (every.program is None, every.strong):
@@ -286,7 +286,7 @@ def test_every_failure_read_again_is_one_a_search_reading_none_comes_to(
     a policy, some of one a value told apart: where the memo answers a state, a search from it that
     reads no failure finds no program either."""
     kinds = [STARTS_A, STARTS_B, {"type": "string", "pattern": "^[ab]"}, GOAL]
-    solve, answered = planner._Search.solve, Counter[bool]()
+    solve, answered = _Search.solve, Counter[bool]()
 
     def audited(self: Any, state: Any, depth: int, *, weak: bool) -> Any:
         before = self.expanded
@@ -297,7 +297,7 @@ def test_every_failure_read_again_is_one_a_search_reading_none_comes_to(
             answered[solve(fresh, state, depth, weak=weak) is None] += 1
         return found
 
-    monkeypatch.setattr(planner._Search, "solve", audited)
+    monkeypatch.setattr(_Search, "solve", audited)
     drawn = random.Random(0)
     for _ in range(300):
         names = [f"t{at}" for at in range(3)]
@@ -479,7 +479,7 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
             ],
         }
     )
-    available = planner._Search.available
+    available = _Search.available
     seen: list[tuple[dict[Any, int], dict[Any, int]]] = []
 
     def counted(search: Any, state: Any, depth: int, leading: Any) -> dict[Any, int]:
@@ -508,7 +508,7 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
     ):
         seen.clear()
         task = read_task("a goal", {"p": STARTS_A, "q": STARTS_B}, GOAL, constants=fixed)
-        with mock.patch.object(planner._Search, "available", counted):
+        with mock.patch.object(_Search, "available", counted):
             plan({"pair": pair, "w": reader}, task, depth=4, policies=policies, weak=False)
         assert seen
         assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]

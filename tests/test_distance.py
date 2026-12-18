@@ -13,6 +13,7 @@ from valgebra_planning._distance import NEVER, Distances, Tool
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.planner import Plan, plan
 from valgebra_planning.policy import Policy, read_policy
+from valgebra_planning.program import render
 
 #: Strings told apart by their first letter, the goal's among them.
 A, B, G = ({"type": "string", "pattern": f"^{letter}_[0-9]$"} for letter in "abg")
@@ -108,6 +109,43 @@ def test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_the
         fewer += found.expanded < whole.expanded
     assert verdicts.keys() == {"strong", "weak", True, False}
     assert fewer > 50
+
+
+def test_a_field_a_guard_tests_into_a_later_goal_is_one_a_path_may_return() -> None:
+    """`t0` returns any `a_` string, and a policy reads `a_1` or `g_1` off it, which the later goal
+    lists: the test the guard writes leaves the field in that goal, where the field lists no
+    member a test of its own could name. Three steps hold the program; two cut it, and the reason
+    says a deeper search may find one."""
+    answer = {"type": "object", "properties": {"y": {"enum": ["a_1", "g_1"]}}, "required": ["y"]}
+    policy = read_policy(
+        {
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
+            "transitions": [
+                {"from": "s", "tool": "t0", "result": answer, "to": "t"},
+                {"from": "t", "tool": "t0", "to": "bad"},
+            ],
+        }
+    )
+    tools = {"t0": _tool("t0", {"x": B}, {"y": A})}
+    task = read_task("t", {"v": {"type": "string"}}, G, fallbacks=[LISTED])
+    short = plan(tools, task, depth=2, policies=[policy])
+    assert short.program is None
+    assert short.reason is not None
+    assert "whether a deeper search finds one is not known" in short.reason
+    found = plan(tools, task, depth=3, policies=[policy])
+    assert found.program is not None
+    assert render(found.program) == (
+        "if v in t0.x:\n"
+        "    c1 = t0(x=v)\n"
+        "    if c1.y in ('a_1', 'g_1',):\n"
+        "        return c1.y\n"
+        "    else:\n"
+        "        stop(c1.y)\n"
+        "else:\n"
+        "    stop(v)"
+    )
 
 
 #: Cells told apart by letter: `a`, `b`, the goal's `g`, and the rest.

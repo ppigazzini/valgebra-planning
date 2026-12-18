@@ -1,0 +1,463 @@
+"""Why a search found no program: the bound, and what keeps the goal out of its reach.
+
+`_reason` claims no program only of those the search writes. It names each argument a tool the
+goal needs takes that only a tested input fills, what meets the goal past the search's tests and
+levels (`_past_the_search`), and whether no path returns at any bound (`_never`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from valgebra_planning._distance import NEVER
+from valgebra_planning._reach import _callable, _feeding, _meets, _opening
+from valgebra_planning._search import MAX_BINDINGS, _guard_tests, _Search, _State, _telling
+from valgebra_planning.contracts import (
+    RESULT_DEPTH,
+    Contract,
+    Task,
+    apart,
+    declared_slot,
+    is_record,
+    item_slots,
+    record_of,
+)
+from valgebra_planning.policy import Policy
+from valgebra_planning.program import (
+    Block,
+    Branch,
+    Call,
+    Const,
+    For,
+    Ref,
+    member,
+    place,
+    sided,
+)
+from valgebra_planning.verify import Verification
+
+
+def _unreturned(verification: Verification) -> str:
+    """Return what the reason says of a program no return of which valgebra proves reached.
+
+    Its first return valgebra proves no value reaches is named, else its first it proves
+    neither of, with the references a test on the way narrowed.
+    """
+    notes = [
+        *((note, "valgebra proves no value meets") for note in verification.unreached),
+        *(
+            (note, "valgebra proves neither some value meets nor none does")
+            for note in verification.unproven
+        ),
+    ]
+    note, proves = notes[0]
+    return (
+        f"; one it writes returns {note.returned} past the tests of "
+        f"{', '.join(note.tested)}, which {proves}"
+    )
+
+
+def _reason(
+    cut: int,
+    depth: int,
+    contracts: Mapping[str, Contract],
+    task: Task,
+    mattering: frozenset[str],
+    listed: Mapping[str, Contract],
+    *,
+    weak: bool,
+    never: bool,
+    policies: Sequence[Policy],
+    unreturned: Verification | None = None,
+) -> str:
+    """Return why a search found no program: the bound, and what keeps the goal out of reach.
+
+    It claims no program only of those the search writes, and no strong one where ``weak`` is
+    not asked: a planner may say no weak solution exists where its search is complete (Cimatti
+    et al. 2003, Thm. 3.8), and this one writes no loop, no constant the task does not fix and
+    no read past the levels it reads, so a program the critic proves may lie outside it.
+
+    Beside the bound, it names each required argument of a tool of ``listed`` the goal needs
+    (`_needed`), callable or not, that only a tested input fills, then those of a tool only a
+    policy names, and each result field that meets the goal and lies outside it and lists no
+    members, which the search tests into the goal on none (`_Search.observed`). A field that
+    meets the goal past the levels of a result the search reads, or in a value that may be no
+    object, is one a program may read and the search does not (`_beyond`): a program reaching the
+    goal through it exists past what the search writes, so the reason names it and says so.
+
+    Where the weak search wrote a program no return of which valgebra proves reached
+    (``unreturned``), it claims none of those it writes returns on an execution valgebra
+    proves, and names one's return and whether valgebra proves no value meets the tests on the
+    way to it or leaves that open. A tool whose result feeds the goal and valgebra proves
+    empty is named last (`Contract.empty`).
+
+    Where the count of steps to a return is none from the start on every pass (``never``,
+    `_never`), no path the search writes returns at any bound, so the reason says no deeper
+    search finds one whether the bound cut a path or not, and reads no binding.
+    """
+    none = f"no {'' if weak else 'strong '}program the search writes"
+    if unreturned is not None:
+        none += " returns on an execution valgebra proves"
+    if never:
+        reason = f"{none}: no path it writes returns at any bound, so no deeper search finds one"
+    elif cut:
+        reason = (
+            f"{none} within the bound of {depth} calls and tests, which cut paths short of the "
+            "goal: whether a deeper search finds one is not known"
+        )
+    else:
+        reason = (
+            f"{none}: no path reached the bound of {depth}, so no deeper search finds one from "
+            f"the first {MAX_BINDINGS} bindings of each call the search tries"
+        )
+    if unreturned is not None:
+        reason += _unreturned(unreturned)
+    needed = _needed(listed, task)
+    sourceless = _sourceless(listed, task, needed)
+    if tested := [name for name, met in sourceless if met]:
+        reason += (
+            f"; no tool's result guarantees a value for {', '.join(tested)}, which a task "
+            "input fills only under a test"
+        )
+    if unmet := [name for name, met in sourceless if not met]:
+        opening = "nor for" if tested else "no tool's result guarantees a value for"
+        reason += f"; {opening} {', '.join(unmet)}, which no value the task holds meets"
+    beside = [
+        name for name, _ in _sourceless(listed, task, frozenset(contracts) - mattering - needed)
+    ]
+    if beside:
+        opening = "nor for" if sourceless else "no tool's result guarantees a value for"
+        reason += (
+            f"; {opening} {', '.join(beside)}, of tools only a policy names, whose results "
+            "lead to no goal"
+        )
+    return reason + _past_the_search(contracts, task, mattering, listed, policies)
+
+
+def _never(searches: Sequence[_Search], start: _State) -> bool:
+    """Return whether no path any pass of any search writes from ``start`` returns, at any bound.
+
+    The loose count of each pass is admissible, as the bound's is (`Distances`): a count of none
+    holds only where no path of any length reaches a return (Canonaco et al. 2026, §5.4), so no
+    program the search writes exists at any bound, cut or not. It reads the count every path is
+    held to, past a test's other side too, on each weak pass of the search toward each goal the
+    task accepts, a later goal's among them, and no binding: the strong pass opens no field a
+    weak one does not, so its count is no lower.
+    """
+    for one in searches:
+        for asks in one.passes():
+            one.asks = asks
+            left = one.left(loose=True)
+            if left.least(left.held(one.fed(start), start.policed)) != NEVER:
+                return False
+    return True
+
+
+def _past_the_search(
+    contracts: Mapping[str, Contract],
+    task: Task,
+    mattering: frozenset[str],
+    listed: Mapping[str, Contract],
+    policies: Sequence[Policy],
+) -> str:
+    """Return the clauses of a reason naming what meets the goal and the search does not read.
+
+    They are the fields `_reason` names past the search's tests and levels, then those in an
+    item of an array (`_in_items`), the guards a policy allows a tool the goal needs past and
+    the search does not test (`_untested_guards`), and the optional arguments only an input the
+    task does not read fills (`_unread_inputs`): each a form a program written elsewhere may take
+    and the search does not write, true of the library at every bound. Last, each tool whose
+    result feeds the goal and valgebra proves empty (`Contract.empty`).
+    """
+    beyond, untold = _beyond(listed, task)
+    found: list[str] = []
+    if near := _near_the_goal(contracts, task, mattering):
+        meets = near[0] if len(near) == 1 else f"each of {', '.join(near)}"
+        found.append(
+            f"; {meets} meets the goal and lies outside it, and lists no members a test into "
+            "the goal could name"
+        )
+    if beyond:
+        meets = beyond[0] if len(beyond) == 1 else f"each of {', '.join(beyond)}"
+        found.append(
+            f"; {meets} meets the goal and lies past the {RESULT_DEPTH} levels of a result the "
+            "search reads, where a program written elsewhere may read it"
+        )
+    if untold:
+        meets = untold[0] if len(untold) == 1 else f"each of {', '.join(untold)}"
+        found.append(
+            f"; {meets} meets the goal where present, in a value that may be no object: a key is "
+            "tested of an object alone, and the search writes no test that tells one apart"
+        )
+    if items := _in_items(listed, task):
+        meets = items[0] if len(items) == 1 else f"each of {', '.join(items)}"
+        found.append(
+            f"; {meets} meets the goal in an item of an array, and the search writes no loop, "
+            "where a program written elsewhere may read it"
+        )
+    needed = _needed(listed, task)
+    found += _untested_guards(listed, needed, policies)
+    found += _unread_inputs(listed, task, needed)
+    if empty := sorted(name for name in _feeding(listed, [task.goal]) if listed[name].empty()):
+        found.append(
+            f"; valgebra proves no value is a result of {', '.join(empty)}, which no program calls"
+        )
+    return "".join(found)
+
+
+def _beyond(listed: Mapping[str, Contract], task: Task) -> tuple[list[str], list[str]]:
+    """Return each field of a callable tool's result that meets the goal and no search reads.
+
+    First those past `RESULT_DEPTH`, below a field a result guarantees or a test of a key opens,
+    then those a value that may be no object declares, which no key is tested of
+    (`valgebra_planning.contracts.is_record`) and no test of its members tells from one.
+    """
+    found: dict[str, list[tuple[str, bool]]] = {}
+    for name, contract in listed.items():
+        guaranteed = {slot.path for slot in contract.results}
+        openings = contract.optional()
+        opened = [slot for opening in openings for slot in opening.opened]
+        told = {opening.path for opening in openings if opening.members}
+        fields = [
+            (place(field.tool, field.path), deep)
+            for slot in (*contract.results, *opened)
+            if (deep := len(slot.path) == RESULT_DEPTH)
+            or not (is_record(slot) or slot.path in told)
+            for key in slot.declared()
+            if (*slot.path, key) not in guaranteed
+            and (field := declared_slot(slot, key)) is not None
+            and _meets(field.values, task.goal)
+        ]
+        if fields:
+            found[name] = fields
+    callable_ = _callable(listed, task, frozenset(found))
+    named = sorted(one for name, fields in found.items() if name in callable_ for one in fields)
+    return [name for name, deep in named if deep], [name for name, deep in named if not deep]
+
+
+def _in_items(listed: Mapping[str, Contract], task: Task) -> list[str]:
+    """Return each place in an item of an array a callable tool's result holds that meets the goal.
+
+    The search writes no loop, so a program returning a value an item holds, as `for item in
+    c1.items: return item.label`, is one written elsewhere. The places are the item and the fields
+    it guarantees (`item_slots`) and those its record declares, of an array a result guarantees or
+    a test of a key opens, each written as a note writes it, the array's place, ``[]`` for its
+    item and the steps below (`valgebra_planning.meaning`).
+    """
+    found: dict[str, set[str]] = {}
+    for name, contract in listed.items():
+        opened = (slot for opening in contract.optional() for slot in opening.opened)
+        places: set[str] = set()
+        for array in (*contract.results, *opened):
+            items = item_slots(array)
+            declared = (
+                field
+                for item in items
+                for key in item.declared()
+                if (field := declared_slot(item, key)) is not None
+            )
+            places.update(
+                place(name, array.path)
+                + "[]"
+                + "".join(map(member, slot.path[len(array.path) + 1 :]))
+                for slot in (*items, *declared)
+                if _meets(slot.values, task.goal)
+            )
+        if places:
+            found[name] = places
+    callable_ = _callable(listed, task, frozenset(found))
+    return sorted(one for name, places in found.items() if name in callable_ for one in places)
+
+
+def _untested_guards(
+    listed: Mapping[str, Contract], needed: frozenset[str], policies: Sequence[Policy]
+) -> list[str]:
+    """Return a clause for each guard on a result past which a policy allows a tool the goal needs.
+
+    A guard on a result the search writes a test of lists members, a `const` or an `enum` a
+    property at a time (`valgebra_planning.policy.listings`); any other it takes possibly at
+    most, so a call the policy refuses before the guard and allows past it is one the search
+    makes on no path, and a program testing the guard, as `if "approved" in c1:`, is written
+    elsewhere. A guard is named where its transition starts in a state the policy may reach and
+    leads to one it does not refuse in.
+    """
+    found: list[str] = []
+    for policy in policies:
+        reached = {policy.initial}
+        pending = [policy.initial]
+        while pending:
+            state = pending.pop()
+            for transition in policy.transitions:
+                if transition.source == state and transition.target not in reached:
+                    reached.add(transition.target)
+                    pending.append(transition.target)
+        untested = (
+            transition
+            for transition in policy.transitions
+            if transition.result is not None
+            and transition.tool
+            and transition.source in reached
+            and transition.target not in policy.bad
+            and _guard_tests(transition) is None
+        )
+        for transition in untested:
+            allowed = [
+                name
+                for name in sorted(needed)
+                if _refused(policy, transition.source, listed[name])
+                and not _refused(policy, transition.target, listed[name])
+            ]
+            if allowed:
+                found.append(
+                    f"; policy {policy.name} refuses {', '.join(allowed)} in "
+                    f"{transition.source} and allows {'it' if len(allowed) == 1 else 'them'} "
+                    f"past a guard on a result of {transition.tool} that lists no members, which "
+                    "the search takes possibly at most, where a program written elsewhere may "
+                    "test it"
+                )
+    return found
+
+
+def _refused(policy: Policy, state: str, contract: Contract) -> bool:
+    """Return whether a call of the tool in ``state`` may take ``policy`` to a bad state."""
+    stepped = policy.step(frozenset({state}), contract.name, contract.accepts, contract.hints)
+    return bool(stepped & policy.bad)
+
+
+def _unread_inputs(listed: Mapping[str, Contract], task: Task, needed: frozenset[str]) -> list[str]:
+    """Return a clause for each tool the goal needs that only an input the task does not read fills.
+
+    The search writes an optional argument where the task fixes it or an input the task reads
+    fills it, and a tool valgebra proves to take no record of its required arguments alone is
+    called on no path without one. An input the task holds and does not read that lies inside
+    such an argument is named, as the program written elsewhere may pass it.
+    """
+    found: list[str] = []
+    for name in sorted(one for one in needed if _takes_no_bare_call(listed[one])):
+        for argument in listed[name].arguments:
+            filling = [
+                variable
+                for variable, slots in sorted(task.held.items())
+                if any(one.values.relation_to(argument.values) == "subset" for one in slots)
+            ]
+            if not argument.required and filling and not set(filling) & task.reads:
+                fill = "fills" if len(filling) == 1 else "fill"
+                found.append(
+                    f"; {name} takes no call without an optional argument, and only "
+                    f"{', '.join(filling)}, which the task does not read, {fill} "
+                    f"{place(name, argument.path)}: the search writes an optional argument from "
+                    "an input the task reads alone"
+                )
+    return found
+
+
+def _takes_no_bare_call(contract: Contract) -> bool:
+    """Return whether valgebra proves a tool takes no record of its required arguments alone."""
+    required = {one.path[0]: one.values for one in contract.arguments if one.required}
+    return not contract.plain and apart(record_of(required, closed=True), contract.accepts)
+
+
+def _needed(contracts: Mapping[str, Contract], task: Task) -> frozenset[str]:
+    """Return the tools the goal needs: those whose results meet it, and those feeding them.
+
+    A tool feeds one the goal needs where its result meets a required argument of it that no
+    task input fills whole; an argument an input fills needs no tool, so a tool whose result
+    could fill it keeps no goal out, as a walk's status could fill a say's text.
+    """
+    held = [slot.values for slots in task.held.values() for slot in slots]
+    pending = [
+        name
+        for name, contract in contracts.items()
+        if any(_meets(slot.values, task.goal) for slot in contract.results)
+    ]
+    needed: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in needed:
+            continue
+        needed.add(name)
+        for argument in contracts[name].arguments:
+            if not argument.required or any(
+                value.relation_to(argument.values) == "subset" for value in held
+            ):
+                continue
+            pending += [
+                other
+                for other, contract in contracts.items()
+                if any(_meets(slot.values, argument.values) for slot in contract.results)
+            ]
+    return frozenset(needed)
+
+
+def _near_the_goal(
+    contracts: Mapping[str, Contract], task: Task, mattering: frozenset[str]
+) -> list[str]:
+    """Return each result field listing no members that meets the goal and lies outside it."""
+    return sorted(
+        place(slot.tool, slot.path)
+        for name, contract in contracts.items()
+        if name in mattering
+        for slot in contract.results
+        if slot.path
+        and _meets(slot.values, task.goal)
+        and slot.values.relation_to(task.goal) != "subset"
+        and _telling(slot, task.goal) is None
+    )
+
+
+def _literal(block: Block, literals: Mapping[Ref, Any]) -> Block:
+    """Return ``block`` with each reference a constant is held under written as its literal."""
+    if not literals:
+        return block
+    calls = tuple(
+        Call(
+            call.tool,
+            tuple(
+                (name, Const.of(literals[ref]) if isinstance(ref, Ref) and ref in literals else ref)
+                for name, ref in call.bindings
+            ),
+            call.result,
+            call.retry,
+            None if call.on_error is None else _literal(call.on_error, literals),
+        )
+        for call in block.calls
+    )
+    end = block.end
+    if isinstance(end, Branch):
+        end = sided(end, _literal(end.then, literals), _literal(end.otherwise, literals))
+    elif isinstance(end, For):
+        end = For(end.ref, end.item, _literal(end.body, literals), _literal(end.after, literals))
+    return Block(calls, end)
+
+
+def _sourceless(
+    contracts: Mapping[str, Contract], task: Task, among: frozenset[str]
+) -> list[tuple[str, bool]]:
+    """Return each required argument of a tool of ``among`` only a tested task input may reach.
+
+    The search fills an argument from a value the program holds, never a constant (`call`). An
+    argument no result a tool guarantees meets, and no value held fills whole, is filled only by
+    testing a task input into it: a free-text name tested into `left|right`, which names a
+    constant the task does not give. Each is returned with whether a value the task holds meets
+    it, so a test can narrow one into it; where none does, nothing the task holds fills it. A
+    field a result declares and does not guarantee is a value a program holds under a test of
+    its key (`_Search.shown`).
+    """
+    held = [slot.values for slots in task.held.values() for slot in slots]
+    results = [
+        slot.values
+        for contract in contracts.values()
+        for slot in (*contract.results, *_opening(contract))
+    ]
+    fixed = {(tool, (argument,)) for tool, argument, _ in task.constants}
+    return sorted(
+        (place(slot.tool, slot.path), any(_meets(value, slot.values) for value in held))
+        for name, contract in contracts.items()
+        if name in among
+        for slot in contract.arguments
+        if slot.required
+        and (slot.tool, slot.path) not in fixed
+        and not any(_meets(value, slot.values) for value in results)
+        and not any(value.relation_to(slot.values) == "subset" for value in held)
+    )

@@ -16,7 +16,8 @@ import valgebra_planning
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "valgebra_planning"
 PAGE = ROOT / "docs" / "api.md"
-INTERNAL = frozenset({"_distance", "_instances", "_valgebra", "cli"})
+#: The modules no caller imports: each whose name begins with an underscore, and the command line.
+INTERNAL = frozenset({path.stem for path in PACKAGE.glob("_*.py")} - {"__init__"} | {"cli"})
 ROW = re.compile(r"^\| `valgebra_planning\.(\w+)` \| (.*?) \|(.*?)\|$")
 
 

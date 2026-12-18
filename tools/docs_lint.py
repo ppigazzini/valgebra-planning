@@ -544,7 +544,7 @@ def items(module: str, text: str) -> dict[str, str]:
     """Return each item of a package module the theory page may name, with the prose it cites in.
 
     An item is the module, as `cells.py`, or a class or a function in it, as
-    `planner.py::_Search.solve`. Its prose is its docstring, and each comment inside it and in no
+    `_search.py::_Search.solve`. Its prose is its docstring, and each comment inside it and in no
     item nested in it.
     """
     tree = ast.parse(text)

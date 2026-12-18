@@ -4,10 +4,11 @@ from typing import Any
 
 import pytest
 import synthetic
+from rebinding import rebind
 
-from valgebra_planning import planner
-from valgebra_planning.contracts import Contract, read_contract, read_task
-from valgebra_planning.planner import _reachable, plan
+from valgebra_planning._reach import _callable, _feeding, _reachable
+from valgebra_planning.contracts import Contract, apart, read_contract, read_task
+from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 
 TASK = read_task(
@@ -104,13 +105,12 @@ def test_a_library_s_reach_asks_each_pair_of_sets_once_and_none_the_goal_is_not_
     """Every tool but the chain's takes what feeds no goal, so no argument of theirs is asked of
     the values held, and the pairs asked grow with the tools and not with their square."""
     asked = []
-    apart = planner.apart
 
     def counted(one: Any, other: Any) -> bool:
         asked.append((one, other))
         return apart(one, other)
 
-    monkeypatch.setattr(planner, "apart", counted)
+    rebind(monkeypatch, "apart", counted)
     tools = _library(size)
     _reachable(tools, TASK, frozenset())
     assert len(asked) == len(set(asked))
@@ -132,14 +132,13 @@ def test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again(
     """`turn` takes and returns one set, so the pass after it is found finds that set again, which
     the tools still out of reach are not asked of a second time."""
     asked: list[tuple[int, int]] = []
-    apart = planner.apart
 
     def counted(one: Any, other: Any) -> bool:
         # Each slot holds a set object of its own, and a set wanted or held is read by value.
         asked.append((id(one), hash(other)) if backward else (hash(one), id(other)))
         return not apart(one, other)
 
-    monkeypatch.setattr(planner, "_meets", counted)
+    rebind(monkeypatch, "_meets", counted)
     specs = [
         _spec("end", "k1", f"k{synthetic.CHAIN}"),
         _spec("turn", "k1", "k1"),
@@ -150,12 +149,12 @@ def test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again(
     tools = {contract.name: contract for contract in map(read_contract, specs)}
     backward = True
     goals = [TASK.goal, TASK.goal]
-    assert planner._feeding(tools, goals) == {"end", "turn", "open"}
+    assert _feeding(tools, goals) == {"end", "turn", "open"}
     assert len(asked) == len(set(asked))
     # A tool found feeding is asked no more: five of the goal, four of `k1`, two of `k0`.
     assert len(asked) == 5 + 4 + 2
-    monkeypatch.setattr(planner, "_feeding", lambda *_: frozenset(tools))
+    rebind(monkeypatch, "_feeding", lambda *_: frozenset(tools))
     backward = False
     asked.clear()
-    assert planner._callable(tools, TASK, frozenset()) == {"end", "turn", "open", "idle"}
+    assert _callable(tools, TASK, frozenset()) == {"end", "turn", "open", "idle"}
     assert len(asked) == len(set(asked))

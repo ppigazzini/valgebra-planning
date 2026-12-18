@@ -8,12 +8,13 @@ from typing import Any
 
 import pytest
 
+from valgebra_planning._search import _holding, _Search, _State
 from valgebra_planning._valgebra import Compiler
 from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import Contract, compiled, read_contract, read_task
 from valgebra_planning.critic import critique
 from valgebra_planning.flows import read_flow
-from valgebra_planning.planner import Plan, _holding, _Search, _State, _uncovered, plan, predicates
+from valgebra_planning.planner import Plan, _uncovered, plan, predicates
 from valgebra_planning.program import Block, Branch, Call, Ref, Return, Stop, render
 from valgebra_planning.verify import verify
 

@@ -195,7 +195,7 @@ argument and no goal can hold is left out, with its reference.
 
 ## The planner
 
-A state maps each value the agent holds to its cells (`valgebra_planning/planner.py`). A call is
+A state maps each value the agent holds to its cells (`valgebra_planning/_search.py`). A call is
 enabled when each required argument has a value whose cells lie inside the argument's. An optional
 argument is written where the task fixes it, its constant alone filling it, and where an input the
 task requires read, and no call has read yet, fills it: an argument whose set holds the input's
@@ -270,7 +270,7 @@ uncovered. The tools are tried in their names' order, so a server listing them i
 the same program; a weak program is searched for each tool the start may call first, then for each
 test of a value the task holds that splits its cells, an observation each side of which goes on for
 itself or, where nothing reaches the goal from it, stops (Bertoli et al. 2006, Def. 3.6), until
-`RANKING` (`valgebra_planning/planner.py`) expansions past the first found. A value of a set no one
+`RANKING` (`valgebra_planning/_ranking.py`) expansions past the first found. A value of a set no one
 argument names is tested so, as one lying in the sets of two arguments at once, and a value that
 fails one tool's test goes to another. No program a test opens returns a value the task gave. The
 search returns the first program it finds, and past a call it searches on before it tests a guard a
