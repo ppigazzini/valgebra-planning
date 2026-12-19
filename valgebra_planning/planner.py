@@ -31,7 +31,7 @@ from functools import partial
 from typing import Any
 
 from valgebra_planning import _instances as instances
-from valgebra_planning._ranking import _fits, _left, _ranked, _returning, _ties
+from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _opening, _reachable
 from valgebra_planning._reasons import _literal, _never, _reason
 from valgebra_planning._search import (
@@ -212,7 +212,7 @@ def _sought(
 
     Of the strong programs within the bound one is found in, one for each tool the start may call
     first (`_ties`), the one returned makes the fewest calls that may act on its worst path
-    (`_Search.acting`).
+    (`_Search.acting`), and each side of a test below its start is weighed in turn (`_cheapest`).
     """
 
     def strong(one: _Search, found: tuple[Block, int]) -> Plan:
@@ -223,7 +223,7 @@ def _sought(
         # as much.
         program = min(tied.values(), key=one.acting, default=program)
         others = tuple(tool for tool, other in tied.items() if other is not program)
-        plan = planned(one, tidied(program), strong=True)
+        plan = planned(one, _cheapest(one, program, tidied), strong=True)
         return replace(plan, expanded=spent, ties=others)
 
     search, sure = searches[0], None

@@ -296,7 +296,10 @@ tie goes to the earlier name. A
 strong program is searched for each tool the start may call first, within the bound the first is
 found in and until `RANKING` expansions are spent. The one returned makes the fewest calls that may
 act on its worst path (Aineto and Scala 2025, Def. 6), so a value a tool marked `readOnlyHint` gives
-is read, not acted for, and the names' order decides between two that act as much. The plan names in
+is read, not acted for, and the names' order decides between two that act as much. A side of a test
+below the start is weighed against a program from each tool it may call first there, within the
+steps it had, and one takes its place where the plan, tidied, then costs less: fewer calls that may
+act on its worst path, or as many there and fewer on its next dearest, and so on. The plan names in
 `ties` the tool each other one calls first, read below the tests it opens with, so a caller sees the
 choice made. A plan reaches a value, not an effect: where the effect is the task, a policy with a
 `pending` state holds the program to the call that makes it.
@@ -871,7 +874,9 @@ difference.
   every step of the bound, the first within each fewer steps while that ranks no worse, so another
   within the same bound whose stops leave fewer cells uncovered is never weighed, nor a shorter
   one where the program takes fewer steps than its bound: the order the search tries calls and
-  tests in decides it, as it decides which strong program comes first. A program stopping on
+  tests in decides it, as it decides which strong program comes first: one program a first call is
+  weighed at the start and at each side of a test, one side is swapped at a time, and what follows a
+  call, a block run on its error among them, is the first the search finds. A program stopping on
   fewer values, written by hand or in code mode, is checked by the critic like any other.
 - **A side a test leaves stops where a weak program could go on.** Past a test of a key or of a
   field's members, the side lacking the key or outside the members takes a strong program, a test
