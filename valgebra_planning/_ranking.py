@@ -1,7 +1,8 @@
 """The program a search returns among those it finds, which the tools' order would otherwise pick.
 
 The search returns the first program it finds. Among strong ones, each other tool the start may
-call first is tried for its own (`_ties`); among weak ones, each opening is tried and ranked by
+call first is tried for its own (`_ties`), and each side below the start is weighed again from
+where the search found it (`_cheapest`); among weak ones, each opening is tried and ranked by
 the share of the outcomes it stops on (`_left`, `_rank`, `_ranked`), until `RANKING` expansions
 are spent.
 """
@@ -11,9 +12,10 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from fractions import Fraction
 from functools import cache, partial
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from valgebra_planning.program import (
     Block,
@@ -389,3 +391,95 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[st
         if found is not None:
             tied[name] = found
     return tied
+
+
+class _Weighing:
+    """The program `_cheapest` keeps, it tidied and its cost, and the expansions it may spend."""
+
+    def __init__(self, search: _Search, tidied: Callable[[Block], Block], program: Block) -> None:
+        self.search, self.tidied, self.program = search, tidied, program
+        self.best = tidied(program)
+        self.cost = _cost(search, self.best)
+        self.budget = search.expanded + RANKING
+
+
+def _cost(search: _Search, program: Block) -> tuple[int, ...]:
+    """Return the calls that may act on each run of ``program`` where no tool errs, dearest first.
+
+    Its first is the program's worst case (`_Search.acting`), and two programs alike there are
+    told apart by their next dearest run, and so on.
+    """
+    return tuple(sorted(_runs(search, program), reverse=True))
+
+
+def _runs(search: _Search, block: Block) -> list[int]:
+    """Return the calls that may act on each path of ``block`` where no tool errs."""
+    own = sum("readOnlyHint" not in search.contracts[call.tool].hints for call in block.calls)
+    end = block.end
+    if not isinstance(end, Branch):
+        return [own]
+    return [own + more for side in (end.then, end.otherwise) for more in _runs(search, side)]
+
+
+def _cheapest(search: _Search, program: Block, tidied: Callable[[Block], Block]) -> Block:
+    """Return the strong ``program``, tidied, each side swapped where the whole then costs less.
+
+    The strong search deepens its bound from the start, so the side the bound is cut on takes
+    the fewest steps it may; a side of a test with steps to spare keeps the first program the
+    tools' order reaches within them. A program's worst case is the cost of its dearest run
+    (Aineto and Scala 2025, Def. 6), so each side `_Search.solve` found is weighed against a
+    program from each other tool, from the same state within the same bound, until `RANKING`
+    expansions are spent, and takes its place where the whole program, tidied as a plan is, then
+    costs less (`_cost`): a call tidying leaves out costs nothing, and of two programs with one
+    worst case, the one whose next dearest run costs less is kept, so two sides as dear as each
+    other are each swapped. The sides are weighed from the start down, each one's in turn.
+    """
+    weighing = _Weighing(search, tidied, program)
+    _weigh(weighing, ())
+    return weighing.best
+
+
+def _weigh(weighing: _Weighing, at: tuple[bool, ...]) -> None:
+    """Weigh each side of the test ending the block ``at`` names, and their sides in turn."""
+    if isinstance(_at(weighing.program, at).end, Branch):
+        _side(weighing, (*at, True))
+        _side(weighing, (*at, False))
+
+
+def _side(weighing: _Weighing, at: tuple[bool, ...]) -> None:
+    """Put in place of the side ``at`` names the program from where it was found costing least."""
+    search, side = weighing.search, _at(weighing.program, at)
+    found = search.solved.get(id(side))
+    if found is not None and found.program is side:
+        tools = search.contracts.values()
+        for contract in itertools.takewhile(lambda _: search.expanded < weighing.budget, tools):
+            # The side is the program the search found from this tool first.
+            if contract.name == found.tool:
+                continue
+            other = search.call(found.state, contract, found.depth, weak=False)
+            if other is None:
+                continue
+            whole = _put(weighing.program, at, other)
+            tidied = weighing.tidied(whole)
+            cost = _cost(search, tidied)
+            if cost < weighing.cost:
+                weighing.program, weighing.best, weighing.cost = whole, tidied, cost
+    _weigh(weighing, at)
+
+
+def _at(block: Block, at: tuple[bool, ...]) -> Block:
+    """Return the block ``at`` names below ``block``: of each test, its holding side for `True`."""
+    for holding in at:
+        end = cast("Branch", block.end)
+        block = end.then if holding else end.otherwise
+    return block
+
+
+def _put(block: Block, at: tuple[bool, ...], side: Block) -> Block:
+    """Return ``block`` with ``side`` in place of the block ``at`` names."""
+    if not at:
+        return side
+    end = cast("Branch", block.end)
+    if at[0]:
+        return Block(block.calls, replace(end, then=_put(end.then, at[1:], side)))
+    return Block(block.calls, replace(end, otherwise=_put(end.otherwise, at[1:], side)))

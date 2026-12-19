@@ -330,6 +330,19 @@ class _State(NamedTuple):
         return self.reading & {variable}
 
 
+class _Solved(NamedTuple):
+    """A strong program `_Search.solve` found, and where it found it.
+
+    ``state`` and ``depth`` are what it was searched from, and ``tool`` the one it calls first.
+    A record keeps its program alive, so no other program takes its identity.
+    """
+
+    program: Block
+    state: _State
+    depth: int
+    tool: str
+
+
 @dataclass(slots=True)
 class _Search:
     contracts: Mapping[str, Contract]
@@ -442,6 +455,9 @@ class _Search:
     #: The optional arguments an input was written into among others its set lies in alike, by
     #: the tool and the input: the one written first, then the others (`reading`).
     alike: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
+    #: Each strong program `solve` found, by its identity, with where it was found: a side of the
+    #: program returned is weighed again from there (`valgebra_planning._ranking._cheapest`).
+    solved: dict[int, _Solved] = field(default_factory=dict)
 
     def reads_staleness(self) -> bool:
         """Return whether a value held before a call that may act is read apart.
@@ -709,6 +725,8 @@ class _Search:
         for contract in self.calling(state, goal, depth):
             found = self.call(state, contract, depth, weak=weak)
             if found is not None:
+                if not weak:
+                    self.solved[id(found)] = _Solved(found, state, depth, contract.name)
                 return found
         self.failed.setdefault(key, []).append([left, state])
         return None

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from valgebra_planning import _ranking
 from valgebra_planning._search import _holding, _Search, _State
 from valgebra_planning._valgebra import Compiler
 from valgebra_planning.cells import abstract
@@ -711,6 +712,154 @@ def test_a_task_the_first_pass_plans_is_searched_once(monkeypatch: pytest.Monkey
 
 
 EITHER = {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}
+
+
+def _marked(name: str, output: dict[str, Any], *, reads: bool, **takes: dict[str, Any]) -> Contract:
+    """Return `_tool`'s contract, marked read-only where it ``reads``."""
+    hints = {"readOnlyHint": reads}
+    schema = {"inputSchema": _record(takes, *takes), "outputSchema": output}
+    return read_contract({"name": name, **schema, "annotations": hints})
+
+
+def _a_or_b(acting: str, *within: Contract, taking: str = "b", sides: str = "h1 h2 k1") -> Plan:
+    """Return the strong plan of a library where `f`'s result carries `a` or `b`, the goal past
+    `a` takes `p1` then `p2`, or the tools ``within`` hold, and past a value
+    ``taking`` names takes the tools ``sides`` names: `h1` then `h2`, `j1` then a test of its
+    result and `k2` where it lies outside the goal, or `k1` alone. Each tool ``acting`` names may
+    act, and every other reads."""
+    acts = acting.split()
+    a, b, m, q = (_kind(letter) for letter in "abmq")
+    either = {"enum": ["open", "shut"]}
+    side = {taking: _kind(taking)}
+
+    def tool(name: str, output: dict[str, Any], **takes: dict[str, Any]) -> Contract:
+        return _marked(name, output, reads=name not in acts, **takes)
+
+    tools = [
+        tool("f", _record({"a": a, "b": b}) | EITHER),
+        tool("h1", _record({"m": m}, "m"), **side),
+        tool("h2", OPEN, m=m),
+        tool("j1", _record({"x": either}, "x"), **side),
+        tool("k1", OPEN, **side),
+        tool("k2", OPEN, s=SHUT),
+    ]
+    tools = [it for it in tools if it.name == "f" or it.name in sides.split()]
+    tools += within or (tool("p1", _record({"q": q}, "q"), a=a), tool("p2", OPEN, q=q))
+    return plan({it.name: it for it in tools}, read_task("t", {}, OPEN), weak=False)
+
+
+#: Each side `_a_or_b` plans, by the tools it calls.
+_SIDES = {
+    "p1": "    c2 = p1(a=c1.a)\n    c3 = p2(q=c2.q)\n    return c3",
+    "p3": "    c2 = p3(a=c1.a)\n    return c2",
+    "h1": "    c2 = h1(b=c1.b)\n    c3 = h2(m=c2.m)\n    return c3",
+    "k1": "    c2 = k1(b=c1.b)\n    return c2",
+}
+
+
+@pytest.mark.parametrize(
+    ("acting", "holding", "lacking"),
+    [
+        ("h1 h2 k1", "p1", "k1"),
+        ("p1 p2 h1 h2 k1", "p1", "k1"),
+        ("k1", "p1", "h1"),
+        ("h1 k1", "p1", "h1"),
+    ],
+    ids=["acting-less", "beside-a-side-as-dear", "reading-before-acting", "as-much"],
+)
+def test_a_strong_side_with_steps_to_spare_is_swapped_where_the_whole_then_costs_less(
+    acting: str, holding: str, lacking: str
+) -> None:
+    """The side holding `a` takes two steps, so the side lacking it has two to spare, and the
+    tools' order reaches `h1` then `h2` first. `k1` takes its place where the whole program then
+    costs less, its dearest run first and then its next: beside `p1` then `p2` acting as much as
+    `h1` then `h2`, though the worst case stays, and not where `k1` acts and `h1` and `h2` read,
+    nor where each acts once."""
+    found = _a_or_b(acting)
+    assert found.strong
+    assert _rendered(found) == (
+        f'c1 = f()\nif "a" in c1:\n{_SIDES[holding]}\nelse:\n{_SIDES[lacking]}'
+    )
+
+
+def test_a_side_holding_a_key_is_weighed_as_one_lacking_it() -> None:
+    """With no `k1`, the side lacking `a` takes two steps, so the side holding it has two to
+    spare: `p1` then `p2` acts twice where `p3` acts once."""
+    a, q = _kind("a"), _kind("q")
+    found = _a_or_b(
+        "p1 p2 p3",
+        _marked("p1", _record({"q": q}, "q"), reads=False, a=a),
+        _marked("p2", OPEN, reads=False, q=q),
+        _marked("p3", OPEN, reads=False, a=a),
+        sides="h1 h2",
+    )
+    assert found.strong
+    assert _rendered(found) == (f'c1 = f()\nif "a" in c1:\n{_SIDES["p3"]}\nelse:\n{_SIDES["h1"]}')
+
+
+def test_a_strong_side_is_swapped_for_no_program_with_a_dearer_run() -> None:
+    """Past `a` the goal takes three reads, so the side lacking it takes three steps: `h1`, `h2`
+    and `h3`, two of which act. `j1` acts where its result lies in the goal, and calls `k2`, which
+    acts too, where it does not: a run acting once beside one acting twice, against one run acting
+    twice, so the side keeps `h1`, `h2` and `h3`."""
+    a, b, m, n, q, u = (_kind(letter) for letter in "abmnqu")
+
+    def tool(name: str, output: dict[str, Any], **takes: dict[str, Any]) -> Contract:
+        return _marked(name, output, reads=name not in {"h1", "h2", "j1", "k2"}, **takes)
+
+    tools = [
+        tool("f", _record({"a": a, "b": b}) | EITHER),
+        tool("h1", _record({"m": m}, "m"), b=b),
+        tool("h2", _record({"n": n}, "n"), m=m),
+        tool("h3", OPEN, n=n),
+        tool("j1", _record({"x": {"enum": ["open", "shut"]}}, "x"), b=b),
+        tool("k2", OPEN, s=SHUT),
+        tool("p1", _record({"q": q}, "q"), a=a),
+        tool("p2", _record({"u": u}, "u"), q=q),
+        tool("p3", OPEN, u=u),
+    ]
+    found = plan({it.name: it for it in tools}, read_task("t", {}, OPEN), weak=False)
+    assert found.strong
+    assert _rendered(found).endswith(
+        "    c2 = h1(b=c1.b)\n    c3 = h2(m=c2.m)\n    c4 = h3(n=c3.n)\n    return c4"
+    )
+
+
+def test_a_strong_side_is_swapped_for_strong_programs_alone() -> None:
+    """With no `k2`, `j1`'s result lying outside the goal reaches no return: a program calling
+    `j1` stops there, acting once, and is never weighed."""
+    found = _a_or_b("h1 h2 j1", sides="h1 h2 j1")
+    assert found.strong
+    assert _rendered(found).endswith(_SIDES["h1"])
+
+
+def test_a_strong_side_is_weighed_only_while_the_ranking_s_expansions_last(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every expansion spent, the side lacking `a` keeps the first program the search found."""
+    monkeypatch.setattr(_ranking, "RANKING", 0)
+    assert _rendered(_a_or_b("h1 h2 k1")).endswith(_SIDES["h1"])
+
+
+def test_a_side_below_a_side_is_weighed_in_its_turn() -> None:
+    """Past `a` the goal takes four reads, so below `g` on the side lacking `a`, the side lacking
+    `c` has two steps to spare: `h1` then `h2` acts twice where `k1` acts once."""
+    a, b, d, q, u, v = (_kind(letter) for letter in "abdquv")
+    either = {"anyOf": [{"required": ["c"]}, {"required": ["d"]}]}
+    found = _a_or_b(
+        "h1 h2 k1",
+        _marked("g", _record({"c": OPEN, "d": d}) | either, reads=True, b=b),
+        _marked("p1", _record({"q": q}, "q"), reads=True, a=a),
+        _marked("p2", _record({"u": u}, "u"), reads=True, q=q),
+        _marked("p3", _record({"v": v}, "v"), reads=True, u=u),
+        _marked("p4", OPEN, reads=True, v=v),
+        taking="d",
+    )
+    assert found.strong
+    assert _rendered(found).endswith(
+        '    c2 = g(b=c1.b)\n    if "c" in c2:\n        return c2.c\n    else:\n'
+        "        c3 = k1(d=c2.d)\n        return c3"
+    )
 
 
 def _either(record: str) -> str:
