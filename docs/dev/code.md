@@ -40,9 +40,12 @@ Two things stay whole:
 
 ## Idioms
 
-The floor is Python 3.11, as valgebra's is. ruff's `select = ["ALL"]` at `target-version =
-"py311"` holds the idioms that version allows, pyupgrade's among them. A higher floor would
-take more:
+The floor is Python 3.11. The releases supported are CPython's, on CPython's calendar, as
+[valgebra's releasing page](https://github.com/ppigazzini/valgebra/blob/main/docs/dev/releasing.md#which-interpreters-a-release-supports)
+sets them for valgebra, valgebra-jsonschema and this package alike: the first release after 3.11's
+last security release, which PEP 664 schedules for October 2027, drops it, valgebra first. ruff's
+`select = ["ALL"]` at `target-version = "py311"` holds the idioms that version allows,
+pyupgrade's among them. The floors after it take more:
 
 - 3.12: type parameters and the `type` statement (PEP 695), which ruff's `UP040`, `UP046` and
   `UP047` write in place of `TypeAlias` and `TypeVar` once `target-version` moves.
