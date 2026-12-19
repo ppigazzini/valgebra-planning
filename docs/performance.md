@@ -38,6 +38,16 @@ Four readings tell different things:
 - **A call held to its policies**, the case `gate`: what the proxy checks of a call and its result
   once a session named a thousand objects, so a check that reads each of them shows.
 
+A count is the difference of two runs, of 5 and 15 calls where `CALLS` in `tools/perf.py` names no
+other pair, so start-up and the reading of the library cancel. Both runs are given their call count
+in six digits, `DIGITS`: a count in fewer is a string of another size, so the two runs lay the heap
+out apart, and the work before the first call, the gate's thousand objects above all, costs each
+run its own. On CPython 3.15.2, with each count in its own digits, the same tree started five ways
+(perf.py's worker, and `runpy` alone, after one import, after two, and after building 5,000
+strings) reads the gate's call at 0.72 M to 0.91 M instructions, and a call verifying no program at
+-372 to 4,748; in six digits it reads 0.746 M to 0.747 M, and 740 each time
+(`test_the_two_runs_of_a_count_differ_in_their_call_count_alone_in_as_many_digits`).
+
 A count reads no cache and no branch. Where a time is the claim, it is read in environments
 taking turns, as the releasing page says.
 

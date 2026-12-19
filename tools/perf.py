@@ -9,9 +9,11 @@ each of ``CASES`` is counted. ``--against`` names an environment holding a relea
 `docs/dev/releasing.md` makes one, and each count is read against the first named. A count is the
 difference of two runs of the case, so start-up and the reading of the library cancel: the
 instructions of one call among many on one library, or, with ``--first``, of the first call on
-contracts just read. The hash seed is fixed, so a count is the machine's and the interpreter's, and
-load does not move it: ``--jobs`` runs are made at once, by default half the processors. It sees no
-cache and no branch, so a claim about time is read as a time.
+contracts just read. The two runs are given their call counts in as many digits, ``DIGITS``, so they
+lay the heap out alike up to the first call counted. The hash seed is fixed, so a count is the
+machine's and the interpreter's, and load does not move it: ``--jobs`` runs are made at once, by
+default half the processors. It sees no cache and no branch, so a claim about time is read as a
+time.
 
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
 refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
@@ -72,6 +74,10 @@ MISTAKES = 60
 NAMED = 1000
 #: The two call counts a count is the difference of, by the function.
 CALLS = {"plan": (1, 3), "findings": (2, 6), "mistakes": (1, 2), "render": (20, 60)}
+#: The digits a run is given its call count in. A count in fewer digits is a string of another size,
+#: so its run lays the heap out apart from the other's, and the work before the first call, which
+#: the difference cancels, costs the two runs apart.
+DIGITS = 6
 IREFS = re.compile(r"I\s+refs:\s+([\d,]+)")
 
 
@@ -168,7 +174,8 @@ def executed(python: Path, case: str, calls: int, source: Path) -> int | None:
     command = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
     # Keep this script's folder and the working directory off the path: the environment's package
     # is the one counted.
-    worker = [str(python), "-s", "-P", str(Path(__file__).resolve()), "--run", case, str(calls)]
+    script = str(Path(__file__).resolve())
+    worker = [str(python), "-s", "-P", script, "--run", case, f"{calls:0{DIGITS}}"]
     run = subprocess.run(  # noqa: S603 - this tool, under the interpreter it was asked for
         [*command, *worker, "--program", str(source)],
         env={"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1"},

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,6 +50,27 @@ def test_a_call_is_the_difference_of_two_runs(monkeypatch: pytest.MonkeyPatch) -
     assert perf.counted(here, "plan:parcels:0", here, first=True) == 7
     monkeypatch.setattr(perf, "executed", lambda *_: None)
     assert perf.counted(here, "verify:parcels:0", here, first=False) is None
+
+
+def test_the_two_runs_of_a_count_differ_in_their_call_count_alone_in_as_many_digits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counts of two lengths lay the heap out apart, and the setup then costs the two runs apart."""
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", PRINTED)
+
+    monkeypatch.setattr(perf.subprocess, "run", run)
+    here = Path()
+    assert perf.counted(here, "gate:robot-skills:9", here, first=False) == 0
+    assert perf.counted(here, "plan:parcels:0", here, first=True) == 0
+    few, many, none, one = commands
+    assert [a for a, b in zip(few, many, strict=True) if a != b] == ["000005"]
+    assert [b for a, b in zip(few, many, strict=True) if a != b] == ["000015"]
+    assert [a for a, b in zip(none, one, strict=True) if a != b] == ["000000"]
+    assert [b for a, b in zip(none, one, strict=True) if a != b] == ["000001"]
 
 
 def test_a_row_reads_each_environment_against_the_first() -> None:
