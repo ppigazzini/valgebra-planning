@@ -195,6 +195,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A string restriction of a privilege policy that is no pattern alone, as `a)|(b`, is refused as
+  it is read, `Unsupported` naming it. Wrapped to match from the start, it read as `^(?:a)|(b)`,
+  which allows `xb`, where neither Python's `re` nor ECMA-262 reads it as a pattern.
 - A line binding a name to a value that is no call, as `x = c1.object_id`, is answered with the
   rule it breaks and what to write: ``an assignment binds a call's result alone: write
   `c1.object_id` where `x` is read``. It was told that a call passes every argument by name, a

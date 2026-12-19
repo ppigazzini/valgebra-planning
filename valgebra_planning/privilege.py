@@ -4,10 +4,11 @@ A policy maps each tool to its rules, each a priority, an effect, a condition an
 (Shi et al. 2025, Fig. 9), read here as the list Progent's code writes, ``[priority, effect,
 condition, fallback]``, where the paper's figure names them in an object: effect 0 allows and 1
 forbids, and the condition maps an argument to the JSON Schema its value must meet or to a
-regular expression a string value must match from its start. A condition checks only the
-arguments a call passes. Rules are tried by priority, a forbidding rule before an allowing one
-of the same priority, and the first whose condition holds decides; a call no rule matches, and a
-call to a tool the policy names no rule for, is denied. Within one priority that is the order
+regular expression a string value must match from its start, which is refused where it is no
+pattern alone. A condition checks only the arguments a call passes. Rules are tried by
+priority, a forbidding rule before an allowing one of the same priority, and the first whose
+condition holds decides; a call no rule matches, and a call to a tool the policy names no rule
+for, is denied. Within one priority that is the order
 Progent applies a policy in (Shi et al. 2025, §4.2, Alg. 2), which reads no priority. A rule
 asking the user (fallback 2 in that code) is read as denied, the reading that admits no call the
 user did not approve. Every regular expression, a schema's ``pattern`` among them, is read in
@@ -42,6 +43,7 @@ from valgebra_planning._valgebra import (
     compile_schema,
     compile_with_fallbacks,
     complement,
+    ecma,
     intersection,
     nothing,
     union,
@@ -77,10 +79,16 @@ class Rule:
 
 
 def _restriction(restriction: object) -> object:
-    """Return the schema an argument's restriction is: a schema, or a match from the start."""
+    """Return the schema an argument's restriction is: a schema, or a match from the start.
+
+    A string restriction is read only where it is a pattern alone, and is `Unsupported`
+    otherwise: wrapped to match from the start, ``a)|(b`` would read as ``^(?:a)|(b)``, which
+    allows ``xb``, where neither dialect reads it as a pattern.
+    """
     if isinstance(restriction, dict):
         return restriction
     if isinstance(restriction, str):
+        ecma(restriction)
         return {"type": "string", "pattern": f"^(?:{restriction})"}
     # Progent's check raises on any other restriction, so its rule never matches.
     return False

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from valgebra_planning._valgebra import Unsupported
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.privilege import (
@@ -66,6 +67,21 @@ def test_a_string_restriction_matches_from_the_start_and_a_literal_never() -> No
     assert not prefixed.is_valid({"to": "x.alice"})
     assert not prefixed.is_valid({"to": 5})
     assert not allowed(read_rules([[1, 0, {"n": 5}, 0]])).is_valid({"n": 5})
+
+
+@pytest.mark.parametrize(
+    ("restriction", "said"),
+    [("a)|(b", r"an unmatched \)"), ("(a|b", "an unclosed group"), ("a\\", "a trailing backslash")],
+)
+def test_a_string_restriction_that_is_no_pattern_alone_is_refused(
+    restriction: str, said: str
+) -> None:
+    # Wrapped to match from the start, `a)|(b` reads as `^(?:a)|(b)`, which allows `xb`, and
+    # `a\` escapes the wrapper's own parenthesis: neither dialect reads either as a pattern.
+    with pytest.raises(re.error):
+        re.compile(restriction)
+    with pytest.raises(Unsupported, match=rf"^pattern {re.escape(repr(restriction))} .*{said}"):
+        read_rules([[1, 0, {"to": restriction}, 0]])
 
 
 def test_a_program_is_held_to_a_privilege_policy_before_it_runs() -> None:
