@@ -767,6 +767,21 @@ IMPLEMENTED-BY: _dialect.py, privilege.py::updates
 
 HELD-BY: test_a_pattern_of_constructs_the_dialects_read_alike_keeps_python_s_meaning, test_a_pattern_python_reads_apart_or_either_refuses_is_left_unread, test_an_update_python_reads_as_an_expansion_is_one_shown_in_python_s_dialect, test_an_update_holding_a_class_python_reads_over_unicode_is_undecided, test_an_update_narrowing_in_both_dialects_is_a_narrowing
 
+**An update is decided over the values valgebra reads, not over the JSON calls a runtime
+reads.** An update needs approval where the new policy allows a call the old one refuses (Shi et
+al. 2025, §4.3), and a call a runtime reads is a JSON instance, two of whose strings are equal
+where their code points are (JSON Schema 2020-12 Core, §4.2.1, §4.2.2). valgebra-jsonschema reads
+a `str` subclass, which no JSON call holds, as `type: string` and a `pattern` hold it and as
+`const` and `enum` do not. So a pattern holding only listed strings, in place of the list, reads
+as an expansion with no call shown where over JSON calls it narrows: `^kitchen` of at most seven
+characters in place of `kitchen` and `hall`. The verdict errs toward asking: it costs an approval
+asked for a narrowing, and admits no call.
+**[DEVIATION: privilege-update-universe]**
+
+IMPLEMENTED-BY: privilege.py::_verdict
+
+HELD-BY: test_an_update_from_strings_listed_to_a_pattern_of_them_reads_as_an_expansion
+
 **An update that narrows a policy needs no approval.** An update is a narrowing where the calls
 the new policy allows lie inside those the old one allows, and an expansion otherwise, which
 needs approval (Shi et al. 2025, §4.3, §5). Progent asks an SMT solver; here a drawn call the new
