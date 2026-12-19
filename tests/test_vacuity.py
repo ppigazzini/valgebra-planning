@@ -121,11 +121,13 @@ def test_an_endorsed_set_that_admits_nothing_or_everything_is_found(tmp_path: Pa
 def test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live(
     tmp_path: Path,
 ) -> None:
+    # Every integer multiple of 0.9 is one of 0.3, so no weight meets the guard, which valgebra
+    # leaves open within the record.
     def bounded(policies: Any) -> Any:
         for transition in policies["policies"][0]["transitions"]:
             if transition["to"] == "violated":
                 transition["arguments"] = {
-                    "properties": {"weight_g": {"maximum": 0}},
+                    "properties": {"weight_g": {"multipleOf": 0.9, "not": {"multipleOf": 0.3}}},
                     "required": ["weight_g"],
                 }
         return policies
@@ -460,7 +462,7 @@ def test_a_tool_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None
     def record(field: dict[str, Any]) -> dict[str, Any]:
         return {"type": "object", "properties": {"n": field}, "required": ["n"]}
 
-    held = record({"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}})
+    held = record({"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}})
     empty = record({"type": "number", "multipleOf": 0.9, "not": {"multipleOf": 0.3}})
     tools = {
         "a": read_contract({"name": "a", "inputSchema": held, "outputSchema": held}),
@@ -703,7 +705,7 @@ def test_a_pending_state_is_read_where_it_is_reached_and_a_guard_once() -> None:
 def test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it() -> None:
     """A result drawn from the output schema meets the guard, or valgebra is asked; a tool that
     declares no output schema returns anything, so a guard some value meets is met."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     nothing = {"type": "object", "properties": {}}
 
     def told(output: dict[str, Any] | None, guard: Any) -> vacuity.Certainty | None:
@@ -747,11 +749,11 @@ def test_the_states_a_policy_reaches_follow_its_moves_and_never_leave_a_bad_one(
 
 
 def test_a_task_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None:
-    """valgebra leaves open whether a multiple of 0.3 that is none of 0.9 exists; a draw from
+    """valgebra leaves open whether a multiple of 0.3 that is none of 0.6 exists; a draw from
     the schema, read against its own definitions, shows one, so `t`'s goal and its input `h`
     are held, while no integer lies in `e`. valgebra leaves open too whether every value lies
     in `u`'s goal, which takes all but such multiples; the edge 1.5 is one, and parts them."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     held = {"$defs": {"n": sparse}, "$ref": "#/$defs/n"}
     t = read_task("t", {"e": {"type": "integer", "minimum": 2, "maximum": 1}, "h": held}, held)
     u = read_task("u", {}, {"not": sparse})
@@ -766,9 +768,9 @@ def test_a_task_s_sets_are_found_empty_only_where_no_draw_lies_in_them() -> None
 
 def test_a_tool_s_findings_add_up_and_its_result_is_drawn_against_its_own_definitions() -> None:
     """`c` accepts no record and, read closed, returns none, and both are named; `d` returns a
-    multiple of 0.3 that is none of 0.9, which valgebra leaves open and a draw from the schema,
+    multiple of 0.3 that is none of 0.6, which valgebra leaves open and a draw from the schema,
     read against its own definitions, shows held."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     none = {"type": "integer", "minimum": 2, "maximum": 1}
     c = read_contract(
         {
@@ -801,7 +803,7 @@ def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> N
     """Formats asserted, `e` is evaluated only by a branch no email of two characters meets, so
     read closed no result is returned; the draws, which read formats as annotations, carry an
     `e` the open schema admits beside a `k` valgebra cannot show held, and name the closing."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     short = {"type": "string", "format": "email", "maxLength": 2}
     output = {
         "type": "object",
@@ -825,7 +827,7 @@ def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None
     no record of `t` meets is named dead alone, being no transition another takes every record
     of, and one valgebra leaves open is held by a record drawn from `v`'s input schema, and
     named as one every record of `v` meets, a number for a field that holds only numbers."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
 
     def taking(name: str, x: dict[str, Any]) -> Contract:
         schema = {"type": "object", "properties": {"x": x}, "required": ["x"]}
@@ -858,10 +860,10 @@ def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None
 
 
 def test_an_endorsed_set_is_parted_from_a_sink_by_draws_against_its_root() -> None:
-    """valgebra leaves open whether a multiple of 0.3 that is none of 0.9 lies at or below
-    -100, and whether every one does; draws from the sink, read against the input schema's
+    """valgebra leaves open whether a multiple of 0.3 that is none of 0.6 lies at or below
+    -600, and whether every one does; draws from the sink, read against the input schema's
     definitions, show both parted, so the source no tool names is the flow's one finding."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     inputs = {
         "type": "object",
         "$defs": {"n": sparse},
@@ -874,7 +876,7 @@ def test_an_endorsed_set_is_parted_from_a_sink_by_draws_against_its_root() -> No
             "name": "f",
             "sources": ["ghost"],
             "sink": {"tool": "send", "argument": "to"},
-            "endorsed": {"type": "number", "maximum": -100},
+            "endorsed": {"type": "number", "maximum": -600},
         }
     )
     assert [
@@ -886,10 +888,10 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
     """From `s`, a call with `x` at most 3 is one at most 5, whose every object result the first
     transition takes, though `t`'s records are not all such calls. From `c` and `d` a result
     with no `k` is left, of a tool returning flags or of one returning anything. From `e`, a
-    multiple of 0.3 and none of 0.9 above -100 exists, which a draw from `v` shows. A guard of
+    multiple of 0.3 and none of 0.6 above -600 exists, which a draw from `v` shows. A guard of
     any object on `t`'s results, objects all, and of any number on `v`'s, is one every value
     meets; `u`, declaring no result, has none every result meets."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
 
     def taking(name: str, x: dict[str, Any], output: dict[str, Any] | None = None) -> Contract:
         spec: dict[str, Any] = {
@@ -930,7 +932,7 @@ def test_a_transition_is_shadowed_only_by_what_those_before_it_take_of_what_it_r
                 {
                     "from": "e",
                     "tool": "v",
-                    "arguments": {"properties": {"x": {"maximum": -100}}, "required": ["x"]},
+                    "arguments": {"properties": {"x": {"maximum": -600}}, "required": ["x"]},
                     "to": "a",
                 },
                 {"from": "a", "tool": "t", "to": "c"},
@@ -984,10 +986,10 @@ def test_a_set_holding_null_alone_is_no_empty_one() -> None:
 
 
 def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_definitions() -> None:
-    """`x` is a multiple of 0.3 and none of 0.9, written as a definition the input schema holds,
+    """`x` is a multiple of 0.3 and none of 0.6, written as a definition the input schema holds,
     which valgebra leaves open: a record drawn from the schema shows the guard met, and
     valgebra proves every record meets it, a number for a field holding only numbers."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     inputs = {
         "type": "object",
         "$defs": {"n": sparse},
@@ -1020,10 +1022,10 @@ def test_a_guard_is_held_live_by_a_record_drawn_against_its_input_schema_s_defin
 
 
 def test_a_sink_s_draws_follow_seed_zero_where_they_part_an_endorsed_set() -> None:
-    """valgebra leaves open whether a multiple of 0.3 and none of 0.9 lies between -500 and
-    -200; seed zero's draws from the sink hold -469.5 and -276, which show the endorsed set
-    met, and -24, which shows it does not hold every value."""
-    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    """valgebra leaves open whether a multiple of 0.3 and none of 0.6 lies between -500 and
+    -200; seed zero's draws from the sink hold -469.5, which shows the endorsed set met, and
+    -805.5, which shows it does not hold every value."""
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     inputs = {"type": "object", "properties": {"to": sparse}, "required": ["to"]}
     send = read_contract({"name": "send", "inputSchema": inputs})
     flow = read_flow(
@@ -1085,14 +1087,14 @@ def _on_confirm(transition: dict[str, Any], contract: Contract) -> list[str]:
 
 
 _NAMED_NOWHERE = "statu (status?) is in no `properties` of confirm's output schema"
-_SPARSE = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+_SPARSE = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
 _SPARSE_X = {
     "type": "object",
     "properties": {"x": _SPARSE},
     "required": ["x"],
     "additionalProperties": False,
 }
-_ABOVE = {"properties": {"x": {"minimum": -100}}}
+_ABOVE = {"properties": {"x": {"minimum": -600}}}
 _SPARSE_REFERENCED = {
     **_SPARSE_X,
     "$defs": {"X": _SPARSE},
@@ -1242,6 +1244,6 @@ def test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found(
     """A guard on `status` or `posture` parts the answers; one every JSON value meets is written
     to restrict nothing, as `"result": true` takes the transition when the result arrives; and
     an open record, or a result no schema declares, holds values with `statu` or `postur`. A
-    multiple of 0.3 and none of 0.9 at or above -100, which valgebra leaves open, is held by a
+    multiple of 0.3 and none of 0.6 at or above -600, which valgebra leaves open, is held by a
     draw, and so is one below it, the draw resolving a reference under the schema's root."""
     assert _on_confirm(transition, contract) == []

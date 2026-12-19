@@ -1968,11 +1968,13 @@ def test_a_constant_a_test_narrowed_a_value_to_is_tried_as_a_value_it_holds(
     assert [link.claim for link in links][-1] == "c1.count <= alert.message"
 
 
-#: Results whose `k` is "q" only where a row holds "zz", spelled as an `if`.
+#: Results whose `k` is "q" only where a row holds "zz", spelled as an `if`, and whose tags, where
+#: they are given, repeat none: past those valgebra's search finds no result to refute a link with.
 HOLDING_ZZ: dict[str, Any] = {
     "type": "object",
     "properties": {
         "k": {"enum": ["p", "q"]},
+        "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
         "rows": {
             "type": "array",
             "items": {
@@ -1998,10 +2000,11 @@ HOLDING_ZZ: dict[str, Any] = {
 def test_an_item_is_made_of_the_examples_given_before_a_test_s_constants(
     examples: dict[str, list[Any]] | None, verdict: tuple[str, tuple[Any, ...]]
 ) -> None:
-    """A result whose `k` is "q" holds a row holding "zz", which no row drawn holds, and
-    valgebra leaves open whether one is in the belief. An item is made of four values at most,
-    the examples given first, then the test's constants: with "zz" given, `c1.k <= usep.k` is
-    refuted by "q" on a result made from it, and without, the first four constants make none."""
+    """A result whose `k` is "q" holds a row holding "zz", which no row drawn holds, and past
+    the tags valgebra leaves open whether one is in the belief. An item is made of four values
+    at most, the examples given first, then the test's constants: with "zz" given,
+    `c1.k <= usep.k` is refuted by "q" on a result made from it, and without, the first four
+    constants make none."""
     usep = {"type": "object", "properties": {"k": {"const": "p"}}, "required": ["k"]}
     tools = {
         "get": read_contract(
@@ -2082,6 +2085,42 @@ def test_a_body_may_act_by_any_call_it_makes_at_any_depth(
     task = read_task("t", {"xs": names}, True, fresh={"notify": ["name"]})
     checked = verify(read_program(source), TOOLS, task)
     assert [(link.where, link.claim, link.verdict) for link in checked.links] == links
+
+
+def test_a_field_an_item_may_lack_is_refuted_by_one_drawn_where_valgebra_leaves_it_open() -> None:
+    """Past tags that repeat none, valgebra leaves open whether every entity holds an `id`; an
+    entity drawn without one refutes the link, and names the key it lacks."""
+    tags = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
+    entity = {
+        "type": "object",
+        "properties": {"name": NAME, "id": {"type": "string"}, "tags": tags},
+        "required": ["name"],
+    }
+    search = read_contract(
+        {
+            "name": "search",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"entities": {"type": "array", "items": entity}},
+                "required": ["entities"],
+            },
+        }
+    )
+    source = (
+        "c1 = search(query=query)\nfor entity in c1.entities:\n    c2 = notify(name=entity.id)\n"
+    )
+    source += "stop(c1)"
+    checked = verify(read_program(source), {**TOOLS, "search": search}, TASK)
+    assert [(link.claim, link.verdict) for link in checked.links][1] == (
+        "entity.id is a value the program holds",
+        "refuted",
+    )
+    assert checked.lacking == {1: ("id",)}
 
 
 def test_a_link_on_an_item_s_field_it_may_lack_names_the_key_its_item_lacks() -> None:
@@ -2898,12 +2937,14 @@ def test_a_return_under_a_second_value_no_test_admits_is_unreached_past_one_show
 
 def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
     """Under `it in ("zz",)` and `c1.k in ("q",)`, valgebra leaves `c1`'s belief open as an `if`
-    spells it, and no value drawn holds "zz"; `c1` holds the item, so it is read with it, and
-    the item is proven held by a result built from it: the return is reached."""
+    spells it past tags that repeat none, and no value drawn holds "zz"; `c1` holds the item, so
+    it is read with it, and the item is proven held by a result built from it: the return is
+    reached."""
     strings = {"type": "array", "items": {"type": "string"}}
+    tags = {**strings, "uniqueItems": True}
     held = {
         "type": "object",
-        "properties": {"k": {"enum": ["p", "q"]}, "xs": strings},
+        "properties": {"k": {"enum": ["p", "q"]}, "xs": strings, "tags": tags},
         "required": ["k", "xs"],
         "if": {"properties": {"k": {"const": "p"}}},
         "then": {"properties": {"xs": {"not": {"contains": {"const": "zz"}}}}},
@@ -2928,14 +2969,20 @@ def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
 
 def test_a_holder_templated_on_a_value_drawn_holds_an_item_no_value_made_shows() -> None:
     """Under `it.k in ("zz",)` no value is made for the item, which valgebra proves held, and
-    `c1`'s belief holding such an item is one valgebra leaves open, as its `if` spells it. A
-    value drawn for `c1`, its `xs` any array of such items, is one valgebra proves inside, its
-    `mode` "q" among the fields kept: the return is reached (`_Walk.built`)."""
+    `c1`'s belief holding such an item is one valgebra leaves open, as its `if` spells it past
+    tags that repeat none. A value drawn for `c1`, its `xs` any array of such items, is one
+    valgebra proves inside, its `mode` "q" among the fields kept: the return is reached
+    (`_Walk.built`)."""
     item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
     zz = {"properties": {"k": {"const": "zz"}}}
+    tags = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     held = {
         "type": "object",
-        "properties": {"mode": {"enum": ["p", "q"]}, "xs": {"type": "array", "items": item}},
+        "properties": {
+            "mode": {"enum": ["p", "q"]},
+            "xs": {"type": "array", "items": item},
+            "tags": tags,
+        },
         "required": ["mode", "xs"],
         "if": {"properties": {"mode": {"const": "p"}}},
         "then": {"properties": {"xs": {"not": {"contains": zz}}}},
@@ -3444,27 +3491,21 @@ def test_a_record_holding_an_item_valgebra_leaves_open_is_refuted_by_the_item_it
 
 
 def test_an_input_s_template_is_drawn_through_the_task_s_definitions() -> None:
-    """The task's inputs are one object schema, and `r`'s `w` refers into its `$defs`: a number
-    on halves within [1, 2] but 1.5, which valgebra leaves open whether any value meets, and
+    """The task's inputs are one object schema, and `r`'s `w` refers into its `$defs`: a
+    multiple of 0.3 that is none of 0.6, which valgebra leaves open whether any value meets, and
     `r` lists records whose `k` `use` may refuse. `r` is drawn through the task's definitions,
     and the value drawn is the template the array of such records is placed in, so `x.k` is
     refuted with a witness."""
-    halves = {
-        "type": "number",
-        "multipleOf": 0.5,
-        "minimum": 1,
-        "maximum": 2,
-        "not": {"const": 1.5},
-    }
+    sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.6}}
     item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
     inputs = {
         "type": "object",
-        "$defs": {"halves": halves},
+        "$defs": {"sparse": sparse},
         "properties": {
             "r": {
                 "type": "object",
                 "properties": {
-                    "w": {"$ref": "#/$defs/halves"},
+                    "w": {"$ref": "#/$defs/sparse"},
                     "rs": {"type": "array", "items": item},
                 },
                 "required": ["w", "rs"],

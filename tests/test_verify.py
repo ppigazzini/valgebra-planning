@@ -930,6 +930,15 @@ _TESTED = (
     "    return c1\n"
     "return c1\n"
 )
+#: Each status but `lost` needs `more`, a list of distinct strings: an exclusive union valgebra
+#: leaves open, where it decides the one whose `more` is any value.
+_UNLESS_LOST: list[dict[str, Any]] = [
+    {"properties": {"status": {"const": "lost"}}},
+    {
+        "required": ["more"],
+        "properties": {"more": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
+    },
+]
 
 
 @pytest.mark.parametrize(
@@ -941,7 +950,7 @@ _TESTED = (
         ({"additionalProperties": False}, (), ()),
         ({"dependentRequired": {"status": ["more"]}}, (), ()),
         (
-            {"oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]},
+            {"oneOf": _UNLESS_LOST},
             (),
             ("then.then", "then.else", "else.else.else"),
         ),
@@ -974,8 +983,7 @@ def test_a_value_proven_empty_is_read_past_one_a_value_drawn_holds() -> None:
     """Under the exclusive union valgebra leaves `c1`'s belief open, and a value drawn holds
     it; no value meets `c2`'s total in (10,), so the return under both is unreached, the values
     narrowed read in order past `c1` to `c2` (`_Walk.reach`)."""
-    one_of = [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]
-    tools = _looked({**_LOOKED, "oneOf": one_of})
+    tools = _looked({**_LOOKED, "oneOf": _UNLESS_LOST})
     source = (
         "c1 = look()\nc2 = look()\n"
         'if c1.status in ("open", "shipped"):\n'
@@ -1004,28 +1012,35 @@ def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     dependent = {**_LOOKED, "dependentRequired": {"status": ["more"]}}
     assert verify(program, _looked(dependent), task).unproven == ()
     assert drawn == []
-    one_of = [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}]
-    assert verify(program, _looked({**_LOOKED, "oneOf": one_of}), task).unproven == ()
+    assert verify(program, _looked({**_LOOKED, "oneOf": _UNLESS_LOST}), task).unproven == ()
     assert set(drawn) == {"c1"}
 
 
 def _exclusive(w: dict[str, Any]) -> dict[str, Any]:
     """Return a record holding `w` under an exclusive union valgebra leaves open where a program
-    tests a key of `w`."""
+    tests a key of `w`: a record holding `v` and no `u`. A record holding both meets the first
+    and the second branch, whatever its `u`; the third, naming a list of distinct strings as
+    `u`, leaves the union open, where without it valgebra decides it."""
+    distinct = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     return {
         "type": "object",
         "properties": {"u": {}, "v": {}, "w": w},
         "additionalProperties": False,
-        "oneOf": [{"required": ["v"]}, {"required": ["u", "v"]}, {"required": ["u", "v"]}],
+        "oneOf": [
+            {"required": ["v"]},
+            {"required": ["u", "v"]},
+            {"required": ["u", "v"], "properties": {"u": distinct}},
+        ],
     }
 
 
 def test_a_field_no_member_meets_is_drawn_from_its_own_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`w` lists no values, so its members are edges, whose one record lacks `s`: only a value
-    drawn from `w`'s schema, carrying `s`, shows the return reached. Without the union valgebra
-    proves the belief holds a value, and nothing is drawn for `w`."""
+    """`w` lists no values, so its members are edges, whose one record lacks `s`, and the first
+    record drawn holds no `w`: a value drawn from `w`'s schema, carrying `s`, put in it shows the
+    return reached. Without the union valgebra proves the belief holds a value, and nothing is
+    drawn for `w`."""
     streamed: list[tuple[str, ...]] = []
     stream = Slot.stream
     monkeypatch.setattr(
@@ -1072,7 +1087,7 @@ _OPENED = {
         "items": {"type": "array", "items": {"enum": ["a", "b"]}},
     },
     "required": ["status", "items"],
-    "oneOf": [{"properties": {"status": {"const": "lost"}}}, {"required": ["more"]}],
+    "oneOf": _UNLESS_LOST,
 }
 
 
@@ -1117,7 +1132,7 @@ def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet
     checked = verify(program, _looked(_OPENED), task)
     assert checked.returns == returns
     assert tuple((left.where, left.tested) for left in checked.unproven) == unproven
-    value = {"status": "open", "more": 1, "items": ["a"]}
+    value = {"status": "open", "more": ["x"], "items": ["a"]}
     calls = {"look": lambda: value}
     assert run(program, _looked(_OPENED), task, {"q": "a"} if inputs else {}, calls).outcome == (
         "returned"
@@ -1550,10 +1565,11 @@ def _tied_fields_passed_on() -> tuple[Any, ...]:
 @pytest.mark.parametrize(
     ("built", "asking"),
     [
-        # Three cells, two parts each, five not empty, and a case at each of four branches.
+        # Three cells, two parts each: two an inclusion proves empty, four asked whether they hold
+        # a value, and a case at each of four branches.
         (
             _split_by_two_guards,
-            {("_cells", "inside"): 6, ("_cells", "emptiness"): 5, ("reached", "emptiness"): 4},
+            {("_cells", "inside"): 6, ("_cells", "emptiness"): 4, ("reached", "emptiness"): 4},
         ),
         # The status the test leaves, and the result stopped on.
         (_stopped_or_returned, {("reach", "emptiness"): 1, ("tolerated", "inside"): 1}),
@@ -1592,6 +1608,21 @@ def test_a_program_verified_again_asks_no_emptiness_and_no_inclusion_again(
         walked[kind] += count
     assert after[0].hits - before[0].hits == walked["emptiness"]
     assert after[1].hits - before[1].hits >= walked["inside"]
+
+
+def test_a_part_whose_inclusion_is_left_open_is_dropped_where_its_emptiness_reads_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """valgebra may decide a part's emptiness where it leaves open the inclusion it is the same
+    as: the strings of `v` cut by its two guards, read so, keep the part inside both and the one
+    outside both, and the two each guard's emptiness reads empty are dropped."""
+    _, tools, _, rules = _split_by_two_guards()
+    guards = [transition.result for transition in rules["policies"][0].transitions]
+    monkeypatch.setattr(verifier, "inside", lambda *_: "undecided")
+    cut = verifier._cells(tools["get"].results[0].values, guards)
+    assert [lying for _, lying in cut] == [(True, True), (False, False)]
+    assert cut[0][0].is_valid({"v": "ab"})
+    assert cut[1][0].is_valid({"v": None})
 
 
 def test_a_call_s_cases_are_cut_once_by_its_set_and_its_guards() -> None:

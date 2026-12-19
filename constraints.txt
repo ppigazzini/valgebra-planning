@@ -4,6 +4,7 @@ annotated-types==0.8.0
     # via
     #   pydantic
     #   valgebra-jsonschema
+    #   valgebra-planning
 anyio==4.16.0
     # via
     #   httpx2
@@ -95,9 +96,9 @@ typing-inspection==0.4.5
     #   pydantic
 uvicorn==0.58.0 ; sys_platform != 'emscripten'
     # via mcp
-valgebra==0.0.41
+valgebra==0.0.42
     # via
     #   valgebra-jsonschema
     #   valgebra-planning
-valgebra-jsonschema==0.0.16
+valgebra-jsonschema==0.0.17
     # via valgebra-planning
