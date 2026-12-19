@@ -195,6 +195,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `privileges` names a policy it refuses, as one holding a pattern valgebra-jsonschema does not
+  read, and exits 2: such a policy ended the command with a traceback and exit status 1, the
+  status of an expansion.
 - A string restriction of a privilege policy that is no pattern alone, as `a)|(b`, is refused as
   it is read, `Unsupported` naming it. Wrapped to match from the start, it read as `^(?:a)|(b)`,
   which allows `xb`, where neither Python's `re` nor ECMA-262 reads it as a pattern.

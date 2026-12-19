@@ -757,6 +757,30 @@ def test_privileges_names_a_library_it_cannot_read_and_exits_2(
     assert printed.err.startswith(f"{missing}: ")
 
 
+@pytest.mark.parametrize(
+    ("restriction", "said"),
+    [
+        ("a)|(b", "holds an unmatched )"),
+        ("\\Z", "holds the escape \\Z"),
+        ("(?<=a)b", "is outside valgebra's regex dialect"),
+    ],
+)
+@pytest.mark.parametrize("refused", ["old", "new"])
+def test_privileges_names_a_policy_holding_a_pattern_it_cannot_read_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], restriction: str, said: str, refused: str
+) -> None:
+    # `a)|(b` is refused as it is read, the lookbehind as its set is built.
+    paths = {"old": tmp_path / "old.json", "new": tmp_path / "new.json"}
+    for name, path in paths.items():
+        condition = {"a": restriction} if name == refused else {}
+        path.write_text(json.dumps({"t": [[1, 0, condition, 0]]}), encoding="utf-8")
+    assert main(["privileges", str(paths["old"]), str(paths["new"])]) == 2
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.startswith(f"{paths[refused]}: pattern ")
+    assert said in printed.err
+
+
 def test_a_verifier_is_found_from_the_working_directory_put_on_the_import_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

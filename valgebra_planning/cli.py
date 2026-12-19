@@ -60,7 +60,14 @@ from valgebra_planning.library import (
 )
 from valgebra_planning.meaning import drifts, findings
 from valgebra_planning.planner import DEPTH, Plan, plan
-from valgebra_planning.privilege import describe, notes, read_privileges, updates
+from valgebra_planning.privilege import (
+    Rule,
+    allowed,
+    describe,
+    notes,
+    read_privileges,
+    updates,
+)
 from valgebra_planning.program import render
 from valgebra_planning.run import blame
 from valgebra_planning.vacuity import Finding, vacuities
@@ -324,14 +331,30 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
     return 1 if found else 0
 
 
+def _policy(path: Path) -> dict[str, tuple[Rule, ...]]:
+    """Return the privilege policy ``path`` holds, each tool's set built, so a refusal is raised."""
+    policy = read_privileges(json.loads(path.read_text(encoding="utf-8")))
+    for rules in policy.values():
+        allowed(rules)
+    return policy
+
+
 def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) -> int:
     """Compare two privilege policies in Progent's format, tool by tool, and note the new one.
 
-    The notes read what ``library``'s tools take where it is given; a library refused is
-    named, and the exit status is then 2.
+    The notes read what ``library``'s tools take where it is given. A policy refused, as one
+    holding a pattern valgebra-jsonschema does not read, and a library refused, are named, and
+    the exit status is then 2.
     """
-    newer = read_privileges(json.loads(new.read_text(encoding="utf-8")))
-    found = updates(read_privileges(json.loads(old.read_text(encoding="utf-8"))), newer)
+    read = []
+    for path in (old, new):
+        try:
+            read.append(_policy(path))
+        except (TypeError, ValueError) as refused:
+            print(f"{path}: {refused}", file=sys.stderr)
+            return 2
+    older, newer = read
+    found = updates(older, newer)
     try:
         tools = None if library is None else read_library(library).tools
     except (TypeError, ValueError) as refused:
