@@ -155,7 +155,8 @@ pytest_add_cli_args = [
     "--ignore=tests/test_mutation.py",
     # A test past a minute fails, pytest-timeout raising in it from SIGALRM: a mutant that never
     # ends, a loop's step undone, is caught, where mutmut's own limit would stop the run with no
-    # verdict. Not faulthandler's bound, whose watchdog reads the running thread's frames without
+    # verdict. `tools/sweep_plugin.py` stops one hypothesis runs on past it (`SECONDS`, held equal
+    # to this). Not faulthandler's bound, whose watchdog reads the running thread's frames without
     # the GIL and ended one such run in a segfault. The slowest test takes 6 s as the suite
     # runs it.
     "--timeout=60",

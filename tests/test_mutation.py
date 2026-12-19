@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -368,3 +370,74 @@ def test_a_run_out_of_the_sweep_s_memory_fails_as_a_test_fails(tmp_path: Path, r
     assert (ran.returncode, "1 failed" in ran.stdout, stopped) == (1, True, True), (
         ran.stdout + ran.stderr
     )
+
+
+#: A hypothesis test whose example loops, as a mutant undoing a loop's step does: hypothesis reads
+#: pytest-timeout's failure as the test's own and runs the example again, with no timer left.
+_LOOPS = """
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+
+@settings(database=None, derandomize=True)
+@given(st.integers(0, 10))
+def test_runs(x: int) -> None:
+    while x > 3:
+        pass
+"""
+
+
+#: A test that drops the first stop and loops again, as an exception raised in a garbage
+#: collector's callback is dropped.
+_DROPS = """
+def test_runs() -> None:
+    try:
+        while True:
+            pass
+    except BaseException:
+        pass
+    while True:
+        pass
+"""
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the sweep runs on Linux, whose kernel holds the data limit"
+)
+@pytest.mark.parametrize("runs", [_LOOPS, _DROPS], ids=["hypothesis", "dropped"])
+def test_a_run_looping_past_the_bound_fails_as_a_test_fails(tmp_path: Path, runs: str) -> None:
+    # The plugin stops the test past `SECONDS`, here lowered to one, with an exception hypothesis
+    # does not hold back, and again while the test runs, so the run reports the failure and
+    # returns well before mutmut's bound.
+    (tmp_path / "test_runs.py").write_text(runs, encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(
+        f"import {mutation.PLUGIN}\n\n{mutation.PLUGIN}.SECONDS = 1.0\n", encoding="utf-8"
+    )
+    tools = Path(mutation.__file__).resolve().parent
+    main = (
+        f"import sys\nsys.path.insert(0, {str(tools)!r})\nimport pytest\n"
+        f"sys.exit(pytest.main(['-x', '-p', 'no:cacheprovider', '-p', {mutation.PLUGIN!r}]))\n"
+    )
+    ran = subprocess.run(  # noqa: S603 - this interpreter, on a test this test writes
+        [sys.executable, "-c", mutation._BOUND + main],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+        cwd=tmp_path,
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"},
+        timeout=60,
+    )
+    stopped = "the test runs past 1.0 s" in ran.stdout
+    assert (ran.returncode, "1 failed" in ran.stdout, stopped) == (1, True, True), (
+        ran.stdout + ran.stderr
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the plugin reads its limit through `resource`, which Windows lacks",
+)
+def test_the_sweep_stops_a_test_at_the_bound_pytest_timeout_is_given() -> None:
+    seconds = importlib.import_module(mutation.PLUGIN).SECONDS
+    config = tomllib.loads(Path(mutation.ROOT, "pyproject.toml").read_text(encoding="utf-8"))
+    assert f"--timeout={seconds:g}" in config["tool"]["mutmut"]["pytest_add_cli_args"]

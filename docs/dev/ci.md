@@ -34,20 +34,22 @@ entry that no longer survives.
 signal, or one left unchecked. It is repaired in the rig or the code, never written into the
 baseline. pytest-timeout fails a test past a minute from `SIGALRM`, so a mutant that never ends is
 caught rather than stopped by mutmut's own bound, (its tests' time + `timeout_constant`) x 15 wall
-seconds. One that never ends while it allocates is caught sooner: the sweep holds each process to
-2.5 GiB of data (`MEMORY` in `tools/mutation.py`), where 7 GB by the minute, four such runs at once,
-swapped a runner past mutmut's bound, and `tools/sweep_plugin.py`, which every run of the sweep
-loads, fails a test holding 2 GiB with `pytest.fail`, as pytest-timeout's signal method fails one
-past its time. A test that filled the limit would leave nothing for what runs next, pytest reading
-the test's output and writing its native traceback, pluggy handing the failure on, and the failures
-pytest cannot report end its session in an exception, which mutmut counts as no verdict; the
-exception `pytest.fail` raises is no `Exception`, so code that catches every error does not hold it
-back. A run that ends of itself holds under 1.31 GB of address space, so the bound changes no other
-verdict. The sweep raises the recursion limit threefold for the frames mutmut's trampoline adds to
-each call. It imports `mcp.client.stdio` before mutmut starts: the stdio client sends a server's
-stderr to the stream `sys.stderr` held when it was imported, and mutmut swaps the streams as it
-collects and runs the suite, so imported there it held a stream closed by the time a test started a
-server, and every mutant was left unjudged.
+seconds. hypothesis reads that failure, `pytest.fail`'s, as the test's own, and shrinks and runs the
+example again with no timer left, so `tools/sweep_plugin.py`, which every run of the sweep loads,
+also stops a test still running past the minute (`SECONDS`), raising `Stopped`, an exception neither
+hypothesis nor an `except Exception` holds back, and raises it again while the test runs, as one
+raised in a garbage collector's callback, hypothesis's, is dropped. One that never ends while it
+allocates is caught sooner: the sweep holds each process to 2.5 GiB of data (`MEMORY` in
+`tools/mutation.py`), where 7 GB by the minute, four such runs at once, swapped a runner past
+mutmut's bound, and the plugin stops a test holding 2 GiB. A test that filled the limit would leave
+nothing for what runs next, pytest reading the test's output and writing its native traceback,
+pluggy handing the failure on, and the failures pytest cannot report end its session in an
+exception, which mutmut counts as no verdict. A run that ends of itself holds under 1.31 GB of
+address space, so the bound changes no other verdict. The sweep raises the recursion limit threefold
+for the frames mutmut's trampoline adds to each call. It imports `mcp.client.stdio` before mutmut
+starts: the stdio client sends a server's stderr to the stream `sys.stderr` held when it was
+imported, and mutmut swaps the streams as it collects and runs the suite, so imported there it held
+a stream closed by the time a test started a server, and every mutant was left unjudged.
 
 **The sweep runs under `-X warn_default_encoding`**, as the suite does on CI, so a text read in
 the locale's encoding warns and the suite's `error::EncodingWarning` filter fails the test: a
