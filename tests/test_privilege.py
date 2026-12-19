@@ -414,11 +414,91 @@ def test_a_pattern_is_read_in_ecma_262_s_dialect_where_progent_reads_python_s(
     assert allowed(read_rules([[1, 0, {"a": pattern}, 0]])).is_valid({"a": value}) is not python
 
 
-def test_a_narrowing_between_the_dialects_is_ecma_262_s() -> None:
-    # Progent's runtime allows `٣` under the new rule and not under the old, an expansion: the
-    # verdict is ECMA-262's, where `\d` reads ASCII's digits alone.
+def _update(old: dict[str, Any], new: dict[str, Any]) -> Update:
+    (update,) = updates(read_privileges(old), read_privileges(new))
+    return update
+
+
+def test_an_update_holding_a_class_python_reads_over_unicode_is_undecided() -> None:
+    # Progent's runtime allows `٣` under the new rule and not under the old, an expansion, where
+    # ECMA-262's `\d` reads ASCII's digits alone, a narrowing: Python's `\d` reads the digits of
+    # the Unicode tables of the interpreter running it, so no pattern written stands for it.
     old = {"t": [[1, 0, {"n": {"type": "string", "pattern": "^[0-9]+$"}}, 0]]}
     new = {"t": [[1, 0, {"n": "\\d+$"}, 0]]}
     assert re.match(r"\d+$", "\u0663")
     assert not re.search(r"^[0-9]+$", "\u0663")
-    assert _changes(old, new) == {"t": "narrowing"}
+    update = _update(old, new)
+    assert update == Update("t", "undecided", unread=("^(?:\\d+$)",))
+    assert describe(update) == "t: undecided, Python's dialect reading ^(?:\\d+$) apart"
+
+
+def test_an_update_python_reads_as_an_expansion_is_one_shown_in_python_s_dialect() -> None:
+    # In ECMA-262's dialect `kitchen$` allows `kitchen` alone, inside the old seven characters;
+    # Progent's runtime reads Python's, whose `$` matches before a final line feed too.
+    kept = {"type": "string", "pattern": "^(kitchen|hall)$", "maxLength": 7}
+    old = {"move": [[1, 0, {"place": kept}, 0]]}
+    new = {"move": [[1, 0, {"place": "kitchen$"}, 0]]}
+    assert re.match("kitchen$", "kitchen\n")
+    update = _update(old, new)
+    assert update == Update("move", "expansion", ({"place": "kitchen\n"},), python=True)
+    assert describe(update) == (
+        'move: expansion in Python\'s dialect, allowing {"place": "kitchen\\n"}'
+    )
+
+
+def test_a_dot_python_reads_over_a_carriage_return_expands_what_ecma_262_narrows() -> None:
+    # ECMA-262's `.` refuses the four line terminators, Python's a line feed alone.
+    old = {"t": [[1, 0, {"c": "[^\\r]"}, 0]]}
+    new = {"t": [[1, 0, {"c": "."}, 0]]}
+    assert re.match(".", "\r")
+    update = _update(old, new)
+    assert (update.change, update.python) == ("expansion", True)
+
+
+def test_an_update_narrowing_in_both_dialects_is_a_narrowing() -> None:
+    # Each `$` ends its branch, so it is written with Python's meaning and the two inclusions
+    # are decided.
+    old = {"move": [[1, 0, {"place": "(kitchen|hall)$"}, 0]]}
+    new = {"move": [[1, 0, {"place": "kitchen$"}, 0]]}
+    assert _update(old, new) == Update("move", "narrowing")
+
+
+def test_an_expansion_in_ecma_262_s_dialect_is_one_however_python_reads_the_patterns() -> None:
+    old = {"t": [[1, 0, {"n": "a$"}, 0]]}
+    new = {"t": [[1, 0, {"n": "\\d"}, 0]]}
+    update = _update(old, new)
+    assert (update.change, update.python, update.unread) == ("expansion", False, ())
+
+
+def test_each_pattern_either_policy_holds_that_python_reads_apart_is_named() -> None:
+    old = {"t": [[1, 0, {"n": "\\w+$"}, 0]]}
+    new = {"t": [[1, 0, {"n": "\\d+$"}, 0]]}
+    update = _update(old, new)
+    assert update == Update("t", "undecided", unread=("^(?:\\w+$)", "^(?:\\d+$)"))
+    assert describe(update) == (
+        "t: undecided, Python's dialect reading ^(?:\\w+$), ^(?:\\d+$) apart"
+    )
+
+
+def test_a_rule_s_priority_holds_where_a_pattern_is_read_in_python_s_dialect() -> None:
+    # The old policy forbids at priority 2 what its rule at 1 does not allow, so the two allow
+    # the same calls, read either way.
+    old = {"t": [[1, 0, {"c": "a$"}, 0], [2, 1, {}, 0]]}
+    new = {"t": [[1, 0, {"c": "a$"}, 0]]}
+    assert _update(old, new) == Update("t", "narrowing")
+
+
+def test_a_line_feed_follows_a_drawn_string_and_no_other_value() -> None:
+    # The one call the new policy allows and the old denies holds the string `1000\n`. `1000` is
+    # an edge each restricted argument is tried with, a number left as it is, so no candidate
+    # shows the call, and valgebra decides the expansion.
+    old = {"t": [[1, 0, {"n": {"not": {"const": "1000\n"}}}, 0]]}
+    new = {"t": [[1, 0, {}, 0]]}
+    assert _update(old, new) == Update("t", "expansion")
+
+
+def test_an_update_left_open_in_either_dialect_is_undecided() -> None:
+    # The multiples leave both inclusions open; the pattern is read in each dialect apart.
+    old = {"t": [[1, 0, {"n": {"type": "number", "multipleOf": 0.3}, "p": "a$"}, 0]]}
+    new = {"t": [[1, 0, {"n": {"type": "number", "multipleOf": 0.9}, "p": "a$"}, 0]]}
+    assert _update(old, new) == Update("t", "undecided")

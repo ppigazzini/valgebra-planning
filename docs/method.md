@@ -509,7 +509,8 @@ verifier, which adds a link for it.
   (Shi et al. 2025) is a set of calls per tool: each allowing rule's condition, minus every rule
   tried before it, the first rule matching deciding and every other call denied. Whether an update
   narrows a policy is an inclusion between two such sets, which valgebra decides or refutes with a
-  call one allows and the other does not, every rule and argument at once. As an automaton whose
+  call one allows and the other does not, every rule and argument at once, each pattern read in
+  ECMA-262's dialect and again in Python's, which Progent's runtime reads. As an automaton whose
   bad state a call outside its tool's set reaches, the policy holds a program like any other.
   `notes` names a call a policy allows that its author likely does not mean: a value an
   allowing rule's pattern matches only in part, and a call leaving out an argument an allowing
@@ -792,13 +793,14 @@ difference.
   answered as the server wrote it, so its text reaches an agent held to no contract, and a
   result field any string fills reaches it inside the checked value: enums, and patterns anchored
   at both ends, on the output schema bound what an agent reads, as they bound what a plan means.
-- **A privilege pattern is read in ECMA-262's dialect.** Progent's runtime reads a string
-  restriction and a schema's `pattern` in Python's, which parts at `$`, `.`, `\d`, `\w`, `\s`
-  and `\b` without a refusal, so a narrowing between rules holding one of them is ECMA-262's. A
-  pattern read as Python reads it would be a predicate, and valgebra leaves a relation between
-  two such predicates undecided, two of one pattern among them, so every update between
-  patterns would read as undecided; a translation into ECMA-262 that keeps the meaning needs Python's Unicode tables
-  matched to valgebra's engine.
+- **A privilege update holding `\d`, `\w`, `\s` or `\b` is undecided.** Progent's runtime reads a
+  string restriction and a schema's `pattern` in Python's dialect, which parts from ECMA-262's at
+  `$`, `.`, `\d`, `\w`, `\s` and `\b` without a refusal. An update is a narrowing only where it
+  is one read both ways, `.` and a `$` ending a branch written with Python's meaning; Python reads
+  the other four over the Unicode tables of the interpreter running it, which no pattern written
+  in ECMA-262's carries, so a pattern holding one, or a `$` something may follow, leaves a
+  narrowing undecided. A set, a note and a program held to a policy are ECMA-262's, so a program
+  held inside a policy here may be refused a call by Progent's runtime.
 - **Types are the specification.** A slot whose schema admits any string, as an unasserted
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
   assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a

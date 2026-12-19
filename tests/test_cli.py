@@ -706,7 +706,55 @@ def test_privileges_prints_each_tool_s_change_and_its_witness_as_json(
     assert row["witness"][0].get("to") != "ann"
     assert main(["privileges", str(new), str(old), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == [
-        {"tool": "send", "change": "narrowing", "witness": [], "notes": []}
+        {
+            "tool": "send",
+            "change": "narrowing",
+            "witness": [],
+            "python": False,
+            "unread": [],
+            "notes": [],
+        }
+    ]
+
+
+def test_privileges_names_the_dialect_an_expansion_shows_in_and_the_patterns_it_reads_apart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = {"type": "string", "pattern": "^(kitchen|hall)$", "maxLength": 7}
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text(
+        json.dumps({"move": [[1, 0, {"place": kept}, 0]], "count": [[1, 0, {"n": "[0-9]+$"}, 0]]}),
+        encoding="utf-8",
+    )
+    new.write_text(
+        json.dumps(
+            {"move": [[1, 0, {"place": "kitchen$"}, 0]], "count": [[1, 0, {"n": "\\d+$"}, 0]]}
+        ),
+        encoding="utf-8",
+    )
+    assert main(["privileges", str(old), str(new)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "count: undecided, Python's dialect reading ^(?:\\d+$) apart",
+        'move: expansion in Python\'s dialect, allowing {"place": "kitchen\\n"}',
+    ]
+    assert main(["privileges", str(old), str(new), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "tool": "count",
+            "change": "undecided",
+            "witness": [],
+            "python": False,
+            "unread": ["^(?:\\d+$)"],
+            "notes": [],
+        },
+        {
+            "tool": "move",
+            "change": "expansion",
+            "witness": [{"place": "kitchen\n"}],
+            "python": True,
+            "unread": [],
+            "notes": [],
+        },
     ]
 
 
@@ -742,7 +790,14 @@ def test_privileges_notes_the_new_policy_reading_what_the_library_s_tools_take(
     ]
     assert main(["privileges", str(old), str(new), "--library", str(library), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == [
-        {"tool": "move", "change": "narrowing", "witness": [], "notes": [in_part, left_out]}
+        {
+            "tool": "move",
+            "change": "narrowing",
+            "witness": [],
+            "python": False,
+            "unread": [],
+            "notes": [in_part, left_out],
+        }
     ]
 
 

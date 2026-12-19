@@ -146,10 +146,11 @@ does not mean: a value an allowing rule's pattern matches only in part, a string
 being matched from its start alone, so `kitchen|hall` allows `kitchenx`; and, with
 `--library LIBRARY`, a call leaving out an argument an allowing rule restricts, which the
 library's tool takes without it, as a condition reads only the arguments a call passes. A note
-changes no exit status, and with `--json` each tool's entry carries its `notes`. A pattern is
-read in ECMA-262's dialect, where Progent's runtime reads Python's, so a narrowing between rules
-holding `$`, `.`, `\d`, `\w`, `\s` or `\b` is one there and may be an expansion to Progent's
-runtime ([a privilege policy update](recipes.md#a-privilege-policy-update)). In Python,
+changes no exit status, and with `--json` each tool's entry carries its `notes`. A narrowing
+holds where each pattern is read in ECMA-262's dialect and in Python's, which Progent's runtime
+reads: an expansion only Python's shows names that dialect, `python` in `--json`, and a pattern
+holding `\d`, `\w`, `\s`, `\b`, or a `$` something may follow, leaves a narrowing undecided and is
+named, under `unread` in `--json` ([a privilege policy update](recipes.md#a-privilege-policy-update)). In Python,
 `valgebra_planning.privilege.as_policy` turns a policy into one the planner, the verifier and
 the runner hold a program to.
 

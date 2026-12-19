@@ -154,6 +154,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- An update of a privilege policy is a narrowing only where it is one with each pattern read in
+  ECMA-262's dialect and again in Python's, which Progent's runtime reads (`re.search`, and
+  `re.match` for a string restriction): `kitchen$` in place of an allowlist of seven characters
+  was a narrowing, and Progent's runtime then allowed `kitchen\n`. `.` and a `$` ending a branch
+  are written with Python's meaning, `[^\n]` and `\n?$`, and an expansion only that reading shows
+  is `Update.python`, `move: expansion in Python's dialect, allowing {"place": "kitchen\n"}`. A
+  pattern holding `\d`, `\w`, `\s`, `\b`, or a `$` something may follow, which Python reads apart
+  with no pattern written to carry it, leaves a narrowing undecided and is named in
+  `Update.unread`: moving `[0-9]+$` to `\d+$` was a narrowing, and Progent's runtime then allowed
+  `٣`. Each candidate call comes again with a line feed after its strings. `privileges --json`
+  writes both fields.
 - `"forwardsElicitation"` in `tools.json` maps each tool to what its server may ask a person
   through a proxy, `{"form": schema}`, `{"url": schema}` or both, where it was a list of tools
   whose every request was forwarded: a robot asking for an auth key through its confirmation

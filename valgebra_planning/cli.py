@@ -367,6 +367,8 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
                 "tool": u.tool,
                 "change": u.change,
                 "witness": list(u.witness),
+                "python": u.python,
+                "unread": list(u.unread),
                 "notes": [n.finding for n in noted if n.where == u.tool],
             }
             for u in found

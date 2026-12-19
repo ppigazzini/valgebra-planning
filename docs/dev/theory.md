@@ -724,14 +724,30 @@ valgebra-jsonschema reads a `pattern`, in ECMA-262's dialect under the `u` flag 
 2020-12 Validation, §6.3.3; JSON Schema 2020-12 Core, §6.4), where Progent's code reads both in
 Python's (Shi et al. 2025, §4.1). The two part without a refusal: Python's `$` matches before a
 final line break too, its `\d`, `\w` and `\b` read Unicode's digits and letters where ECMA-262
-reads ASCII's, its `\s` counts another set of spaces, and its `.` matches a carriage return. A set, an
-update's verdict and a program held to a policy are ECMA-262's, so a narrowing between rules
-holding one of these may be an expansion to Progent's runtime.
+reads ASCII's, its `\s` counts another set of spaces, and its `.` matches a carriage return. A set, a
+note and a program held to a policy are ECMA-262's, so a program held inside a policy here may
+be refused a call by Progent's runtime; an update's verdict is read in both dialects (below).
 **[DEVIATION: privilege-pattern-dialect]**
 
 IMPLEMENTED-BY: privilege.py
 
-HELD-BY: test_a_pattern_is_read_in_ecma_262_s_dialect_where_progent_reads_python_s, test_a_narrowing_between_the_dialects_is_ecma_262_s
+HELD-BY: test_a_pattern_is_read_in_ecma_262_s_dialect_where_progent_reads_python_s
+
+**An update narrows a policy only where it narrows in both dialects.** An update applied without
+approval allows no call the old policy refused (Shi et al. 2025, §4.3), in the runtime enforcing
+it: Progent's reads a pattern in Python's dialect, through python-jsonschema (Shi et al. 2025,
+§7), and the proxy in ECMA-262's. The constructs JSON Schema 2020-12 Core, §6.4 asks authors to
+keep to are read alike but for `.` and `$`, which are written in ECMA-262's dialect with
+Python's meaning: `.` as `[^\n]`, and a `$` ending a branch as `\n?$`. An update is an expansion
+where either reading shows one, a narrowing where both inclusions are proven, and undecided where
+a pattern holds any other construct, `\d`, `\w`, `\s` and `\b` among them, which Python reads
+over the Unicode tables of the interpreter running it, so no pattern written in ECMA-262's
+carries their meaning.
+**[LOAD-BEARING: privilege-update-dialects]**
+
+IMPLEMENTED-BY: _dialect.py, privilege.py::updates
+
+HELD-BY: test_a_pattern_of_constructs_the_dialects_read_alike_keeps_python_s_meaning, test_a_pattern_python_reads_apart_or_either_refuses_is_left_unread, test_an_update_python_reads_as_an_expansion_is_one_shown_in_python_s_dialect, test_an_update_holding_a_class_python_reads_over_unicode_is_undecided, test_an_update_narrowing_in_both_dialects_is_a_narrowing
 
 **An update that narrows a policy needs no approval.** An update is a narrowing where the calls
 the new policy allows lie inside those the old one allows, and an expansion otherwise, which

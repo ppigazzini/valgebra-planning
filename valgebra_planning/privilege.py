@@ -8,12 +8,13 @@ regular expression a string value must match from its start, which is refused wh
 pattern alone. A condition checks only the arguments a call passes. Rules are tried by
 priority, a forbidding rule before an allowing one of the same priority, and the first whose
 condition holds decides; a call no rule matches, and a call to a tool the policy names no rule
-for, is denied. Within one priority that is the order
-Progent applies a policy in (Shi et al. 2025, §4.2, Alg. 2), which reads no priority. A rule
-asking the user (fallback 2 in that code) is read as denied, the reading that admits no call the
-user did not approve. Every regular expression, a schema's ``pattern`` among them, is read in
-ECMA-262's dialect, as JSON Schema 2020-12 Validation, §6.3.3 has it, where Progent's code reads
-Python's: the two part at ``$``, ``.``, ``\d``, ``\w``, ``\s`` and ``\b``.
+for, is denied. Within one priority that is the order Progent applies a policy in (Shi et al.
+2025, §4.2, Alg. 2), which reads no priority. A rule asking the user (fallback 2 in that code)
+is read as denied, the reading that admits no call the user did not approve. Every regular
+expression, a schema's ``pattern`` among them, is read in ECMA-262's dialect, as JSON Schema
+2020-12 Validation, §6.3.3 has it, where Progent's code reads Python's: the two part at ``$``,
+``.``, ``\d``, ``\w``, ``\s`` and ``\b``. A set, a note and a program held to a policy are
+ECMA-262's; an update is read in both dialects (`updates`).
 
 The calls a policy allows to a tool are then a set (Shi et al. 2025, §4.3): each allowing rule's
 condition, minus the conditions of every rule tried before it, joined. Progent asks an SMT
@@ -31,9 +32,10 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from valgebra_planning._dialect import python_schema
 from valgebra_planning._valgebra import (
     JSON,
     Sampler,
@@ -128,18 +130,29 @@ def read_privileges(policy: Mapping[str, Iterable[Sequence[Any]]]) -> dict[str, 
 
 @dataclass(frozen=True, slots=True)
 class Update:
-    """Whether a new policy narrows an old one for a tool, and a call showing an expansion."""
+    """Whether a new policy narrows an old one for a tool, and a call showing an expansion.
+
+    The verdict holds where each pattern is read in ECMA-262's dialect, as valgebra-jsonschema
+    and the proxy read it, and where it is read in Python's, as Progent's runtime does
+    (`valgebra_planning._dialect`).
+    """
 
     tool: str
     change: Change
     witness: tuple[Any, ...] = ()
+    #: Whether the expansion shows only where each pattern is read in Python's dialect.
+    python: bool = False
+    #: The patterns of either policy Python's dialect reads apart from ECMA-262's where no
+    #: pattern written in ECMA-262's carries its meaning: each leaves a narrowing undecided.
+    unread: tuple[str, ...] = ()
 
 
 def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
     """Return candidate calls: drawn from each rule's condition, and edges for every argument.
 
     The draws use a fixed seed; the edges are one-argument records holding each edge value of
-    the cells, for every argument a rule restricts.
+    the cells, for every argument a rule restricts. Each candidate comes again with a line feed
+    after each string it holds, before which Python's ``$`` matches and ECMA-262's does not.
     """
     drawn: list[Any] = [{name: edge} for name in sorted(restricted) for edge in EDGES]
     for rule in rules:
@@ -147,37 +160,68 @@ def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
             drawn += Sampler(rule.condition, random.Random(0)).draw(rule.condition, 24)
         except (Unsupported, RecursionError):
             continue
-    return drawn
+    return drawn + [
+        {name: f"{value}\n" if isinstance(value, str) else value for name, value in call.items()}
+        for call in drawn
+    ]
+
+
+def _verdict(
+    before: Sequence[Rule], after: Sequence[Rule], calls: Iterable[Any]
+) -> tuple[Change, tuple[Any, ...]]:
+    """Return whether ``after``'s calls lie inside ``before``'s, and a call refuting it.
+
+    The call is the first of ``calls`` that ``after`` allows and ``before`` does not; without
+    one, valgebra decides the inclusion.
+    """
+    old, new = allowed(before), allowed(after)
+    for call in calls:
+        if new.is_valid(call) and not old.is_valid(call):
+            return "expansion", (call,)
+    answer = new.relation_to(old)
+    if answer == "subset":
+        return "narrowing", ()
+    return ("expansion" if answer == "not_subset" else "undecided"), ()
+
+
+def _in_python(rules: Sequence[Rule], unread: list[str]) -> tuple[Rule, ...]:
+    """Return ``rules`` with each pattern as Python's `re` reads it, in ECMA-262's dialect."""
+    return tuple(replace(rule, condition=python_schema(rule.condition, unread)) for rule in rules)
+
+
+def _update(tool: str, before: tuple[Rule, ...], after: tuple[Rule, ...]) -> Update:
+    """Return whether ``after`` narrows ``before`` in both dialects a pattern is read in."""
+    restricted = {name for rule in (*before, *after) for name in rule.condition["properties"]}
+    calls = _drawn(after, restricted)
+    change, witness = _verdict(before, after, calls)
+    if change == "expansion":
+        return Update(tool, change, witness)
+    unread: list[str] = []
+    python = _in_python(before, unread), _in_python(after, unread)
+    if unread:
+        return Update(tool, "undecided", unread=tuple(dict.fromkeys(unread)))
+    if python == (before, after):
+        return Update(tool, change)
+    # Read the same calls: each string comes with a line feed after it, which Python's `$`
+    # matches before, and valgebra decides the rest, Python's `.` matching a carriage return.
+    read, shown = _verdict(*python, calls)
+    if read == "expansion":
+        return Update(tool, read, shown, python=True)
+    return Update(tool, "narrowing" if change == read == "narrowing" else "undecided")
 
 
 def updates(old: Mapping[str, Sequence[Rule]], new: Mapping[str, Sequence[Rule]]) -> list[Update]:
     """Return, for each tool the new policy names, whether it narrows the old policy's calls.
 
     A narrowing is applied without asking, and an expansion needs approval, as Progent has it
-    (Shi et al. 2025, §5).
+    (Shi et al. 2025, §5). Progent's runtime reads a pattern in Python's dialect, and the proxy
+    and valgebra-jsonschema in ECMA-262's (Shi et al. 2025, §7), so an update is a narrowing
+    only where it is one in both: an expansion in either is one, and a pattern Python reads
+    apart where no pattern written in ECMA-262's carries its meaning leaves it undecided.
     """
-    found = []
-    for tool, rules in sorted(new.items()):
-        before, after = allowed(old.get(tool, ())), allowed(rules)
-        restricted = {
-            name for rule in (*old.get(tool, ()), *rules) for name in rule.condition["properties"]
-        }
-        witness = [
-            call
-            for call in _drawn(rules, restricted)
-            if after.is_valid(call) and not before.is_valid(call)
-        ]
-        if witness:
-            found.append(Update(tool, "expansion", (witness[0],)))
-            continue
-        answer = after.relation_to(before)
-        change: Change = "undecided"
-        if answer == "subset":
-            change = "narrowing"
-        elif answer == "not_subset":
-            change = "expansion"
-        found.append(Update(tool, change))
-    return found
+    return [
+        _update(tool, tuple(old.get(tool, ())), tuple(rules)) for tool, rules in sorted(new.items())
+    ]
 
 
 def as_policy(name: str, privileges: Mapping[str, Sequence[Rule]], tools: Iterable[str]) -> Policy:
@@ -199,9 +243,15 @@ def as_policy(name: str, privileges: Mapping[str, Sequence[Rule]], tools: Iterab
 
 
 def describe(update: Update) -> str:
-    """Return an update as a line: the tool, the change, and the call showing an expansion."""
+    """Return an update as a line: the tool, the change, and the call showing an expansion.
+
+    The line names Python's dialect where the expansion shows only there, and the patterns it
+    reads apart where they leave the change undecided.
+    """
+    dialect = " in Python's dialect" if update.python else ""
     shown = f", allowing {json.dumps(update.witness[0])}" if update.witness else ""
-    return f"{update.tool}: {update.change}{shown}"
+    unread = f", Python's dialect reading {', '.join(update.unread)} apart" if update.unread else ""
+    return f"{update.tool}: {update.change}{dialect}{shown}{unread}"
 
 
 def notes(

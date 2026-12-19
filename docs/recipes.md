@@ -465,11 +465,14 @@ move: allows {"place": "kitchen"}, which leaves out speed, an argument an allowi
 `valgebra-planning privileges` prints the new policy's notes under its lines, reading the tools
 of `--library`.
 
-**A pattern is read in ECMA-262's dialect,** as JSON Schema reads one, where Progent's runtime
-reads Python's: there `$` matches before a final line break too, `\d`, `\w` and `\b` read
-Unicode's digits and letters, `\s` another set of spaces, and `.` a carriage return. So moving `[0-9]+$`
-to `\d+$` reads as a narrowing here, and Progent's runtime then allows `٣`. Write a class, as
-`[0-9]`, for `\d`, and read a narrowing between patterns holding `$` or `.` as ECMA-262's.
+**An update is a narrowing only where it is one in both dialects:** ECMA-262's, as JSON Schema
+and the proxy read a pattern, and Python's, as Progent's runtime does. There `$` matches before a
+final line feed too and `.` a carriage return, and both are read so: moving an allowlist of
+seven characters to `kitchen$` is `move: expansion in Python's dialect, allowing {"place":
+"kitchen\n"}`. Python's `\d`, `\w` and `\b` read Unicode's digits and letters and `\s` another
+set of spaces, which no pattern written in ECMA-262's carries, so moving `[0-9]+$` to `\d+$` is
+`count: undecided, Python's dialect reading ^(?:\d+$) apart`, where Progent's runtime then allows
+`٣`. Write a class, as `[0-9]`, for `\d`.
 
 ## A policy that cannot fire
 
