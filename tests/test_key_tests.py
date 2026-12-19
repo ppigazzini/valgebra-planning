@@ -262,6 +262,32 @@ def test_a_strong_program_tests_the_first_related_key_both_of_whose_sides_reach_
     )
 
 
+@pytest.mark.parametrize(
+    ("output", "program"),
+    [
+        (
+            _record({"u": OPEN, "w": COUNT}, "w"),
+            'c1 = f()\nif "u" in c1:\n    return c1.u\nelse:\n    stop(c1)',
+        ),
+        (
+            _record({"u": {"enum": ["open", "shut"]}}, "u"),
+            "c1 = f()\nif c1.u in ('open',):\n    return c1.u\nelse:\n    stop(c1.u)",
+        ),
+    ],
+    ids=["lacking-a-key", "outside-the-members"],
+)
+def test_a_side_a_test_leaves_stops_where_a_weak_program_could_go_on(
+    output: dict[str, Any], program: str
+) -> None:
+    """`h` returns `open` or `shut`, so a program calling it on that side reaches the goal on some
+    outcome the stop does not: the side stops all the same, as no policy holds an obligation open
+    there. The search returns the first program each opening finds, and a side going on would
+    stand a branch the search tries first before one the ranking puts first."""
+    either = {"enum": ["open", "shut"]}
+    tools = [_tool("f", output), _tool("h", _record({"x": either}, "x"))]
+    assert _rendered(_planned(tools, OPEN)) == program
+
+
 def test_no_program_is_strong_whose_side_lacking_a_key_stops() -> None:
     """A value lacking `b` holds `c`, which `k` takes, and `k`'s `x` lies in the goal only in part:
     that side stops where `x` lies outside it, so no program past the test is strong."""

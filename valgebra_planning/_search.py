@@ -1152,8 +1152,8 @@ class _Search:
         observation splitting the belief (Bertoli et al. 2006, Def. 3.6): its ``then`` side
         returns the field, and its other side takes a program reaching the goal on every path,
         or, in a weak search, stops, the case a weak plan leaves uncovered (Cimatti et al.
-        2003, Def. 2.10). A weak program there would call on only to test again, so it is
-        searched only where a policy holds an obligation the stop may not leave open. The
+        2003, Def. 2.10). A weak program going on there is searched only where a policy holds an
+        obligation the stop may not leave open, as on the side lacking a key (`lacking`). The
         members are the tool's own, so the test narrows what the tool returned and writes none
         the goal holds of itself; a task input, a constant and a field listing no members are
         never tested into the goal. ``fields`` are those ``after`` holds of the result: the ones
@@ -1450,7 +1450,11 @@ class _Search:
         test comes before the stop, toward this goal or a later one. Each stop the test leads to
         is filled toward a later goal as this one is (`stopping`), from a state that knows more,
         so the test reaches less only where the steps it takes leave the bound too short. Where
-        neither finds one and the side holds an obligation open, the program is weak.
+        neither finds one and the side holds an obligation open, the program is weak. Elsewhere
+        the side stops, though a weak program going on would dominate the stop as the test does:
+        the search returns the first program each opening finds, and a side going on makes a
+        program of a branch tried first, which stands before one the ranking puts first
+        (`valgebra_planning._ranking._ranked`).
         """
         program = self.solve(state, depth, weak=False)
         if program is None and beside is not None:

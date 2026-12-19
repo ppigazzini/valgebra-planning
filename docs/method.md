@@ -867,6 +867,15 @@ difference.
   one where the program takes fewer steps than its bound: the order the search tries calls and
   tests in decides it, as it decides which strong program comes first. A program stopping on
   fewer values, written by hand or in code mode, is checked by the critic like any other.
+- **A side a test leaves stops where a weak program could go on.** Past a test of a key or of a
+  field's members, the side lacking the key or outside the members takes a strong program, a test
+  of another key, or the stop, and calls on toward the goal only where a policy holds an obligation
+  open. Going on would reach the goal wherever the stop does and more (Aminof et al. 2026, §2.2),
+  but the search returns the first program each opening finds, and a side going on makes a program
+  of a branch tried first, which stands before one the ranking puts first: past a read of a
+  shipment, a plan would read it before shipping and ship where it finds none, three calls where no
+  tool errs where shipping at once makes two. A program going on there, written by hand or in code
+  mode, is checked by the critic like any other.
 - **A stop is not a question.** Each weak plan of the parcel library stops on a value a tool
   returned, a parcel's state or country. Asking the user for one inside the set the next call
   takes would put a value they make up where the tool's must be: the integrity leak a flow rule
