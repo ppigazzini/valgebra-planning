@@ -455,6 +455,24 @@ def test_a_dot_python_reads_over_a_carriage_return_expands_what_ecma_262_narrows
     assert (update.change, update.python) == ("expansion", True)
 
 
+def test_an_update_from_strings_listed_to_a_pattern_of_them_reads_as_an_expansion() -> None:
+    """Over the JSON calls Progent's runtime reads, a pattern holding only `kitchen` in place of a
+    list holding it narrows the policy. valgebra-jsonschema reads a `str` subclass, which no JSON
+    call holds, as a `pattern` holds it and an `enum` does not, so the update reads as an
+    expansion with no call shown."""
+
+    class Named(str):
+        __slots__ = ()
+
+    old = {"move": [[1, 0, {"place": {"enum": ["kitchen", "hall"]}}, 0]]}
+    kitchen = {"type": "string", "pattern": "^kitchen", "maxLength": 7}
+    new = {"move": [[1, 0, {"place": kitchen}, 0]]}
+    assert _update(old, new) == Update("move", "expansion")
+    named = {"place": Named("kitchen")}
+    assert allowed(read_rules(new["move"])).is_valid(named)
+    assert not allowed(read_rules(old["move"])).is_valid(named)
+
+
 def test_an_update_narrowing_in_both_dialects_is_a_narrowing() -> None:
     # Each `$` ends its branch, so it is written with Python's meaning and the two inclusions
     # are decided.
