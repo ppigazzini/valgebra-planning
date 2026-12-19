@@ -1968,11 +1968,13 @@ def test_a_constant_a_test_narrowed_a_value_to_is_tried_as_a_value_it_holds(
     assert [link.claim for link in links][-1] == "c1.count <= alert.message"
 
 
-#: Results whose `k` is "q" only where a row holds "zz", spelled as an `if`.
+#: Results whose `k` is "q" only where a row holds "zz", spelled as an `if`, and whose tags, where
+#: they are given, repeat none: past those valgebra's search finds no result to refute a link with.
 HOLDING_ZZ: dict[str, Any] = {
     "type": "object",
     "properties": {
         "k": {"enum": ["p", "q"]},
+        "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
         "rows": {
             "type": "array",
             "items": {
@@ -1998,10 +2000,11 @@ HOLDING_ZZ: dict[str, Any] = {
 def test_an_item_is_made_of_the_examples_given_before_a_test_s_constants(
     examples: dict[str, list[Any]] | None, verdict: tuple[str, tuple[Any, ...]]
 ) -> None:
-    """A result whose `k` is "q" holds a row holding "zz", which no row drawn holds, and
-    valgebra leaves open whether one is in the belief. An item is made of four values at most,
-    the examples given first, then the test's constants: with "zz" given, `c1.k <= usep.k` is
-    refuted by "q" on a result made from it, and without, the first four constants make none."""
+    """A result whose `k` is "q" holds a row holding "zz", which no row drawn holds, and past
+    the tags valgebra leaves open whether one is in the belief. An item is made of four values
+    at most, the examples given first, then the test's constants: with "zz" given,
+    `c1.k <= usep.k` is refuted by "q" on a result made from it, and without, the first four
+    constants make none."""
     usep = {"type": "object", "properties": {"k": {"const": "p"}}, "required": ["k"]}
     tools = {
         "get": read_contract(

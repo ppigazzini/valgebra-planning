@@ -121,11 +121,13 @@ def test_an_endorsed_set_that_admits_nothing_or_everything_is_found(tmp_path: Pa
 def test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live(
     tmp_path: Path,
 ) -> None:
+    # Every integer multiple of 0.9 is one of 0.3, so no weight meets the guard, which valgebra
+    # leaves open within the record.
     def bounded(policies: Any) -> Any:
         for transition in policies["policies"][0]["transitions"]:
             if transition["to"] == "violated":
                 transition["arguments"] = {
-                    "properties": {"weight_g": {"maximum": 0}},
+                    "properties": {"weight_g": {"multipleOf": 0.9, "not": {"multipleOf": 0.3}}},
                     "required": ["weight_g"],
                 }
         return policies
@@ -704,6 +706,8 @@ def test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_
     """A result drawn from the output schema meets the guard, or valgebra is asked; a tool that
     declares no output schema returns anything, so a guard some value meets is met."""
     sparse = {"type": "number", "multipleOf": 0.3, "not": {"multipleOf": 0.9}}
+    # Every multiple of 0.9 is one of 0.3, an emptiness valgebra leaves open on the floats.
+    unmet = {"type": "number", "multipleOf": 0.9, "not": {"multipleOf": 0.3}}
     nothing = {"type": "object", "properties": {}}
 
     def told(output: dict[str, Any] | None, guard: Any) -> vacuity.Certainty | None:
@@ -720,7 +724,8 @@ def test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_
     # The draws read the definitions the schema's root holds.
     assert told({"$ref": "#/$defs/S", "$defs": {"S": sparse}}, {"type": "number"}) is None
     assert told(None, {"const": "maybe"}) is None
-    assert told(None, sparse) == "undecided"
+    assert told(None, sparse) is None
+    assert told(None, unmet) == "undecided"
     assert told(None, False) == "proven"
 
 

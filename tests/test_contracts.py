@@ -346,16 +346,18 @@ def test_a_slot_past_valgebra_s_limit_reads_format_as_the_library_asks(*, assert
 @pytest.mark.parametrize(
     ("given", "verdict"),
     [
-        (PAST_LIMIT, "undecided"),
+        (PAST_LIMIT, "proven"),
+        (_reused(14, {"type": "integer", "minimum": 0}), "undecided"),
         ({"type": "object", "properties": {"p": {"type": "string"}}}, "refuted"),
     ],
-    ids=["past-the-limit", "of-another-kind"],
+    ids=["the-same-past-the-limit", "past-the-limit", "of-another-kind"],
 )
 def test_a_link_into_a_slot_past_valgebra_s_limit_reads_what_its_kind_decides(
     given: dict[str, Any], verdict: str
 ) -> None:
     # Held as a predicate, the slot's set decides a link by its kind alone: a string is no
-    # object, and whether one object set lies inside the other is left undecided.
+    # object, and whether one object set lies inside another is left undecided, though every
+    # integer at least 0 is an integer. The same schema read twice is one set, proven inside itself.
     contract = read_contract({"name": "t", "inputSchema": PAST_LIMIT})
     task = read_task("t", {**given, "required": ["p"]}, True)
     links = critique("c1 = t(p=p)\nreturn c1\n", {"t": contract}, task).verification.links

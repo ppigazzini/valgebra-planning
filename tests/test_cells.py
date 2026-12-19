@@ -293,23 +293,23 @@ def _read(*schemas: dict[str, Any], **seeded: int) -> Abstraction:
 
 
 def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None:
-    held = {"type": "integer", "minimum": 0}
+    held = {"type": "number", "minimum": 0}
     read = _read(_EMPTY, held)
     statuses = [cell.status for cell in read.cells]
     assert statuses == [
         "inhabited",
         "inhabited",
-        "undecided",
-        "undecided",
         "inhabited",
         "inhabited",
         "undecided",
+        "undecided",
+        "inhabited",
         "inhabited",
         "inhabited",
         "inhabited",
         "inhabited",
     ]
-    assert read.undecided(frozenset(range(len(read.cells)))) == 3
+    assert read.undecided(frozenset(range(len(read.cells)))) == 2
     assert read.asked == 3
 
 

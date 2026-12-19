@@ -154,6 +154,21 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- valgebra's floor is 0.0.42 and valgebra-jsonschema's 0.0.17, the releases the studies are read
+  on. valgebra-jsonschema 0.0.17 compiles a schema from a copy of its document, so a schema its
+  caller edits after it is read changes nothing a contract, a task or a privilege rule admits,
+  where with 0.0.16 a part compiled at the first value checked, inside a `$ref` that reaches
+  itself, read the edit (its advisory GHSA-x6c3-wgh4-9893). valgebra 0.0.42 decides relations
+  0.0.41 left undecided, so `check` finds a guard no call meets proven where it found it
+  undecided: a freight return guarded on a weight of at most 0, for a tool taking 20,001 to
+  30,000 grams, and the policy no call can then break. The corpus plans, verifies and runs
+  as it does on 0.0.41 and 0.0.16, and the studies read every count they recorded. Over repeated
+  calls each case of `tools/perf.py` reads 0.98 to 1.00 of its count on the older two; on a
+  first call the robot's verification reads 0.21, its plan 0.96 and the parcels' plans 0.92 to
+  0.97, and verifying the parcels' programs 0.81 to 1.11, sixty of them with mistakes 1.05: each
+  rise is valgebra's walk of a record, which builds each key it looks up
+  (`PyUnicode_FromStringAndSize`, `PyDict_GetItemRef`, siphash), 0.53 M of the parcels' first
+  task's 5.0 M.
 - An update of a privilege policy is a narrowing only where it is one with each pattern read in
   ECMA-262's dialect and again in Python's, which Progent's runtime reads (`re.search`, and
   `re.match` for a string restriction): `kitchen$` in place of an allowlist of seven characters
