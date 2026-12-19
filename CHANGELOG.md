@@ -6,6 +6,33 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.18] - 2026-12-20
+
+A release of a planner that finds programs it missed, and of a proxy and a verifier that refuse
+more, with two security fixes, tested on valgebra 0.0.42 and valgebra-jsonschema 0.0.17. A plan
+reads a field a record may lack wherever it lies, a key the branches of a result's union give it, a
+record a `null` may stand for, and another key on the side lacking one; it ends a path at a tool's
+error where it holds no value to stop on, calls no tool whose result valgebra proves holds no value,
+and returns a weak program only where its verification proves one of its returns reached. The proxy
+refuses a call, a result or a person's answer holding a number the MCP SDK writes as `null`, serves
+a library's tools in place of the server's listing, and forwards a person's form only inside what
+the library names; the verifier refutes a program that a tool's error leaves with a policy's
+obligation open. `check` notes a result that carries any text around one of its strings, a keyword
+that asserts nothing, a guard every value meets and a policy naming no `per`, and `privileges` a
+call a new policy allows that its author likely does not mean. A monitor of 100,000 objects answered
+no keeps one instance and 0.01 MB, where 0.0.17 keeps 100,001 and 93.4 MB. No task of the regression
+corpus reads worse than on 0.0.17, and the robot's confirmed grasp expands 1,457 states where 0.0.17
+expands 1,558. Counted by tools/perf.py against 0.0.17 with every dependency at one version, over
+repeated calls, the plan of the robot's grasp takes 0.93 of the instructions, the parcels' 1.02 to
+1.03 and the bookings' 1.06, the rise in proving a weak program's return reached; each verification
+1.01 to 1.02, in meeting a return's fields deepest first and asking of each call whether its tool
+returns a value; `findings` 0.48 and 0.37; every other case 1.00 to 1.01. On a first call, where a
+verification shows once a contract that each tool's result holds a value, verifying the parcels'
+programs takes 1.14 to 1.39, and 4.53 and 4.54 on the two smallest, the bookings' 1.08 and the
+robot's 1.10; the plans 1.08 to 1.12 and the robot's 0.93; a critique 1.07 to 1.14; `findings`,
+which draws a string of each patterned result, 1.14 and 1.21; sixty programs with mistakes 0.96;
+every other case 1.00.
+
 ### Added
 
 - `privileges` notes each call the new policy allows that its author likely does not mean, and
@@ -18,9 +45,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   and with `--library`, reading which arguments each tool takes without,
   `note: move: allows {"place": "kitchen"}, which leaves out speed, an argument an allowing rule restricts`.
   Each note names a call the policy allows; it changes no exit status, and the policy is read
-  as written. On a policy of three tools the notes take 11.4 M instructions beside the
-  comparison's 11.0 M, and a first run of the command, its imports among it, 1.036 of one
-  without them.
+  as written.
 - `check` notes a policy naming no `per` two of whose tools take an argument of one name. Such
   a policy is one instance for the whole program, so a call on one value of the argument steps it
   for a call on any other: under a yes before a grasp, a plan for a label any text fills detected
@@ -39,9 +64,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `^obj_[0-9]+$` and `^(obj_[0-9]+|grs_[0-9]+)$` hold one line, and a bound on the length holds no
   line beside one, so neither is noted. Each side is read from a string the field's schema draws, asked of
   valgebra, so the note names a value the schema admits and not a spelling. A contract's result
-  is read once a process: a `findings` call past the first takes 0.84 of the instructions on the
-  parcels and 0.66 on the bookings of one reading every place again, and the first, which draws,
-  1.14 and 1.19 (`tools/perf.py findings:parcels:0`, `findings:bookings:0`).
+  is read once a process: a `findings` call past the first takes 0.48 and 0.37 of 0.0.17's
+  instructions on the parcels and the bookings, and the first, which draws, 1.14 and 1.21
+  (`tools/perf.py findings:parcels:0`, `findings:bookings:0`).
 - `check` notes a keyword of an input or an output schema that asserts nothing, as its draft names
   no such keyword, and that comes near one that does: `{"type": "number", "maximun": 0.5}` caps
   nothing, a JSON Schema annotation, so a walk at speed 9 passed every check in silence; `check`
@@ -88,8 +113,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   no value reaches; it writes `return c1.u`, strong, in both. The field lies in the union of the
   sets the branches give it, met with what the record declares. Over 1,000 drawn tasks of each of
   two families of union results, 94 and 95 gain a program and 40 and 28 turn strong; none loses
-  one, and each verifies. A library whose results hold no union reads in 1.002 to 1.004 of the
-  instructions.
+  one, and each verifies.
 - A plan tests another key of a result on the side lacking the one it tested first. Over
   `{a?: X, b?: X}` it wrote `if "a" in c1: return c1.a else: stop(c1)`, stopping where `b` reaches
   the goal; it writes `else: if "b" in c1: return c1.b else: stop(c1)`, toward the goal or a later
@@ -116,7 +140,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `{"n": ...}` with `n` optional, a plan writes `if "n" in c1:` and calls `look(n=c1.n)` past it,
   where it found no program. Such a program is searched for where none reads a field into the goal,
   so a task with no program pays a second search: the robot's scanned pick, which has none within
-  its bound, takes 1.61 times the instructions, counted by `tools/perf.py plan:robot-skills:2`.
+  its bound, takes 1.51 of 0.0.17's instructions, counted by
+  `tools/perf.py plan:robot-skills:2`.
   Where valgebra proves that no value carries every key a program reads, as two a `oneOf` keeps
   apart, no path tests them all, and the program is searched for with one left out. Over 7,000
   drawn tasks whose results hold records at three levels, 44 gain a program and none loses one; of
@@ -129,9 +154,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   own keys are read through each branch of its schema, so a key one branch alone names is tested. Of
   three keys a value carries one of, the absence of one shows no other. Over 1,000 drawn tasks whose
   results are unions, 37 gain a program and 16 turn strong; of those planned before, 18
-  stop on less, none on more, and none loses one; each program is proven. Planning and verifying 150
-  of them takes 1.47 times the instructions past the import, most of it in reading each tool's
-  branches, once a contract; the examples read 1.00.
+  stop on less, none on more, and none loses one; each program is proven.
 - A program stops after a tool's error on a value it holds where the call was given none, and leaves
   the call bare where it holds none. Over a tool that may refuse, called first with no argument or
   with constants the task fixes, a plan found no program, its reason `count may refuse, and the task
@@ -143,9 +166,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   it. Over 7,000 drawn tasks, 844 gain a program, none loses one and none turns weak; of those
   planned before, 19 stop on less, 22 reach the first goal on some outcome where they reached only a
   later one, and 17 make fewer calls or answer an error with another; each program is proven.
-  Planning and verifying 150 drawn libraries whose results are unions takes 1.23 times the
-  instructions past the import, in the programs found and in one task whose search ranks a refusing
-  tool's bare call after the program it returns; the examples read 1.00.
 - A test holds the search to the programs the method page says it writes. Over 600 drawn libraries,
   half of whose results are unions of records, an enumeration of every program of at most two calls
   within the page's limits, judged by the critic alone and sharing no code with the search, finds
@@ -209,9 +229,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   a program stops on a value the task holds past what the search writes: such a task has a program.
 - A strong search writes no test of a key whose absence shows nothing of the others: the side
   lacking it holds what the path held before, so a program strong past the test is strong without
-  it. No program moves. The robot's
-  confirmed grasp expands 1,426 states where it expanded 1,558, in 0.90 of the instructions, and the
-  bookings take 0.94, counted by `tools/perf.py plan:robot-skills:9` and `plan:bookings:0`.
+  it. No program moves.
 - The critic proves a return reached past tests below a record whose keys are all optional. Where
   valgebra leaves a return's belief open, a value drawn from the result's schema is met with the
   tests on the way, each field a test narrowed taking a value its schema names, and such a record
@@ -238,17 +256,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tool, and the SDK wrote the infinity Python reads as `null`: the client read
   `"maximum": null`, which is no schema and which valgebra-jsonschema refuses, where the gate held
   the library's bound. A tool a server lists so was already left out, its schema read as JSON.
-- A proxy and `run_on_server` send no call whose arguments hold a number the mcp SDK writes as
-  `null`. The SDK reads `1e999` as an infinity, which `{"type": "number", "minimum": 0}` holds,
-  and writes it as `null`: the gate passed `move(speed=1e999)` and the server read
-  `{"speed": null}`, a call outside the set the gate held. The proxy refuses it, `move refuses its
-  arguments (speed: a number its server reads as null)`, a key the contract does not declare
-  withheld as `*`; a result holding one is refused as one the gate does not read, and a person's
-  answer holding one is refused. A run against a server ends refusing the call's arguments, and a
-  run of Python callables, which no wire carries, is as before. The check is valgebra's set of
-  the JSON values whose every number is finite (`contracts.FINITE`), and takes a gate's session
-  of 2,000 objects 0.35% more instructions; `annotated-types`, the bounds valgebra reads, is a
-  dependency.
 - A task fixing an argument to a number Python reads as an infinity, as `1e999` in `tasks.json`,
   is refused naming the task and the place: the planner wrote it as `inf`, a name the program
   does not hold, in a plan it called strong and the critic then refuted. A library file holding
@@ -261,9 +268,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   instance reads where a new one starts (Roşu and Chen 2012, Cor. 4), so the two monitors answer
   every call alike, as a test stepping both on drawn calls holds; under a lapse every instance is
   kept. A call breaking the policy for several values moves each, where the monitor stopped at the
-  first it made, and the violation names the first by its JSON text. A gate reads each instance at
-  each call, so a session of 2,000 objects answered no takes 0.229 of the instructions it took, and
-  one of objects answered yes 1.005.
+  first it made, and the violation names the first by its JSON text.
 - A weak program asks a question a policy's guard reads once, whatever the bound. Past a call the
   search searches on before it tests the guard, so it reached the test only where no further call
   fit: a consent library's plan asked `c1 = confirm(question=place)`, then `c2 =
@@ -275,10 +280,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   order, a weak program counts the share it returns past each goal, so of two stopping on as
   much the one returning in an earlier goal on more of its outcomes ranks first: a pick, else
   say, detects the object before it asks and grasps on half of the outcomes, where it tested the
-  name against what the confirmation takes and grasped on a fourteenth. A plan takes 1.005 of the
-  instructions of one searching each opening once on `plan:bookings:0`, 1.000 on
-  `plan:parcels:3` and 1.016 on `plan:robot-skills:9`, where three openings keep a program a step
-  shorter (`tools/perf.py`).
+  name against what the confirmation takes and grasped on a fourteenth.
 - A proxy given a library lists and holds the library's tools: its schemas, title, description
   and annotations, for each tool `tools.json` and the server both list, where it held the
   server's listing. A server listing a walk capped at 9 m/s and a status `fell` made a walk at
@@ -322,11 +324,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   opened `no program`, false where a program the search does not write reaches the goal, as one
   looping over an array, which the critic verifies, and under `weak=False` false wherever a weak
   program exists.
-- A program that a tool's error ends with a policy's obligation open is no longer verified. An error
-  no block handles ends the run, as a stop does, and the verification named it as a gap alone: a
-  program that opens a box, counts it and shuts it read `proven` where an error of the count leaves
-  the box open, and read `refuted` with the same stop written out. The policy's link is added at
-  `error:count` where an obligation may be open there, the failed call read as made and as not made.
 - A plan tests a key only of a value valgebra proves an object. Over a result whose schema states no
   `type`, or lists another beside `object`, it wrote `if "label" in c1:`, which its verification
   refutes, and after an error made a call again under such a test of the read a postcondition names.
@@ -342,6 +339,24 @@ All notable changes to valgebra-planning are recorded here. The format follows
   declares `v` and requires it nowhere a value may lie, as under `"not": {"required": ["v"]}`, a
   plan tested `v` and returned past the test, so no return of the program was reached: it stood
   where one testing another key returns.
+
+### Security
+
+- A proxy and `run_on_server` send no call whose arguments hold a number the mcp SDK writes as
+  `null`. The SDK reads `1e999` as an infinity, which `{"type": "number", "minimum": 0}` holds,
+  and writes it as `null`: the gate passed `move(speed=1e999)` and the server read
+  `{"speed": null}`, a call outside the set the gate held. The proxy refuses it, `move refuses its
+  arguments (speed: a number its server reads as null)`, a key the contract does not declare
+  withheld as `*`; a result holding one is refused as one the gate does not read, and a person's
+  answer holding one is refused. A run against a server ends refusing the call's arguments, and a
+  run of Python callables, which no wire carries, is as before. The check is valgebra's set of
+  the JSON values whose every number is finite (`contracts.FINITE`); `annotated-types`, the bounds
+  valgebra reads, is a dependency.
+- A program that a tool's error ends with a policy's obligation open is no longer verified. An error
+  no block handles ends the run, as a stop does, and the verification named it as a gap alone: a
+  program that opens a box, counts it and shuts it read `proven` where an error of the count leaves
+  the box open, and read `refuted` with the same stop written out. The policy's link is added at
+  `error:count` where an obligation may be open there, the failed call read as made and as not made.
 
 ## [0.0.17] - 2026-12-17
 
@@ -2790,7 +2805,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...HEAD
+[0.0.18]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...v0.0.18
 [0.0.17]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...v0.0.17
 [0.0.16]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.14...v0.0.15
