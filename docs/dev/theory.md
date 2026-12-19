@@ -189,12 +189,16 @@ program of a branch the search tries first, which then stands before one the ran
 Where a library books a parcel, ships it and reads a shipment back, a side going on past that read
 makes a plan read the shipment before shipping and ship where it finds none: three calls where no
 tool errs where the plan shipping at once makes two, both stopping only past an error, and the
-ranking puts the fewer calls first.
+ranking puts the fewer calls first. Nor is a stop filled after the search where the whole plan,
+tidied, then ranks first: past `c1 = say(text=text)` tested on `spoken`, the fill calls
+`say(text=c1.status)`, whether the tool may act, reads only or is idempotent. The tool is given the
+status it returned, a payload no task gave, so the cover the fill adds is the model's, not the
+caller's.
 **[DEVIATION: weak-side-stops]**
 
 IMPLEMENTED-BY: _search.py::_Search.lacking, _search.py::_Search.observed
 
-HELD-BY: test_a_side_a_test_leaves_stops_where_a_weak_program_could_go_on, test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships
+HELD-BY: test_a_side_a_test_leaves_stops_where_a_weak_program_could_go_on, test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists
 
 **A call past which no path returns within the bound is left out.** A lower bound that is no higher
 than what any path costs, an admissible one, proves that no path does within a budget it exceeds,
