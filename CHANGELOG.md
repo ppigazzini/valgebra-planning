@@ -251,11 +251,6 @@ every other case 1.00.
   rule the line keeps, so a model handed the critique found nothing on the line to change. A value
   no argument holds, as `c1.n + 1`, is answered with the rule alone, and `__debug__` bound is
   refused as Python's compiler refuses it, before the value is read.
-- A proxy given a library leaves out a tool whose library schema holds a number past the float
-  range, as `"maximum": 1e999`, with a warning naming where as a JSON pointer. It listed the
-  tool, and the SDK wrote the infinity Python reads as `null`: the client read
-  `"maximum": null`, which is no schema and which valgebra-jsonschema refuses, where the gate held
-  the library's bound. A tool a server lists so was already left out, its schema read as JSON.
 - A task fixing an argument to a number Python reads as an infinity, as `1e999` in `tasks.json`,
   is refused naming the task and the place: the planner wrote it as `inf`, a name the program
   does not hold, in a plan it called strong and the critic then refuted. A library file holding
@@ -288,9 +283,12 @@ every other case 1.00.
   path for, to the agent; both are refused. A tool the server lists and the library does not is
   no longer served, and a description the server changed after the library was read never
   reaches the agent, the rug pull a stored copy of each tool defends against (Shaikh and
-  Montaruli 2026, §7.3). The proxy warns, when it starts, of each way the server's listing parts
-  from the library, a value showing a difference of sets where one is found, and `check
-  --server` notes the same, of kind `drift` in `--json`.
+  Montaruli 2026, §7.3). A tool whose library schema holds a number past the float range, as
+  `"maximum": 1e999`, is left out with a warning naming where as a JSON pointer, as one whose
+  server schema holds one is: the SDK writes the infinity Python reads as `null`, and the client
+  would read `"maximum": null`, which is no schema. The proxy warns, when it starts, of each way
+  the server's listing parts from the library, a value showing a difference of sets where one is
+  found, and `check --server` notes the same, of kind `drift` in `--json`.
 - `check` notes a numeric argument's open side where a keyword no vocabulary names sits beside
   its bounds, as `x-unit` or a misspelled `maximun`, where its `type` is a list, as `["number",
   "null"]`, and where it is an `anyOf` of a number and `null`, as pydantic writes an optional
