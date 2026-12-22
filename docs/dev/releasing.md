@@ -209,7 +209,13 @@ uv run --no-sync python tools/docs_lint.py
 in `Unreleased`, and [its advisory](#an-advisory) is drafted before the dispatch to PyPI.
 
 **The changelog.** Each change a user meets has its entry under `Unreleased`, and each public
-name removed or changed is one under Changed or Removed: `tools/api_changes.py` lists them.
+name removed or changed is one under Changed or Removed: `tools/api_changes.py` lists them. An
+entry under Fixed or Security says what `LAST` does as well, and `LAST` is asked: the fix adds the
+entry's probe to `tests/entry_probes.py`, one question of the public names both releases hold, with
+the answer the entry gives for each and a control both answer alike. The suite asks the tree, and
+`tools/entries.py --against` asks `LAST`. An entry `LAST` does not answer as worded is worded
+again, or, where the defect came in the window, the fix folds into the commit that made it and the
+entry goes.
 
 ## The order
 
@@ -226,13 +232,16 @@ name removed or changed is one under Changed or Removed: `tools/api_changes.py` 
    uv run --no-sync python tools/perf.py --against /tmp/last1 $CASES
    uv run --no-sync python tools/perf.py --against /tmp/last1 --first $CASES
    uv run --no-sync python tools/regressions.py --against /tmp/last1
+   uv run --no-sync python tools/entries.py --against /tmp/last1
    ```
 
    `tools/perf.py` counts the instructions of a call among many on one library, and with `--first`
    of the first on contracts just read. `tools/regressions.py` plans, verifies and runs the corpus
    in both, and exits 1 on a task losing its program or a world it returned on, or leaving more
-   links unproven. A case that reads dearer is fixed before the bump, or named in the version's
-   section with what it buys, and a task the tree reads worse stops the bump.
+   links unproven. `tools/entries.py` exits 1 on an entry whose account of the last release is not
+   what it answers. A case that reads dearer is fixed before the bump, or named in the version's
+   section with what it buys, and a task the tree reads worse or an entry the last release belies
+   stops the bump.
 2. **Bump, in one commit, the tip of the window.** `version` in `pyproject.toml`, `uv lock`, the
    README's install pin, and the changelog: the `Unreleased` entries roll into a section for the
    version, dated the day of the commit and opened by a paragraph saying what a user gets, with
@@ -285,9 +294,9 @@ ones that read them.
    wheel on the floor with `--resolution lowest-direct`; `uv pip check` passes on each.
 5. The package imports with every warning an error, from `site-packages`, the command line
    answers `--help`, and one recipe the release touched prints what its page shows.
-6. One behavior for each `Security` and `Fixed` entry, asked of the last release and of this
-   one. The two answer differently, and a control both answer alike shows that the question
-   reaches the code: one they answer alike tests nothing.
+6. Each `Security` and `Fixed` entry of the version is what it does: `uv run --no-sync python
+   tools/entries.py --served /tmp/vp` asks the install each entry's probe and its control, the
+   questions step 1 asked of the last release. It exits 1 on an answer the entry does not give.
 
 The suite is not part of it: the release's smoke ran it on the files it uploaded. Where the fast
 test leaves an artifact in doubt, the install and the suite below are run on it.

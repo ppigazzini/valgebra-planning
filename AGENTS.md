@@ -90,7 +90,8 @@ tests of the repository's own text out of every mutant's copy.
   programs the studies read.
 - `tools/` — the study drivers, `case.py`, `bench.py`, `faults.py` and the regression corpus's
   `regressions.py`, the lint, `docs_lint.py`, the
-  check holding the changelog to the public API's changes, `api_changes.py`, the counter of the
+  check holding the changelog to the public API's changes, `api_changes.py`, the one asking a release
+  each fix the changelog records, `entries.py`, the counter of the
   instructions a call takes, `perf.py`, and the mutation lanes' base, diff, sweep and ratchet, `change_base.py`, `code_changes.py`,
   `mutation.py` and `mutation_gate.py`, with the baseline `mutation_baseline.json`.
 - `docs/` — the user guide `mkdocs.yml` builds and the workflow `Docs` publishes, with
