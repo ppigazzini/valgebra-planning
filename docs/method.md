@@ -985,10 +985,11 @@ difference.
   which would change the signatures the proxy lists. A gate served to any client is moved by any
   client, so the proxy serves HTTP only as an OAuth 2.1 resource server, as MCP 2026-07-28 has
   an HTTP server authorize: a request carries a bearer token issued for the proxy's URL as its
-  audience, unexpired and holding the scopes asked, or is answered 401, or 403 where a scope is
-  missing; a Host other than the
+  audience, holding the scopes asked and not past the expiry its verifier gives it, or is answered
+  401, or 403 where a scope is missing; a Host other than the
   URL's is answered 421 and an Origin not listed 403. Reading a token is the verifier's the
-  deployment names, and issuing one its authorization server's; the proxy reaches its server on
+  deployment names, and so is refusing one that states no expiry, which the proxy admits, and
+  issuing one its authorization server's; the proxy reaches its server on
   a connection of its own, so no client's token goes upstream. Which client holds a value is
   read by no rule, so a value one client was returned grounds another's call.
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call.

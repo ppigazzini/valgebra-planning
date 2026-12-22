@@ -13,6 +13,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tools take an argument of one name, does not note one that states it. A rule meant for the whole
   program, as one alarm that ends every call, read as a rule whose author forgot the argument.
 
+### Changed
+
+- The pages of a proxy over HTTP say that it admits a token its verifier gives no expiry, where they
+  said that every token admitted is unexpired. The proxy is as it was: it refuses a token past the
+  `expires_at` its verifier returns, and refusing one that must state an expiry and does not, as a
+  JWT access token must (RFC 9068, §2.2), is the verifier's.
+
 ### Fixed
 
 - `proxy`, `read_proxy` and `serve` refuse a rule of another form with the `TypeError` a library's

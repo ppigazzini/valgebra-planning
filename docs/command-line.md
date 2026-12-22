@@ -280,8 +280,10 @@ serves the same proxy over Streamable HTTP to every client holding a token issue
 `--resource`, the proxy's URL, all of them through its one gate. `--http` takes `--resource`,
 `--issuer`, the authorization server a client is pointed at, and `--verifier`, named
 `module:name` and found from the working directory: here `VERIFIER` in a `deployment.py` of the
-deployment's own, an object with mcp's `verify_token` that reads a token that server issued. It
-serves no client without the three. A request without a valid token
+deployment's own, an object with mcp's `verify_token` that reads a token that server issued. The
+proxy refuses a token past the `expires_at` it returns and admits one it returns with none, so a
+verifier of tokens that must state an expiry, as a JWT access token must, refuses one that does not.
+The proxy serves no client without the three. A request without a valid token
 issued for `--resource`, or one missing a `--scope`, is answered 401 or 403, naming the
 protected resource metadata the proxy serves; a request whose Host is not `--resource`'s is
 answered 421, and one carrying an Origin no `--origin` lists 403.

@@ -1419,14 +1419,17 @@ def http_app(
 
     The app is an OAuth 2.1 resource server, as MCP 2026-07-28 has an HTTP server authorize:
     every request carries a bearer token, which ``verifier`` reads, issued for ``resource``, the
-    proxy's canonical URL, as its audience, unexpired, and holding every scope of ``scopes``.
-    Any other request is answered 401, or 403 where a scope is missing, naming the protected
-    resource metadata that points the
-    client at ``issuer``, the authorization server. A request whose Host is not the resource's is
-    answered 421, and one carrying an Origin not among ``origins`` 403, the check MCP asks of
-    every connection against DNS rebinding. A token reaches no upstream: the proxy reaches its
-    server on a connection of its own. Every client calls through the one gate ``server`` holds,
-    and a rule of ``scope`` ``"principal"`` there reads each token's principal apart.
+    proxy's canonical URL, as its audience, holding every scope of ``scopes``, and not past the
+    ``expires_at`` the verifier gives it. A token given none is admitted for as long as the
+    verifier admits it: an introspection response may leave ``exp`` out (RFC 7662, §2.2), and
+    refusing a JWT access token without one, where it is required (RFC 9068, §2.2), is the
+    verifier's. Any other request is answered 401, or 403 where a scope is missing, naming the
+    protected resource metadata that points the client at ``issuer``, the authorization server. A
+    request whose Host is not the resource's is answered 421, and one carrying an Origin not among
+    ``origins`` 403, the check MCP asks of every connection against DNS rebinding. A token reaches
+    no upstream: the proxy reaches its server on a connection of its own. Every client calls
+    through the one gate ``server`` holds, and a rule of ``scope`` ``"principal"`` there reads each
+    token's principal apart.
     Raises `ValueError` for a resource that is no HTTP URL.
     """
     where = urlsplit(resource)

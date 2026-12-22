@@ -581,6 +581,7 @@ TOKENS = _Tokens(
         "supervisor": _issued("supervisor"),
         "elsewhere": _issued("elsewhere", "http://127.0.0.1:9000/mcp"),
         "expired": _issued("expired", expires_at=1),
+        "expiring": _issued("expiring", expires_at=2**33),
         "unscoped": _issued("unscoped", scopes=[]),
         "operator-a": _issued("operator-a", client_id="console", subject="a"),
         "operator-b": _issued("operator-b", client_id="console", subject="b"),
@@ -615,10 +616,16 @@ def test_a_proxy_over_http_answers_no_request_without_a_token_issued_for_it() ->
             bare = await _async_post(app, {})
             assert bare.status_code == 401
             assert f'resource_metadata="{METADATA}"' in bare.headers["www-authenticate"]
-            async with app.router.lifespan_context(app), client("agent") as agent:
-                return await agent.call_tool(*FINDING)
+            # The verifier gives `agent` no expiry, so none is read of it.
+            assert TOKENS.table["agent"].expires_at is None
+            async with app.router.lifespan_context(app):
+                found = []
+                for token in ("agent", "expiring"):
+                    async with client(token) as holder:
+                        found.append(await holder.call_tool(*FINDING))
+                return found
 
-    assert not asyncio.run(session()).is_error
+    assert [result.is_error for result in asyncio.run(session())] == [False, False]
 
 
 async def _async_post(
