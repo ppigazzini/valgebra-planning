@@ -6,6 +6,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `proxy`, `read_proxy` and `serve` refuse a rule of another form with the `TypeError` a library's
+  reader raises. Given `forwards_elicitation=("confirm",)`, the form 0.0.17 took, `proxy` ended with
+  an `AttributeError`, `'tuple' object has no attribute 'items'`, and it took in silence a mode
+  misspelled, `{"confirm": {"forms": schema}}`, which forwards nothing, and
+  `non_text_blocks={"camera": "image"}`, whose letters are no block type; it says
+  `forwards_elicitation maps a tool's name to the JSON Schema of its 'form', its 'url' or both` and
+  what it was given. A string given for a list of tools named each of its letters as one, and a
+  block type MCP does not name is a `ValueError`.
+
 ## [0.0.18] - 2026-12-20
 
 A release of a planner that finds programs it missed, and of a proxy and a verifier that refuse

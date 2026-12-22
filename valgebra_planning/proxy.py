@@ -70,7 +70,13 @@ from valgebra_planning.contracts import (
     unwritable,
 )
 from valgebra_planning.flows import Flow, check_flow
-from valgebra_planning.library import MEDIA_BLOCKS, asked_sets
+from valgebra_planning.library import (
+    asked_sets,
+    askings,
+    passed_blocks,
+    tool_names,
+    tool_schemas,
+)
 from valgebra_planning.meaning import drifts
 from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
 from valgebra_planning.servers import read_listing, read_server, refused_by_client
@@ -1175,13 +1181,6 @@ def _since(flow: Flow) -> str:
     return f"since the last call to {', '.join(sorted(flow.withdrawn_by))}"
 
 
-def _blocks(named: Iterable[str] | Mapping[str, Iterable[str]]) -> dict[str, frozenset[str]]:
-    """Return the block types each tool passes: a tool listed by name passes image and audio."""
-    if isinstance(named, Mapping):
-        return {tool: frozenset(kinds) for tool, kinds in named.items()}
-    return dict.fromkeys(named, MEDIA_BLOCKS)
-
-
 def _gate(
     contracts: Mapping[str, Contract],
     *,
@@ -1194,17 +1193,28 @@ def _gate(
     forwards_elicitation: Mapping[str, Mapping[str, object]] | None = None,
     clock: Callable[[], float] = LAPSE_CLOCK,
 ) -> Gate:
-    """Return the gate of one proxy, held to `ProxyRules`; a rule it lacks is a `TypeError`."""
+    """Return the gate of one proxy, held to `ProxyRules`; a rule it lacks is a `TypeError`.
+
+    So is a rule of another form, read as a library's file is: a letter of a string is no tool.
+    """
     return Gate(
         contracts,
         [Monitor(policy, clock=clock) for policy in policies],
         flows,
-        after_violation=frozenset(after_violation),
-        preempts=frozenset(preempts),
-        non_text_blocks=_blocks(non_text_blocks),
-        error_texts={tool: compile_schema(schema) for tool, schema in (error_texts or {}).items()},
+        after_violation=tool_names(after_violation, "after_violation"),
+        preempts=tool_names(preempts, "preempts"),
+        non_text_blocks=passed_blocks(non_text_blocks, "non_text_blocks"),
+        error_texts={
+            tool: compile_schema(schema)
+            for tool, schema in tool_schemas(
+                {} if error_texts is None else error_texts, "error_texts"
+            ).items()
+        },
         forwards_elicitation={
-            tool: Asking(*asked_sets(named)) for tool, named in (forwards_elicitation or {}).items()
+            tool: Asking(*asked_sets(asking))
+            for tool, asking in askings(
+                {} if forwards_elicitation is None else forwards_elicitation, "forwards_elicitation"
+            ).items()
         },
     )
 

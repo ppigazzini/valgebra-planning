@@ -57,14 +57,18 @@ __all__ = [
     "Problem",
     "after_violation",
     "asked_sets",
+    "askings",
     "asserts_format",
     "error_texts",
     "forwards_elicitation",
     "non_text_blocks",
+    "passed_blocks",
     "preempts",
     "read_library",
     "reads_closed",
     "refusal_texts",
+    "tool_names",
+    "tool_schemas",
 ]
 
 
@@ -328,13 +332,27 @@ def reads_closed(directory: Path) -> bool:
     )
 
 
+def tool_names(named: object, what: str) -> frozenset[str]:
+    """Return the tools ``named`` lists for the rule ``what``; refuse anything but such a list."""
+    return _names_in(named, f"{what} is a list of tool names, not {named!r}")
+
+
+def _names_in(named: object, refusal: str) -> frozenset[str]:
+    """Return the strings ``named`` lists; refuse anything but such a list in ``refusal``'s words.
+
+    A string is an iterable of its letters and a mapping of its keys, and neither lists names.
+    """
+    listed = isinstance(named, Iterable) and not isinstance(named, (str, Mapping))
+    names = tuple(named) if listed else ()
+    if not listed or not all(isinstance(name, str) for name in names):
+        raise TypeError(refusal)
+    return frozenset(names)
+
+
 def _named(directory: Path, key: str) -> frozenset[str]:
-    """Return the tool names ``tools.json`` lists at ``key``; refuse anything but such a list."""
+    """Return the tool names ``tools.json`` lists at ``key``, as `tool_names` reads them."""
     named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get(key, [])
-    if not isinstance(named, list) or not all(isinstance(tool, str) for tool in named):
-        message = f"tools.json: {key!r} is a list of tool names, not {named!r}"
-        raise TypeError(message)
-    return frozenset(named)
+    return tool_names(named, f"tools.json: {key!r}")
 
 
 def after_violation(directory: Path) -> frozenset[str]:
@@ -374,22 +392,23 @@ def non_text_blocks(directory: Path) -> dict[str, frozenset[str]]:
     either holds text no check reads. A type MCP names no such block is a `ValueError`.
     """
     named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("nonTextBlocks", [])
-    if isinstance(named, list) and all(isinstance(tool, str) for tool in named):
-        return dict.fromkeys(named, MEDIA_BLOCKS)
-    if not isinstance(named, dict) or not all(
-        isinstance(kinds, list) and all(isinstance(kind, str) for kind in kinds)
-        for kinds in named.values()
-    ):
-        message = (
-            "tools.json: 'nonTextBlocks' is a list of tool names or maps a tool's name to block "
-            f"types, not {named!r}"
-        )
-        raise TypeError(message)
-    for tool, kinds in named.items():
-        if unknown := sorted(set(kinds) - BLOCK_TYPES):
-            message = f"tools.json: 'nonTextBlocks' names {unknown[0]!r} for {tool}, no block type"
+    return passed_blocks(named, "tools.json: 'nonTextBlocks'")
+
+
+def passed_blocks(named: object, what: str) -> dict[str, frozenset[str]]:
+    """Return the block types each tool of ``named`` passes, as `non_text_blocks` reads them.
+
+    A tool listed by name passes image and audio. ``what`` names the rule in a refusal.
+    """
+    refusal = f"{what} is a list of tool names or maps a tool's name to block types, not {named!r}"
+    if not isinstance(named, Mapping):
+        return dict.fromkeys(_names_in(named, refusal), MEDIA_BLOCKS)
+    passed = {tool: _names_in(kinds, refusal) for tool, kinds in named.items()}
+    for tool, kinds in passed.items():
+        if unknown := sorted(kinds - BLOCK_TYPES):
+            message = f"{what} names {unknown[0]!r} for {tool}, no block type"
             raise ValueError(message)
-    return {tool: frozenset(kinds) for tool, kinds in named.items()}
+    return passed
 
 
 def forwards_elicitation(directory: Path) -> dict[str, dict[str, Any]]:
@@ -404,20 +423,29 @@ def forwards_elicitation(directory: Path) -> dict[str, dict[str, Any]]:
     as one naming a ``format`` it does not assert, is `Unsupported` (`asked_sets`).
     """
     named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("forwardsElicitation", {})
-    if not isinstance(named, dict) or not all(
-        isinstance(asking, dict)
+    asked = askings(named, "tools.json: 'forwardsElicitation'")
+    for asking in asked.values():
+        asked_sets(asking)
+    return asked
+
+
+def askings(named: object, what: str) -> dict[str, dict[str, Any]]:
+    """Return what ``named`` lets each tool's server ask, as `forwards_elicitation` reads it.
+
+    ``what`` names the rule in a refusal.
+    """
+    if not isinstance(named, Mapping) or not all(
+        isinstance(asking, Mapping)
         and asking
         and _ASKED.issuperset(asking)
         and all(isinstance(schema, (dict, bool)) for schema in asking.values())
         for asking in named.values()
     ):
         message = (
-            "tools.json: 'forwardsElicitation' maps a tool's name to the JSON Schema of its "
-            f"'form', its 'url' or both, not {named!r}"
+            f"{what} maps a tool's name to the JSON Schema of its 'form', its 'url' or both, "
+            f"not {named!r}"
         )
         raise TypeError(message)
-    for asking in named.values():
-        asked_sets(asking)
     return {tool: dict(asking) for tool, asking in named.items()}
 
 
@@ -446,10 +474,15 @@ def error_texts(directory: Path) -> dict[str, Any]:
     the tool, as an enum of the failures it reports, and answers any other with a fixed text.
     """
     named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("errorTexts", {})
-    if not isinstance(named, dict) or not all(
+    return tool_schemas(named, "tools.json: 'errorTexts'")
+
+
+def tool_schemas(named: object, what: str) -> dict[str, Any]:
+    """Return the JSON Schema ``named`` gives each tool for the rule ``what``; refuse any other."""
+    if not isinstance(named, Mapping) or not all(
         isinstance(schema, (dict, bool)) for schema in named.values()
     ):
-        message = f"tools.json: 'errorTexts' maps a tool's name to a JSON Schema, not {named!r}"
+        message = f"{what} maps a tool's name to a JSON Schema, not {named!r}"
         raise TypeError(message)
     return dict(named)
 
@@ -464,15 +497,11 @@ def refusal_texts(directory: Path) -> dict[str, Any]:
     """
     document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     named = document.get("refusalTexts", {})
-    if not isinstance(named, dict) or not all(
-        isinstance(schema, (dict, bool)) for schema in named.values()
-    ):
-        message = f"tools.json: 'refusalTexts' maps a tool's name to a JSON Schema, not {named!r}"
-        raise TypeError(message)
-    if unknown := sorted(set(named) - _named(directory, "refuses")):
+    texts = tool_schemas(named, "tools.json: 'refusalTexts'")
+    if unknown := sorted(set(texts) - _named(directory, "refuses")):
         message = f"tools.json: 'refusalTexts' names a tool 'refuses' does not: {unknown}"
         raise ValueError(message)
-    return dict(named)
+    return texts
 
 
 def _goals(spec: Mapping[str, Any]) -> list[Any]:

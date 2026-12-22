@@ -12,6 +12,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from mcp.client import Client
+from mcp.server.lowlevel import Server
+
+from valgebra_planning.contracts import read_contract
+from valgebra_planning.proxy import proxy
+
 
 @dataclass(frozen=True)
 class Probe:
@@ -33,4 +39,32 @@ class Probe:
     alike: Any
 
 
-PROBES: tuple[Probe, ...] = ()
+def _ruled(rules: list[dict[str, Any]]) -> list[str]:
+    """Return how a proxy of one tool, `look`, takes each of ``rules``."""
+    look = read_contract({"name": "look", "inputSchema": {"type": "object"}})
+    taken = []
+    for rule in rules:
+        try:
+            proxy(Client(Server("none")), [], {"look": look}, **rule)
+        except (AttributeError, TypeError) as error:
+            taken.append(type(error).__name__)
+        else:
+            taken.append("taken")
+    return taken
+
+
+PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`proxy`, `read_proxy` and `serve` refuse a rule of another form",
+        _ruled,
+        case=[
+            {"forwards_elicitation": ("look",)},
+            {"forwards_elicitation": {"look": {"forms": {}}}},
+            {"non_text_blocks": {"look": "image"}},
+        ],
+        then=["AttributeError", "taken", "taken"],
+        now=["TypeError", "TypeError", "TypeError"],
+        control=[{"forwards_elicitation": {"look": {"form": {}}}}, {"non_text_blocks": ["look"]}],
+        alike=["taken", "taken"],
+    ),
+)

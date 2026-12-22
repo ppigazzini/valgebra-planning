@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import anyio
@@ -4156,3 +4157,63 @@ def test_a_server_asking_a_person_for_a_secret_under_a_confirmation_never_reache
     assert _refused(result) == UNPROVEN
     assert shown == []
     assert asked == ["confirm_with_user"]
+
+
+@pytest.mark.parametrize(
+    ("rules", "refused"),
+    [
+        ({"after_violation": "stop"}, "after_violation is a list of tool names, not 'stop'"),
+        ({"preempts": {"stop": True}}, "preempts is a list of tool names, not {'stop': True}"),
+        ({"preempts": (1,)}, "preempts is a list of tool names, not (1,)"),
+        ({"preempts": 1}, "preempts is a list of tool names, not 1"),
+        (
+            {"non_text_blocks": "stop"},
+            (
+                "non_text_blocks is a list of tool names or maps a tool's name to block types, "
+                "not 'stop'"
+            ),
+        ),
+        (
+            {"non_text_blocks": {"stop": "image"}},
+            (
+                "non_text_blocks is a list of tool names or maps a tool's name to block types, "
+                "not {'stop': 'image'}"
+            ),
+        ),
+        (
+            {"error_texts": ["stop"]},
+            "error_texts maps a tool's name to a JSON Schema, not ['stop']",
+        ),
+        *(
+            (
+                {"forwards_elicitation": named},
+                (
+                    "forwards_elicitation maps a tool's name to the JSON Schema of its 'form', "
+                    f"its 'url' or both, not {named!r}"
+                ),
+            )
+            for named in (("stop",), (), {"stop": ["form"]}, {"stop": {}}, {"stop": {"forms": {}}})
+        ),
+    ],
+)
+def test_a_proxy_refuses_a_rule_of_another_form_as_a_library_s_reader_does(
+    rules: dict[str, Any], refused: str
+) -> None:
+    # The letters of a string are the names of no tools, and a mode misspelled asks nothing.
+    held = {"stop": read_contract({"name": "stop", "inputSchema": {"type": "object"}})}
+    with pytest.raises(TypeError) as raised:
+        proxy(Client(Server("none")), [], held, **rules)
+    assert str(raised.value) == refused
+
+
+def test_a_proxy_takes_its_rules_in_any_collection_and_refuses_an_unknown_block() -> None:
+    held = {"stop": read_contract({"name": "stop", "inputSchema": {"type": "object"}})}
+    upstream = Client(Server("none"))
+    asking = MappingProxyType(
+        {"stop": MappingProxyType({"form": {"type": "object"}, "url": False})}
+    )
+    for names in (["stop"], ("stop",), {"stop"}, iter(["stop"])):
+        assert proxy(upstream, [], held, preempts=names, forwards_elicitation=asking)
+    assert proxy(upstream, [], held, non_text_blocks={"stop": ("image",)}, error_texts=None)
+    with pytest.raises(ValueError, match="non_text_blocks names 'images' for stop, no block type"):
+        proxy(upstream, [], held, non_text_blocks={"stop": ["images"]})
