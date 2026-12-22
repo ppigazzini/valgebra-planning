@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from valgebra import ValidationError
 
 from valgebra_planning import library
 from valgebra_planning._valgebra import compile_schema
@@ -120,6 +121,16 @@ def test_a_library_file_of_another_shape_is_refused_naming_where_it_first_fails(
     with pytest.raises(TypeError) as raised:
         read_library(_library(tmp_path, **{name: lambda _: document}))
     assert str(raised.value) == said
+
+
+def test_a_library_file_failing_at_many_places_is_walked_to_the_first(tmp_path: Path) -> None:
+    # The refusal names one place, so the error behind it holds that failure and no other.
+    flows = _library(tmp_path, flows=lambda _: {"flows": ["x", "y", "z"]})
+    with pytest.raises(TypeError, match=r"at flows\[0\]") as raised:
+        read_library(flows)
+    behind = raised.value.__context__
+    assert isinstance(behind, ValidationError)
+    assert [error["path"] for error in behind.errors] == [("flows", 0)]
 
 
 def test_a_file_s_shape_is_an_object_whose_list_at_its_key_holds_its_items() -> None:

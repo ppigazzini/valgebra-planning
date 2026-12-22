@@ -273,7 +273,7 @@ def _document(
         message = f"{path.name}: {unread}"
         raise ValueError(message) from unread
     try:
-        _shape(shape).validate(document, fail_fast=True)
+        _shape(shape).validate(document, limit=1)
     except ValidationError as failed:
         message = f"{path.name}: {failed.message}"
         raise (ValueError if failed.code == "missing_key" else TypeError)(message) from None
