@@ -6,6 +6,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A policy states that it is one instance: `"per": null`, a `TypeError` in 0.0.18. It holds one
+  instance as a policy with no `per` does, and `check`, which notes such a policy where two of its
+  tools take an argument of one name, does not note one that states it. A rule meant for the whole
+  program, as one alarm that ends every call, read as a rule whose author forgot the argument.
+
 ### Fixed
 
 - `proxy`, `read_proxy` and `serve` refuse a rule of another form with the `TypeError` a library's

@@ -683,17 +683,18 @@ def _discharged(library: Library) -> list[Finding]:
 
 
 def _unsliced(library: Library) -> list[Finding]:
-    """Return each argument two tools of a policy naming no `per` take.
+    """Return each argument two tools of a policy stating no `per` take.
 
     A policy naming no `per` is one instance for the whole program, the base property read once
     and not once for each binding of a parameter (Roşu and Chen 2012, Def. 12), so a call on one
     value of an argument steps it for a call on any other: a yes on one object admits a grasp of
     another, a program the walk proves and the planner writes. Where two tools its transitions
-    name take an argument of one name, `per` naming it holds an instance for each of its values.
+    name take an argument of one name, `per` naming it holds an instance for each of its values,
+    and `per` null states the one instance, which is then the author's reading and not noted.
     """
     found = []
     for name, policy in sorted(library.policies.items()):
-        if policy.per:
+        if policy.per != "":
             continue
         taking: dict[str, list[str]] = {}
         for tool in sorted(policy.tools()):

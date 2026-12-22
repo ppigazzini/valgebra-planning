@@ -49,7 +49,7 @@ and no task's input, each of which reads no call, as a proxy refuses one naming 
 lists, and two policies or two flow rules of one name, since a task and a proxy know a rule by its
 name; `errors`, `trusted`, `assertFormat`, `closedResults`, `only` and
 `implicit` are `true` or `false`, a `depth`
-is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it at run time, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
+is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it at run time, and `null` states that it has one for them all, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
 each task, state, rule, tool and source, and a sink's tool and argument, named by a string: a list
 where an object is read, a
 string where a list is, which would read as its letters, or a key lacking that a tool, a policy, a
@@ -120,9 +120,10 @@ around one of its strings, as a `pattern` with no anchor lets it, read wherever 
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
 and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
 `[]` for an item and `*` for an unnamed key, each lapse that leaves a
-pending state for one that is not, an obligation ended by the time, and each policy naming no
+pending state for one that is not, an obligation ended by the time, and each policy with no
 `per` two of whose tools take an argument of one name, which reads a call on one value of it as
-a call on any other. With `--server`
+a call on any other: `"per": null` states that reading, and `"per"` the argument the other. With
+`--server`
 ([A live server](#a-live-server)) the notes end with each way the server's listing parts from
 `tools.json`: a tool one of them lists alone, other words or annotations, a call the server
 admits and the library refuses, or a result it may return outside the library's output, which a

@@ -490,16 +490,17 @@ def _taking(name: str, *arguments: str) -> Contract:
         ("", ("object_id", "hand"), ["confirm and grasp take object_id"]),
         ("object_id", ("object_id", "hand"), []),
         ("", ("hand",), []),
+        (None, ("object_id", "hand"), []),
     ],
-    ids=["one-instance", "per-object", "nothing-shared"],
+    ids=["one-instance", "per-object", "nothing-shared", "one-instance-stated"],
 )
 def test_a_policy_naming_no_per_is_noted_where_two_of_its_tools_take_one_argument(
-    per: str, grasping: tuple[str, ...], noted: list[str]
+    per: str | None, grasping: tuple[str, ...], noted: list[str]
 ) -> None:
     """A policy naming no `per` is one instance, so a yes on one object admits a grasp of another:
     where two tools its transitions name take an argument of one name, the note names them; a
-    policy naming `per`, a tool it names that the library lacks, an annotation it reads and a
-    third tool taking the argument the others do not are read as they stand."""
+    policy naming `per` or stating it null, a tool it names that the library lacks, an annotation
+    it reads and a third tool taking the argument the others do not are read as they stand."""
     tools = {
         "confirm": _taking("confirm", "object_id"),
         "grasp": _taking("grasp", *grasping),
@@ -517,7 +518,7 @@ def test_a_policy_naming_no_per_is_noted_where_two_of_its_tools_take_one_argumen
         ],
     }
     found = findings(
-        Library(tools, (), {"yes first": read_policy(spec | ({"per": per} if per else {}))})
+        Library(tools, (), {"yes first": read_policy(spec | ({} if per == "" else {"per": per}))})
     )
     said = ", and it names no `per`: a call on one object_id steps it for a call on any other"
     assert [f"{f.where}: {f.finding}" for f in found if "per`" in f.finding] == [

@@ -633,7 +633,7 @@ fail, and every value or none read closed: only a key the schema does not declar
 `statu` for `status` over an open result; and a policy naming no `per` two of whose tools take an
 argument of one name, which is one instance, so a call on one value of the argument steps it for
 a call on any other, as the parcels' freight approval of one parcel admits the booking of another
-(Roşu and Chen 2012, Def. 12). A note decides nothing: the plan, the proof and the run read the contracts as
+(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is. A note decides nothing: the plan, the proof and the run read the contracts as
 written.
 
 ## Running a program
@@ -911,8 +911,8 @@ difference.
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds
   the instances alike, so it asks for the yes on the object it then grasps. A proxy reads no
   pending state: MCP 2026-07-28 has no session, and a proxy sees no
-  end of a task. `check` notes a policy naming no `per` two of whose tools take an argument of
-  one name.
+  end of a task. `check` notes a policy with no `per` two of whose tools take an argument of
+  one name, and not one whose `per` is `null`, which states that one instance reads every call.
 - **A set does not say where a value came from.** A value is passed wherever its set lies inside
   an argument's, or past a test where the two meet, so a label a task takes as any text fills a
   grasp taking any text, and a label of an object's form passes a test into a confirmation's

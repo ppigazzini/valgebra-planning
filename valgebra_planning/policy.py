@@ -196,8 +196,9 @@ class Policy:
     transitions: tuple[Transition, ...]
     #: The states a path may pass through and must not end in: an obligation still open.
     pending: frozenset[str] = frozenset()
-    #: The argument whose every value has an instance of its own, or empty for one instance.
-    per: str = ""
+    #: The argument whose every value has an instance of its own. None is one instance, stated,
+    #: and empty one instance nothing states, which `check` notes.
+    per: str | None = ""
     #: Whom a proxy holds the policy's states for: ``"shared"``, every client together, or
     #: ``"principal"``, each principal a token names apart (`valgebra_planning.proxy.Gate`).
     scope: str = "shared"
@@ -410,7 +411,9 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     ``hint`` a tool must set, and optionally the JSON Schema its ``arguments`` record must meet,
     every record where it names none. With ``result``, the JSON Schema the call's result must
     meet, the transition is taken when the result arrives rather than when the call is made.
-    With ``per``, an argument's name, the policy has an instance for each value it takes.
+    With ``per``, an argument's name, the policy has an instance for each value it takes. With
+    none it is one instance, which ``"per": None`` states and `check` then does not note: a
+    property of no parameter reads the whole trace (Roşu and Chen 2012, Def. 11, 12).
     With ``scope`` ``"principal"`` a proxy holds an instance for each principal a token names,
     and with ``"shared"``, the default, one for every client; a program runs as one principal,
     so the critic and the runner read either alike. A transition of ``from``, ``after_s`` and
@@ -529,11 +532,11 @@ def _refuse_unreached(spec: Mapping[str, Any]) -> None:
     raise ValueError(message)
 
 
-def _per(spec: Mapping[str, Any]) -> str:
-    """Return the argument a policy has an instance per value of, empty where it names none."""
+def _per(spec: Mapping[str, Any]) -> str | None:
+    """Return the argument a policy has an instance per value of, as `Policy.per` holds it."""
     per = spec.get("per", "")
-    if not isinstance(per, str):
-        message = f"policy {spec.get('name')!r}: 'per' is an argument's name"
+    if per is not None and not isinstance(per, str):
+        message = f"policy {spec.get('name')!r}: 'per' is an argument's name, or null for none"
         raise TypeError(message)
     return per
 

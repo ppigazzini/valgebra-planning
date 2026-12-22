@@ -1032,6 +1032,25 @@ def test_the_walk_and_the_planner_hold_a_per_policy_s_instances() -> None:
         assert "refuted" not in {link.verdict for link in checked.links}
 
 
+def test_a_policy_whose_per_is_null_is_one_instance_as_one_naming_none() -> None:
+    # A property of no parameter reads the whole trace: a yes on one object admits any grasp.
+    stated = read_policy({**_LETTING_GO_SPEC, "per": None})
+    silent = read_policy({key: v for key, v in _LETTING_GO_SPEC.items() if key != "per"})
+    assert (stated.per, silent.per) == (None, "")
+    assert replace(stated, per="") == silent
+    calls = [("confirm", "mug", "yes"), ("grasp", "cup", None), ("walk", "cup", None)]
+    said = []
+    for policy in (stated, silent):
+        monitor = Monitor(policy)
+        for tool, name, status in calls:
+            said.append(monitor.observe(tool, {"object_id": name}))
+            if status is not None:
+                said.append(monitor.returned(tool, {"object_id": name}, {"status": status}))
+        assert not monitor.instances
+    assert said[:4] == said[4:]
+    assert [bool(one) for one in said[:4]] == [False, False, False, True]
+
+
 def test_a_policy_names_its_per_argument_by_name() -> None:
     with pytest.raises(TypeError, match="'per' is an argument's name"):
         read_policy({"name": "p", "initial": "a", "bad": [], "transitions": [], "per": 1})
@@ -2688,7 +2707,7 @@ def test_a_transition_names_its_tool_or_its_hint_and_reads_a_format_as_the_polic
 def test_a_policy_s_per_that_is_no_name_is_refused_naming_the_policy() -> None:
     with pytest.raises(TypeError) as raised:
         read_policy({**_READ, "transitions": _TOOLED, "per": 5})
-    assert str(raised.value) == "policy 'p': 'per' is an argument's name"
+    assert str(raised.value) == "policy 'p': 'per' is an argument's name, or null for none"
 
 
 def test_a_hint_no_tool_sets_is_refused_naming_the_policy_and_the_hint() -> None:
