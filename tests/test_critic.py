@@ -948,7 +948,11 @@ def _objects(depth: int) -> str:
     [
         (lambda d: f"c1 = f(x={_arrays(d)})\nreturn c1.n\n", 1),
         (lambda d: f"c1 = f(x={_objects(d)})\nreturn c1.n\n", 1),
-        (lambda d: f"c1 = f(x=1)\nif c1.v in ({_arrays(d)},):\n    return c1.n\nstop(c1)\n", 2),
+        pytest.param(
+            lambda d: f"c1 = f(x=1)\nif c1.v in ({_arrays(d)},):\n    return c1.n\nstop(c1)\n",
+            2,
+            marks=pytest.mark.left_open,
+        ),
         (lambda d: f"c1 = f(x=1)\nif c1.v in (2, {_objects(d)}):\n    return c1.n\nstop(c1)\n", 2),
     ],
 )
@@ -2881,7 +2885,9 @@ _PARTED = (
         ({"enum": [True, 1]}, "c1.x != 1", "refused"),
         ({"enum": [True, 1]}, "c1.x not in (1,)", "refused"),
         ({"type": ["boolean", "integer"]}, "c1.x in (True,)", "refused"),
-        ({"type": "array"}, "c1.x in ([0, 'a'],)", "refused"),
+        pytest.param(
+            {"type": "array"}, "c1.x in ([0, 'a'],)", "refused", marks=pytest.mark.left_open
+        ),
         ({"type": "object"}, "c1.x == 2", "read"),
         ({"type": "integer"}, "c1.x == 1", "read"),
         ({"type": "integer"}, "c1.x in (1,)", "read"),

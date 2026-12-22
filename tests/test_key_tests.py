@@ -1097,13 +1097,14 @@ _NAMING_U = {
 @pytest.mark.parametrize(
     ("output", "goal", "written"),
     [
-        (
+        pytest.param(
             _NAMING_U,
             {"type": "boolean"},
             (
                 'if "u" in c1:\n    if "y" in c1.u:\n        return c1.u.y\n    else:\n'
                 "        stop(c1.u)\nelse:\n    stop(c1)"
             ),
+            marks=pytest.mark.left_open,
         ),
         (_NAMING_U, {"enum": ["a"]}, 'if "u" in c1:\n    return c1.u.x\nelse:\n    stop(c1)'),
         (

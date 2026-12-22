@@ -949,10 +949,11 @@ _UNLESS_LOST: list[dict[str, Any]] = [
         ({"not": {"properties": {"status": {"const": "lost"}}}}, (), ()),
         ({"additionalProperties": False}, (), ()),
         ({"dependentRequired": {"status": ["more"]}}, (), ()),
-        (
+        pytest.param(
             {"oneOf": _UNLESS_LOST},
             (),
             ("then.then", "then.else", "else.else.else"),
+            marks=pytest.mark.left_open,
         ),
         ({"minProperties": 9, "additionalProperties": False}, (), ()),
     ],
@@ -979,6 +980,7 @@ def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
     assert replace(asked, unproven=()) == replace(shown, returns=kept, unproven=())
 
 
+@pytest.mark.left_open
 def test_a_value_proven_empty_is_read_past_one_a_value_drawn_holds() -> None:
     """Under the exclusive union valgebra leaves `c1`'s belief open, and a value drawn holds
     it; no value meets `c2`'s total in (10,), so the return under both is unreached, the values
@@ -997,6 +999,7 @@ def test_a_value_proven_empty_is_read_past_one_a_value_drawn_holds() -> None:
     assert (checked.returns, checked.unproven) == (("then.else", "else"), ())
 
 
+@pytest.mark.left_open
 def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1034,6 +1037,7 @@ def _exclusive(w: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@pytest.mark.left_open
 def test_a_field_no_member_meets_is_drawn_from_its_own_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1064,6 +1068,7 @@ def test_a_field_no_member_meets_is_drawn_from_its_own_schema(
     assert ("w",) not in streamed
 
 
+@pytest.mark.left_open
 def test_a_field_below_a_record_is_met_before_the_record() -> None:
     """The member `"0"` that `c1.w.s`'s test names lies among a string's edges and in no value
     drawn; met first, `w` finds no member carrying it, so `s` is met first and `w` keeps it."""
@@ -1116,6 +1121,7 @@ _OPENED = {
     ],
     ids=["a-value-drawn-before-a-value-proven", "a-holder-proven-through-its-item"],
 )
+@pytest.mark.left_open
 def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet_it(
     source: str,
     inputs: dict[str, Any],
@@ -3593,6 +3599,7 @@ def test_a_value_found_shows_no_side_a_test_narrowed_to_values_no_member_holds(
     assert asked == ["c1"]
 
 
+@pytest.mark.left_open
 def test_an_argument_is_refuted_on_a_shown_value_past_one_a_tested_field_misses() -> None:
     """`get` guarantees two distinct items and an amount, and may add `k`, which lists one
     value; the program tests `c1.k.s` to "x" and passes the amount to `use`, which takes only
@@ -3654,6 +3661,7 @@ def test_an_argument_is_refuted_on_a_shown_value_past_one_a_tested_field_misses(
     )
 
 
+@pytest.mark.left_open
 def test_a_record_a_given_value_starts_takes_a_member_at_the_key_a_test_narrowed() -> None:
     """`get` guarantees two distinct items and may add `k`, which requires `s`, null or "y",
     and a numeric `t`, and whose `u` holds `t` to a leading 0; no member of `k` is known. The
@@ -3718,6 +3726,7 @@ def test_a_record_a_given_value_starts_takes_a_member_at_the_key_a_test_narrowed
     )
 
 
+@pytest.mark.left_open
 def test_no_counterexample_is_built_past_a_test_no_known_member_meets() -> None:
     """`get` returns an amount and may add `k`, whose `s` is null or "y" and whose `x` is 1,
     and an amount beside a `k` holding `x` starts with 0. The program tests that `k` is there,

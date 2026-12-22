@@ -68,6 +68,12 @@ function to the first test that asks alone, so a shard would hand mutmut that on
 function run only at import, as `library._file` building each file's shape, runs in no mutant's
 run either: a test calls it.
 
+**A test that needs a question left open carries the mark `left_open`**, and errors where valgebra
+decides every question it asks, as an unmarked test does where valgebra leaves one open
+(`tests/conftest.py`). The code past such an answer runs for no question valgebra decides, so
+without the mark a new floor would leave those tests passing and that code's mutants unread. A
+mutant's own run is held to no mark, so what catches it is what the package does.
+
 **A push sweeps what it changes.** `mutants plan` lists the functions the diff changes against
 the base `tools/change_base.py` names (`tools/code_changes.py`), and the four `mutants K` shards
 sweep them and gate `--new-only`: a survivor of a changed function outside the baseline fails the

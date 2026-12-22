@@ -347,8 +347,14 @@ def test_a_slot_past_valgebra_s_limit_reads_format_as_the_library_asks(*, assert
     ("given", "verdict"),
     [
         (PAST_LIMIT, "proven"),
-        (_reused(14, {"type": "integer", "minimum": 0}), "undecided"),
-        ({"type": "object", "properties": {"p": {"type": "string"}}}, "refuted"),
+        pytest.param(
+            _reused(14, {"type": "integer", "minimum": 0}), "undecided", marks=pytest.mark.left_open
+        ),
+        pytest.param(
+            {"type": "object", "properties": {"p": {"type": "string"}}},
+            "refuted",
+            marks=pytest.mark.left_open,
+        ),
     ],
     ids=["the-same-past-the-limit", "past-the-limit", "of-another-kind"],
 )
@@ -904,7 +910,7 @@ def test_a_refusal_under_a_dynamic_reference_names_where_the_value_fails() -> No
     )
 
 
-@pytest.mark.parametrize("asserted", [True, False])
+@pytest.mark.parametrize("asserted", [pytest.param(True, marks=pytest.mark.left_open), False])
 def test_a_listed_name_is_held_to_the_format_beside_the_list_where_asserted(
     *, asserted: bool
 ) -> None:
@@ -2083,6 +2089,7 @@ def test_a_node_whose_properties_or_required_is_malformed_lists_no_property() ->
     )
 
 
+@pytest.mark.left_open
 def test_a_root_past_valgebra_s_limit_lists_what_the_objects_holding_of_every_record_name() -> None:
     # The companion reads no meet past valgebra's limit, and valgebra leaves undecided whether
     # every record holds `a`: the names the root and the object its `$ref` applies declare are
@@ -2204,6 +2211,7 @@ def test_a_key_test_opens_a_field_the_record_s_own_keywords_make_its_value_carry
     ]
 
 
+@pytest.mark.left_open
 def test_each_field_a_test_opens_reads_a_format_as_its_contract_does() -> None:
     """A key test, a test of a value's listed members and a key a branch alone names each read the
     field the contract does, a format asserted where the contract asserts it."""

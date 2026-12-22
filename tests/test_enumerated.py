@@ -377,7 +377,7 @@ def _deeper(drawn: _Drawn, found: _Found) -> bool:
     )
 
 
-@pytest.mark.parametrize("kind", ["records", "unions"])
+@pytest.mark.parametrize("kind", ["records", pytest.param("unions", marks=pytest.mark.left_open)])
 def test_every_task_a_program_of_two_calls_solves_is_planned(kind: str) -> None:
     """Each task the enumerator solves is planned, and strong where its program is; each program
     the planner writes the critic proves, strong where the plan says so."""

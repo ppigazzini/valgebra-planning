@@ -139,7 +139,9 @@ release adds moves that floor in `pyproject.toml` to it, once PyPI serves it, wi
 every study, and [the gate](../../AGENTS.md#the-gate) passes. `constraints.txt` moves with the
 lock, exported again by the command its header names, and `test_the_tested_set_is_the_lock_s`
 holds its pins to the lock's: at a release's tag it is the set the release was tested with, which
-the README tells a deployment to pin.
+the README tells a deployment to pin. A valgebra that decides more answers a question a test needs
+left open, and the test errors under its mark `left_open` (`tests/conftest.py`): its set is written
+again as one the new floor leaves open and a value lies in, so the code past that answer still runs.
 
 **Performance, of the code that changed and of no other.** The window's diff names it:
 

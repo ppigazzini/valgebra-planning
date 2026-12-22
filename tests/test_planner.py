@@ -1022,6 +1022,7 @@ def test_a_reason_names_each_reference_a_test_on_the_way_to_the_return_narrowed(
     )
 
 
+@pytest.mark.left_open
 def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
     """No value of `w`'s exclusive union carries `u`, since one meeting the branch requiring `u`
     meets the one requiring `v` alone; a test of `u` is written, and valgebra proves neither that a
@@ -3635,6 +3636,7 @@ def _answered(guard: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@pytest.mark.left_open
 def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> None:
     # No program's constant holds a number past the float range, so a guard listing one alone
     # names no member a test could write, and no cell is cut by it.
@@ -4694,6 +4696,7 @@ TOKEN = {"type": "string", "pattern": "^tk_[0-9]+$"}
 FINISHED = {"type": "string", "pattern": "^done_[0-9]+$"}
 
 
+@pytest.mark.left_open
 def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_side() -> None:
     # Six hops tell six values apart, so the clear steps every instance as one set of states.
     # Read without its result, a refused clear may block the object and the finish is refused;
@@ -6781,6 +6784,7 @@ def test_a_stop_inside_a_fallback_goal_names_its_members_as_one_goal_of_their_un
     assert examples == [["", "g1", "g2", "g2b"]] * 2
 
 
+@pytest.mark.left_open
 def test_a_stop_inside_a_fallback_valgebra_cannot_compare_names_the_member_found_for_it() -> None:
     # An asserted format is a predicate valgebra cannot compare with the first goal's listing,
     # `g1`, so the listing is not taken for the union's values: the cell of the fallback's

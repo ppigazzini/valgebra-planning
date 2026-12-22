@@ -261,6 +261,7 @@ def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> No
     assert unpaired not in cut.cells_of(0)
 
 
+@pytest.mark.left_open
 def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -292,6 +293,7 @@ def _read(*schemas: dict[str, Any], **seeded: int) -> Abstraction:
     return abstract(predicates, **seeded)
 
 
+@pytest.mark.left_open
 def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None:
     held = {"type": "number", "minimum": 0}
     read = _read(_EMPTY, held)
@@ -322,6 +324,7 @@ _HOLDING = {
 }
 
 
+@pytest.mark.left_open
 def test_a_part_valgebra_decides_only_spelled_whole_is_proven_inhabited() -> None:
     """Cut by cut, the arrays holding a record are asked outside the unique ones with their
     complement, which valgebra leaves undecided, and no candidate lies there. Spelled whole, the
@@ -357,6 +360,7 @@ _INTEGER_A = {
 _KEYLESS = {"type": "array", "items": {"type": "object", "additionalProperties": False}}
 
 
+@pytest.mark.left_open
 def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:
     """The arrays outside the first predicate lie outside the second by a relation, so cut by
     cut, the part outside all three holds no complement of the second, and valgebra proves it
@@ -377,6 +381,7 @@ _NOT_THREE_UNIQUE = {
 }
 
 
+@pytest.mark.left_open
 def test_a_part_no_value_lies_in_is_not_read_inhabited_off_a_wider_set() -> None:
     """The arrays outside the predicate hold no value, which valgebra leaves undecided cut by cut
     and spelled whole. The part is kept undecided: the arrays it lies in, which are inhabited,
@@ -386,6 +391,7 @@ def test_a_part_no_value_lies_in_is_not_read_inhabited_off_a_wider_set() -> None
     assert arrays == [([0], "inhabited"), ([], "undecided")]
 
 
+@pytest.mark.left_open
 def test_a_part_s_emptiness_is_valgebra_s_answer_about_the_part_itself() -> None:
     """Empty where valgebra proves the part inside nothing, inhabited where it refutes that, and
     undecided where it does neither: the null kind holds `None`, and is inhabited."""
@@ -395,6 +401,7 @@ def test_a_part_s_emptiness_is_valgebra_s_answer_about_the_part_itself() -> None
     assert cells._emptiness(compile_schema(unique)) == "undecided"
 
 
+@pytest.mark.left_open
 def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
     pattern = {"type": "string", "pattern": "^q[a-z]{5}$"}
 

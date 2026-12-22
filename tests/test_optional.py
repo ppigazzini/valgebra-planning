@@ -205,6 +205,7 @@ def test_a_field_another_keyword_requires_is_held() -> None:
 KEY_K = {"const": "k", "maxLength": 1}
 
 
+@pytest.mark.left_open
 def test_a_field_only_a_predicate_holds_present_is_undecided() -> None:
     # Every member holds `k`, the one key its names may take. valgebra-jsonschema reads a
     # `propertyNames` holding a keyword beside its `const` as a predicate, inside which no
@@ -245,6 +246,7 @@ def test_a_field_is_held_only_where_every_member_carries_it_and_refuted_where_on
     assert _reads(output, path) == ("held" if carried else "refuted")
 
 
+@pytest.mark.left_open
 def test_a_field_a_test_on_the_way_may_have_kept_is_never_refuted() -> None:
     # The test keeps the `a` whose only key is `k`, a key set valgebra-jsonschema reads as a
     # predicate, so nothing proves it holds `k`; the root's `a` may lack it, but the test
@@ -337,6 +339,7 @@ def test_a_value_no_member_carries_is_never_a_witness() -> None:
     assert found in ((), ("zz",))
 
 
+@pytest.mark.left_open
 def test_a_record_s_refutation_a_test_on_the_way_may_have_excluded_is_undecided() -> None:
     # The test keeps the `a` whose only key is `k`, inside the argument though nothing proves it:
     # valgebra-jsonschema reads the key set as a predicate. The record refutes the binding on an

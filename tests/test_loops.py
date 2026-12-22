@@ -1896,6 +1896,7 @@ if query in ("q",):
 stop(query)"""
 
 
+@pytest.mark.left_open
 def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> None:
     """Each rule on a call's sink reads it, past a rule on another sink: a literal by the
     endorsed set, a value from a source by it or refuted where none is endorsed, a test by
@@ -1994,7 +1995,10 @@ HOLDING_ZZ: dict[str, Any] = {
 
 @pytest.mark.parametrize(
     ("examples", "verdict"),
-    [({"it": ["zz"]}, ("refuted", ("q",))), (None, ("undecided", ()))],
+    [
+        ({"it": ["zz"]}, ("refuted", ("q",))),
+        pytest.param(None, ("undecided", ()), marks=pytest.mark.left_open),
+    ],
     ids=["given", "past-the-four-made"],
 )
 def test_an_item_is_made_of_the_examples_given_before_a_test_s_constants(
@@ -2087,6 +2091,7 @@ def test_a_body_may_act_by_any_call_it_makes_at_any_depth(
     assert [(link.where, link.claim, link.verdict) for link in checked.links] == links
 
 
+@pytest.mark.left_open
 def test_a_field_an_item_may_lack_is_refuted_by_one_drawn_where_valgebra_leaves_it_open() -> None:
     """Past tags that repeat none, valgebra leaves open whether every entity holds an `id`; an
     entity drawn without one refutes the link, and names the key it lacks."""
@@ -2491,7 +2496,7 @@ def _refusing(name: str, a: str, b: int) -> Contract:
     [
         (TWOS, ("p", 2), None, "proven", ()),
         (TWOS_IF, ("p", 2), None, "proven", ()),
-        (TWOS_OPEN, ("p", 2), None, "undecided", ()),
+        pytest.param(TWOS_OPEN, ("p", 2), None, "undecided", (), marks=pytest.mark.left_open),
         (TWOS, ("q", 3), {"it": [1, 1, 2]}, "refuted", ({"a": "q", "b": 3},)),
     ],
     ids=["no-result-carries-it", "none-by-an-if", "left-open", "past-the-examples"],
@@ -2780,6 +2785,7 @@ TIED_ROW = {
 }
 
 
+@pytest.mark.left_open
 def test_a_value_is_templated_on_an_item_only_where_the_item_holds_a_value() -> None:
     """Under `it in (2,)`, `row` holds a 2, so its `k` is "q": no row is made with `k` "p",
     and valgebra leaves the empty set of them open. A result templated on rows of that
@@ -2935,6 +2941,7 @@ def test_a_return_under_a_second_value_no_test_admits_is_unreached_past_one_show
     assert checked.unreached == (Unreached("then.then", "c1", ("c2.x",)),)
 
 
+@pytest.mark.left_open
 def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
     """Under `it in ("zz",)` and `c1.k in ("q",)`, valgebra leaves `c1`'s belief open as an `if`
     spells it past tags that repeat none, and no value drawn holds "zz"; `c1` holds the item, so
@@ -3306,6 +3313,7 @@ def test_an_item_s_record_given_in_another_key_order_is_tried_once() -> None:
     ]
 
 
+@pytest.mark.left_open
 def test_an_item_named_as_its_holder_reads_the_outer_holder_as_the_program_holds_it() -> None:
     """Where `r.n` is 1, every `k` of every `ys` item of every `rs` item lies in [7, 8] on two
     multiples, which leaves 7.7. The inner loop's item takes its holder's name, and the body
@@ -3420,6 +3428,7 @@ TWO_MULTIPLES = {
     ],
     ids=["one in the set", "past four outside it"],
 )
+@pytest.mark.left_open
 def test_an_array_s_holder_is_templated_on_a_value_given_for_it_inside_its_set(
     given: list[dict[str, Any]],
 ) -> None:
@@ -3593,7 +3602,12 @@ def _booked(holder: dict[str, Any], source: str, items: list[Any]) -> list[dict[
     ("holder", "argument", "verdict"),
     [
         (STRINGS, "c1.id", "refuted"),
-        ({"type": "array", "items": {"enum": ["a", "b"]}}, "it", "refuted"),
+        pytest.param(
+            {"type": "array", "items": {"enum": ["a", "b"]}},
+            "it",
+            "refuted",
+            marks=pytest.mark.left_open,
+        ),
         ({"type": "array", "items": NAMED}, "it.id", "refuted"),
         ({"type": "array", "items": NAMED, "uniqueItems": True}, "it.id", "undecided"),
         ({"type": "array", "items": TWO_IDS, "uniqueItems": True}, "it.id", "undecided"),
@@ -3688,6 +3702,7 @@ def test_a_unique_array_witnessing_two_iterations_is_built_of_the_seed_s_draws()
     assert _booked(coded, source, shown[0]) == [{"id": "bk_1"}] * 2
 
 
+@pytest.mark.left_open
 def test_an_array_holding_a_value_no_draw_names_is_witnessed_by_the_examples_given() -> None:
     """The array holds "x123456", which neither the item's slot's members nor its draws name,
     so only an example given for `it` builds an array the program may hold repeating the
@@ -3782,6 +3797,7 @@ def test_an_idempotent_booking_repeated_across_iterations_is_proven_with_no_arra
     assert (link.where, link.verdict, link.counterexample) == ("for:it", "proven", ())
 
 
+@pytest.mark.left_open
 def test_an_item_of_two_values_is_refuted_on_the_array_repeating_one() -> None:
     (link,) = _retried(
         {"type": "array", "items": {"enum": ["a", "b"]}}, TRIED.format(argument="it", after="")

@@ -1946,7 +1946,7 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
             ],
             [("", "proven", (HINTED, WITHIN))],
         ),
-        (
+        pytest.param(
             [
                 {"from": "yes", "after_s": 120, "to": "stale"},
                 {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
@@ -1959,8 +1959,9 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
                 ("case:c2:1", "refuted", (HINTED,)),
                 ("case:c2:2", "proven", (HINTED, RESULT_WITHIN, WITHIN)),
             ],
+            marks=pytest.mark.left_open,
         ),
-        (
+        pytest.param(
             [
                 {"from": "yes", "after_s": 120, "to": "stale"},
                 {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
@@ -1973,6 +1974,7 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
                 ("case:c2:1", "refuted", ()),
                 ("case:c2:2", "proven", (RESULT_WITHIN, WITHIN)),
             ],
+            marks=pytest.mark.left_open,
         ),
     ],
     ids=[
@@ -2472,6 +2474,7 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
     )
 
 
+@pytest.mark.left_open
 def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
     """Two policies guard a result by one set, whose emptiness valgebra leaves open for a
     number's multiples of 0.7: the second guard splits neither case again, each lying inside it

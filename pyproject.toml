@@ -111,6 +111,11 @@ default-groups = ["dev"]
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+markers = [
+    # `tests/conftest.py` holds the mark to the tests that ask such a question, both ways.
+    "left_open: valgebra leaves a question the test asks undecided",
+]
+strict_markers = true
 # Text read or written with no encoding named is the locale's, cp1252 on Windows below 3.15
 # and UTF-8 everywhere else, so such a test passes on Linux and fails on Windows on the first
 # character past ASCII. Run under `-X warn_default_encoding`, as the gate and CI run it, such
