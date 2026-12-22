@@ -1032,6 +1032,45 @@ def test_the_walk_and_the_planner_hold_a_per_policy_s_instances() -> None:
         assert "refuted" not in {link.verdict for link in checked.links}
 
 
+@pytest.mark.parametrize(
+    ("calls", "each", "one"),
+    [
+        (("grasp 1", "grasp 2", "release 1", "release 2"), None, "release 2"),
+        (("grasp 1", "release 1", "release 1"), "release 1", "release 1"),
+        (("release 1",), "release 1", "release 1"),
+        # The grasp of the second is a call on every value, the first and one never held among them.
+        (("grasp 1", "release 1", "grasp 2", "release 1"), None, None),
+        (("grasp 1", "release 9"), None, None),
+    ],
+    ids=["two-held", "released-twice", "none-held", "released-before", "never-returned"],
+)
+def test_a_policy_per_a_value_a_call_returns_reads_the_call_returning_it_as_one_on_every_value(
+    calls: tuple[str, ...], each: str | None, one: str | None
+) -> None:
+    spec: dict[str, Any] = {
+        "name": "nothing is released that was not grasped",
+        "initial": "empty",
+        "bad": ["refused"],
+        "transitions": [
+            {"from": "empty", "tool": "release", "to": "refused"},
+            {"from": "empty", "tool": "grasp", "result": {"required": ["grasp_id"]}, "to": "held"},
+            {"from": "held", "tool": "release", "to": "empty"},
+        ],
+    }
+    for per, refused in (("grasp_id", each), (None, one)):
+        monitor = Monitor(read_policy({**spec, "per": per}))
+        found = None
+        for call in calls:
+            tool, which = call.split()
+            named = {"grasp_id": f"grs_{which}"}
+            given = named if tool == "release" else {"object_id": f"obj_{which}"}
+            if monitor.observe(tool, given):
+                found = call
+                break
+            monitor.returned(tool, given, {} if tool == "release" else named)
+        assert found == refused
+
+
 def test_a_policy_whose_per_is_null_is_one_instance_as_one_naming_none() -> None:
     # A property of no parameter reads the whole trace: a yes on one object admits any grasp.
     stated = read_policy({**_LETTING_GO_SPEC, "per": None})

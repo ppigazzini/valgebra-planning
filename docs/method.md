@@ -909,7 +909,13 @@ difference.
   was for is proven, one no yes came before refuted, and one of an object read after the yes,
   which may be another, undecided, as two names of one set may hold one value. Past six names, and
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds
-  the instances alike, so it asks for the yes on the object it then grasps. A proxy reads no
+  the instances alike, so it asks for the yes on the object it then grasps. `per` reads the
+  arguments of a call alone, so a call returning the value, as a grasp returns the `grasp_id` a
+  release takes, is a call on every value: a rule that nothing is released that was not grasped,
+  with `"per": "grasp_id"`, passes the releases of two grasps held at once, where the same rule with
+  no `per` refuses the second. It passes the release of an id no grasp returned too, which a flow
+  rule with `only` refuses, and a second release of one id while another is held, which neither
+  refuses. A proxy reads no
   pending state: MCP 2026-07-28 has no session, and a proxy sees no
   end of a task. `check` notes a policy with no `per` two of whose tools take an argument of
   one name, and not one whose `per` is `null`, which states that one instance reads every call.
