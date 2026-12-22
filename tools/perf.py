@@ -10,8 +10,14 @@ each of ``CASES`` is counted. ``--against`` names an environment holding a relea
 difference of two runs of the case, so start-up and the reading of the library cancel: the
 instructions of one call among many on one library, or, with ``--first``, of the first call on
 contracts just read. The two runs are given their call counts in as many digits, ``DIGITS``, so they
-lay the heap out alike up to the first call counted. The hash seed is fixed, so a count is the
-machine's and the interpreter's, and load does not move it: ``--jobs`` runs are made at once, by
+lay the heap out alike up to the first call counted. A run of the case before the two writes the
+bytecode both read: an environment just installed holds none, and another program running in it
+writes some between them, so one run would compile the modules the other reads, 1,200 M
+instructions of them. Each collects what the setup left before its first call, so a collection
+inside a call walks no object of start-up, and one version installed or editable, beside few
+packages or many, counts alike. The hash seed is fixed, so a count is the machine's and the
+interpreter's, and load does not move it: ten readings of a case lie within 0.04% of each other,
+eight made at once or one, the address layout random or fixed. ``--jobs`` runs are made at once, by
 default half the processors. It sees no cache and no branch, so a claim about time is read as a
 time.
 
@@ -25,6 +31,7 @@ cannot be taken.
 from __future__ import annotations
 
 import argparse
+import gc
 import os
 import random
 import re
@@ -169,31 +176,46 @@ def instructions(text: str) -> int | None:
     return None if found is None else int(found[1].replace(",", ""))
 
 
-def executed(python: Path, case: str, calls: int, source: Path) -> int | None:
-    """Return the instructions ``python`` executes over ``calls`` calls of a case, or None."""
-    command = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
+def ran(
+    python: Path, case: str, calls: int, source: Path, *under: str, **environment: str
+) -> subprocess.CompletedProcess[str]:
+    """Run a case ``calls`` times in an environment of its own, the command ``under`` before it."""
     # Keep this script's folder and the working directory off the path: the environment's package
     # is the one counted.
     script = str(Path(__file__).resolve())
     worker = [str(python), "-s", "-P", script, "--run", case, f"{calls:0{DIGITS}}"]
-    run = subprocess.run(  # noqa: S603 - this tool, under the interpreter it was asked for
-        [*command, *worker, "--program", str(source)],
-        env={"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1"},
+    return subprocess.run(  # noqa: S603 - this tool, under the interpreter it was asked for
+        [*under, *worker, "--program", str(source)],
+        env={"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", **environment},
         cwd="/",
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
+
+
+def executed(python: Path, case: str, calls: int, source: Path) -> int | None:
+    """Return the instructions ``python`` executes over ``calls`` calls of a case, or None."""
+    command = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
+    run = ran(python, case, calls, source, *command, PYTHONDONTWRITEBYTECODE="1")
     return instructions(run.stderr) if run.returncode == 0 else None
 
 
 def counted(python: Path, case: str, source: Path, *, first: bool) -> int | None:
-    """Return the instructions one call of a case takes, or None where none could be counted."""
+    """Return the instructions one call of a case takes, or None where none could be counted.
+
+    A run of more calls that executes no more is no count of them: the two did other work apart.
+    """
     low, high = (0, 1) if first else CALLS.get(case.partition(":")[0], (5, 15))
+    # Write the bytecode both runs read, that of a module the call itself imports included.
+    if ran(python, case, 1, source).returncode != 0:
+        return None
     few = executed(python, case, low, source)
     many = executed(python, case, high, source)
-    return None if few is None or many is None else (many - few) // (high - low)
+    if few is None or many is None or many <= few:
+        return None
+    return (many - few) // (high - low)
 
 
 def row(case: str, counts: Sequence[int | None]) -> str:
@@ -210,6 +232,8 @@ def worker(case: str, calls: int, source: Path) -> None:
     """Run a case ``calls`` times."""
     text = source.read_text(encoding="utf-8")
     call = workload(case, text or None)
+    # Leave the calls no object of the setup for a collection inside them to walk.
+    gc.collect()
     for _ in range(calls):
         call()
 

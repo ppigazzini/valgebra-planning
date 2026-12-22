@@ -48,6 +48,22 @@ strings) reads the gate's call at 0.72 M to 0.91 M instructions, and a call veri
 -372 to 4,748; in six digits it reads 0.746 M to 0.747 M, and 740 each time
 (`test_the_two_runs_of_a_count_differ_in_their_call_count_alone_in_as_many_digits`).
 
+Two more things would cost the two runs apart, and the tool takes both out:
+
+- **Bytecode.** An environment just installed holds none, and a program running in it writes some.
+  Where one starts between the two runs, `tools/regressions.py` say, the first compiles the modules
+  the second reads: `render:parcels:0` counts -18 M instructions, where it takes 0.10 M. A run of the
+  case before the two writes what both read
+  (`test_both_runs_of_a_count_read_the_bytecode_a_run_before_them_wrote`).
+- **The collector.** A collection inside a first call walks the young objects of start-up, which are
+  more in an environment holding more: the first plan of `plan:bookings:0` counts 23.4 M beside the
+  documentation's packages and 22.9 M beside the lock's alone, from the same sources. Each run
+  collects before its first call, and the two then count within 0.01 of each other, the package
+  installed or editable (`test_a_run_collects_what_the_setup_left_before_its_first_call`).
+
+A run of more calls that executes no more instructions is refused, with exit 2, as every count the
+tool cannot take is.
+
 A count reads no cache and no branch. Where a time is the claim, it is read in environments
 taking turns, as the releasing page says.
 
