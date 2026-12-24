@@ -37,7 +37,7 @@ dependencies = [
 # The one ceiling: this package calls the SDK's client and server API, which its next major
 # version may change, where valgebra's sets and the companion's readings move only with a
 # release read against them.
-mcp = ["mcp>=2.3.0,<3"]
+mcp = ["mcp>=2.4.0,<3"]
 
 [project.scripts]
 valgebra-planning = "valgebra_planning.cli:main"
@@ -57,7 +57,7 @@ test = [
     # accepts.
     "jsonschema>=4.26.0",
     # The `mcp` extra's client and server: the live-server and proxy tests run on it.
-    "mcp>=2.3.0,<3",
+    "mcp>=2.4.0,<3",
     "pytest>=9.2.0",
 ]
 dev = [

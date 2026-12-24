@@ -2162,7 +2162,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "annotated-types", specifier = ">=0.8.0" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0,<3" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4.0,<3" },
     { name = "valgebra", specifier = ">=0.0.43" },
     { name = "valgebra-jsonschema", specifier = ">=0.0.18" },
 ]
@@ -2174,7 +2174,7 @@ dev = [
     { name = "griffelib", specifier = ">=2.4.1" },
     { name = "hypothesis", specifier = ">=6.170.17" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "mcp", specifier = ">=2.4.0,<3" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
@@ -2192,7 +2192,7 @@ mutation = [
 test = [
     { name = "hypothesis", specifier = ">=6.170.17" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "mcp", specifier = ">=2.4.0,<3" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]
 
