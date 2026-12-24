@@ -24,13 +24,13 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
-from valgebra_planning._valgebra import JSON, Validator, compile_schema, json_key
+from valgebra_planning._valgebra import Validator, compile_schema, json_key
 from valgebra_planning.contracts import (
+    ANY_JSON,
     ATTEMPTS,
     Contract,
     Postcondition,
     Task,
-    contract_names,
     declared,
     failures,
     listed,
@@ -85,10 +85,6 @@ def paced(attempt: int) -> float:
     pace theirs by default.
     """
     return min(_FIRST_WAIT * _WAIT_FACTOR ** (attempt - 1), _LONGEST_WAIT)
-
-
-#: Every value a result may be where its contract declares no output set.
-_JSON = Validator(JSON)
 
 
 class ToolError(Exception):
@@ -472,7 +468,7 @@ class _Runner:
         """Check a call's result: its set, then each policy's step on it."""
         # Where the contract declares no output set the result is still a JSON value: the cells
         # partition the JSON values, so a proof says nothing of any other.
-        values = _JSON if contract.returns is None else contract.returns
+        values = ANY_JSON if contract.returns is None else contract.returns
         if not values.is_valid(result):
             if inspect.iscoroutine(result):
                 # A coroutine handed back unawaited never runs: closed, it is never scheduled.
@@ -486,13 +482,7 @@ class _Runner:
                 outside = "the output schema inferred from observed calls"
             else:
                 outside = "its contract"
-            detail = failures(
-                values,
-                result,
-                contract_names(contract),
-                contract.schemas[1],
-                asserted=contract.asserted,
-            )
+            detail = contract.refused(result, result=True)
             message = f"{call.tool} returned a value outside {outside} ({detail})"
             refused = self.breaks(message, check, call.tool)
             if refused is not None:
@@ -511,13 +501,7 @@ class _Runner:
         """
         tool = call.tool
         if not contract.accepts.is_valid(arguments):
-            detail = failures(
-                contract.accepts,
-                arguments,
-                contract_names(contract),
-                contract.schemas[0],
-                asserted=contract.asserted,
-            )
+            detail = contract.refused(arguments)
             refused = self.breaks(f"{tool} refuses its arguments ({detail})", "arguments", tool)
             if refused is not None:
                 return refused

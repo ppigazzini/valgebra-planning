@@ -64,8 +64,6 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.contracts import (
     FINITE,
     Contract,
-    contract_names,
-    failures,
     nonfinite,
     unwritable,
 )
@@ -671,16 +669,9 @@ class Gate:
         if stopped is not None:
             return stopped
         if not contract.accepts.is_valid(arguments):
-            detail = failures(
-                contract.accepts,
-                arguments,
-                contract_names(contract),
-                contract.schemas[0],
-                asserted=contract.asserted,
-            )
-            return f"{tool} refuses its arguments ({detail})"
+            return f"{tool} refuses its arguments ({contract.refused(arguments)})"
         if not FINITE.is_valid(arguments):
-            where = unwritable(arguments, contract_names(contract))
+            where = unwritable(arguments, contract.names())
             return f"{tool} refuses its arguments ({where}a number its server reads as null)"
         flowing = self.flowing(tool, arguments)
         if flowing is not None:
@@ -905,17 +896,11 @@ class Gate:
             self.unread(tool, arguments or {})
             if contract.declared is not None and contract.declared.is_valid(value):
                 return f"{tool} returned a key its output schema does not declare, read closed"
-            detail = failures(
-                contract.returns,
-                value,
-                contract_names(contract),
-                contract.schemas[1],
-                asserted=contract.asserted,
-            )
+            detail = contract.refused(value, result=True)
             return f"{tool} returned a value outside its contract ({detail})"
         if not FINITE.is_valid(value):
             self.unread(tool, arguments or {})
-            where = unwritable(value, contract_names(contract))
+            where = unwritable(value, contract.names())
             read = f"{where}a number read as null"
             return f"{tool} returned a value its client reads as another ({read})"
         refused = self.stepped_on(tool, dict(arguments or {}), value, contract.hints)

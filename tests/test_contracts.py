@@ -33,6 +33,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.cells import EDGES
 from valgebra_planning.codemode import stub
 from valgebra_planning.contracts import (
+    ANY_JSON,
     FINITE,
     RESULT_DEPTH,
     Contract,
@@ -42,7 +43,6 @@ from valgebra_planning.contracts import (
     _properties,
     apart,
     branch_slots,
-    contract_names,
     declared,
     failed,
     failures,
@@ -1261,7 +1261,7 @@ SEARCH = read_contract(
 
 def test_a_refusal_of_a_value_failing_everywhere_lists_three_failures() -> None:
     rows = [{"name": f"t{n}", "elo": 5000} for n in range(1800)]
-    named = contract_names(SEARCH)
+    named = SEARCH.names()
     assert failures(SEARCH.accepts, {"rows": rows}, named, SEARCH.schemas[0]) == (
         "rows[0].elo: maximum; rows[1].elo: maximum; rows[2].elo: maximum"
     )
@@ -1300,13 +1300,7 @@ def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
     contract = read_contract(
         {"name": "list_runs", "inputSchema": schema, "outputSchema": {"type": "object"}}
     )
-    written = failures(
-        contract.accepts,
-        arguments,
-        contract_names(contract),
-        contract.schemas[0],
-        asserted=contract.asserted,
-    )
+    written = contract.refused(arguments)
     assert written == named
     assert not {"sprt", "s3cr3t", "secret"} & set(re.split(r"[^a-z0-9]+", written))
 
@@ -1339,7 +1333,7 @@ def test_a_refusal_lists_the_first_three_failures_the_full_report_holds(rows: li
         for failure in full
     ]
     expected = "; ".join(written[:3]) if full else "no failure valgebra names"
-    assert failures(SEARCH.accepts, arguments, contract_names(SEARCH)) == expected
+    assert failures(SEARCH.accepts, arguments, SEARCH.names()) == expected
 
 
 @pytest.mark.parametrize("schema", [{"const": 1e400}, {"enum": [1e400]}])
@@ -3410,3 +3404,55 @@ def test_a_listing_of_texts_and_nulls_is_answered_before_the_kept_sets_are_read(
 def test_a_value_no_json_holds_is_refused_by_parting() -> None:
     with pytest.raises(TypeError):
         parting((Decimal(1),))
+
+
+def test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One is made for the arguments and one for the results, and one more for a refusal beside
+    one under way, which holds the kept one: a compiler answers one thread at a time."""
+    made: list[object] = []
+
+    class Counted(contracts_module.Compiler):
+        def __init__(self, root: object, **options: Any) -> None:
+            made.append((root, options))
+            super().__init__(root, **options)
+
+    contract = read_contract(
+        {
+            "name": "move",
+            "inputSchema": {"type": "object", "properties": {"speed": {"maximum": 1}}},
+            "outputSchema": {"type": "object", "properties": {"at": {"format": "date"}}},
+        },
+        assert_format=True,
+    )
+    monkeypatch.setattr(contracts_module, "Compiler", Counted)
+    for speed in range(2, 9):
+        assert contract.refused({"speed": speed}) == "speed: maximum"
+        assert contract.refused({"at": f"{speed}"}, result=True) == "at: format"
+    given, returned = ((schema, {"assert_format": True}) for schema in contract.schemas)
+    assert made == [given, returned]
+    (kept,) = contract._locators[0]
+    beside: list[str] = []
+
+    located = Counted.located
+
+    def asked(self: Any, failure: Any, value: Any) -> Any:
+        if not beside:
+            beside.append("")
+            beside[0] = contract.refused({"speed": 9})
+        return located(self, failure, value)
+
+    monkeypatch.setattr(contracts_module.Compiler, "located", asked)
+    assert contract.refused({"speed": 2}) == "speed: maximum"
+    assert beside == ["speed: maximum"]
+    assert made == [given, returned, given]
+    assert kept in contract._locators[0]
+    assert len(contract._locators[0]) == 2
+    assert contract.names() is contract.names()
+
+
+def test_a_refusal_of_a_tool_with_no_output_schema_names_what_is_no_json_value() -> None:
+    contract = read_contract({"name": "say", "inputSchema": {"type": "object"}})
+    assert contract.refused({1, 2}, result=True) == failures(ANY_JSON, {1, 2}, frozenset())
+    assert contract._locators == ([], [])

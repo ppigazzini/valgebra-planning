@@ -23,9 +23,9 @@ time.
 
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
 refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
-the proxy does, in a session that named ``NAMED`` objects before it. Needs valgrind, and an
-interpreter built for no newer processor than it simulates, as uv's are. Exits 2 where a count
-cannot be taken.
+the proxy does, in a session that named ``NAMED`` objects before it. ``refused`` holds to the gate a
+call whose arguments are each null. Needs valgrind, and an interpreter built for no newer processor
+than it simulates, as uv's are. Exits 2 where a count cannot be taken.
 """
 
 from __future__ import annotations
@@ -74,6 +74,8 @@ CASES = (
     "findings:parcels:0",
     "findings:bookings:0",
     "gate:robot-skills:9",
+    "refused:parcels:0",
+    "refused:robot-skills:9",
 )
 #: How many programs with lines edited `mistakes` verifies.
 MISTAKES = 60
@@ -121,6 +123,17 @@ def gated(tools: Mapping[str, Contract], policies: Sequence[Policy]) -> Callable
     return lambda: asked(0)
 
 
+def refused(tools: Mapping[str, Contract]) -> Callable[[], object]:
+    """Return a call of the first tool with null for each argument, as a gate refuses it."""
+    # As in `gated`: no other case needs the `mcp` extra.
+    from valgebra_planning.proxy import Gate  # noqa: PLC0415 - as the line above says
+
+    gate = Gate(tools, [], [])
+    tool, contract = next(iter(tools.items()))
+    given = dict.fromkeys(slot.path[0] for slot in contract.arguments)
+    return lambda: gate.before(tool, given)
+
+
 def workload(case: str, source: str | None) -> Callable[[], object]:
     """Return the call a case names, on a library read here; ``source`` is the program it reads."""
     function, example, task = case.split(":")
@@ -160,6 +173,8 @@ def workload(case: str, source: str | None) -> Callable[[], object]:
     }
     if function == "gate":
         return gated(library.tools, problem.policies)
+    if function == "refused":
+        return refused(library.tools)
     return calls[function]
 
 

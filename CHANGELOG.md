@@ -31,6 +31,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   one, read as an expansion with no call shown, and cost an approval. A range of listed numbers in
   place of the list still does, as valgebra-jsonschema reads an instance of a subclass of `int` in
   a range and in no `enum`.
+- `Contract.names` gives the property names a contract's schemas declare, in place of the function
+  `contract_names`, and `Contract.refused` says where a value lies outside a tool's arguments or,
+  with `result=True`, its result, as `run` and the proxy write it. A contract keeps the names and
+  the compiler that names a broken keyword, so a refusal after the first by a proxy takes 0.43 of
+  its instructions on the parcels' `find_parcel` and 0.61 on the robot's `detect`, and the first
+  1.02 (`tools/perf.py refused:parcels:0 refused:robot-skills:9`).
 - The pages of a proxy over HTTP say that it admits a token its verifier gives no expiry, where they
   said that every token admitted is unexpired. The proxy is as it was: it refuses a token past the
   `expires_at` its verifier returns, and refusing one that must state an expiry and does not, as a

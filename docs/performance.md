@@ -26,7 +26,7 @@ of its tasks: `verify:parcels:1` verifies the program the planner finds for the 
 [the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#the-order)
 makes one, and each count is then read against the first environment named.
 
-Four readings tell different things:
+Five readings tell different things:
 
 - **A call among many** on one library, the default: what an agent's loop or a critic in its
   repair rounds spends on each program.
@@ -37,6 +37,8 @@ Four readings tell different things:
   looks for a value besides, so a library whose programs verify cheaply may refute dearly.
 - **A call held to its policies**, the case `gate`: what the proxy checks of a call and its result
   once a session named a thousand objects, so a check that reads each of them shows.
+- **A call refused**, the case `refused`: a call whose arguments are each null, which the proxy
+  answers with the keyword each breaks. A model that repeats a malformed call pays it each time.
 
 A count is the difference of two runs, of 5 and 15 calls where `CALLS` in `tools/perf.py` names no
 other pair, so start-up and the reading of the library cancel. Both runs are given their call count
@@ -143,8 +145,9 @@ unasked, and is named with the code that owns it.
   `valgebra_planning/contracts.py` asks valgebra for no more, and a value that fails everywhere
   is not walked to its end to count the rest
   (`test_a_refusal_lists_the_first_three_failures_the_full_report_holds`). On a filter of 1,800
-  rows that each lie outside a bound, a refusal costs 0.0081 ms where the whole report costs
-  2.7151.
+  rows that each lie outside a bound, a refusal past the first (`Contract.refused`) costs
+  0.057 ms, its three keywords named, where valgebra's whole report costs 2.8, with valgebra 0.0.43
+  on CPython 3.15 on a quiet machine.
 
 ### Verifying a program
 
@@ -612,6 +615,16 @@ unasked, and is named with the code that owns it.
   that preempts, each policy already holds what an error or an unread outcome reads (`Gate.opened`
   in `valgebra_planning/proxy.py`,
   `test_a_gate_holds_the_states_the_executions_of_its_calls_leave`).
+- **What names a refusal's keyword is kept by the contract.** A refusal names the keyword each
+  failure breaks, which reads a part of the schema compiled, and withholds each key the schemas do
+  not declare, whose names are read off both. `Contract.refused` in
+  `valgebra_planning/contracts.py` keeps the names, and the compiler for the next refusal of the
+  arguments or of the result. A compiler answers one thread at a time, so a refusal beside one
+  under way takes another, and a contract holds as many as it refused at once
+  (`test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords`). Over 5 against 15
+  calls, `refused:parcels:0` takes 0.43 of the instructions it takes reading both afresh and
+  `refused:robot-skills:9` 0.61, and a first refusal 1.02 of either. Over 66,000 refusals of
+  values each its own, a contract grows by at most 3 kB.
 - **An instance a new one would be is not held.** A gate reads every instance at each call, so an
   instance holding the states a new one starts in is dropped as the next call is read, and a
   session of 2,000 objects answered no takes 0.229 of the instructions it took keeping each. The

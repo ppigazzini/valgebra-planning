@@ -29,6 +29,7 @@ from annotated_types import Ge, Le
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
+    JSON,
     OBJECT,
     REFUSED,
     SUPPORTED,
@@ -61,7 +62,6 @@ __all__ = [
     "Postcondition",
     "Slot",
     "Task",
-    "contract_names",
     "failed",
     "failures",
     "read_contract",
@@ -324,6 +324,10 @@ class Opening(NamedTuple):
         return self.record.path if self.members else self.opened[0].path
 
 
+#: Every value a result may be where its contract declares no output set.
+ANY_JSON = Validator(JSON)
+
+
 @dataclass(frozen=True, slots=True)
 class Contract:
     """A tool's slots, with its whole input set and whether its arguments are independent.
@@ -380,6 +384,12 @@ class Contract:
     _unread: tuple[tuple[tuple[str, str, str], ...], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
+    #: What `names` found, in a tuple of one, kept from its first call.
+    _names: tuple[frozenset[str], ...] = field(default=(), init=False, repr=False, compare=False)
+    #: The compilers of the input schema, and of the output schema, that no refusal is asking.
+    _locators: tuple[list[Compiler], list[Compiler]] = field(
+        default_factory=lambda: ([], []), init=False, repr=False, compare=False
+    )
     #: Whether a value may pass every test at some paths and fail others (`carries`), by the tests
     #: passed and the tests failed.
     _carries: dict[tuple[_Kept, _Kept], bool] = field(
@@ -404,6 +414,34 @@ class Contract:
             if slot.path == path:
                 return slot
         raise KeyError(".".join(path))
+
+    def names(self) -> frozenset[str]:
+        """Return the property names the input and output schemas declare."""
+        if not self._names:
+            roots = {id(slot.root): slot.root for slot in (*self.arguments, *self.results)}
+            object.__setattr__(self, "_names", (declared(*roots.values()),))
+        return self._names[0]
+
+    def refused(self, value: object, *, result: bool = False) -> str:
+        """Return where ``value`` lies outside the tool's arguments, or its ``result``'s set.
+
+        It is written as `failures` writes it, a tool with no output schema returning any JSON
+        value. The compiler naming the keywords a refusal breaks is kept for the next, each part
+        of the schema compiled at the first refusal reading it. A compiler answers one thread at
+        a time, so a refusal takes one out, or makes one where none is free, and puts it back.
+        """
+        returns = ANY_JSON if self.returns is None else self.returns
+        values, schema = returns if result else self.accepts, self.schemas[result]
+        if schema is None:
+            return failures(values, value, self.names())
+        free = self._locators[result]
+        try:
+            compiler = free.pop()
+        except IndexError:
+            compiler = _locator(schema, asserted=self.asserted)
+        written = _written(_failed(values, value, self.names(), compiler))
+        free.append(compiler)
+        return written
 
     def empty(self) -> bool:
         """Return whether valgebra proves that no value is a result of the tool.
@@ -2198,12 +2236,6 @@ def declared(*roots: object) -> frozenset[str]:
     return frozenset(names)
 
 
-def contract_names(contract: Contract) -> frozenset[str]:
-    """Return the property names a contract's input and output schemas declare."""
-    roots = {id(slot.root): slot.root for slot in (*contract.arguments, *contract.results)}
-    return declared(*roots.values())
-
-
 class Failure(NamedTuple):
     """Where a value lies outside a set, as a refusal may name it to whoever made the call."""
 
@@ -2242,10 +2274,22 @@ def failed(
     refusal reaches whoever made the call, and a value outside its contract, or a key it chose,
     would reach them through it.
     """
+    compiler = None if schema is None else _locator(schema, asserted=asserted)
+    return _failed(values, value, names, compiler)
+
+
+def _locator(schema: object, *, asserted: bool) -> Compiler:
+    """Return a compiler naming the keyword of ``schema`` a failure breaks (`Compiler.located`)."""
+    return Compiler(_root(schema), assert_format=asserted)
+
+
+def _failed(
+    values: Validator[Any], value: object, names: frozenset[str], compiler: Compiler | None
+) -> Iterator[Failure]:
+    """Yield `failed`'s failures, each keyword named by ``compiler`` where there is one."""
     try:
         values.validate(value, limit=_FAILURES_SHOWN)
     except ValidationError as error:
-        compiler = None if schema is None else Compiler(_root(schema), assert_format=asserted)
         for failure in error.errors:
             found = {} if compiler is None else compiler.located(failure, value)
             keyword, location = found.get("keyword"), found.get("keywordLocation")
@@ -2275,7 +2319,11 @@ def failures(
     and a withheld key is none of them. Two failures that read alike, as two keys withheld, are
     one line.
     """
-    found = failed(values, value, names, schema, asserted=asserted)
+    return _written(failed(values, value, names, schema, asserted=asserted))
+
+
+def _written(found: Iterator[Failure]) -> str:
+    """Return the line `failures` writes of the failures ``found``."""
     lines = (f"{_where(one.path)}{one.keyword or one.code}" for one in found)
     return "; ".join(dict.fromkeys(lines)) or "no failure valgebra names"
 

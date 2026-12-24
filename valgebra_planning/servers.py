@@ -35,7 +35,6 @@ from valgebra_planning.contracts import (
     FINITE,
     Contract,
     Task,
-    contract_names,
     read_contract,
     unwritable,
 )
@@ -180,9 +179,7 @@ def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
     the run held to its checks. The error names where, as the gate's refusal does.
     """
     if not FINITE.is_valid(arguments):
-        message = (
-            f"{unwritable(arguments, contract_names(contract))}a number its server reads as null"
-        )
+        message = f"{unwritable(arguments, contract.names())}a number its server reads as null"
         raise UnsentCallError(message)
 
 
