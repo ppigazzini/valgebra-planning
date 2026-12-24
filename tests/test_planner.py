@@ -1205,9 +1205,8 @@ def test_a_tool_valgebra_proves_returns_no_value_is_called_on_no_path(
     )
 
 
-def test_a_value_is_tested_for_an_argument_of_a_tool_no_value_is_a_result_of() -> None:
-    """The test narrows `i` into the goal, and the program goes on from there without the call
-    of `f`, which reaches no state."""
+def test_an_input_tested_for_a_tool_no_value_is_a_result_of_is_no_answer() -> None:
+    """The test of `i` for `f` narrows it into the goal, and no tool returned it."""
     letter = {"enum": ["a"]}
     nothing = {"type": "object", "properties": {"n": letter}, "required": ["n"], "not": {}}
     f = read_contract(
@@ -1217,9 +1216,17 @@ def test_a_value_is_tested_for_an_argument_of_a_tool_no_value_is_a_result_of() -
             "outputSchema": nothing,
         }
     )
-    found = plan({"f": f}, read_task("an a", {"i": {"enum": ["a", "b"]}}, letter))
-    assert found.program is not None
-    assert render(found.program) == "if i in f.p:\n    return i\nelse:\n    stop(i)"
+    task = read_task("an a", {"i": {"enum": ["a", "b"]}}, letter)
+    found = plan({"f": f}, task)
+    assert found.program is None
+    assert found.reason is not None
+    assert found.reason.endswith(
+        "; valgebra proves no value is a result of f, which no program calls; i lies inside the "
+        "goal only past a test of it for an argument, and the search returns no input a test "
+        "alone puts there, where a program written elsewhere may"
+    )
+    written = "if i in f.p:\n    return i\nelse:\n    stop(i)\n"
+    assert critique(written, {"f": f}, task).verification.returns == ("then",)
 
 
 def test_a_test_for_an_argument_of_a_tool_no_value_is_a_result_of_takes_a_step(
@@ -1383,6 +1390,11 @@ def test_a_reason_names_a_field_past_the_levels_of_a_result_a_search_reads(
 LABEL = {"type": "string", "pattern": "^lbl_[0-9]+$"}
 NO_DEEPER = "no path it writes returns at any bound, so no deeper search finds one"
 NOT_KNOWN = "whether a deeper search finds one is not known"
+#: How a reason ends that names an input a test alone puts inside the goal, past its subject.
+TESTED_IN = (
+    " of it for an argument, and the search returns no input a test alone puts there, where a "
+    "program written elsewhere may"
+)
 
 
 def _tool(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> Contract:
@@ -1527,18 +1539,17 @@ def test_a_reason_keeps_a_deeper_search_open_where_some_pass_counts_a_path(
     assert plan(optional, task, depth=depth + 1).program is not None
 
 
-def test_a_reason_reads_the_count_of_a_path_past_a_test_s_other_side() -> None:
-    """Past the other side of a test of `x` for `t.p`, `x` lies in the goal: the count every path
-    is held to reads that side, so it counts a path, and whether a deeper search finds one stays
-    open. The program returning there is one the critic proves and the search does not write,
-    its call's side reaching no goal; the count the search's returns are held to, on the side
-    each test holds on, is none."""
+def test_a_reason_reads_no_path_that_returns_an_input_past_a_test_s_other_side() -> None:
+    """Past the other side of a test of `x` for `t.p`, `x` lies in the goal: the search returns it
+    on no path, so its count of steps is none and no deeper search finds a program. The one
+    returning there is one the critic proves, and the reason names the input it returns."""
     free = {"type": "object", "properties": {"v": {"type": "string"}}, "required": ["v"]}
     tools = {"t": _tool("t", {"properties": {"p": {"enum": ["b"]}}, "required": ["p"]}, free)}
     task = read_task("t", {"x": {"enum": ["a", "b"]}}, {"enum": ["a"]})
     found = plan(tools, task, depth=1)
     assert found.reason is not None
-    assert NOT_KNOWN in found.reason
+    assert NO_DEEPER in found.reason
+    assert found.reason.endswith("; x lies inside the goal only past a test" + TESTED_IN)
     written = "if x in ('b',):\n    c1 = t(p=x)\n    stop(c1)\nelse:\n    return x\n"
     assert critique(written, tools, task).verification.returns == ("else",)
 
@@ -8359,6 +8370,188 @@ def _starting(pattern: str) -> dict[str, Any]:
     return {"type": "string", "pattern": pattern}
 
 
+#: Any text, as a user's message holds.
+SAID = {"type": "string"}
+#: Tools finding an object by a label, grasping it and letting go of what a grasp returned.
+GRASPING = {
+    "detect": _closed("detect", {"label": SAID}, {"object_id": _starting("^obj_")}),
+    "grasp": _closed("grasp", {"object_id": _starting("^obj_")}, {"grasp_id": _starting("^g_")}),
+    "release": _closed("release", {"grasp_id": _starting("^g_")}, {"left": _starting("^g_")}),
+}
+
+
+@pytest.mark.parametrize("errors", [False, True], ids=["none-may-err", "any-may-err"])
+@pytest.mark.parametrize("depth", range(1, 7))
+def test_an_input_a_test_alone_puts_inside_the_goal_is_returned_on_no_path(
+    depth: int, *, errors: bool
+) -> None:
+    """A label spelled as a grasp's identifier passes the test for `release`, before its call and
+    past it, and no grasp made it: a path returns what a tool did, or stops."""
+    found = plan(
+        GRASPING,
+        read_task("a grasp", {"label": SAID}, _starting("^g_")),
+        depth=depth,
+        errors=errors,
+    )
+    if depth == 1:
+        assert found.program is None
+        return
+    assert found.program is not None
+    assert {*_returned(found.program)} <= {"c1", "c2", "c3"}
+
+
+def test_a_value_tested_into_an_argument_fills_it_and_the_call_s_result_is_returned() -> None:
+    """Past the test `text` lies in the goal beside what `look` returned, held first and returned
+    on no path, so the program returns the result."""
+    tools = {"look": _closed("look", {"id": _starting("^g_")}, {"found": _starting("^g_1")})}
+    found = plan(tools, read_task("a look", {"text": SAID}, _starting("^g_")))
+    assert found.program is not None
+    assert render(found.program) == (
+        "if text in look.id:\n    c1 = look(id=text)\n    return c1.found\nelse:\n    stop(text)"
+    )
+
+
+@pytest.mark.parametrize("goal", ["^g_", "^g_[12]$"], ids=["within-it", "all-of-it"])
+def test_a_value_inside_the_goal_before_a_test_is_returned_past_it(goal: str) -> None:
+    """The tests part `g` for the call a policy owes on each side, and `g` lay inside the goal
+    before them, so it is the answer once the call is made."""
+    ends = {"type": "string", "pattern": "^g_[12]$"}
+    tools = {
+        name: _closed(name, {"g": {"type": "string", "const": value}}, {"noted": SAID})
+        for name, value in (("one", "g_1"), ("two", "g_2"))
+    }
+    owed = read_policy(
+        {
+            "name": "the grasp is noted",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "owed", "tool": "one", "to": "clear"},
+                {"from": "owed", "tool": "two", "to": "clear"},
+            ],
+        }
+    )
+    found = plan(tools, read_task("noted", {"g": ends}, _starting(goal)), policies=[owed])
+    assert found.strong
+    assert found.program is not None
+    assert render(found.program) == (
+        "if g in one.g:\n    c1 = one(g=g)\n    return g\nelse:\n    c1 = two(g=g)\n    return g"
+    )
+
+
+def test_a_failure_of_a_value_a_test_put_in_the_goal_is_none_of_one_that_lay_there() -> None:
+    """`x` holds the goal's cells in both states, which owe a `close`: past it the first returns
+    nothing, as a test alone put `x` in the goal, and the second returns `x`, though it holds
+    what the failure of the first held. Holding `y` there too, a state is one a path returns from
+    whatever was tested, and a value tested again is still what it was before its first test."""
+    tools = {
+        "close": _closed("close", {}, {"closed": {"type": "boolean"}}),
+        "keep": _closed("keep", {"on": _starting("^g")}, {"kept": {"type": "boolean"}}),
+    }
+    owed = read_policy(
+        {
+            "name": "closed at last",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [{"from": "owed", "tool": "close", "to": "clear"}],
+        }
+    )
+    task = read_task("t", {"x": SAID}, _starting("^g"))
+    cut = abstract(predicates(tools, task, (owed,)))
+    goal, every = cut.cells_of(cut.index(("goal",))), cut.cells_of(cut.index(("held", "x")))
+    assert goal < every
+    search = _Search(tools, cut, goal, policies=(owed,))
+    x, y = Ref("x"), Ref("y")
+
+    def owing(*held: tuple[Ref, frozenset[int]]) -> _State:
+        return _State(held, frozenset(), 1, (frozenset({"owed"}),), instances=(None,))
+
+    tested, _ = owing((x, every)).tested_for(x, goal)
+    assert search.solve(tested, 1, weak=False) is None
+    found = search.solve(tested._replace(known=()), 1, weak=False)
+    assert found is not None
+    assert render(found) == "c1 = close()\nreturn x"
+    both, _ = owing((x, every), (y, goal)).tested_for(x, goal)
+    assert search.withheld(tested, search.held(tested)) == {goal}
+    assert search.withheld(both, search.held(both)) == frozenset()
+    again, left = tested.tested_for(x, goal)
+    assert again.known == left.known == ((x, every),)
+
+
+def test_a_reason_names_an_input_a_test_alone_puts_inside_a_later_goal() -> None:
+    """`text` meets the goal tried second past the test for `keep`. `note` lies inside the first
+    and is no answer, as the task reads `text` too; it is not named, as no test puts it there."""
+    tools = {"keep": _closed("keep", {"on": _starting("^h")}, {"kept": SAID})}
+    task = read_task(
+        "t",
+        {"text": SAID, "note": _starting("^g_1")},
+        _starting("^g"),
+        fallbacks=[_starting("^h")],
+        reads=["text", "note"],
+    )
+    reason = plan(tools, task, depth=2).reason
+    assert reason is not None
+    assert reason.endswith("; text lies inside the goal only past a test" + TESTED_IN)
+
+
+def test_a_reason_names_each_input_a_test_alone_would_put_inside_the_goal() -> None:
+    """`near` and `text` each pass a test for `keep` into the goal, `far` none of whose values lie
+    there does not, nor `wide`, which `keep` takes whole and leaves partly outside it."""
+    tools = {"keep": _closed("keep", {"on": _starting("^[gw]")}, {"kept": SAID})}
+    held = {
+        "wide": _starting("^[gw]"),
+        "text": {"enum": ["g_1", "a"]},
+        "near": {"enum": ["g_2", "b"]},
+        "far": _starting("^a"),
+    }
+    reason = plan(tools, read_task("t", held, _starting("^g"))).reason
+    assert reason is not None
+    assert reason.endswith("; each of near, text lies inside the goal only past a test" + TESTED_IN)
+
+
+@pytest.mark.parametrize("held", ["g_1", "a"], ids=["the-goal", "outside-it"])
+def test_a_reason_names_no_input_that_is_the_goal_or_lies_outside_it(held: str) -> None:
+    """A note owed that no tool makes leaves no program, and `x`, every value of the goal, is
+    inside it before any test."""
+    tools = {"keep": _closed("keep", {"on": _starting("^g_1")}, {"kept": SAID})}
+    owed = read_policy(
+        {
+            "name": "noted",
+            "initial": "owed",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [{"from": "owed", "tool": "note", "to": "clear"}],
+        }
+    )
+    values = {"enum": [held, "g_2"]} if held == "g_1" else {"enum": [held]}
+    task = read_task("t", {"x": values}, {"enum": ["g_1", "g_2"]})
+    reason = plan(tools, task, policies=[owed]).reason
+    assert reason is not None
+    assert TESTED_IN not in reason
+
+
+def test_a_result_reports_the_fields_whose_members_tell_the_goal_s_values() -> None:
+    """`get` lists the members of `f`, which it always returns, and of `g`, which a key shows, so
+    each is an outcome where a test for `note` leaves it in the goal. `said` is any text and `n`
+    lies in the goal or not whole, so neither is, nor is the input."""
+    either = {"enum": ["a", "b"]}
+    got = {"f": either, "g": either, "said": SAID, "n": {"const": "b"}}
+    get = {
+        "name": "get",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"type": "object", "properties": got, "required": ["f", "said", "n"]},
+    }
+    tools = {"get": read_contract(get), "note": _closed("note", {"on": {"const": "a"}}, {})}
+    task = read_task("t", {"x": either}, {"const": "a"})
+    cut = abstract(predicates(tools, task, ()))
+    search = _Search(tools, cut, cut.cells_of(cut.index(("goal",))))
+    state = _State((), frozenset(), 2)._replace(origins=(("c1", "get"),))
+    said = [Ref("c1", (name,)) for name in got] + [Ref("x", ())]
+    assert [search.reported(state, ref) for ref in said] == [True, True, False, False, False]
+
+
 def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> None:
     """The return is shipped on the label, and `find_ship` may lack the shipment: after a
     booking made again, the rest reads the shipment under a key test whose other side stops,
@@ -8999,7 +9192,7 @@ def test_a_goal_test_meets_the_failure_a_guard_on_the_same_values_found() -> Non
         "c1 = ack1()\nc2 = ack2()\nc3 = get()\nif c3.f in ('a', 'b',):\n    return c3.f\n"
         "else:\n    stop(c3.f)"
     )
-    assert found.expanded == 39
+    assert found.expanded == 40
 
 
 _PATTERNED = {"type": "object", "patternProperties": {"^a": {}}}

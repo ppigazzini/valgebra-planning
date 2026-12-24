@@ -22,7 +22,6 @@ from typing import Any, NamedTuple, cast
 from valgebra_planning import _instances as instances
 from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances
-from valgebra_planning._ranking import _returned
 from valgebra_planning._tidying import _refs
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -344,6 +343,8 @@ class _State(NamedTuple):
     #: The inputs the task requires that each result was read from, by its variable, and none
     #: where the task requires none.
     sources: tuple[tuple[str, frozenset[str]], ...] = ()
+    #: The cells each value tested for a tool's argument held before the first such test.
+    known: tuple[tuple[Ref, frozenset[int]], ...] = ()
 
     def cells(self, ref: Ref) -> frozenset[int]:
         for held, cells in self.refs:
@@ -359,14 +360,27 @@ class _State(NamedTuple):
         states, ones = policed
         return self._replace(policed=states, instances=ones)
 
-    def narrowed(self, ref: Ref, cells: frozenset[int]) -> _State:
+    def narrowed(
+        self, ref: Ref, cells: frozenset[int], known: tuple[tuple[Ref, frozenset[int]], ...] = ()
+    ) -> _State:
         # The reference narrowed is the state's own wherever the search reads it off the state.
         own = [r for r, _ in self.refs if r is ref]
         refs = tuple(
             [(r, cells if (r is ref if own else r == ref) else held) for r, held in self.refs]
         )
         read = self.read | ({ref.variable} & self.reading)
-        return self._replace(refs=refs, tested=self.tested | {self.origin(ref)}, read=read)
+        tested = self.tested | {self.origin(ref)}
+        return self._replace(refs=refs, tested=tested, read=read, known=known or self.known)
+
+    def tested_for(self, ref: Ref, taken: frozenset[int]) -> tuple[_State, _State]:
+        """Return the states a test of a value for an argument taking ``taken`` leaves, met first.
+
+        Each keeps the cells the value held before the first such test, by which the search tells
+        whether a test alone puts it inside the goal (`_Search.barred`).
+        """
+        cells = self.cells(ref)
+        known = self.known if ref in dict(self.known) else (*self.known, (ref, cells))
+        return self.narrowed(ref, cells & taken, known), self.narrowed(ref, cells - taken, known)
 
     def signature(self, held: _Held, *, stale: bool) -> object:
         """Return what the failure memo keys this state on: every value a reader tells apart.
@@ -669,7 +683,7 @@ class _Search:
 
     def reaching(self, state: _State, depth: int) -> frozenset[str]:
         """Return the tools past whose call from ``state`` a path may return within ``depth``."""
-        left = self.left(loose=False)
+        left = self.left()
         return left.tools(left.held(self.fed(state), state.policed), depth)
 
     def leading(self, state: _State, depth: int) -> Collection[str]:
@@ -682,7 +696,7 @@ class _Search:
         left = self.left(loose=True)
         return left.along(left.held(self.fed(state), state.policed), depth)
 
-    def left(self, *, loose: bool) -> Distances:
+    def left(self, *, loose: bool = False) -> Distances:
         """Return the fewest steps to a return past the key tests the search writes, read once."""
         key = self.asks, loose
         if key not in self.distances:
@@ -696,12 +710,56 @@ class _Search:
         feeding = state.feeding()
         return [(cells, ref.variable in feeding) for ref, cells in self.held(state)]
 
+    def barred(self, state: _State) -> frozenset[Ref]:
+        """Return the values a test for an argument alone put inside the goal.
+
+        A program returns none: a value given, or a field whose members do not tell the goal's, is
+        no outcome of the task for being one an argument takes, as a text spelled as an id is no
+        id a tool returned. One inside the goal before the test is returned as it was, and a field
+        of members that tell it is what its tool reported, whichever test parts them (`reported`).
+        """
+        return frozenset(
+            [
+                ref
+                for ref, cells in state.known
+                if not cells <= self.goal
+                and state.cells(ref) <= self.goal
+                and not self.reported(state, ref)
+            ]
+        )
+
+    def reported(self, state: _State, ref: Ref) -> bool:
+        """Return whether ``ref`` is a result's field whose own members tell the goal's values."""
+        origin = dict(state.origins).get(ref.variable)
+        if origin is None:
+            return False
+        contract = self.contracts[origin]
+        fields = itertools.chain(
+            self.slots(contract), *(test.fields for test in self.openings(contract))
+        )
+        return any(
+            slot.path == ref.path and self.telling(contract, slot) is not None for slot, _ in fields
+        )
+
+    def withheld(self, state: _State, held: _Held) -> frozenset[frozenset[int]]:
+        """Return the cells inside the goal that no value a path may return holds, but one barred.
+
+        A failure is remembered by them: a state holding the same cells under a value the path may
+        return is another state, and one holding them under both is that other.
+        """
+        barred = self.barred(state) if state.known else ()
+        if not barred:
+            return frozenset()
+        inside = [(cells, ref in barred) for ref, cells in held if cells <= self.goal]
+        free = {cells for cells, kept in inside if not kept}
+        return frozenset([cells for cells, _ in inside if cells not in free])
+
     def tools(self) -> dict[str, Tool]:
         """Return the cells of every tool, by its name (`tool`)."""
         return {name: self.tool(contract) for name, contract in self.contracts.items()}
 
     def tool(self, contract: Contract) -> Tool:
-        """Return the cells of a tool's arguments and fields, with the fields a search tests.
+        """Return the cells of a tool's required arguments and fields, with those a search tests.
 
         The fields a key test opens are those the search holds past the tests it writes (`asks`).
         """
@@ -724,7 +782,6 @@ class _Search:
         ]
         return Tool(
             contract,
-            takes=[self.taken(contract, slot) for slot in contract.arguments],
             needs=[
                 self.taken(contract, slot)
                 for slot in contract.arguments
@@ -735,6 +792,13 @@ class _Search:
                 (cells, self.asks > _ONE and self.narrows(contract, slot, cells))
                 for test in opened
                 for slot, cells in test.fields
+            ],
+            tells=[
+                cells
+                for slot, cells in itertools.chain(
+                    self.slots(contract), *(test.fields for test in opened)
+                )
+                if self.narrows(contract, slot, cells)
             ],
         )
 
@@ -817,18 +881,20 @@ class _Search:
     def returnable(self, state: _State) -> Ref | None:
         """Return the first value ``state`` holds that a return may name inside the goal, or None.
 
-        A value meeting the goal is returned only where it was read from each input required,
-        one held under no cells, which no predicate reads, is shown inside no set, and a
-        constant the task fixes is written into a call's argument, never returned.
+        A value meeting the goal is returned only where it was read from each input required
+        and no test alone puts it there (`barred`), one held under no cells, which no predicate
+        reads, is shown inside no set, and a constant the task fixes is written into a call's
+        argument, never returned.
         """
-        return next(
-            (
-                r
-                for r, cells in self.held(state)
-                if cells and cells <= self.goal and state.fed(r.variable)
-            ),
-            None,
-        )
+        for ref, cells in self.held(state):
+            if (
+                cells
+                and cells <= self.goal
+                and state.fed(ref.variable)
+                and ref not in self.barred(state)
+            ):
+                return ref
+        return None
 
     def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
         goal = self.returnable(state)
@@ -836,7 +902,12 @@ class _Search:
             return Block((), Return(goal))
         held = self.held(state)
         signed = state.signature(held, stale=self.reads_staleness())
-        key = (signed, self.read(state, held), depth, self.asks if weak else None)
+        key = (
+            (signed, self.withheld(state, held)),
+            self.read(state, held),
+            depth,
+            self.asks if weak else None,
+        )
         failed, left = self.answered(key, state, depth)
         if failed:
             return None
@@ -2087,8 +2158,7 @@ class _Search:
         weak: bool,
     ) -> Block | None:
         arg = self.cells_of(_argument_name(contract.argument(name)))
-        cells = state.cells(ref)
-        inside, outside = state.narrowed(ref, cells & arg), state.narrowed(ref, cells - arg)
+        inside, outside = state.tested_for(ref, arg)
         if self.cut and contract.name not in self.reaching(inside, depth - 1):
             return None
         # The narrowed value now fills `name`; another argument still overlapping is guarded
@@ -2127,13 +2197,11 @@ class _Search:
         An observation splits the belief, and a program goes on from each side for itself (Bertoli
         et al. 2006, Def. 3.6): where `guarded` calls the argument's tool on the side the test
         holds on, each side here calls what reaches the goal from it, and one stops where nothing
-        does. No path returns a value the state holds: none is in the goal, so one returned would
-        be tested into it (`observed`). A test and the call past it take a step each.
+        does. A test and the call past it take a step each.
         """
         if depth < _GUARD:
             return None
-        arg, cells = self.taken(contract, contract.argument(name)), state.cells(ref)
-        sides = [state.narrowed(ref, cells & arg), state.narrowed(ref, cells - arg)]
+        sides = state.tested_for(ref, self.taken(contract, contract.argument(name)))
         found = [(side, self.solve(side, depth - 1, weak=True)) for side in sides]
         if not any(block for _, block in found):
             return None
@@ -2143,9 +2211,7 @@ class _Search:
         )
         if then is None or otherwise is None:
             return None
-        program = Block((), Branch(ref, contract.name, name, then, otherwise))
-        given = {held.variable for held, _ in self.held(state)}
-        return program if given.isdisjoint(_returned(program)) else None
+        return Block((), Branch(ref, contract.name, name, then, otherwise))
 
     def record(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
@@ -2347,6 +2413,7 @@ class _Search:
             state.read | ({ref.variable for _, ref in bindings} & state.reading),
             ones,
             sources,
+            state.known,
         )
 
     def agree(self, state: _State, ref: Ref, slot: Slot) -> bool:

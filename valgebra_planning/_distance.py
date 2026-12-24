@@ -38,13 +38,14 @@ class Tool(NamedTuple):
     """The cells a search reads of a tool's arguments and result."""
 
     contract: Contract
-    #: The cells each argument takes, and those of each one a call must be given a value for.
-    takes: Sequence[Cells]
+    #: The cells of each argument a call must be given a value for.
     needs: Sequence[Cells]
     #: The cells of each field of the result, with whether a test of its members may be written.
     fields: Sequence[tuple[Cells, bool]]
     #: The cells of each field a test of a key opens, with whether one of its members may follow.
     opened: Sequence[tuple[Cells, bool]] = ()
+    #: The cells of each of those fields whose members tell the goal's values from the rest.
+    tells: Sequence[Cells] = ()
 
 
 class _Move(NamedTuple):
@@ -62,9 +63,8 @@ class Distances:
     An abstraction whose steps simulate every step of the search at no greater cost, so its count
     is admissible (Canonaco et al. 2026, §5.4).
 
-    ``loose`` counts the steps of every path a search may take, those past a test's other side and
-    an error among them: what a test or a result may leave is held at once, and a value meeting the
-    goal may come to lie in it.
+    ``loose`` counts the steps of every path a search may take, the ones an error starts among them:
+    a policy may stand at once in each state a result may lead to.
     """
 
     def __init__(
@@ -78,8 +78,7 @@ class Distances:
         self.goal = goal
         self.loose = loose
         self.policies = policies
-        self.takes = {*(cells for tool in tools.values() for cells in tool.takes)}
-        self.taking: dict[int, int] = {}
+        self.tells = {cells for tool in tools.values() for cells in tool.tells}
         needs = dict.fromkeys(cells for tool in tools.values() for cells in tool.needs)
         states = [(at, one) for at, policy in enumerate(policies) for one in _states(policy)]
         self.needs = {cells: _GOAL << at for at, cells in enumerate(needs, start=1)}
@@ -100,11 +99,11 @@ class Distances:
         self.moves = {name: self._move(tool) for name, tool in tools.items()}
 
     def value(self, cells: Cells) -> Held:
-        """Return what a value in ``cells`` holds: the sets it lies in, and those it only meets.
+        """Return what a value in ``cells`` holds: the sets it lies in, and arguments it may fill.
 
-        A test for an argument narrows a value to the cells the argument takes, and no other test
-        narrows one held before it, so a value only meeting the goal comes to lie in it where such
-        tests leave it there (`narrows`).
+        A test for an argument narrows a value to the cells the argument takes. No path returns
+        one such a test alone puts inside the goal (`_Search.barred`), so a value only meeting the
+        goal comes to lie in it where it holds what a field whose members tell the goal's does.
         """
         if cells not in self.values:
             now = later = 0
@@ -113,29 +112,10 @@ class Distances:
                     now, later = (now | bit, later) if cells <= taken else (now, later | bit)
             if cells and cells <= self.goal:
                 now |= _GOAL
-            elif self.narrows(cells):
+            elif cells & self.goal and any(cells <= told for told in self.tells):
                 later |= _GOAL
             self.values[cells] = now, later
         return self.values[cells]
-
-    def narrows(self, cells: Cells) -> bool:
-        """Return whether tests for arguments may leave a value in ``cells`` in the goal alone.
-
-        Tests every one of which holds leave a cell with each other cell every argument taking it
-        takes too. One that fails leaves the cells outside its argument, so past the other side of
-        some, which ``loose`` reads, a cell is left with those the same arguments take.
-        """
-        inside = {self.takers(cell) for cell in cells & self.goal}
-        outside = {self.takers(cell) for cell in cells - self.goal}
-        if self.loose:
-            return not inside <= outside
-        return any(all(one & ~other for other in outside) for one in inside)
-
-    def takers(self, cell: int) -> int:
-        """Return the arguments' sets taking ``cell``, a bit each."""
-        if cell not in self.taking:
-            self.taking[cell] = sum(1 << at for at, one in enumerate(self.takes) if cell in one)
-        return self.taking[cell]
 
     def held(
         self, values: Iterable[tuple[Cells, bool]], policed: Iterable[Iterable[str]] = ()

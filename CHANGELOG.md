@@ -51,6 +51,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `forwards_elicitation=True`, which `valgebra-planning proxy` passes for a library with the key;
   `proxy` refuses the rule over an upstream client that declares nothing. The `mcp` extra requires
   mcp 2.4.0, whose client middleware writes the declaration.
+- `plan` answers with no value a test for a tool's argument alone puts inside the goal, as a text
+  the task was given that is spelled as an identifier the goal holds. 0.0.19 wrote such a test to
+  make the tool's call, left the call out as unread and returned the text,
+  `if label in release.grasp_id: return label`, with no grasp made. A path now returns what a tool
+  returned, or what lay inside the goal before the test, and a field whose members its tool lists as
+  before. The program may be another, stop on more, or be none, and a plan with none names each such
+  input. The critic proves the program as before, since a goal names a set and not where a value
+  came from; `check` notes each task an input may answer so, and a recipe holds an answer to the
+  tool that made it.
 - `plan` takes a policy's guard every result of the tool meets, and leaves one none meets. 0.0.19
   read a guard listing no members, as `{"required": ["answer"]}` on a tool whose every result has an
   `answer`, as one some results may fail, so it found no program where a policy allows the call past

@@ -129,7 +129,9 @@ and named by its path, each name as a program writes it, `["a.b"]` for a name ho
 `[]` for an item and `*` for an unnamed key, each lapse that leaves a
 pending state for one that is not, an obligation ended by the time, and each policy with no
 `per` two of whose tools take an argument of one name, which reads a call on one value of it as
-a call on any other: `"per": null` states that reading, and `"per"` the argument the other. With
+a call on any other: `"per": null` states that reading, and `"per"` the argument the other, and
+each task's input that a test of it for an argument leaves inside the goal, where a program may
+answer with it ([recipe](recipes.md#an-answer-held-to-the-tool-that-made-it)). With
 `--server`
 ([A live server](#a-live-server)) the notes end with each way the server's listing parts from
 `tools.json`: a tool one of them lists alone, other words or annotations, a call the server

@@ -29,6 +29,9 @@ which `check` reports beside the vacuous specifications:
 - a policy naming no `per` two of whose tools take an argument of one name: it is one instance,
   so a call on one value of the argument steps it for a call on any other, as a yes on one
   object admits a grasp of another;
+- a task's input outside its goal that a test of it for an argument leaves inside: a goal names
+  a set and not where a value came from, so a program answering with the text it was given is
+  proven past the test, as one answering with what a tool returned is;
 - a guard on an argument record or a result read as declared that decides only through keys
   the schema does not declare: `properties` holds of a key only where the record carries it
   (JSON Schema 2020-12 Core, §10.3.2.1), so a guard on a key the schema names nowhere, as
@@ -52,6 +55,7 @@ from difflib import get_close_matches
 from itertools import chain
 from typing import Any
 
+from valgebra_planning._reach import _meets
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
     JSON,
@@ -62,22 +66,25 @@ from valgebra_planning._valgebra import (
     Validator,
     closed,
     compile_schema,
+    complement,
     intersection,
     interval,
     json_key,
+    nothing,
     union,
 )
 from valgebra_planning.contracts import (
     READ_KEYWORDS,
     Contract,
     Slot,
+    inside,
     meet,
     placed,
     unread_keywords,
 )
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
-from valgebra_planning.program import member, place
+from valgebra_planning.program import Ref, member, place
 from valgebra_planning.vacuity import Certainty, Finding, unnamed
 
 __all__ = ["findings"]
@@ -597,6 +604,7 @@ def findings(library: Library) -> list[Finding]:
         + _discharged(library)
         + _unsliced(library)
         + _undeclared_guards(library)
+        + _given_back(library)
     )
 
 
@@ -722,6 +730,66 @@ def _unsliced(library: Library) -> list[Finding]:
                     " steps it for a call on any other"
                 )
                 found.append(Finding(f"policy {name}", said, "proven"))
+    return found
+
+
+def _given_back(library: Library) -> list[Finding]:
+    """Return each task's input that a test of it for an argument alone leaves inside the goal.
+
+    The critic proves a program returning it there, and the planner writes none
+    (`valgebra_planning._search._Search.barred`). A rule over the calls reads no return, so where
+    some tool's result meets the goal the finding says what one may hold: the argument of a last
+    tool the program hands its answer to.
+    """
+    found = []
+    arguments = [slot for _, tool in sorted(library.tools.items()) for slot in tool.arguments]
+    for problem in library.problems:
+        task = problem.task
+        inputs = [(Ref(name, slot.path), slot) for name in task.held for slot in task.held[name]]
+        noted = [
+            (ref, certainty, places)
+            for ref, slot in sorted(inputs)
+            for certainty, places in _tested_inside(slot.values, task.goal, arguments).items()
+        ]
+        if not noted:
+            continue
+        sources = sorted(
+            name
+            for name, tool in library.tools.items()
+            if any(_meets(slot.values, task.goal) for slot in tool.results)
+        )
+        for ref, certainty, places in noted:
+            said = (
+                f"a program may answer with {ref}, which no tool returned, past a test of it "
+                f"for {', '.join(places)}"
+            )
+            if sources:
+                said += (
+                    ": a flow rule holds an answer to what "
+                    f"{', '.join(sources)} returned where a last tool takes it"
+                )
+            found.append(Finding(f"task {task.name}", said, certainty))
+    return found
+
+
+def _tested_inside(
+    values: Validator[Any], goal: Validator[Any], arguments: Iterable[Slot]
+) -> dict[Certainty, list[str]]:
+    """Return the arguments a test for which leaves ``values`` inside the goal on some side.
+
+    None does for a value inside it already, nor for one that meets it nowhere, as most inputs
+    do. One whose side valgebra does not prove to hold a value is undecided.
+    """
+    found: dict[Certainty, list[str]] = {}
+    if inside(values, goal) == "subset" or meet(values, goal) == "subset":
+        return found
+    for slot in arguments:
+        for side in (slot.values, complement(slot.values)):
+            left = intersection(values, side)
+            holds = left.relation_to(nothing)
+            if holds != "subset" and left.relation_to(goal) == "subset":
+                certainty: Certainty = "proven" if holds == "not_subset" else "undecided"
+                found.setdefault(certainty, []).append(place(slot.tool, slot.path))
     return found
 
 

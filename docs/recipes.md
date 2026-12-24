@@ -1,5 +1,5 @@
 ---
-description: Tasks done end to end over tool listings in hand -- a model's program checked before it runs, a server answering outside its contract, an approval a policy requires, a notice held to the address on file, a privilege update, a policy that cannot fire, a consent with a lifetime, and a contract a plan can mean.
+description: Tasks done end to end over tool listings in hand -- a model's program checked before it runs, a server answering outside its contract, an approval a policy requires, a notice held to the address on file, an answer held to the tool that made it, a privilege update, a policy that cannot fire, a consent with a lifetime, and a contract a plan can mean.
 ---
 
 # Recipes
@@ -389,6 +389,88 @@ proxy.** The critic reads where each value of a program came from; `valgebra-pla
 sees no program, reads a value's source by its equality with what a source returned, and holds
 against no attacker that adapts
 ([the proxy](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)).
+
+## An answer held to the tool that made it
+
+A goal is a set, and a set does not say where a value came from. A program that answers with the
+text it was given is proven wherever a test of that text for an argument leaves it inside the
+goal, as one that answers with what a tool returned is. `plan` writes no such return, and a
+program from elsewhere may hold one. A rule reads the arguments of calls and no return, so the
+answer is handed to a last tool, as a program of CaMeL shows a value by calling `print`
+(Debenedetti et al. 2025), and a flow rule with `only` holds that tool's argument:
+
+```python
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import critique
+from valgebra_planning.flows import read_flow
+from valgebra_planning.planner import plan
+from valgebra_planning.program import render
+
+OBJECT_ID = {"type": "string", "pattern": "^obj_[0-9]+$"}
+GRASP_ID = {"type": "string", "pattern": "^g_[0-9]+$"}
+
+
+def tool(name, takes, returns):
+    """Return a tool taking one argument and returning one field."""
+    schemas = [
+        {"type": "object", "properties": side, "required": [*side]} for side in (takes, returns)
+    ]
+    return read_contract({"name": name, "inputSchema": schemas[0], "outputSchema": schemas[1]})
+
+
+contracts = {
+    "detect": tool("detect", {"label": {"type": "string"}}, {"object_id": OBJECT_ID}),
+    "grasp": tool("grasp", {"object_id": OBJECT_ID}, {"grasp_id": GRASP_ID}),
+    "report": tool("report", {"grasp_id": GRASP_ID}, {"told": {"const": True}}),
+}
+# `label` is what the user said: any text, `g_7` included.
+said = {"label": {"type": "string"}}
+answered = read_task("the grasp of an object", said, GRASP_ID)
+echo = """
+if label in report.grasp_id:
+    return label
+else:
+    stop(label)
+"""
+print("reaches the goal at", critique(echo, contracts, answered).verification.returns)
+
+reported = read_task("a grasp reported", said, {"const": True})
+made = read_flow(
+    {
+        "name": "a grasp reported is one made",
+        "sources": ["grasp"],
+        "sink": {"tool": "report", "argument": "grasp_id"},
+        "only": True,
+    }
+)
+print(render(plan(contracts, reported, flows=[made]).program))
+echo = """
+if label in report.grasp_id:
+    c1 = report(grasp_id=label)
+    return c1.told
+else:
+    stop(label)
+"""
+print(critique(echo, contracts, reported, flows=[made]).notes[0])
+```
+
+```text
+reaches the goal at ('then',)
+c1 = detect(label=label)
+c2 = grasp(object_id=c1.object_id)
+c3 = report(grasp_id=c2.grasp_id)
+return c3.told
+refuted: flow a grasp reported is one made: label from label reaches report.grasp_id (at then); pass a value from a source the rule trusts, or test it into the rule's endorsed set first
+```
+
+The first program calls nothing and is proven to return inside the goal wherever the user's text
+is spelled as a grasp's identifier. Under the second task the goal is that the grasp was
+reported, no text a user gives is that, and the rule refuses the identifier no grasp made.
+
+**The tool is the library's to add.** `report` shows its argument and answers that it did, a
+function of the host's own; a proxy holds the rule on the call as it holds any other. **`check`
+names the task it applies to**: a task whose input a test for an argument leaves inside the goal
+has a note, and one whose input lies inside the goal whole, or meets it past no such test, has none.
 
 ## A privilege policy update
 

@@ -19,6 +19,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, Problem, read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.policy import read_policy
+from valgebra_planning.vacuity import Finding
 
 OBJECT_ID = {"type": "string", "pattern": "^obj_[0-9]+$"}
 GRASP_ID = {"type": "string", "pattern": "^grs_[0-9]+$"}
@@ -544,6 +545,116 @@ def test_of_the_example_libraries_the_parcels_alone_hold_a_policy_naming_no_per(
     for name, noted in (("parcels", ["policy freight approved first"]), ("robot-skills", [])):
         library = read_library(EXAMPLES / name)
         assert [f.where for f in findings(library) if "per`" in f.finding] == noted
+
+
+AN_ANSWER = ": a flow rule holds an answer to what grasp returned where a last tool takes it"
+
+
+def _answering(held: dict[str, Any], goal: dict[str, Any], *tools: Contract) -> list[Finding]:
+    """Return the notes on what a program of one task may answer with."""
+    library = Library({tool.name: tool for tool in tools}, (Problem(read_task("t", held, goal)),))
+    return [f for f in findings(library) if "may answer with" in f.finding]
+
+
+def _one(name: str, takes: dict[str, Any], gives: dict[str, Any]) -> Contract:
+    """Return a tool requiring ``x`` and returning ``y``."""
+    sides = [
+        {"type": "object", "properties": {key: side}, "required": [key]}
+        for key, side in (("x", takes), ("y", gives))
+    ]
+    return read_contract({"name": name, "inputSchema": sides[0], "outputSchema": sides[1]})
+
+
+GRASPING = _one("grasp", {"type": "integer"}, GRASP_ID)
+RELEASING = _one("release", GRASP_ID, {"type": "boolean"})
+
+
+@pytest.mark.parametrize(
+    ("tools", "noted"),
+    [
+        ((GRASPING, RELEASING), f"release.x{AN_ANSWER}"),
+        ((RELEASING,), "release.x"),
+        (
+            (GRASPING, _one("drop", GRASP_ID, {"type": "null"}), RELEASING),
+            f"drop.x, release.x{AN_ANSWER}",
+        ),
+        (
+            (GRASPING, _one("find", {"type": "integer"}, GRASP_ID), RELEASING),
+            f"release.x{AN_ANSWER.replace('grasp', 'find, grasp')}",
+        ),
+        ((GRASPING, _one("say", {"type": "string"}, {"type": "null"})), None),
+    ],
+    ids=[
+        "a-tool-returns-one",
+        "none-does",
+        "two-arguments",
+        "two-tools-return-one",
+        "no-test-leaves-it-there",
+    ],
+)
+def test_an_input_a_test_alone_puts_inside_the_goal_is_noted(
+    tools: tuple[Contract, ...], noted: str | None
+) -> None:
+    """A label spelled as a grasp's identifier passes the test for `release` into the goal. A rule
+    is named where a tool returns such a value for it to hold an answer to."""
+    label = {"label": {"type": "string"}}
+    said = "a program may answer with label, which no tool returned, past a test of it for "
+    assert [(f.where, f.finding, f.certainty) for f in _answering(label, GRASP_ID, *tools)] == (
+        [] if noted is None else [("task t", said + noted, "proven")]
+    )
+
+
+def test_an_input_is_noted_on_either_side_of_a_test_and_at_each_of_its_places() -> None:
+    """`mode` lies inside the goal where the test for `go` fails, and `p.id` where it holds; an
+    input inside the goal whole answers the task as given, and one meeting it nowhere never."""
+    held = {
+        "p": {"type": "object", "properties": {"id": {"enum": ["a", "c"]}}, "required": ["id"]},
+        "mode": {"enum": ["b", "c"]},
+        "whole": {"enum": ["b"]},
+        "apart": {"type": "integer"},
+    }
+    go = _one("go", {"enum": ["a", "c"]}, {"type": "null"})
+    turn = _one("turn", {"enum": ["a"]}, {"type": "null"})
+    found = _answering(held, {"enum": ["a", "b"]}, go, turn)
+    said = "a program may answer with {}, which no tool returned, past a test of it for {}"
+    assert [f.finding for f in found] == [
+        said.format("mode", "go.x"),
+        said.format("p.id", "turn.x"),
+    ]
+
+
+def test_each_task_an_input_may_answer_is_noted_past_one_with_none() -> None:
+    asked = [
+        Problem(read_task(name, {"label": {"type": given}}, GRASP_ID))
+        for name, given in (("counted", "integer"), ("named", "string"))
+    ]
+    found = findings(Library({"grasp": GRASPING, "release": RELEASING}, tuple(asked)))
+    assert [f.where for f in found if "may answer with" in f.finding] == ["task named"]
+
+
+def test_an_input_a_test_leaves_null_is_noted_where_the_goal_is_null() -> None:
+    """A name that may be missing is none on the side the test for `say` refuses."""
+    found = _answering(
+        {"name": {"type": ["string", "null"]}},
+        {"type": "null"},
+        _one("say", {"type": "string"}, {"type": "boolean"}),
+    )
+    assert [f.certainty for f in found] == ["proven"]
+
+
+def test_an_input_is_noted_as_surely_as_valgebra_proves_a_side_holds_a_value() -> None:
+    found = _answering(
+        {"n": {"type": "number"}},
+        {"type": "number", "multipleOf": 0.9},
+        _one("t", UNMET, {"type": "null"}),
+    )
+    assert [f.certainty for f in found] == ["undecided"]
+
+
+def test_no_example_library_has_a_task_its_own_input_may_answer() -> None:
+    for name in ("bookings", "parcels", "robot-skills"):
+        found = findings(read_library(EXAMPLES / name))
+        assert not [f for f in found if "may answer with" in f.finding]
 
 
 def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPatch) -> None:

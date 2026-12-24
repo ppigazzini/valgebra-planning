@@ -33,7 +33,7 @@ from typing import Any
 from valgebra_planning import _instances as instances
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _opening, _reachable
-from valgebra_planning._reasons import _literal, _never, _reason
+from valgebra_planning._reasons import _given, _literal, _never, _reason
 from valgebra_planning._search import (
     _argument_name,
     _checked_key,
@@ -773,6 +773,7 @@ def plan(
             never=_never(searches, start),
             policies=policies,
             sets=sets,
-        ),
+        )
+        + _given(searches, start),
         cut=search.cut,
     )

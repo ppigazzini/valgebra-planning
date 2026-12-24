@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from collections.abc import Iterator
+from functools import partial
 from typing import Any
 
 import pytest
 from reached_part import reached_part
 
 from valgebra_planning._distance import NEVER, Distances, Tool
-from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.contracts import Contract, Slot, Task, read_contract, read_task
 from valgebra_planning.planner import Plan, plan
 from valgebra_planning.policy import Policy, read_policy
-from valgebra_planning.program import render
+from valgebra_planning.program import Block, Branch, Ref, Return, render
 
 #: Strings told apart by their first letter, the goal's among them.
 A, B, G = ({"type": "string", "pattern": f"^{letter}_[0-9]$"} for letter in "abg")
@@ -62,7 +64,7 @@ def _drawn_policy(drawn: random.Random, tools: list[str]) -> Policy:
     return read_policy(reached_part(spec))
 
 
-def _drawn_plan(drawn: random.Random) -> Any:
+def _drawn_plan(drawn: random.Random) -> partial[Plan]:
     """Return a call planning a drawn task over drawn tools, policies, errors and goals."""
     tools = {}
     for name in ("t0", "t1", "t2", "t3"):
@@ -79,7 +81,7 @@ def _drawn_plan(drawn: random.Random) -> Any:
     task = read_task("t", held, G, fallbacks=later, reads=reads)
     policies = [_drawn_policy(drawn, [*tools]) for _ in range(drawn.choice([0, 1, 1, 2]))]
     depth, errors = drawn.randint(1, 4), drawn.random() < 0.4
-    return lambda: plan(tools, task, depth=depth, policies=policies, errors=errors)
+    return partial(plan, tools, task, depth=depth, policies=policies, errors=errors)
 
 
 def _said(found: Plan) -> tuple[object, ...]:
@@ -168,7 +170,7 @@ def _read(takes: str, *gives: str, tested: str = "", name: str = "t") -> Tool:
     contract = _tool(name, {}, {})
     needs = [_cells(word) for word in takes.split()]
     fields = [(_cells(word), word in tested.split()) for word in gives]
-    return Tool(contract, takes=needs, needs=needs, fields=fields)
+    return Tool(contract, needs=needs, fields=fields)
 
 
 def _least(distances: Distances, *held: str, policed: tuple[str, ...] = ()) -> int:
@@ -217,9 +219,9 @@ def test_a_value_no_path_returns_fills_arguments_alone() -> None:
     assert distances.least(distances.held(both)) == 0
 
 
-def test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there() -> None:
-    """A field a search may test is returned a step after its call, and one no test is written of
-    is not, save where the arguments taking it leave none of its cells outside the goal."""
+def test_a_value_meeting_the_goal_is_returned_past_no_test_for_an_argument() -> None:
+    """A field a search may test on its members is returned a step after its call, and one no such
+    test is written of is not, whatever cells the arguments taking it would leave."""
     for given, left in (
         (_read("a", "gz", tested="gz"), 2),
         (_read("a", "gz"), NEVER),
@@ -232,10 +234,13 @@ def test_a_value_meeting_the_goal_is_returned_past_a_test_that_leaves_it_there()
     distances = Distances(_cells("g"), beside)
     assert distances.along(distances.held([(_cells("a"), True)]), 3) == {"t", "u"}
     narrowing = {"t": _read("a", "gz"), "u": _read("ga", "b", name="u")}
-    assert _least(Distances(_cells("g"), narrowing), "a") == 2
-    assert _least(Distances(_cells("g"), narrowing), "gz") == 1
-    wide = {"t": _read("a", "gz"), "u": _read("gz", "b", name="u")}
-    assert _least(Distances(_cells("g"), wide), "a") == NEVER
+    for loose in (False, True):
+        assert _least(Distances(_cells("g"), narrowing, loose=loose), "a") == NEVER
+        assert _least(Distances(_cells("g"), narrowing, loose=loose), "gz") == NEVER
+    # A field whose members tell the goal's from the rest is what its tool reported past either.
+    telling = narrowing | {"t": narrowing["t"]._replace(tells=[_cells("gz")])}
+    for held, left in (("a", 2), ("gz", 1), ("g", 0), ("z", NEVER), ("gb", NEVER)):
+        assert _least(Distances(_cells("g"), telling), held) == left
 
 
 def test_a_field_a_key_test_opens_is_held_a_step_after_its_call() -> None:
@@ -291,7 +296,7 @@ def test_a_policy_s_own_instance_is_stepped_by_the_call_on_its_value() -> None:
     """With ``per``, a call is the event of the instance its value names: refused from the start
     on every value, it is on no path, where a call that may be another's event leaves one."""
     taking = _tool("last", {"x": A}, {})
-    last = Tool(taking, takes=[_cells("a")], needs=[_cells("a")], fields=[(_cells("g"), False)])
+    last = Tool(taking, needs=[_cells("a")], fields=[(_cells("g"), False)])
     policy = _ruled(("s", "last", "bad"), per="x")
     assert _least(Distances(_cells("g"), {"last": last}, [policy]), "a", policed=("s",)) == NEVER
 
@@ -341,7 +346,7 @@ def test_a_state_a_result_decides_is_held_a_test_of_the_result_later(per: dict[s
     act = _read("", "g", name="act")
     for said, left in ((["yes", "no"], 3), (["yes"], 2), (["no"], NEVER)):
         answered = _tool("ask", {}, {"said": {"enum": said}})
-        ask = Tool(answered, takes=(), needs=(), fields=[(_cells("z"), True)])
+        ask = Tool(answered, needs=(), fields=[(_cells("z"), True)])
         distances = Distances(_cells("g"), {"ask": ask, "act": act}, [policy])
         assert _least(distances, policed=("s",)) == left
 
@@ -362,24 +367,76 @@ def test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps() -> No
     assert distances.along(held["b"], 3) == {"last"}
 
 
-def test_a_loose_reading_reads_a_value_past_a_test_s_other_side() -> None:
-    """A value in a or the goal comes to lie in the goal where a test for `t`, taking an a, fails,
-    and one in z or the goal does not, no tool taking either."""
-    tools = {"t": _read("a", "b"), "u": _read("ga", "b", name="u")}
-    for loose, left in ((True, 1), (False, NEVER)):
-        distances = Distances(_cells("g"), tools, loose=loose)
-        assert [_least(distances, held) for held in ("ga", "gaz")] == [left, left]
-        assert _least(distances, "gz") == 1
-        assert _least(distances, "az") == NEVER
-    unread = Distances(_cells("g"), {"t": _read("a", "b")}, loose=True)
-    assert _least(unread, "gz") == NEVER
+def _returns(block: Block, asked: frozenset[Ref] = frozenset()) -> Iterator[tuple[Ref, bool]]:
+    """Yield each value a path returns, with whether tests for arguments alone narrowed it."""
+    for call in block.calls:
+        if call.on_error is not None:
+            yield from _returns(call.on_error, asked)
+    end = block.end
+    if isinstance(end, Return):
+        yield end.ref, end.ref in asked
+    elif isinstance(end, Branch):
+        narrowed = asked | {end.ref} if end.tool else asked - {end.ref}
+        yield from _returns(end.then, narrowed)
+        yield from _returns(end.otherwise, narrowed)
+
+
+def _opened(contract: Contract) -> Iterator[Slot]:
+    """Yield each field a test of a key of the tool's result opens."""
+    for opening in contract.optional():
+        yield from opening.opened
+
+
+def _callees(block: Block) -> Iterator[tuple[str, str]]:
+    """Yield the name each call's result takes, with its tool."""
+    for call in block.calls:
+        yield call.result, call.tool
+        if call.on_error is not None:
+            yield from _callees(call.on_error)
+    if isinstance(block.end, Branch):
+        yield from _callees(block.end.then)
+        yield from _callees(block.end.otherwise)
+
+
+def _outcome(tools: dict[str, Contract], task: Task, program: Block, ref: Ref) -> bool:
+    """Return whether ``ref`` lay in a goal before any test, or is a field listing the goal's."""
+    given = [slot for slot in task.held.get(ref.variable, ()) if slot.path == ref.path]
+    # The sides of a test may each bind one name, to calls of two tools.
+    fields = [
+        slot
+        for result, tool in _callees(program)
+        if result == ref.variable
+        for slot in (*tools[tool].results, *_opened(tools[tool]))
+        if slot.path == ref.path
+    ]
+    assert given or fields
+    return any(slot.values.relation_to(task.goal) == "subset" for slot in (*given, *fields)) or any(
+        slot.schema in (LISTED, MAYBE) for slot in fields
+    )
+
+
+def test_no_drawn_program_returns_a_value_a_test_for_an_argument_alone_puts_inside_the_goal() -> (
+    None
+):
+    """Drawn as above, a value returned past a test for an argument lay inside a goal of the task
+    before it, an input by its own schema and a field by its tool's, or is a field whose members
+    tell the goal's."""
+    drawn, counted = random.Random(1), Counter[bool]()
+    for _ in range(600):
+        planned = _drawn_plan(drawn)
+        (tools, task), program = planned.args, planned().program
+        for ref, tested in () if program is None else _returns(program):
+            assert program is not None
+            assert not tested or _outcome(tools, task, program, ref), render(program)
+            counted[tested] += 1
+    assert min(counted[True], counted[False]) > 0, counted
 
 
 def test_a_loose_reading_holds_a_state_a_result_decides_at_once() -> None:
     """An error may come once the result was decided, so the block it runs starts from the state
     any result leads to, and calls `act` there with one step left past `ask`."""
     answered = _tool("ask", {}, {"said": {"enum": ["yes", "no"]}})
-    ask = Tool(answered, takes=(), needs=(), fields=[(_cells("z"), True)])
+    ask = Tool(answered, needs=(), fields=[(_cells("z"), True)])
     yes = {"properties": {"said": {"const": "yes"}}, "required": ["said"]}
     policy = read_policy(
         {

@@ -254,8 +254,11 @@ the program reads the fields below it and tests its members as it does a key the
 `if "u" in c1: if "y" in c1.u: return c1.u.y`. The planner writes no test into the goal of a task
 input, a constant or a field no members tell the goal's values of, since a free-text value equal to
 the goal's member is no outcome a tool reported, and a plan with no program names each such field
-that meets the goal. Where a test of an input for a tool's argument leaves it inside the goal, a
-program may return the input.
+that meets the goal. A test for a tool's argument may leave such a value inside the goal, and the
+planner returns it on no path for that: `if label in release.grasp_id:` shows a text spelled as a
+grasp's identifier, and no grasp made it. The value fills the argument, and the path returns what a
+tool returned or what lay inside the goal before the test. A plan with no program names each input
+such a test would have put there.
 A program is strong when every path returns a value whose cells lie inside the goal's: strong
 planning under nondeterministic outcomes (Cimatti et al. 2003), a branch being an observation
 (Bertoli et al. 2006). The search deepens on the calls and tests along a path, so the first strong
@@ -623,7 +626,7 @@ inhabited; valgebra is asked only where none is, and a question it leaves undeci
 as undecided.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
-notes ten such readings: an argument a `format` alone types, which takes every string where the
+notes eleven such readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`; a numeric argument a side of which no bound closes, read by
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
 it is, a `type` list by its numbers and an `anyOf` beside annotations alone by its branches, as
@@ -648,8 +651,10 @@ fail, and every value or none read closed: only a key the schema does not declar
 `statu` for `status` over an open result; and a policy naming no `per` two of whose tools take an
 argument of one name, which is one instance, so a call on one value of the argument steps it for
 a call on any other, as the parcels' freight approval of one parcel admits the booking of another
-(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is. A note decides nothing: the plan, the proof and the run read the contracts as
-written.
+(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a task's input that
+lies outside the goal and that a test of it for an argument leaves inside, which a program may
+return where no tool returned it. A note decides nothing: the plan, the proof and the run read the
+contracts as written.
 
 ## Running a program
 
@@ -949,7 +954,10 @@ difference.
   and grasp the label before it detects anything, every link proven. A flow rule with `only`
   holds the argument to the tool that retrieves it, and the plan then grasps the object it
   detected at every bound. `check` names no input so: an input is as often the value an argument
-  is meant to take, as a parcel's tracking number is.
+  is meant to take, as a parcel's tracking number is. A goal says as little: a program that
+  returns the label past a test leaving it inside the goal is proven, the planner writes none, and
+  `check` names the input. No rule reads a return, so a last tool the answer is handed to holds
+  it ([recipe](recipes.md#an-answer-held-to-the-tool-that-made-it)).
 - **A proof reads no time.** A program is walked before it runs, so a policy's lapse is taken by no
   walk and no search: a link that needs one not to come due is proven under the timing it names,
   which a run and a proxy hold by their clocks, and a late call is refused there. A lapse is a

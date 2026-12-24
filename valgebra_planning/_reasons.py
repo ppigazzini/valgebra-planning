@@ -148,20 +148,50 @@ def _reason(
 def _never(searches: Sequence[_Search], start: _State) -> bool:
     """Return whether no path any pass of any search writes from ``start`` returns, at any bound.
 
-    The loose count of each pass is admissible, as the bound's is (`Distances`): a count of none
-    holds only where no path of any length reaches a return (Canonaco et al. 2026, §5.4), so no
-    program the search writes exists at any bound, cut or not. It reads the count every path is
-    held to, past a test's other side too, on each weak pass of the search toward each goal the
-    task accepts, a later goal's among them, and no binding: the strong pass opens no field a
-    weak one does not, so its count is no lower.
+    The count of each pass is admissible, as the bound's is (`Distances`): a count of none holds
+    only where no path of any length reaches a return (Canonaco et al. 2026, §5.4), so no program
+    the search writes exists at any bound, cut or not. The count of the paths an error starts is
+    none on the same states: the two hold alike once no step adds more. It reads each weak pass
+    of the search toward each goal the task accepts, a later goal's among them, and no binding:
+    the strong pass opens no field a weak one does not, so its count is no lower.
     """
     for one in searches:
         for asks in one.passes():
             one.asks = asks
-            left = one.left(loose=True)
+            left = one.left()
             if left.least(left.held(one.fed(start), start.policed)) != NEVER:
                 return False
     return True
+
+
+def _given(searches: Sequence[_Search], start: _State) -> str:
+    """Return the clause of a reason naming each input a test alone would put inside the goal.
+
+    The tests for arguments part an input's cells by the arguments taking them, so some leave it
+    inside the goal where every cell the same arguments take lies there. The search returns none
+    left there so (`_Search.barred`), where the critic proves a program that does.
+    """
+    first, goal = searches[0], frozenset[int]().union(*(one.goal for one in searches))
+    takes = [
+        first.taken(contract, slot)
+        for contract in first.contracts.values()
+        for slot in contract.arguments
+    ]
+
+    def left_inside(cells: frozenset[int]) -> bool:
+        parts: dict[tuple[bool, ...], set[int]] = {}
+        for cell in cells:
+            parts.setdefault(tuple(cell in taken for taken in takes), set()).add(cell)
+        return not cells <= goal and any(part <= goal for part in parts.values())
+
+    named = sorted(str(ref) for ref, cells in first.held(start) if left_inside(cells))
+    if not named:
+        return ""
+    lies = f"{named[0]} lies" if len(named) == 1 else f"each of {', '.join(named)} lies"
+    return (
+        f"; {lies} inside the goal only past a test of it for an argument, and the search returns "
+        "no input a test alone puts there, where a program written elsewhere may"
+    )
 
 
 def _past_the_search(

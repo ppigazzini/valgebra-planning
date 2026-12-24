@@ -170,7 +170,41 @@ def _asked_through_a_proxy(robot: str) -> object:
     return asyncio.run(session())
 
 
+def _answers_with_its_label(label: str) -> object:
+    """Return whether the program planned to grasp what a label names returns the label."""
+    ids = {name: {"type": "string", "pattern": f"^{name}_[0-9]+$"} for name in ("obj", "g")}
+    text = {"type": "string"}
+    shapes = {
+        "detect": ({"label": text}, {"object_id": ids["obj"]}),
+        "grasp": ({"object_id": ids["obj"]}, {"grasp_id": ids["g"]}),
+        "release": ({"grasp_id": ids["g"]}, {"left": ids["g"]}),
+    }
+    tools = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
+                "outputSchema": {"type": "object", "properties": gives, "required": [*gives]},
+            }
+        )
+        for name, (takes, gives) in shapes.items()
+    }
+    held = {"label": text if label == "any text" else {"enum": ["cup"]}}
+    program = plan(tools, read_task("grasp", held, ids["g"]), errors=True, depth=3).program
+    assert program is not None
+    return "return label" in render(program)
+
+
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`plan` answers with no value a test for a tool's argument alone puts inside the goal",
+        _answers_with_its_label,
+        case="any text",
+        then=True,
+        now=False,
+        control="a cup",
+        alike=False,
+    ),
     Probe(
         "A proxy's call declares the elicitation the agent's client can answer",
         _asked_through_a_proxy,
