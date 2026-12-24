@@ -537,8 +537,8 @@ no number (JSON Schema 2020-12 Core, §4.2.2), and Python holds `True` equal to 
 test lists the number it behaves as, or the number where it lists the boolean, and listing both
 reads. So is what Python would run otherwise: a decorated function, which Python replaces by what the decorator returns; a
 call to a name the program binds, as `f = h()` then `f(...)`, where Python calls the value, a test
-of `in` or `not in` against that name's field, `if v not in f.a:`, which Python reads off the
-value, and, in a program of no function, a call to a task input's name, which a tool's alias may
+of `in` or `not in` against that name's field, `if v not in f.a:` or `if v in f["from"]:`, which
+Python reads off the value, and, in a program of no function, a call to a task input's name, which a tool's alias may
 be, as an input `a_b` beside a tool `a.b`, the names compared in the NFKC form Python reads an
 identifier in; and a function whose parameters are not the task's inputs, since Python passes it
 nothing else. Such a tool is called off the tools module, `tools.a_b(...)`, and `render` writes it

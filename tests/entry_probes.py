@@ -8,18 +8,12 @@ first fix after a release takes the place of that release's probes.
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from mcp.client import Client
-from mcp.server.lowlevel import Server
-
-from valgebra_planning.contracts import read_contract
-from valgebra_planning.library import read_library
-from valgebra_planning.proxy import proxy
+from valgebra_planning.critic import ProgramError, read_program
+from valgebra_planning.program import Branch
 
 
 @dataclass(frozen=True)
@@ -42,56 +36,25 @@ class Probe:
     alike: Any
 
 
-def _ruled(rules: list[dict[str, Any]]) -> list[str]:
-    """Return how a proxy of one tool, `look`, takes each of ``rules``."""
-    look = read_contract({"name": "look", "inputSchema": {"type": "object"}})
-    taken = []
-    for rule in rules:
-        try:
-            proxy(Client(Server("none")), [], {"look": look}, **rule)
-        except (AttributeError, TypeError) as error:
-            taken.append(type(error).__name__)
-        else:
-            taken.append("taken")
-    return taken
-
-
-def _read(listing: str) -> list[str]:
-    """Return the tools of a library whose ``tools.json`` holds the text ``listing``."""
-    with tempfile.TemporaryDirectory() as directory:
-        (Path(directory) / "tools.json").write_text(listing, encoding="utf-8")
-        return sorted(read_library(Path(directory)).tools)
+def _tested(argument: str) -> str:
+    """Return how a test of ``argument``, a field of a name the program binds, is read."""
+    try:
+        read = read_program(
+            f"send = look(x=x)\nif x in {argument}:\n    return x\nstop(x)\n", ["x"]
+        )
+    except ProgramError:
+        return "refused"
+    return f"read as {read.end.against}" if isinstance(read.end, Branch) else "read"
 
 
 PROBES: tuple[Probe, ...] = (
     Probe(
-        "`read_library`, and each command given a library, reads one with valgebra 0.0.43",
-        _read,
-        case='{"tools": [{"name": "look", "inputSchema": {"type": "object"}}]}',
-        then="raises TypeError",
-        now=["look"],
-        control="{",
-        alike="raises ValueError",
-    ),
-    Probe(
-        "`proxy`, `read_proxy` and `serve` refuse a rule of another form",
-        _ruled,
-        case=[
-            {"forwards_elicitation": ("look",)},
-            {"forwards_elicitation": {"look": {"forms": {}}}},
-            {"non_text_blocks": {"look": "image"}},
-            {"forwards_elicitation": ()},
-            {"error_texts": ()},
-            {"after_violation": {}},
-            {"preempts": {}},
-        ],
-        then=["AttributeError", *["taken"] * 6],
-        now=["TypeError"] * 7,
-        control=[
-            {"forwards_elicitation": {"look": {"form": {}}}},
-            {"non_text_blocks": ["look"]},
-            {"forwards_elicitation": {}, "error_texts": {}, "after_violation": (), "preempts": ()},
-        ],
-        alike=["taken"] * 3,
+        "`critique` and `read_program` refuse a test of an argument written as a subscript",
+        _tested,
+        case='send["from"]',
+        then='read as send["from"]',
+        now="refused",
+        control="send.to",
+        alike="refused",
     ),
 )

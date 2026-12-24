@@ -1044,8 +1044,28 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 3: f is a name the program binds, so Python calls the value it holds",
         ),
         (
+            # So does one of a field the value holds, by an attribute or a subscript.
+            'f = h()\nif "n" in f.a:\n    c2 = f(x=1)\n    return c2.n\nreturn f.n\n',
+            "line 3: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            'f = h()\nif "n" in f["a"]:\n    c2 = f(x=1)\n    return c2.n\nreturn f.n\n',
+            "line 3: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
             "f = h()\nif x not in f.x:\n    return x\nreturn x\n",
             "line 2: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            'f = h()\nif x in f["x"]:\n    return x\nreturn x\n',
+            "line 2: f is a name the program binds, so Python calls the value it holds",
+        ),
+        (
+            'tools = h()\nif x not in tools.f["x"]:\n    return x\nreturn x\n',
+            (
+                "line 2: tools is a name the program binds, so Python reads each tool off the"
+                " value it holds"
+            ),
         ),
         (
             "tools = h()\nc2 = tools.f(x=1)\nreturn c2.n\n",

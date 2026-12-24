@@ -1057,20 +1057,23 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
 def _spelled(module: ast.Module) -> dict[str, ast.expr]:
     """Return each name Python reads as a callable or a tested argument's tool, at its first place.
 
-    A bare name called, as `f(x=1)` or `retry(...)`, and the tool of `if v in f.x:` or `if v not
-    in f.x:` are read off the name, so a value the program binds under it is what Python reads
-    there. A tool read off the tools module, as `tools.f(x=1)` or `if v in tools.f.x:`, is read
-    off the name `tools` in turn, which is a module only where the program holds no value under
-    it. So is the class a handler tests the error against, `ToolError` in `except ToolError:`
-    and `tools` in `except tools.ToolError:`.
+    A bare name called, as `f(x=1)` or `retry(...)`, and the tool of `if v in f.x:`, `if v not in
+    f.x:` or `if v in f["from"]:` are read off the name, so a value the program binds under it is
+    what Python reads there. A tool read off the tools module, as `tools.f(x=1)` or `if v in
+    tools.f.x:`, is read off the name `tools` in turn, which is a module only where the program
+    holds no value under it. So is the class a handler tests the error against, `ToolError` in
+    `except ToolError:` and `tools` in `except tools.ToolError:`. A key test, `if "n" in f.x:`,
+    reads the value `f` holds, as Python does, and no tool.
     """
     found: dict[str, ast.expr] = {}
     for node in ast.walk(module):
         places: list[tuple[str, ast.expr]] = []
         if isinstance(node, ast.Call):
             places += [(name, node) for name in _reads(node.func, 0)]
-        elif isinstance(node, ast.Compare) and any(
-            isinstance(op, ast.In | ast.NotIn) for op in node.ops
+        elif (
+            isinstance(node, ast.Compare)
+            and not isinstance(node.left, ast.Constant)
+            and any(isinstance(op, ast.In | ast.NotIn) for op in node.ops)
         ):
             places += [(name, side) for side in node.comparators for name in _reads(side, 1)]
         elif isinstance(node, ast.ExceptHandler) and node.type is not None:
@@ -1115,13 +1118,14 @@ def _cleared(
 
 
 def _reads(node: ast.expr, fields: int) -> list[str]:
-    """Return the name Python reads ``node`` off, past ``fields`` attributes: its first name.
+    """Return the name Python reads ``node`` off, past ``fields`` fields: its first name.
 
     `f` in `f(...)` and `f.x`, and `tools` in `tools.f(...)` and `tools.f.x`, read with no
-    attribute past and with one.
+    field past and with one. A field is an attribute or a subscript, as an argument no attribute
+    names is tested: `f` in `f["from"]`.
     """
     for _ in range(fields):
-        if not isinstance(node, ast.Attribute):
+        if not isinstance(node, (ast.Attribute, ast.Subscript)):
             return []
         node = node.value
     while isinstance(node, ast.Attribute):

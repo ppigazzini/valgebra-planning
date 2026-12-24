@@ -6,6 +6,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `critique` and `read_program` refuse a test of an argument written as a subscript where the
+  program binds the tool's name, or the task gives an input of that name. In
+  `send = look(x=x)` then `if x in send["from"]:` Python tests the value `send` holds, and 0.0.19
+  read the argument `from` of the tool `send`, so it could accept a program that Python runs
+  otherwise. `if x in send.to:` was refused already. A key test on such a value, `if "n" in send.a:`,
+  names no tool, and a program calling `send` further down is refused at the call, where 0.0.19
+  named the test's line.
+
 ## [0.0.19] - 2026-12-24
 
 A release that reads a library with valgebra 0.0.43, with which 0.0.18 reads none, tested on
