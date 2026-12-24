@@ -1949,9 +1949,8 @@ def record_of(fields: Mapping[str, Validator[Any]], *, closed: bool) -> Validato
     key ending in one is required through the companion's ``required``, which reads a key as
     written, and spelled optional with a ``?`` appended, which the display strips once. Any
     other key keeps the display valgebra decides most often. ``closed`` admits no other key, as a
-    display does; otherwise a clause admits every other key with any value. valgebra's ``close``
-    and ``open`` say the same of every record of the schema, those inside the fields' sets as
-    well, where each field is to keep the set it is given.
+    display does; otherwise a clause admits every other key with any value. The records inside the
+    fields' sets keep the sets they are given.
     """
     if any(key.endswith("?") for key in fields):
         present = compile_schema({"type": "object", "required": sorted(fields)})

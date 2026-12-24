@@ -3871,6 +3871,33 @@ def test_a_guard_every_result_meets_is_stepped_on_no_side(monkeypatch: pytest.Mo
     assert not any(result is not None for result in asked)
 
 
+def test_a_call_takes_the_field_its_own_tool_returned_unless_a_log_tells_them_apart() -> None:
+    """A ticket is advanced twice before it is closed, the second time by the one the first call
+    returned. Types mined from calls no value of which was seen both returned and given refuse
+    that ticket, and those of a server's own hand-over take it."""
+    ticket = {"ticket": {"type": "string", "pattern": "^t_[0-9]+$"}}
+    tools = {
+        "advance": _closed("advance", ticket, ticket),
+        "close": _closed("close", ticket, {"closed": {"const": True}}),
+    }
+    moves = (("start", "advance", "once"), ("once", "advance", "ready"))
+    policy = _described(*moves, *((at, "close", "violated") for at in ("start", "once")))
+    task = read_task("close it", ticket, {"const": True})
+
+    def call(given: str, returned: str) -> dict[str, Any]:
+        found = {"result": {"ticket": returned}}
+        return {"tool": "advance", "arguments": {"ticket": given}} | found
+
+    apart = [{"inputs": {"ticket": "t_1"}}, call("t_1", "t_2")]
+    handed = [*apart, call("t_2", "t_3")]
+    for types in (None, mine(handed, tools)):
+        found = plan(tools, task, policies=[policy], types=types)
+        assert found.program is not None
+        assert "c2 = advance(ticket=c1.ticket)\n" in render(found.program)
+        assert verify(found.program, tools, task, policies=[policy]).proven
+    assert plan(tools, task, policies=[policy], types=mine(apart, tools)).program is None
+
+
 def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> None:
     # No program's constant holds a number past the float range, so a guard listing one alone
     # names no member a test could write, and no cell is cut by it.

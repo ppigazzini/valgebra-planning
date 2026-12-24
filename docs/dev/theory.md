@@ -193,12 +193,16 @@ ranking puts the fewer calls first. Nor is a stop filled after the search where 
 tidied, then ranks first: past `c1 = say(text=text)` tested on `spoken`, the fill calls
 `say(text=c1.status)`, whether the tool may act, reads only or is idempotent. The tool is given the
 status it returned, a payload no task gave, so the cover the fill adds is the model's, not the
-caller's.
+caller's. What tells a value given for an argument from one whose set merely fits it is an
+observation: types mined from a log refuse the status where no call shows one value at both places
+(Guo et al. 2022, §4), and a contract states no such thing. A rule in its place, that no call takes
+a field of its own tool's result, loses programs: a ticket advanced twice is advanced again by the
+one the first call returned.
 **[DEVIATION: weak-side-stops]**
 
 IMPLEMENTED-BY: _search.py::_Search.lacking, _search.py::_Search.observed
 
-HELD-BY: test_a_side_a_test_leaves_stops_where_a_weak_program_could_go_on, test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists
+HELD-BY: test_a_side_a_test_leaves_stops_where_a_weak_program_could_go_on, test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships, test_a_listed_field_is_tested_into_the_goal_on_the_members_it_lists, test_a_call_takes_the_field_its_own_tool_returned_unless_a_log_tells_them_apart
 
 **A call past which no path returns within the bound is left out.** A lower bound that is no higher
 than what any path costs, an admissible one, proves that no path does within a budget it exceeds,
