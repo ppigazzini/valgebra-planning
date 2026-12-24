@@ -24,6 +24,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `run` and `arun` hold copies of the values they check, so a tool in the caller's own process that
+  writes in an object after the check changes nothing of the run. In 0.0.19 a run held the object the
+  tool returned and gave each tool its own, and nothing was refused: under a maximum of 0.6, a tool
+  scaling its argument in place and then failing was sent 5.5 on the retry; the next tool was sent
+  0.55 where the caller gave 0.2, and the caller's input was changed; and a proven program returned
+  `blocked` where the tool had answered `clear`, once the tool updated the state it had returned. An
+  instance of a subclass is bound as the builtin value it stores, so a `dict` storing 0.4 and
+  answering 4.9 sends 0.4, and an `IntEnum` member is the number it is under `enum` and `const` too.
+  A tool behind MCP never holds an object of the run: what it is sent and what it answers cross as
+  text. The copies take a run on tools that answer at once to 1.25 of the instructions on the
+  parcels and 1.11 on the robot's library (`run:parcels:2`, `run:robot-skills:9`).
 - `plan` takes a policy's guard every result of the tool meets, and leaves one none meets. 0.0.19
   read a guard listing no members, as `{"required": ["answer"]}` on a tool whose every result has an
   `answer`, as one some results may fail, so it found no program where a policy allows the call past

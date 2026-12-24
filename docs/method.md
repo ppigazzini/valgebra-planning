@@ -699,7 +699,11 @@ anything, so each policy holds every state the call may have reached, a transiti
 result taken possibly, as the error's block holds it; a bad state among them ends the run. A call
 its caller does not send, as `run_on_server` sends none whose arguments hold a number the SDK
 writes as `null`, is raised as `UnsentCallError` and ends the run refusing its arguments, enforced
-or not, since no call was made. A proof of a program holds over the contracts, so
+or not, since no call was made. A run holds values, never the objects a tool or a caller keeps. Each
+input and each result is copied before it is checked, and each call is given a copy of its
+arguments, so a tool or a caller that writes in such an object after the check changes nothing the
+run sends, tests or returns. The copy takes what the object stores, as valgebra reads it, into
+Python's own `dict`, `list`, `str`, `int` and `float`, so no method of a subclass answers for it. A proof of a program holds over the contracts, so
 a tool answering outside its own contract is the case a run must not pass on. With `enforce=False`
 the runner records every break and goes on, a diagnosis rather than a guard. `blame` names why a run
 broke: a proven program breaks only where something it rests on fails, a server returning outside

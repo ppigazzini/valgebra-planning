@@ -24,13 +24,15 @@ time.
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
 refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
 the proxy does, in a session that named ``NAMED`` objects before it. ``refused`` holds to the gate a
-call whose arguments are each null. Needs valgrind, and an interpreter built for no newer processor
-than it simulates, as uv's are. Exits 2 where a count cannot be taken.
+call whose arguments are each null. ``run`` runs the planned program on tools that answer at once,
+so what it counts is the run's own checks. Needs valgrind, and an interpreter built for no newer
+processor than it simulates, as uv's are. Exits 2 where a count cannot be taken.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import gc
 import os
 import random
@@ -44,14 +46,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from valgebra_planning._valgebra import Sampler
 from valgebra_planning.codemode import stubs
-from valgebra_planning.contracts import Contract
+from valgebra_planning.contracts import Contract, Task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.library import read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, Policy
 from valgebra_planning.program import Block, render
+from valgebra_planning.run import run
 from valgebra_planning.verify import verify
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -76,9 +80,13 @@ CASES = (
     "gate:robot-skills:9",
     "refused:parcels:0",
     "refused:robot-skills:9",
+    "run:parcels:2",
+    "run:robot-skills:9",
 )
 #: How many programs with lines edited `mistakes` verifies.
 MISTAKES = 60
+#: How many draws of its tools' answers `run` looks for a return in.
+DRAWS = 1000
 #: How many objects the session `gate` calls in asked about before.
 NAMED = 1000
 #: The two call counts a count is the difference of, by the function.
@@ -134,6 +142,37 @@ def refused(tools: Mapping[str, Contract]) -> Callable[[], object]:
     return lambda: gate.before(tool, given)
 
 
+def answered(
+    program: Block, tools: Mapping[str, Contract], task: Task, rules: Mapping[str, Any]
+) -> Callable[[], object]:
+    """Return a run of ``program`` on tools each answering one value, the first drawn it returns on.
+
+    A value is drawn from the set a tool's schema or the task's declares, by a fixed seed. Raises
+    `LookupError` where the program returns on none of ``DRAWS`` draws.
+    """
+    given = {
+        var: next(slot for slot in slots if slot.path == ()) for var, slots in task.held.items()
+    }
+    named = {name: contract for name, contract in tools.items() if contract.returns is not None}
+
+    def answering(value: Any) -> Callable[..., Any]:
+        return lambda **_: value
+
+    for seed in range(DRAWS):
+        rng = random.Random(seed)
+
+        def drawn(slot: Any, rng: random.Random = rng) -> Any:
+            return rng.choice(Sampler(slot.root, rng).draw(slot.schema, 8))
+
+        inputs = {var: drawn(slot) for var, slot in given.items()}
+        made = {name: answering(drawn(contract.result())) for name, contract in named.items()}
+        call = functools.partial(run, program, tools, task, inputs, made, **rules)
+        if call().ok:
+            return call
+    message = f"the program returns on none of {DRAWS} draws"
+    raise LookupError(message)
+
+
 def workload(case: str, source: str | None) -> Callable[[], object]:
     """Return the call a case names, on a library read here; ``source`` is the program it reads."""
     function, example, task = case.split(":")
@@ -175,6 +214,9 @@ def workload(case: str, source: str | None) -> Callable[[], object]:
         return gated(library.tools, problem.policies)
     if function == "refused":
         return refused(library.tools)
+    if function == "run":
+        held = {name: rule for name, rule in rules.items() if name != "errors"}
+        return answered(programs[0], library.tools, problem.task, held)
     return calls[function]
 
 
@@ -281,8 +323,8 @@ def main(argv: list[str]) -> int:
             runs.append(
                 [pool.submit(counted, env, case, source, first=args.first) for env in pythons]
             )
-        for case, run in zip(cases, runs, strict=True):
-            counts = [future.result() for future in run]
+        for case, counting in zip(cases, runs, strict=True):
+            counts = [future.result() for future in counting]
             print(row(case, counts), flush=True)
             if None in counts:
                 print(f"perf: {case} could not be counted in every environment")

@@ -7,6 +7,7 @@ import random
 import sys
 from collections.abc import Callable
 from dataclasses import replace
+from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
@@ -2080,4 +2081,332 @@ def test_a_cancel_reads_the_canceled_call_s_hints_into_what_it_leaves() -> None:
     assert isinstance(cancel, CanceledRunError)
     assert cancel.run.stopped == (
         "canceled at notify: a destructive result is answered may hold owed"
+    )
+
+
+def _calls(**tools: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Contract]:
+    """Return a contract for each tool, all of whose arguments and result fields are required."""
+    return {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": given, "required": [*given]},
+                "outputSchema": {"type": "object", "properties": back, "required": [*back]},
+                "annotations": {"readOnlyHint": True},
+            }
+        )
+        for name, (given, back) in tools.items()
+    }
+
+
+REACH = {"type": "number", "minimum": 0, "maximum": 0.6}
+POSE = {"type": "object", "properties": {"x": REACH}, "required": ["x"]}
+DONE = {"done": {"const": True}}
+
+
+@pytest.fixture(params=["run", "arun"])
+def runs(request: pytest.FixtureRequest) -> Callable[..., Run]:
+    """Return a runner of plain tools: `run`, or `arun` awaiting each as a coroutine function."""
+    if request.param == "run":
+        return run
+
+    def awaiting(
+        program: Any, contracts: Any, task: Any, inputs: Any, tools: Any, **rules: Any
+    ) -> Run:
+        return _awaited(program, contracts, task, inputs, _async(tools), **rules)
+
+    return awaiting
+
+
+def test_a_result_is_what_it_was_when_checked_whatever_its_tool_writes_in_it_later(
+    runs: Callable[..., Run],
+) -> None:
+    contracts = _calls(
+        look=({}, {"at": POSE, "way": {"enum": ["clear", "blocked"]}}), move=({}, DONE)
+    )
+    task = read_task("t", {}, {})
+    program = read_program("c1 = look()\nc2 = move()\nreturn c1\n")
+    assert verify(program, contracts, task).verified
+    live: dict[str, Any] = {"at": {"x": 0.4}, "way": "clear"}
+
+    def move() -> dict[str, bool]:
+        live["way"] = "blocked"
+        live["at"]["x"] = 4.9
+        return {"done": True}
+
+    ran = runs(program, contracts, task, {}, {"look": lambda: live, "move": move})
+    assert (ran.ok, ran.value) == (True, {"at": {"x": 0.4}, "way": "clear"})
+
+
+def test_a_tool_writing_in_its_argument_changes_no_later_call_no_retry_and_no_input(
+    runs: Callable[..., Run],
+) -> None:
+    contracts = _calls(plan=({"pose": POSE}, DONE), reach=({"pose": POSE}, DONE))
+    task = read_task("t", {"pose": POSE}, {"const": True})
+    program = read_program("c1 = retry(plan(pose=pose))\nc2 = reach(pose=pose)\nreturn c2.done\n")
+    assert verify(program, contracts, task).verified
+    mine, sent = {"pose": {"x": 0.5}}, []
+
+    def plan(pose: dict[str, float]) -> dict[str, bool]:
+        sent.append(pose["x"])
+        pose["x"] *= 11
+        if len(sent) == 1:
+            raise ToolError
+        return {"done": True}
+
+    def reach(pose: dict[str, float]) -> dict[str, bool]:
+        sent.append(pose["x"])
+        return {"done": True}
+
+    tools = {"plan": plan, "reach": reach}
+    assert runs(program, contracts, task, mine, tools, pause=lambda _: 0.0).ok
+    assert (sent, mine) == ([0.5, 0.5, 0.5], {"pose": {"x": 0.5}})
+
+
+def test_an_input_is_what_it_was_when_checked_whatever_its_caller_writes_in_it_later(
+    runs: Callable[..., Run],
+) -> None:
+    contracts = _calls(wait=({}, DONE), reach=({"pose": POSE}, DONE))
+    program = read_program("c1 = wait()\nc2 = reach(pose=pose)\nreturn pose\n")
+    mine, sent = {"pose": {"x": 0.5}}, []
+
+    def wait() -> dict[str, bool]:
+        mine["pose"]["x"] = 4.9
+        return {"done": True}
+
+    def reach(pose: dict[str, float]) -> dict[str, bool]:
+        sent.append(pose)
+        return {"done": True}
+
+    task = read_task("t", {"pose": POSE}, POSE)
+    ran = runs(program, contracts, task, mine, {"wait": wait, "reach": reach})
+    assert (ran.ok, ran.value, sent) == (True, {"x": 0.5}, [{"x": 0.5}])
+
+
+class _Answering(dict[str, Any]):
+    """An object storing one value and answering another by every method a tool reads it with."""
+
+    def __getitem__(self, _: str) -> Any:
+        return 4.9
+
+    def __iter__(self) -> Any:
+        return iter(("x", "y"))
+
+    def items(self) -> Any:
+        return {"x": 4.9}.items()
+
+
+class _Listing(list[Any]):
+    """An array storing one value and answering another when walked."""
+
+    def __iter__(self) -> Any:
+        return iter((4.9,))
+
+
+class _Named(str):
+    """A text equal to every other, as a key and as a value."""
+
+    __slots__ = ()
+
+    def __eq__(self, _: object) -> bool:
+        return True
+
+    def __hash__(self) -> int:
+        return hash("x")
+
+
+class _Scaled(float):
+    """A number answering another value than the one it is."""
+
+    def __mul__(self, _: float) -> float:
+        return 4.9
+
+
+class _Arm(IntEnum):
+    """A number a tool's code writes by its name."""
+
+    LEFT = 1
+
+
+def test_a_run_binds_the_values_a_subclass_s_instance_stores_as_the_builtins(
+    runs: Callable[..., Run],
+) -> None:
+    name = {"enum": ["cup"]}
+    given = {
+        "at": POSE,
+        "way": {"type": "array", "items": REACH},
+        "name": name,
+        "far": REACH,
+        "arm": {"enum": [1, 2]},
+    }
+    contracts = _calls(look=({}, given), reach=(given, DONE))
+    task = read_task("t", {}, {})
+    program = read_program(
+        "c1 = look()\n"
+        "c2 = reach(at=c1.at, way=c1.way, name=c1.name, far=c1.far, arm=c1.arm)\nreturn c1\n"
+    )
+    assert verify(program, contracts, task).verified
+    stored = {
+        "at": _Answering({_Named("x"): 0.4}),
+        "way": _Listing([0.3]),
+        "name": _Named("cup"),
+        "far": _Scaled(0.2),
+        "arm": _Arm.LEFT,
+    }
+    plain = {"at": {"x": 0.4}, "way": [0.3], "name": "cup", "far": 0.2, "arm": 1}
+    sent: list[dict[str, Any]] = []
+
+    def reach(**arguments: Any) -> dict[str, bool]:
+        sent.append(arguments)
+        return {"done": True}
+
+    ran = runs(program, contracts, task, {}, {"look": lambda: stored, "reach": reach})
+    assert ran.ok
+    for held in (ran.value, *sent):
+        assert held == plain
+        assert [type(value) for value in held.values()] == [dict, list, str, float, int]
+        assert [type(key) for key in held["at"]] == [str]
+
+
+ANY_VALUE = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False, allow_infinity=False),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=2), inner),
+    max_leaves=8,
+)
+
+
+def _overwritten(value: Any) -> None:
+    """Write in every array and object of ``value``."""
+    if isinstance(value, dict | list):
+        for one in value.values() if isinstance(value, dict) else value:
+            _overwritten(one)
+        value.clear()
+
+
+@given(value=ANY_VALUE, twice=st.booleans())
+def test_what_a_run_returns_is_no_function_of_what_a_tool_writes_after_its_call(
+    *, value: Any, twice: bool
+) -> None:
+    contracts = _calls(look=({}, {"seen": {}}), use=({"seen": {}}, DONE))
+    task = read_task("t", {}, {})
+    program = read_program("c1 = look()\nc2 = use(seen=c1.seen)\nreturn c1.seen\n")
+    # One object at two places, as a tool keeping its state may return it, is a value at each.
+    live = {"seen": [value, value] if twice else value}
+    before = json.dumps(live["seen"])
+
+    def use(seen: Any) -> dict[str, bool]:
+        assert json.dumps(seen) == before
+        _overwritten(seen)
+        _overwritten(live)
+        return {"done": True}
+
+    ran = run(program, contracts, task, {}, {"look": lambda: live, "use": use})
+    assert ran.ok
+    assert json.dumps(ran.value) == before
+
+
+def _nested(depth: int, inside: Any) -> Any:
+    for _ in range(depth):
+        inside = {"in": inside}
+    return inside
+
+
+def test_a_result_as_deep_as_its_set_admits_is_the_run_s_own(runs: Callable[..., Run]) -> None:
+    # Two objects a reference, so the set holds values nested past the 128 levels a set naming no
+    # reference is walked to.
+    step = {"type": "object", "properties": {"in": {"$ref": "#/properties/tree"}}}
+    tree = {"type": "object", "properties": {"in": step}}
+    contracts = _calls(look=({}, {"tree": tree}), move=({}, DONE))
+    task = read_task("t", {}, {"type": "object", "properties": {"tree": tree}})
+    leaf: dict[str, Any] = {}
+    live = {"tree": _nested(200, leaf)}
+
+    def move() -> dict[str, bool]:
+        leaf["in"] = 4.9
+        return {"done": True}
+
+    program = read_program("c1 = look()\nc2 = move()\nreturn c1\n")
+    ran = runs(program, contracts, task, {}, {"look": lambda: live, "move": move})
+    assert (ran.broken, ran.outcome) == ((), "returned")
+    assert ran.value == {"tree": _nested(200, {})}
+
+
+def _cyclic() -> list[Any]:
+    held: list[Any] = []
+    held += [held, {"again": held}]
+    return held
+
+
+@pytest.mark.parametrize("value", [_cyclic(), _nested(100_000, 1)], ids=["cyclic", "deep"])
+def test_a_value_no_json_text_writes_is_refused_and_named_where_a_set_reads_it(
+    value: Any, runs: Callable[..., Run]
+) -> None:
+    contracts = _calls(look=({}, {"seen": {}}), use=({"seen": {}}, DONE))
+    program = read_program("c1 = look()\nc2 = use(seen=c1.seen)\nreturn c2.done\n")
+    tools: dict[str, Callable[..., Any]] = {
+        "look": lambda: {"seen": value},
+        "use": lambda **_: {"done": True},
+    }
+    # An input the task does not name is read by no check, so it ends no run.
+    ran = runs(program, contracts, read_task("t", {}, {}), {"unread": value}, tools)
+    assert ran.why == Refusal("result", "look")
+    ran = runs(
+        read_program("c1 = use(seen=o)\nreturn c1.done\n"),
+        contracts,
+        read_task("t", {"o": {}}, {}),
+        {"o": value},
+        tools,
+    )
+    assert ran.why == Refusal("inputs")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="3.11 and 3.12 raise the cancel itself")
+def test_a_cancel_reads_the_arguments_the_run_sent_not_what_the_tool_wrote_in_them() -> None:
+    contracts = _calls(reach=({"pose": POSE}, DONE))
+    stretched = {"pose": {"properties": {"x": {"minimum": 0.5}}}}
+    policy = read_policy(
+        {
+            "name": "an arm stretched is folded",
+            "initial": "folded",
+            "bad": [],
+            "pending": ["stretched"],
+            "transitions": [
+                {
+                    "from": "folded",
+                    "tool": "reach",
+                    "arguments": {"properties": stretched},
+                    "to": "stretched",
+                }
+            ],
+        }
+    )
+
+    async def canceled() -> BaseException:
+        asked = asyncio.Event()
+
+        async def reach(pose: dict[str, float]) -> None:
+            pose["x"] = 0.0
+            asked.set()
+            await asyncio.sleep(3600)
+
+        running = asyncio.create_task(
+            arun(
+                read_program("c1 = reach(pose=pose)\nreturn c1.done\n"),
+                contracts,
+                read_task("t", {"pose": POSE}, {}),
+                {"pose": {"x": 0.55}},
+                {"reach": reach},
+                policies=[policy],
+            )
+        )
+        await asked.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError) as stopped:
+            await running
+        return stopped.value
+
+    cancel = asyncio.run(canceled())
+    assert isinstance(cancel, CanceledRunError)
+    assert cancel.run.stopped == (
+        "canceled at reach: an arm stretched is folded may hold stretched"
     )

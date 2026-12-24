@@ -26,7 +26,7 @@ of its tasks: `verify:parcels:1` verifies the program the planner finds for the 
 [the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#the-order)
 makes one, and each count is then read against the first environment named.
 
-Five readings tell different things:
+Six readings tell different things:
 
 - **A call among many** on one library, the default: what an agent's loop or a critic in its
   repair rounds spends on each program.
@@ -39,6 +39,8 @@ Five readings tell different things:
   once a session named a thousand objects, so a check that reads each of them shows.
 - **A call refused**, the case `refused`: a call whose arguments are each null, which the proxy
   answers with the keyword each breaks. A model that repeats a malformed call pays it each time.
+- **A program run**, the case `run`: the planned program on tools that answer at once, so the
+  count is what `run` adds to the tools' own work, its copies and its checks.
 
 A count is the difference of two runs, of 5 and 15 calls where `CALLS` in `tools/perf.py` names no
 other pair, so start-up and the reading of the library cancel. Both runs are given their call count
@@ -648,6 +650,11 @@ unasked, and is named with the code that owns it.
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,
 and stays out.
 
+- **A run's copy of a value made by recursion.** It takes half the instructions of the copy
+  `_owned` in `valgebra_planning/run.py` makes off a list of what is left, and it goes as deep as
+  the value does. A schema naming itself admits values nested 300 levels deep, so a caller that has
+  spent most of Python's stack would see a value its set admits end the run in a `RecursionError`
+  (`test_a_result_as_deep_as_its_set_admits_is_the_run_s_own`).
 - **The tools that only read tried first at each step of the search.** Where no strong program
   exists, that order moves which weak one is found first, and one may open with a read a rule names
   and nothing after it needs. Choosing among the strong programs found leaves each weak one as it

@@ -4,7 +4,9 @@ The runner calls the tools a program names with the values the program binds, ta
 branch by testing the value it reads, and checks every argument record against the tool's
 input set, every policy's step before the call, every result against its output set and the
 returned value against the goal, and each flow rule on where a value reaching its sink came
-from. It fails closed: a broken check stops the run before the call
+from. It holds values, never a tool's or its caller's objects: what a check read is what the
+program binds, whatever a tool does later to an object it returned or was given. It fails
+closed: a broken check stops the run before the call
 is made, the result bound or the value returned, and the run names the check. A field the
 program reads and the value it holds lacks ends the run, named as a check too, since no value
 can be passed on in its place. A proof of the
@@ -411,7 +413,7 @@ class _Runner:
         made = yield from self.attempts(call, arguments, env)
         if made is None or isinstance(made, Run):
             return made
-        result = made[0]
+        result = _owned(made[0])
         # The call that answered is the last one made: an error block's calls end no result.
         read = [env[ref.variable][1].read for _, ref in call.bindings if isinstance(ref, Ref)]
         origin = _Origin(call.tool, self.made - 1, arguments, frozenset().union(*read))
@@ -755,12 +757,13 @@ def _read(env: _Env, ref: Ref) -> Any:
 
 def _program(runner: _Runner, program: Block, inputs: Mapping[str, Any]) -> _Steps[Run]:
     """Walk a program from its inputs to the run it ends in, asking the driver for each call."""
-    refused = runner.given(inputs)
+    given = {name: _owned(value) for name, value in inputs.items()}
+    refused = runner.given(given)
     if refused is not None:
         return refused
     try:
         held = {
-            name: (value, _Origin(name, read=frozenset({name}))) for name, value in inputs.items()
+            name: (value, _Origin(name, read=frozenset({name}))) for name, value in given.items()
         }
         ended = yield from runner.block(program, held)
     except _AbsentError as absent:
@@ -943,15 +946,76 @@ def _compiled(texts: Mapping[str, object]) -> dict[str, Validator[Any]]:
     return {tool: compile_schema(schema) for tool, schema in texts.items()}
 
 
+#: The types whose instances hold no other value and are never written.
+_SCALARS = frozenset({str, int, float, bool, type(None)})
+#: How the text or the number an instance of a subclass holds is read, as valgebra reads it: by
+#: the builtin's own method, never the subclass's.
+_READ: tuple[tuple[type, Callable[[Any], Any]], ...] = (
+    (str, str.__str__),
+    (int, int.__int__),
+    (float, float.__float__),
+)
+
+
+def _plain(value: Any) -> Any:
+    """Return the builtin text or number ``value`` holds, and any other value as it is."""
+    for kind, read in _READ:
+        if isinstance(value, kind):
+            return read(value)
+    return value
+
+
+def _owned(value: Any) -> Any:
+    """Return the JSON value ``value`` holds, in objects the run alone has.
+
+    A set holds values, not the objects a tool or a caller keeps and may write after a check has
+    read them, and an instance of a subclass may answer another value than the one it stores. So
+    the storage is copied, into the builtins alone, where a value enters the run and where a tool
+    is given one. Each array and object is copied once, however many places hold it: one that
+    holds itself, no JSON value, comes back holding itself, and the check after the copy refuses
+    it, as it does one nested past what valgebra walks.
+    """
+    if type(value) in _SCALARS:
+        return value
+    # Each object copied is kept beside its copy: a tool's thread may drop it, and the next one
+    # made could then take its `id`.
+    copies: dict[int, tuple[Any, Any]] = {}
+    left: list[tuple[Any, Any]] = []
+
+    def reached(one: Any) -> Any:
+        if (copied := copies.get(id(one))) is not None:
+            return copied[1]
+        if not isinstance(one, (dict, list)):
+            return _plain(one)
+        copied = copies[id(one)] = (one, {} if isinstance(one, dict) else [])
+        left.append(copied)
+        return copied[1]
+
+    whole = reached(value)
+    while left:
+        stored, mine = left.pop()
+        if type(mine) is list:
+            mine += [
+                one if type(one) in _SCALARS else reached(one) for one in list.__iter__(stored)
+            ]
+            continue
+        # The entries are taken at once: a key a tool's thread adds between two steps of an
+        # iterator would raise here.
+        for key, one in [*dict.items(stored)]:
+            mine[_plain(key)] = one if type(one) in _SCALARS else reached(one)
+    return whole
+
+
 def _made(tool: Callable[..., Any], arguments: dict[str, Any]) -> Any:
     """Return a call's result, or `_Raised` holding what it raised, which the run reads.
 
+    The tool is given a copy, so the arguments a call made again sends are those checked.
     Any exception a tool raises ends the run named, or is the error a retry or a block takes,
     so each is handed back to the interpreter, never lost; a `BaseException` that is no
     `Exception` propagates.
     """
     try:
-        return tool(**arguments)
+        return tool(**{name: _owned(value) for name, value in arguments.items()})
     except Exception as error:  # noqa: BLE001 - handed back whole: the run reads and names it
         return _Raised(error)
 

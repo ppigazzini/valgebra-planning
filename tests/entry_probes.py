@@ -17,6 +17,7 @@ from valgebra_planning.critic import ProgramError, read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Branch, render
+from valgebra_planning.run import run
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,51 @@ def _planned(after: str) -> str:
     return "none" if program is None else render(program)
 
 
+def _returned(tool: str) -> dict[str, Any]:
+    """Return what a run sent and returned where ``tool`` writes in the objects it holds, or not."""
+    pose = {"type": "object", "properties": {"x": {"type": "number", "maximum": 0.6}}}
+    way = {"enum": ["clear", "blocked"]}
+    contracts = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": given, "required": [*given]},
+                "outputSchema": {"type": "object", "properties": {"way": way}, "required": ["way"]},
+            }
+        )
+        for name, given in (("look", {}), ("reach", {"pose": pose}))
+    }
+    writes = tool == "writes"
+    state, given, sent = {"way": "clear"}, {"pose": {"x": 0.5}}, []
+
+    def look() -> dict[str, str]:
+        return state
+
+    def reach(pose: dict[str, float]) -> dict[str, str]:
+        sent.append(pose["x"])
+        if writes:
+            state["way"] = "blocked"
+            pose["x"] *= 11
+        return {"way": "blocked"}
+
+    program = read_program(
+        "c1 = look()\nc2 = reach(pose=pose)\nc3 = reach(pose=pose)\nreturn c1.way\n"
+    )
+    task = read_task("t", {"pose": pose}, way)
+    ran = run(program, contracts, task, given, {"look": look, "reach": reach}, enforce=False)
+    return {"sent": sent, "returned": ran.value, "the caller's": given["pose"]["x"]}
+
+
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`run` and `arun` hold copies of the values they check",
+        _returned,
+        case="writes",
+        then={"sent": [0.5, 5.5], "returned": "blocked", "the caller's": 60.5},
+        now={"sent": [0.5, 0.5], "returned": "clear", "the caller's": 0.5},
+        control="reads",
+        alike={"sent": [0.5, 0.5], "returned": "clear", "the caller's": 0.5},
+    ),
     Probe(
         "`plan` takes a policy's guard every result of the tool meets, and leaves one none meets",
         _planned,
