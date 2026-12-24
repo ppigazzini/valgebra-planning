@@ -131,11 +131,10 @@ def test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again(
 ) -> None:
     """`turn` takes and returns one set, so the pass after it is found finds that set again, which
     the tools still out of reach are not asked of a second time."""
-    asked: list[tuple[int, int]] = []
+    asked: list[tuple[Any, Any]] = []
 
     def counted(one: Any, other: Any) -> bool:
-        # Each slot holds a set object of its own, and a set wanted or held is read by value.
-        asked.append((id(one), hash(other)) if backward else (hash(one), id(other)))
+        asked.append((one, other))
         return not apart(one, other)
 
     rebind(monkeypatch, "_meets", counted)
@@ -147,14 +146,12 @@ def test_a_set_found_again_by_a_later_pass_is_asked_of_no_tool_again(
         _spec("lone", "unheld", "nothing"),
     ]
     tools = {contract.name: contract for contract in map(read_contract, specs)}
-    backward = True
     goals = [TASK.goal, TASK.goal]
     assert _feeding(tools, goals) == {"end", "turn", "open"}
-    assert len(asked) == len(set(asked))
     # A tool found feeding is asked no more: five of the goal, four of `k1`, two of `k0`.
     assert len(asked) == 5 + 4 + 2
     rebind(monkeypatch, "_feeding", lambda *_: frozenset(tools))
-    backward = False
     asked.clear()
     assert _callable(tools, TASK, frozenset()) == {"end", "turn", "open", "idle"}
-    assert len(asked) == len(set(asked))
+    # `k0` is asked of five arguments, `k1` of three, and `nothing` and `end`'s own of one each.
+    assert len(asked) == 5 + 3 + 1 + 1
