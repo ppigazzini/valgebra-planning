@@ -84,6 +84,7 @@ and enters neither. The questions of this package fall so:
 | whether a path past its tests is reached | a meet of a whole record and each tested field, not empty | the sets |
 | whether a drawn value is a witness | the same meet, with the value at its field | the sets |
 | whether two sets share a value | a meet, not empty | a rule or the sets |
+| whether a tool returns | its result's set, not empty | a member valgebra builds, mostly |
 | a listed constant inside an argument | membership | one value |
 
 So the recipe is the same everywhere below: a concrete value before a set, a rule before the
@@ -192,14 +193,15 @@ unasked, and is named with the code that owns it.
   call was given, the state an error's block starts from, the sets a retry is told apart by and the
   stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract`).
-- **Whether a tool returns is shown by a value, drawn once.** A walk asks of each call whether
-  valgebra proves no value is a result of the tool (`Contract.empty` in
-  `valgebra_planning/contracts.py`): a value built of a member of each field the result guarantees,
-  as `Contract.shown` builds it, answers where it lies in the set, and the set is decided whole
-  where none does. A slot keeps its members, so a contract draws a patterned field's once, where
-  deciding the set decides the pattern. A first critique of a parcel program takes 1.14 and 1.15
-  times the instructions of a walk asking nothing, where deciding each result set whole takes 2.32
-  and 3.52; warm, each reads 1.00.
+- **Whether a tool returns is asked of valgebra, once a contract.** A walk asks of each call
+  whether valgebra proves no value is a result of the tool (`Contract.empty` in
+  `valgebra_planning/contracts.py`), and valgebra answers for most sets by a member it builds, for
+  less than a string of each patterned field costs to draw
+  (`test_a_result_is_empty_where_valgebra_proves_no_value_returned`). Of 1,705 real object schemas
+  the question takes a quarter of the time in all of drawing a value first, and more of it on 41,
+  at most 60 ms. On a first call, verifying the parcels' programs takes 0.32 to 0.95 of the
+  instructions of a walk drawing one, the bookings' 0.84, and a critique 0.89 and 0.93; a call
+  among many reads 1.00.
 - **A field read is asked once, by its sets.** Whether every value of a record holds a key,
   whether the slot read for the key holds every value of it the record carries, and whether the
   belief a test leaves lies inside a question, are asked through `inside`, so a program verified

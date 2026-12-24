@@ -37,6 +37,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the compiler that names a broken keyword, so a refusal after the first by a proxy takes 0.43 of
   its instructions on the parcels' `find_parcel` and 0.61 on the robot's `detect`, and the first
   1.02 (`tools/perf.py refused:parcels:0 refused:robot-skills:9`).
+- Whether a tool returns at all is asked of valgebra, which builds a member of its own, where a first
+  verification drew a string of each patterned field. On a first call, verifying the parcels'
+  programs takes 0.32 to 0.95 of the instructions it took drawing one, the bookings' 0.84 and a
+  critique 0.89 and 0.93; no program and no verdict changes.
 - The pages of a proxy over HTTP say that it admits a token its verifier gives no expiry, where they
   said that every token admitted is unexpired. The proxy is as it was: it refuses a token past the
   `expires_at` its verifier returns, and refusing one that must state an expiry and does not, as a

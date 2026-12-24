@@ -447,18 +447,11 @@ class Contract:
         """Return whether valgebra proves that no value is a result of the tool.
 
         An action is executable in a state where some state follows it (Cimatti et al. 2003,
-        Def. 2.1), and a call of the tool is followed by none but an error. A value `shown` that
-        lies in the set is a result, a witness valgebra never proves absent, and the set is asked
-        whole where none does, so a contract draws a member of a patterned field once rather than
-        deciding its pattern. A tool with no output schema returns any value.
+        Def. 2.1), and a call of the tool is followed by none but an error. A tool with no output
+        schema returns any value.
         """
         if not self._empty:
-            returns = self.returns
-            found = (
-                returns is not None
-                and not any(map(returns.is_valid, self.shown()))
-                and emptiness(returns) == "subset"
-            )
+            found = self.returns is not None and emptiness(self.returns) == "subset"
             object.__setattr__(self, "_empty", (found,))
         return self._empty[0]
 

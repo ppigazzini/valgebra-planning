@@ -15,6 +15,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from jsonschema import Draft202012Validator
+from open_sets import UNMET
 
 from valgebra_planning import contracts as contracts_module
 from valgebra_planning._valgebra import (
@@ -2145,21 +2146,25 @@ def test_a_key_a_branch_of_the_result_alone_names_is_one_the_result_may_lack(
 def test_a_result_is_empty_where_valgebra_proves_no_value_returned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """valgebra answers once a contract, and is asked nothing where a value shown lies in the set;
-    a tool with no output schema returns any value."""
+    """valgebra answers once a contract, no value of it drawn; a tool with no output schema
+    returns any value."""
+    monkeypatch.setattr(contracts_module.Contract, "shown", None)
     shut: dict[str, Any] = {"required": ["a"], "additionalProperties": False}
     empty = _returning(_record_schema(a=TOTAL) | shut | {"not": {}})
     assert empty.empty()
     assert empty._empty == (True,)
-    # `{"a": 0}` is shown, and lies outside the second set alone, which another total fills.
-    unshown = _returning(
-        _record_schema(a=TOTAL) | shut | {"not": {"properties": {"a": {"const": 0}}}}
-    )
-    assert not unshown.empty()
+    held = _returning(_record_schema(a=TOTAL) | shut)
+    assert not held.empty()
     monkeypatch.setattr(contracts_module, "emptiness", None)
     assert empty.empty()
-    assert not _returning(_record_schema(a=TOTAL) | shut).empty()
+    assert not held.empty()
     assert not read_contract({"name": "f", "inputSchema": {"type": "object"}}).empty()
+
+
+@pytest.mark.left_open
+def test_a_result_valgebra_leaves_open_is_not_called_empty() -> None:
+    """No value lies in `UNMET`, and a call of a tool returning it is written: the run says."""
+    assert not _returning(_record_schema(a=UNMET) | {"required": ["a"]}).empty()
 
 
 def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_carries(

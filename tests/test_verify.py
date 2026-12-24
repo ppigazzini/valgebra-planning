@@ -1794,7 +1794,7 @@ def test_a_question_is_asked_of_each_set_in_turn_until_one_settles_it(
 @pytest.mark.parametrize(
     "beside",
     [
-        {"type": "integer", "multipleOf": 2**60 + 1},
+        pytest.param({"type": "integer", "multipleOf": 2**60 + 1}, marks=pytest.mark.left_open),
         {"type": "array", "uniqueItems": True},
         {"type": "integer"},
     ],

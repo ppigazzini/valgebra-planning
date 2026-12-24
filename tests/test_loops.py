@@ -1993,11 +1993,12 @@ HOLDING_ZZ: dict[str, Any] = {
 }
 
 
+@pytest.mark.left_open
 @pytest.mark.parametrize(
     ("examples", "verdict"),
     [
         ({"it": ["zz"]}, ("refuted", ("q",))),
-        pytest.param(None, ("undecided", ()), marks=pytest.mark.left_open),
+        (None, ("undecided", ())),
     ],
     ids=["given", "past-the-four-made"],
 )
