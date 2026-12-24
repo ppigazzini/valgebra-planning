@@ -428,7 +428,9 @@ verifier, which adds a link for it.
   walking only under a yes is proven, and one walking after a no is refuted on that case. The
   planner writes the same split as a test where the guard lists the members of each field it reads,
   `if c3.confirmed in (True,):`, each side stepped on its own set, so it plans a grasp only under
-  the yes. A guard of several fields, a yes and the question it answers, is a test of each inside
+  the yes, and a weak program goes on from whichever side reaches the goal: past a guard a policy
+  refuses after, as a door read `shut`, it stops there and goes on where the guard fails. A guard
+  of several fields, a yes and the question it answers, is a test of each inside
   the one before, each a step of the bound; a guard of another form it takes possibly at most. A pending state is an obligation: a path may pass through it and must
   not end in it, as a booking owes a notice. Every path of a program ends, a loop's after any
   number of items, so a pending state is decided before the run, where a monitor reading a prefix

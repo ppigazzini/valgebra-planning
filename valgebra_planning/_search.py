@@ -1044,7 +1044,7 @@ class _Search:
             if (
                 not all(test.inside for test in tests)
                 or any(self.parts(test.cells, test.values) for test in written)
-                or self.untestable(after, written, depth)
+                or self.untestable(after, written, depth, weak=weak)
             ):
                 continue
             met, missed = (self.policed(before, contract, bindings, side) for side in sets)
@@ -1066,40 +1066,45 @@ class _Search:
 
         ``met`` is the state after the call with its result inside the guard, where every test
         holds, and ``missed`` the one with it outside, where one fails and those before it hold.
-        The call and each test written take a step.
+        The call and each test written take a step. A weak program goes on from any side and stops
+        on each other one nothing reaches the goal from, as an observation splits the belief into
+        cases a program is written for apart (Bertoli et al. 2006, Def. 3.6): a guard on what a
+        policy refuses past goes on where it fails.
         """
-        for test in written:
-            met = met.narrowed(test.ref, test.inside)
-        program = self.solve(met, depth - 1 - len(written), weak=weak)
-        if program is None:
-            return None
-        for at, test in reversed([*enumerate(written)]):
-            side, left = missed.narrowed(test.ref, test.cells - test.inside), depth - 2 - at
-            for passed in written[:at]:
-                side = side.narrowed(passed.ref, passed.inside)
-            otherwise = self.solve(side, left, weak=weak)
-            if otherwise is None and weak and self.settled(side):
-                otherwise = self.stopping(side, test.ref, left)
-            if otherwise is None:
+        if not written:
+            return self.solve(met, depth - 1, weak=weak)
+        found: list[tuple[Block | None, _State, int]] = []
+        for side, left in _past(met, missed, written, depth):
+            block = self.solve(side, left, weak=weak)
+            if block is None and not (weak and self.settled(side)):
                 return None
+            found.append((block, side, left))
+        if not any(block for block, *_ in found):
+            return None
+        tests = [*reversed(written)]
+        program, *others = (
+            self.stopping(side, test.ref, left) if block is None else block
+            for (block, side, left), test in zip(found, [*tests[:1], *tests], strict=True)
+        )
+        for test, otherwise in zip(tests, others, strict=True):
             program = Block((), Branch(test.ref, "", "", program, otherwise, test.values))
         return program
 
-    def untestable(self, after: _State, written: Sequence[_Told], depth: int) -> bool:
+    def untestable(
+        self, after: _State, written: Sequence[_Told], depth: int, *, weak: bool
+    ) -> bool:
         """Return whether the tests ``written`` of a guard take more steps than ``depth`` leaves.
 
-        The call and each test take a step. With none past them, the side every test holds on only
-        returns: where it holds no value a return names inside the goal, the bound cuts that path,
-        which is counted before any policy is stepped for it, as `solve` counts it at the bound.
+        The call and each test take a step. A side with none past them only returns: where it holds
+        no value a return names inside the goal, the bound cuts that path, and where a strong
+        program is cut past every test, or a ``weak`` one on each side, the cut is counted before
+        any policy is stepped for it, as `solve` counts it at the bound.
         """
         steps = 1 + len(written)
-        if depth > steps:
-            return False
-        if depth < steps:
-            return True
-        for test in written:
-            after = after.narrowed(test.ref, test.inside)
-        if self.returnable(after):
+        if depth != steps:
+            return depth < steps
+        sides = itertools.islice(_past(after, after, written, depth), None if weak else 1)
+        if any(left or self.returnable(side) for side, left in sides):
             return False
         self.cut += 1
         return True
@@ -2248,6 +2253,25 @@ def _result_key(origin: str, ref: Ref) -> SlotKey:
 def _input_key(ref: Ref) -> SlotKey:
     """Return the slot a reference to a task input reads, as the miner names it."""
     return ("input", ref.variable, ref.path)
+
+
+def _past(
+    met: _State, missed: _State, written: Sequence[_Told], depth: int
+) -> Iterator[tuple[_State, int]]:
+    """Yield each side of the tests ``written`` of a guard: its state, and the steps left there.
+
+    First the side every test holds on, from ``met``, then the one each fails on where those
+    before it hold, from ``missed``, the last test's first. The call and each test take a step.
+    Each is read as it is asked for, as most sides past the first are asked for by nothing.
+    """
+    for test in written:
+        met = met.narrowed(test.ref, test.inside)
+    yield met, depth - 1 - len(written)
+    for at, test in reversed([*enumerate(written)]):
+        side = missed.narrowed(test.ref, test.cells - test.inside)
+        for passed in written[:at]:
+            side = side.narrowed(passed.ref, passed.inside)
+        yield side, depth - 2 - at
 
 
 def _source(state: _State, ref: Ref) -> SlotKey:

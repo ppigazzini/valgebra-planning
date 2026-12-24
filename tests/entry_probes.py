@@ -12,8 +12,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
-from valgebra_planning.program import Branch
+from valgebra_planning.planner import plan
+from valgebra_planning.policy import read_policy
+from valgebra_planning.program import Branch, render
 
 
 @dataclass(frozen=True)
@@ -47,7 +50,58 @@ def _tested(argument: str) -> str:
     return f"read as {read.end.against}" if isinstance(read.end, Branch) else "read"
 
 
+def _planned(after: str) -> str:
+    """Return the plan of a call a policy has ``after`` an answer its guard lists."""
+    refusing = after == "refused"
+    answers, ended = {"enum": ["yes", "no"]}, {"type": "boolean"}
+    contracts = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object"},
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {field: values},
+                    "required": [field],
+                },
+            }
+        )
+        for name, field, values in (("ask", "answer", answers), ("act", "done", ended))
+    }
+    guard = {"properties": {"answer": {"const": "no" if refusing else "yes"}}}
+    policy = read_policy(
+        {
+            "name": "asked first",
+            "initial": "unasked",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "unasked", "tool": "act", "to": "violated"},
+                {"from": "unasked", "tool": "ask", "to": "asked"},
+                {"from": "asked", "tool": "ask", "result": guard, "to": "after"},
+                {"from": "after" if refusing else "asked", "tool": "act", "to": "violated"},
+            ],
+        }
+    )
+    program = plan(contracts, read_task("t", {}, ended), policies=[policy]).program
+    return "none" if program is None else render(program)
+
+
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`plan` goes on from the side a policy's guard on a result fails on",
+        _planned,
+        case="refused",
+        then="none",
+        now=(
+            "c1 = ask()\nif c1.answer in ('no',):\n    stop(c1.answer)\nelse:\n"
+            "    c2 = act()\n    return c2.done"
+        ),
+        control="allowed",
+        alike=(
+            "c1 = ask()\nif c1.answer in ('yes',):\n    c2 = act()\n    return c2.done\n"
+            "else:\n    stop(c1.answer)"
+        ),
+    ),
     Probe(
         "`critique` and `read_program` refuse a test of an argument written as a subscript",
         _tested,

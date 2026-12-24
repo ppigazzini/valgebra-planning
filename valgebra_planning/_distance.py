@@ -7,8 +7,8 @@ bits to those held and takes none away, whatever the flow rules, the bindings an
 refuse, so the steps it takes to hold a return's bits are an admissible heuristic, and the search
 leaves out a call past which they are more than its bound leaves (Canonaco et al. 2026, §5.4).
 
-The path counted is the one each call returns on and each test holds on: a search writes a call
-only before a program its return goes on to, and a test only before one its ``then`` side goes on
+The path counted is the one each call returns on and each test leaves a side of: a search writes a
+call only before a program its return goes on to, and a test only before one a side of it goes on
 to, and both end in a return. A stop, and the block an error runs, are on no such path.
 """
 

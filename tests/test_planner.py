@@ -389,9 +389,10 @@ def test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_hold
     ]
     checked = verify(found.program, tools, task, policies=[agreed])
     assert {link.verdict for link in checked.links} == {"proven"}
-    # A call, two tests and a call: the bound of 3 cuts the path and says so.
+    # A call, two tests and a call: the bound of 3 cuts the path, and the one a step shorter on the
+    # first test's other side, and says so.
     cut = plan(tools, task, policies=[agreed], depth=3)
-    assert (cut.program, cut.cut) == (None, 1)
+    assert (cut.program, cut.cut) == (None, 2)
 
 
 def test_a_guard_s_field_holding_its_members_alone_is_tested_by_none() -> None:
@@ -488,17 +489,132 @@ def test_the_side_a_guard_s_second_test_fails_on_holds_what_its_first_left(
     assert read == [
         ("solve", (answer[0], to[0]), 3),
         ("solve", (answer[0], to[1]), 3),
-        ("c1.to", (answer[0], to[1]), 3),
         ("solve", (answer[1], every), 4),
+        ("c1.to", (answer[0], to[1]), 3),
         ("c1.answer", (answer[1], every), 4),
     ]
+
     # Two tests and the call take three steps, and at three the yes side only returns.
+    def untestable(tests: Any, depths: Any, *, weak: bool) -> list[bool]:
+        return [search.untestable(state, tests, depth, weak=weak) for depth in depths]
+
     monkeypatch.setattr(_Search, "returnable", lambda _self, state: state.refs[1][1] == to[0])
-    assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, False, False]
+    assert untestable(tests, (2, 3, 4), weak=False) == [True, False, False]
     assert search.cut == 0
     monkeypatch.setattr(_Search, "returnable", lambda _self, _state: None)
-    assert [search.untestable(state, tests, depth) for depth in (2, 3, 4)] == [True, True, False]
+    assert untestable(tests, (2, 3, 4), weak=False) == [True, True, False]
     assert search.cut == 1
+    # A weak program goes on from any side, and the first test's other side has a step left.
+    assert untestable(tests, (2, 3, 4), weak=True) == [True, False, False]
+    assert untestable(tests[:1], (1, 2, 3), weak=True) == [True, True, False]
+    assert search.cut == 2
+    monkeypatch.setattr(_Search, "returnable", lambda _self, state: state.refs[0][1] == answer[1])
+    assert untestable(tests[:1], (2,), weak=True) == [False]
+    assert untestable(tests[:1], (2,), weak=False) == [True]
+
+
+DENIED = {
+    "name": "shut out",
+    "initial": "unread",
+    "bad": ["violated"],
+    "transitions": [
+        {"from": "unread", "tool": "act", "to": "violated"},
+        {"from": "unread", "tool": "ask", "to": "open"},
+        {
+            "from": "open",
+            "tool": "ask",
+            "result": {"properties": {"answer": {"enum": ["no", "never"]}}},
+            "to": "shut",
+        },
+        {"from": "shut", "tool": "act", "to": "violated"},
+    ],
+}
+
+
+def test_a_guard_a_policy_refuses_past_is_gone_on_from_where_it_fails() -> None:
+    """`act` is refused once `ask` answered no or never, so the plan stops on the side the guard
+    holds on and acts on the other, an observation splitting the belief into two cases (Bertoli
+    et al. 2006, Def. 3.6); a strong program has none to take past a no."""
+    tools = _asking({"enum": ["yes", "no", "never"]})
+    task, policies = read_task("act", {}, NAMED), [read_policy(DENIED)]
+    found = plan(tools, task, policies=policies)
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask()\n"
+        "if c1.answer in ('no', 'never',):\n"
+        "    stop(c1.answer)\n"
+        "else:\n"
+        "    c2 = act()\n"
+        "    return c2.done"
+    )
+    assert (found.strong, [(u.where, u.examples) for u in found.uncovered]) == (
+        False,
+        [("then", ("no", "never"))],
+    )
+    checked = verify(found.program, tools, task, policies=policies)
+    assert {link.verdict for link in checked.links} == {"proven"}
+    assert plan(tools, task, policies=policies, weak=False).program is None
+    assert plan(tools, task, policies=policies, depth=2).cut == 1
+
+
+def test_a_guard_of_two_fields_refused_past_is_gone_on_from_where_either_fails() -> None:
+    tools, _ = _answering(answer={"enum": ["yes", "no"]}, to={"enum": ["act", "wait"]})
+    spec = json.loads(json.dumps(DENIED))
+    refused = {"answer": {"const": "no"}, "to": {"const": "act"}}
+    spec["transitions"][2]["result"] = {"properties": refused, "required": [*refused]}
+    found = plan(tools, read_task("act", {}, NAMED), policies=[read_policy(spec)])
+    assert found.program is not None
+    assert render(found.program) == (
+        "c1 = ask()\n"
+        "if c1.answer in ('no',):\n"
+        "    if c1.to in ('act',):\n"
+        "        stop(c1.to)\n"
+        "    else:\n"
+        "        c2 = act()\n"
+        "        return c2.done\n"
+        "else:\n"
+        "    c2 = act()\n"
+        "    return c2.done"
+    )
+
+
+ANSWERS = ("yes", "no", 1, None)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["stops", "goes-on-elsewhere"])
+@pytest.mark.parametrize(
+    "allowed",
+    [some for many in range(1, len(ANSWERS)) for some in itertools.combinations(ANSWERS, many)],
+    ids=str,
+)
+def test_a_call_refused_past_some_answers_is_planned_as_one_allowed_past_the_others(
+    allowed: tuple[Any, ...], *, elsewhere: bool
+) -> None:
+    """A rule refusing `act` past some answers allows it past the others alone, so the two ways to
+    write it name one set of runs: each plan acts on the same answers and stops on the same, or
+    goes on there with a tool the policy reads nothing of, and is proven."""
+    refused = [one for one in ANSWERS if one not in allowed]
+    tools = _asking({"enum": [*ANSWERS]})
+    tools |= {"wait": _reading("wait", _record_of("left", NAMED))} if elsewhere else {}
+    task, found = read_task("act", {}, NAMED), []
+    for members, source in (([*allowed], "asked"), (refused, "after")):
+        spec = json.loads(json.dumps(DENIED))
+        first, asked, guarded, last = spec["transitions"]
+        asked["to"] = guarded["from"] = "asked"
+        guarded["result"] = {"properties": {"answer": {"enum": members}}}
+        guarded["to"], last["from"] = "after", source
+        spec["transitions"] = [first, asked, guarded, last]
+        if elsewhere:
+            spec["transitions"].append({"from": "unread", "tool": "wait", "to": "violated"})
+        policy = read_policy(spec)
+        planned = plan(tools, task, policies=[policy])
+        assert planned.program is not None
+        checked = verify(planned.program, tools, task, policies=[policy])
+        assert {link.verdict for link in checked.links} == {"proven"}
+        left = {one for gap in planned.uncovered for one in gap.examples}
+        found.append((planned.strong, left))
+    assert found[0] == found[1]
+    assert found[0] == (elsewhere, set() if elsewhere else {*refused})
 
 
 def test_a_field_no_result_meets_the_guard_on_opens_no_side() -> None:
@@ -7703,8 +7819,8 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("move a joint", False, 79),
         ("say", False, 85),
         ("pick, never grasping", False, 32),
-        ("grasp the object confirmed", False, 1457),
-        ("grasp the object confirmed", True, 566),
+        ("grasp the object confirmed", False, 1471),
+        ("grasp the object confirmed", True, 586),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(

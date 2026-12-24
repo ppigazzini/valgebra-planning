@@ -22,6 +22,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `plan` goes on from the side a policy's guard on a result fails on. Where a policy refuses a call
+  after a result the guard lists, as `act` once `ask` answered `no`, 0.0.19 went on only from the side
+  the guard holds on, found no program, and its reason claimed none the search writes. The plan
+  stops there and goes on from the other side, `if c1.answer in ('no',): stop(c1.answer)`.
 - `critique` and `read_program` refuse a test of an argument written as a subscript where the
   program binds the tool's name, or the task gives an input of that name. In
   `send = look(x=x)` then `if x in send["from"]:` Python tests the value `send` holds, and 0.0.19
