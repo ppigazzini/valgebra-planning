@@ -242,6 +242,13 @@ entry goes.
    what it answers. A case that reads dearer is fixed before the bump, or named in the version's
    section with what it buys, and a task the tree reads worse or an entry the last release belies
    stops the bump.
+
+   The last release caps no dependency, so one released since can end every call that reads a
+   library in it, and `tools/perf.py` then exits 2. The counts and the corpus are then read against
+   the last release at the versions it was tested with, installed with `-c` the `constraints.txt`
+   its tag holds, `git show "v$LAST:constraints.txt"`: a difference is then the dependencies' as
+   well, and the version's section says so. `tools/entries.py` still asks `/tmp/last1`, which
+   answers as an install of the last release does.
 2. **Bump, in one commit, the tip of the window.** `version` in `pyproject.toml`, `uv lock`, the
    README's install pin, and the changelog: the `Unreleased` entries roll into a section for the
    version, dated the day of the commit and opened by a paragraph saying what a user gets, with
