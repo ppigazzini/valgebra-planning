@@ -21,7 +21,7 @@ import random
 import sys
 import unicodedata
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, NamedTuple
 
@@ -53,7 +53,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
-from valgebra_planning.program import LANGUAGE, member, place, spelled
+from valgebra_planning.program import LANGUAGE, SETS, member, place, spelled
 
 __all__ = [
     "Contract",
@@ -66,6 +66,7 @@ __all__ = [
     "failures",
     "read_contract",
     "read_postcondition",
+    "read_sets",
     "read_task",
 ]
 
@@ -151,7 +152,7 @@ _SCHEMA_PLACES: Mapping[str, type] = (
 
 @dataclass(frozen=True, slots=True)
 class Slot:
-    """One value a tool takes or returns: where it sits, and the set it lies in.
+    """One value a tool takes or returns, or a set a library names: its place, and its set.
 
     ``path`` is the argument's name for an argument, and the field names leading to it for a
     result, the empty path being the whole result. The pair of ``tool`` and ``path`` names the
@@ -522,7 +523,7 @@ class Contract:
             found = tuple(
                 (which, at, keyword)
                 for which, schema in (("input", given), ("output", returned))
-                for at, keyword in _unread_keywords(schema)
+                for at, keyword in unread_keywords(schema)
             )
             object.__setattr__(self, "_unread", (found,))
         return self._unread[0]
@@ -1559,13 +1560,59 @@ def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def unclashed(task: Task, contracts: Mapping[str, object]) -> None:
+def read_sets(named: Mapping[str, object], *, assert_format: bool = False) -> dict[str, Slot]:
+    """Read the sets a library names: the JSON Schema of each, by the name a program tests it by.
+
+    A program tests a value against one as against a tool's argument, `if c1 in
+    sets.within_reach:`, a type-case on a set no tool takes (Castagna et al. 2022, §1). Each is a
+    slot of `SETS`, so a message writes it as the program does. With ``assert_format``,
+    ``format`` is read as an assertion, as the library's contracts read it. Raises `Unsupported`
+    naming the set whose schema valgebra-jsonschema refuses to read.
+    """
+    read = {}
+    for name, schema in named.items():
+        try:
+            values = compile_schema(schema, assert_format=assert_format)
+        except Unsupported as error:
+            message = f"{place(SETS, (name,))}: {error}"
+            raise Unsupported(message) from error
+        read[name] = Slot(
+            SETS,
+            (name,),
+            schema,
+            values,
+            required=False,
+            root=schema,
+            asserted=assert_format,
+        )
+    return read
+
+
+def unshadowed(tools: Iterable[str], sets: Mapping[str, Slot]) -> None:
+    """Raise `ValueError` for a tool named as a program reads the ``sets`` a library names off.
+
+    `sets.to` would be both the tool's argument and the library's set.
+    """
+    if SETS in tools and sets:
+        written = place(SETS, (next(iter(sets)),))
+        message = (
+            f"a tool is named {SETS!r}, and a program reads {written}, a set the library names"
+        )
+        raise ValueError(message)
+
+
+def unclashed(
+    task: Task, contracts: Mapping[str, object], sets: Mapping[str, Slot] | None = None
+) -> None:
     """Raise `ValueError` where ``task`` names a value it starts with as one of ``contracts``.
 
     A value's source is read by its name: an input's slots carry the input's name where a
     result's carry its tool, and a flow rule names its sources by input or by tool alike. An
-    input named as a tool would read as that tool's result.
+    input named as a tool would read as that tool's result. A tool named as the library's
+    ``sets`` are read off is refused too (`unshadowed`).
     """
+    if sets:
+        unshadowed(contracts, sets)
     clash = sorted(set(task.held) & set(contracts))
     if clash:
         msg = f"task {task.name!r} names an input as a tool: {', '.join(clash)}"
@@ -1988,7 +2035,7 @@ def _built(slots: Sequence[Slot]) -> Any:
     return built
 
 
-def _unread_keywords(schema: object, at: str = "") -> Iterator[tuple[str, str]]:
+def unread_keywords(schema: object, at: str = "") -> Iterator[tuple[str, str]]:
     """Yield the place and the name of each keyword of ``schema`` outside the companion's.
 
     Each schema object a keyword asserts by is read (`_SCHEMA_PLACES`); the value of a keyword
@@ -2001,13 +2048,13 @@ def _unread_keywords(schema: object, at: str = "") -> Iterator[tuple[str, str]]:
     for word, value in schema.items():
         holds = _SCHEMA_PLACES.get(word)
         if holds is object:
-            yield from _unread_keywords(value, f"{at}/{word}")
+            yield from unread_keywords(value, f"{at}/{word}")
         elif holds is list and isinstance(value, list):
             for index, part in enumerate(value):
-                yield from _unread_keywords(part, f"{at}/{word}/{index}")
+                yield from unread_keywords(part, f"{at}/{word}/{index}")
         elif holds is dict and isinstance(value, dict):
             for name, part in value.items():
-                yield from _unread_keywords(part, f"{at}/{word}/{name}")
+                yield from unread_keywords(part, f"{at}/{word}/{name}")
 
 
 def placed(value: Any, path: tuple[str, ...], held: Any) -> Any:

@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import json
 import random
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
 from itertools import chain
@@ -67,7 +67,14 @@ from valgebra_planning._valgebra import (
     json_key,
     union,
 )
-from valgebra_planning.contracts import READ_KEYWORDS, Contract, Slot, meet, placed
+from valgebra_planning.contracts import (
+    READ_KEYWORDS,
+    Contract,
+    Slot,
+    meet,
+    placed,
+    unread_keywords,
+)
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
 from valgebra_planning.program import member, place
@@ -412,23 +419,30 @@ def _open(schema: object) -> tuple[bool, bool]:
     return any(low for low, _ in sides), any(high for _, high in sides)
 
 
-def _slips(contract: Contract) -> Iterator[tuple[str, str, str, str]]:
-    """Yield each keyword of a contract's schemas that asserts nothing and likely misspells one.
+def _slips(
+    where: str, unread: Iterable[tuple[str, str, str]], *, asserted: bool
+) -> Iterator[Finding]:
+    """Yield a note on each keyword a schema holds that asserts nothing and likely misspells one.
 
     A keyword outside the companion's vocabularies is an annotation, so `"maximun": 0.5` caps
     nothing, and where it comes within `_SLIP` of a keyword that asserts, `format` among them
     where the library asserts it, it likely misspells that one. One spelled ``x-`` is an
     extension's, as MCP spells `x-mcp-header` in an input schema (MCP 2026-07-28, Tools), and
-    is not read. Each is yielded with its schema, its place, and the keyword it likely means.
+    is not read. ``unread`` holds each such keyword with how the note names its schema and its
+    place there, and a note says which keyword it likely means.
     """
-    asserting = (SUPPORTED | {"format"}) if contract.asserted else SUPPORTED
-    for which, at, keyword in contract.unread():
+    asserting = (SUPPORTED | {"format"}) if asserted else SUPPORTED
+    for schema, at, keyword in unread:
         if keyword.startswith("x-"):
             continue
         # The best match is first.
         near = get_close_matches(keyword, asserting, cutoff=_SLIP)
         if near:
-            yield which, at, keyword, near[0]
+            said = (
+                f"{schema}'s `{keyword}` at {at} asserts nothing: its draft names no such keyword"
+                f" ({near[0]}?)"
+            )
+            yield Finding(where, said, "proven")
 
 
 def _untyped_consts(schema: object, path: str = "") -> Iterator[str]:
@@ -547,15 +561,8 @@ def findings(library: Library) -> list[Finding]:
                 )
                 for at in _untyped_consts(contract.arguments[0].root)
             ]
-        found += [
-            Finding(
-                where,
-                f"the {which} schema's `{keyword}` at {at} asserts nothing: its draft names no such"
-                f" keyword ({near}?)",
-                "proven",
-            )
-            for which, at, keyword, near in _slips(contract)
-        ]
+        unread = ((f"the {which} schema", at, word) for which, at, word in contract.unread())
+        found += _slips(where, unread, asserted=contract.asserted)
         found += [
             Finding(
                 where,
@@ -580,6 +587,10 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
+    for name, slot in library.sets.items():
+        # A misspelled bound leaves the set holding values its author meant it to refuse.
+        unread = (("its schema", at, word) for at, word in unread_keywords(slot.schema))
+        found += _slips(f"set {name}", unread, asserted=slot.asserted)
     return (
         found
         + _unlisted(library)

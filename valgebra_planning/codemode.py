@@ -19,9 +19,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from valgebra_planning.contracts import Contract, Slot, Task
+from valgebra_planning.contracts import Contract, Slot, Task, unshadowed
 from valgebra_planning.critic import Critique, ProgramError, critique
-from valgebra_planning.program import alias, aliases, quoted, spelled
+from valgebra_planning.program import SETS, alias, aliases, place, quoted, spelled
 
 __all__ = ["Repair", "feedback", "repair", "stub", "stubs"]
 
@@ -203,16 +203,31 @@ def _kinds(contract: Contract) -> list[str]:
     return ["Idempotent."] if "idempotentHint" in contract.hints else []
 
 
-def stubs(contracts: Mapping[str, Contract]) -> str:
+def _named(sets: Mapping[str, Slot]) -> str:
+    """Return the stub of the sets a library names: how a program tests each, and its schema."""
+    listed = (
+        f"    `if value in {_unended(place(SETS, slot.path))}:`, as JSON Schema: "
+        f"{_written(slot.schema)}"
+        for _, slot in sorted(sets.items())
+    )
+    doc = "\n\n".join(["    Sets to test a value against, beside a tool's arguments.", *listed])
+    return f'class {SETS}:\n    r"""{doc.strip()}\n    """\n'
+
+
+def stubs(contracts: Mapping[str, Contract], sets: Mapping[str, Slot] | None = None) -> str:
     """Return the stubs of every tool, after the preamble stating the language a program uses.
 
-    Raises `ValueError` for two tools one alias spells, as `valgebra_planning.program.aliases`
-    refuses them: the stubs would define one function twice.
+    The ``sets`` a library names follow the preamble, each with its JSON Schema and the test a
+    program writes of it. Raises `ValueError` for two tools one alias spells, as
+    `valgebra_planning.program.aliases` refuses them, and for a tool named ``sets`` beside sets
+    the library names: the stubs would define one name twice.
     """
+    unshadowed(contracts, sets or {})
     # Two aliases collide only where one differs from its tool's name.
     if any(alias(name) != name for name in contracts):
         aliases(contracts)
-    return "\n\n".join([PREAMBLE, *(stub(contracts[name]) for name in sorted(contracts))])
+    named = [_named(sets)] if sets else []
+    return "\n\n".join([PREAMBLE, *named, *(stub(contracts[name]) for name in sorted(contracts))])
 
 
 @dataclass(frozen=True, slots=True)

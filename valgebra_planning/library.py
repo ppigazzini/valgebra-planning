@@ -20,7 +20,9 @@ and of the ``goal``, the rules it names, ``errors`` (any tool may fail), ``polic
 listed without an ``outputSchema`` gets one shaped from its results in those observed calls, an
 assumption (`valgebra_planning.mining.infer_outputs`). ``policies.json`` and ``flows.json`` hold
 the rules a task names, as `valgebra_planning.policy.read_policy` and
-`valgebra_planning.flows.read_flow` read them.
+`valgebra_planning.flows.read_flow` read them. ``sets.json`` holds ``{"sets": {name: schema}}``,
+the sets a program tests a value against by name, `if c1 in sets.within_reach:`, as
+`valgebra_planning.contracts.read_sets` reads them.
 """
 
 from __future__ import annotations
@@ -37,18 +39,21 @@ from valgebra_planning._valgebra import ValidationError, Validator, closed, comp
 from valgebra_planning.contracts import (
     Contract,
     Postcondition,
+    Slot,
     Task,
     fixes,
     flag,
     keys_read,
     read_contract,
     read_postcondition,
+    read_sets,
     read_task,
+    unshadowed,
 )
 from valgebra_planning.flows import Flow, check_flow, read_flow
 from valgebra_planning.mining import Types, infer_outputs, mine
 from valgebra_planning.policy import Policy, check_policy, read_policy
-from valgebra_planning.program import aliases
+from valgebra_planning.program import SETS, aliases
 
 __all__ = [
     "BLOCK_TYPES",
@@ -98,6 +103,9 @@ class Library:
     flows: Mapping[str, Flow] = field(default_factory=dict)
     #: The postconditions ``tools.json`` declares, in the order it lists them.
     postconditions: tuple[Postcondition, ...] = ()
+    #: The sets ``sets.json`` names, each a program may test a value against. No tool takes one,
+    #: so what reads the library's tools reads none of them.
+    sets: Mapping[str, Slot] = field(default_factory=dict)
 
     def problem(self, name: str) -> Problem:
         """Return the problem whose task is ``name``; raise `KeyError` naming it otherwise."""
@@ -210,6 +218,12 @@ _SHAPES: dict[str, dict[str, Any]] = {
             },
         },
     ),
+    "sets": {
+        "type": "object",
+        "properties": {
+            "sets": {"type": "object", "additionalProperties": {"type": ["object", "boolean"]}}
+        },
+    },
     # An observation holds the inputs a run started with or names the tool it called; each is
     # typed apart from the choice, so a failure is named where it lies.
     "calls": _file(
@@ -285,7 +299,8 @@ def _listed(path: Path, key: str, *, optional: bool = False) -> list[Any]:
     """Return what a file lists under ``key``; one without the list is a `ValueError` naming it."""
     document = _document(path, frozenset({key}), key, optional=optional)
     if key not in document:
-        message = f"{path.name} holds no {key!r}, an empty list where there is none"
+        empty = "an empty object" if key == SETS else "an empty list"
+        message = f"{path.name} holds no {key!r}, {empty} where there is none"
         raise ValueError(message)
     return document[key]
 
@@ -576,18 +591,19 @@ def read_library(
     """Read a library directory; a rule a task names and the directory lacks is a `ValueError`.
 
     So are a directory with no ``tools.json`` and a file of observed calls a task's ``types``
-    names and the directory lacks. An absent ``tasks.json``, ``policies.json`` or ``flows.json``
-    reads as empty, since a program is held to the rules its task names. Pass ``every_rule``
-    where a call is held to every rule the library defines, as a proxy holds it: an absent
-    ``policies.json`` or ``flows.json`` is then a `ValueError`, and a library with no rule of a
-    kind says so with an empty list.
+    names and the directory lacks. An absent ``tasks.json``, ``policies.json``, ``flows.json`` or
+    ``sets.json`` reads as empty, since a program is held to the rules its task names. Pass
+    ``every_rule`` where a call is held to every rule the library defines, as a proxy holds it: an
+    absent ``policies.json`` or ``flows.json`` is then a `ValueError`, and a library with no rule
+    of a kind says so with an empty list.
 
     ``tools``, read from a live server, replaces the listing of the directory's ``tools.json``,
     whose ``trusted`` still marks them trusted; read them with `asserts_format` and
     `reads_closed`, and a tool given read open where the library reads results closed is a
     `ValueError`. With
     ``"assertFormat": true`` there, ``format`` is read as an assertion in every contract, task,
-    policy guard and endorsed set the library reads. A task naming
+    policy guard, endorsed set and named set the library reads. A tool named ``sets`` beside sets
+    ``sets.json`` names is a `ValueError`. A task naming
     an input as a tool is a `ValueError`, and so is a name ``tools.json`` gives two tools, and a
     key a reader does not read, in a file, a task, a policy, a transition or a flow rule; a flag
     that is no boolean is a `TypeError`. A file that is no JSON text is a `ValueError` naming it,
@@ -650,6 +666,10 @@ def read_library(
     # A program calls a tool Python does not spell by its alias; two tools one alias spells
     # would read as one, so the library is refused naming both.
     aliases(tools)
+    # An absent file lists nothing, which is no set by any name.
+    named = dict(_listed(directory / "sets.json", SETS, optional=True))
+    sets = read_sets(named, assert_format=asserted)
+    unshadowed(tools, sets)
     declared = document.get("postconditions", [])
     if not isinstance(declared, list):
         msg = f"tools.json: 'postconditions' is a list, not {type(declared).__name__}"
@@ -709,4 +729,4 @@ def read_library(
                 postconditions=postconditions,
             )
         )
-    return Library(tools, tuple(problems), policies, flows, postconditions)
+    return Library(tools, tuple(problems), policies, flows, postconditions, sets)

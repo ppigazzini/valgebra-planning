@@ -384,4 +384,10 @@ def vacuities(library: Library) -> list[Finding]:
         found += _flow(flow, tools, inputs)
     for post in library.postconditions:
         found += _postcondition(post, tools)
+    for name, named in library.sets.items():
+        where = f"set {name}"
+        found += _found(
+            where, "no value meets it", _empty(named.values, _drawn(named.schema, named.root))
+        )
+        found += _found(where, "every JSON value meets it", _below(JSON, named.values, EDGES))
     return found

@@ -115,6 +115,7 @@ def _planned(
         policies=problem.policies,
         flows=problem.flows,
         postconditions=problem.postconditions,
+        sets=library.sets,
         ties=True,
     )
     tied = [
@@ -185,6 +186,7 @@ def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> in
             flows=problem.flows,
             types=problem.types,
             postconditions=problem.postconditions,
+            sets=library.sets,
         )
     except ProgramError as error:
         print(f"{source}: {error}", file=sys.stderr)
@@ -260,6 +262,7 @@ def _run(
                     client,
                     policies=problem.policies,
                     postconditions=problem.postconditions,
+                    sets=library.sets,
                     flows=problem.flows,
                     error_texts=error_texts(directory),
                     refusal_texts=refusal_texts(directory),
@@ -588,6 +591,6 @@ def _on_library(args: argparse.Namespace) -> int:
         drifted = () if tools is None else drifts(read_library(args.library).tools, tools)
         return _check(library, as_json=args.json, drifted=drifted)
     if args.command == "stubs":
-        print(stubs(library.tools))
+        print(stubs(library.tools, library.sets))
         return 0
     return _critique(library, args.task, args.program, as_json=args.json)

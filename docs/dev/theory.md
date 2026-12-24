@@ -923,6 +923,19 @@ IMPLEMENTED-BY: critic.py::_negated
 
 HELD-BY: test_a_test_negated_by_not_is_read_as_python_reads_it, test_a_negated_test_renders_as_written_and_reads_back
 
+**A test of a set the library names is a type-case on that set.** A type-case `(e ∈ t) ? e1 : e2`
+asks whether a value is of any type `t`, and each branch is typed with the value's type met with
+`t` or with its negation (Castagna et al. 2022, §1), so what a program tests is a set and never a
+tool: a name for one adds a test and no rule. The name denotes the set its schema does, so the walk
+gives a program testing it the links, verdicts and counterexamples it gives one testing a tool's
+argument of that schema, and a run takes one side of both. A name is trusted for nothing: a
+policy's guard and a flow's endorsed set are asked of the narrowed value, as past any test.
+**[LOAD-BEARING: named-sets]**
+
+IMPLEMENTED-BY: contracts.py::read_sets, verify.py::_Walk.named
+
+HELD-BY: test_a_set_the_library_names_tests_as_an_argument_of_its_schema_does, test_a_program_testing_a_set_the_library_names_is_held_to_the_policy_past_it, test_a_name_the_library_gives_no_set_is_refuted_naming_it, test_a_tool_named_sets_is_refused_where_the_library_names_a_set
+
 **A test is read where Python's equality and JSON's agree.** A test narrows the belief of the
 value it reads to the values it holds of on each side (Bertoli et al. 2006, Def. 3.4), and a
 belief holds the real state only where the test the walk narrows by is the one the program

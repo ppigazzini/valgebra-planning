@@ -30,6 +30,7 @@ from valgebra_planning.contracts import (
     ATTEMPTS,
     Contract,
     Postcondition,
+    Slot,
     Task,
     declared,
     failures,
@@ -39,6 +40,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import LAPSE_CLOCK, Cells, Monitor, Policy, result_guards
 from valgebra_planning.program import (
+    SETS,
     Block,
     Branch,
     Call,
@@ -246,6 +248,8 @@ class _Runner:
     broken: list[str] = field(default_factory=list)
     postconditions: tuple[Postcondition, ...] = ()
     flows: tuple[Flow, ...] = ()
+    #: The sets the library names, which a test reads by name.
+    sets: Mapping[str, Slot] | None = None
     #: The set each tool's error text lies in to be kept, compiled from ``"errorTexts"``.
     error_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
     #: The set each tool's refusal text lies in, compiled from ``"refusalTexts"``: an error
@@ -716,6 +720,8 @@ class _Runner:
         value = _read(env, branch.ref)
         if branch.key:
             holds = isinstance(value, dict) and branch.key in value
+        elif self.sets and branch.tool == SETS:
+            holds = self.sets[branch.argument].values.is_valid(value)
         elif branch.tool:
             holds = self.contracts[branch.tool].argument(branch.argument).values.is_valid(value)
         else:
@@ -777,6 +783,8 @@ class RunRules(TypedDict, total=False):
     enforce: bool
     postconditions: Sequence[Postcondition]
     flows: Sequence[Flow]
+    #: The sets the library names (`valgebra_planning.contracts.read_sets`).
+    sets: Mapping[str, Slot] | None
     #: The JSON Schema each tool's error text lies in to be kept in `Run.error`.
     error_texts: Mapping[str, object] | None
     #: The JSON Schema each tool's refusal text lies in, the tool's contract `refuses`: a retry
@@ -815,9 +823,10 @@ def run(
     JSON Schema ``error_texts`` gives its tool, as a proxy passes one on, and a retry ends at an
     error whose text lies in the one ``refusal_texts`` gives. Raises `ValueError` for a task
     naming an input as a tool, and for ``refusal_texts`` naming a tool whose contract does not
-    `refuses`.
+    `refuses`. A test of one of ``sets``, which the library names, is read by membership, as one of
+    a tool's argument is, and a tool named ``sets`` beside them is a `ValueError`.
     """
-    unclashed(task, contracts)
+    unclashed(task, contracts, rules.get("sets"))
     runner = _runner(program, contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:
@@ -838,6 +847,7 @@ _Ruled = tuple[
     bool,
     Sequence[Postcondition],
     Sequence[Flow],
+    Mapping[str, Slot] | None,
     Mapping[str, object] | None,
     Mapping[str, object] | None,
     Callable[[], float],
@@ -851,6 +861,7 @@ def _ruled(
     enforce: bool = True,
     postconditions: Sequence[Postcondition] = (),
     flows: Sequence[Flow] = (),
+    sets: Mapping[str, Slot] | None = None,
     error_texts: Mapping[str, object] | None = None,
     refusal_texts: Mapping[str, object] | None = None,
     clock: Callable[[], float] = LAPSE_CLOCK,
@@ -861,7 +872,7 @@ def _ruled(
     The rules are bound as keywords, so a rule a run does not take is a `TypeError` naming it,
     at the cost of a call: a check of the keys and a read of each costs a run more.
     """
-    return policies, enforce, postconditions, flows, error_texts, refusal_texts, clock, pause
+    return policies, enforce, postconditions, flows, sets, error_texts, refusal_texts, clock, pause
 
 
 #: The text sets of a run given none, which every such run reads and none writes: compiling an
@@ -884,7 +895,7 @@ def _runner(
     flow rule is implicit, the tests what follows each loop runs under are the verifier's, read
     once before the run (`exit_tests`); no other rule reads a test.
     """
-    policies, enforce, postconditions, flows, kept, refusing, clock, pause = _ruled(**rules)
+    policies, enforce, postconditions, flows, sets, kept, refusing, clock, pause = _ruled(**rules)
     if refusing and (
         unknown := sorted(t for t in refusing if t not in contracts or not contracts[t].refuses)
     ):
@@ -892,7 +903,13 @@ def _runner(
         raise ValueError(message)
     exited = (
         exit_tests(
-            program, contracts, task, policies=policies, flows=flows, postconditions=postconditions
+            program,
+            contracts,
+            task,
+            policies=policies,
+            flows=flows,
+            postconditions=postconditions,
+            sets=sets,
         )
         if any(flow.implicit for flow in flows)
         else {}
@@ -906,6 +923,7 @@ def _runner(
         enforce,
         postconditions=tuple(postconditions),
         flows=tuple(flows),
+        sets=sets,
         error_texts=_compiled(kept) if kept else _NO_TEXTS,
         refusal_texts=_compiled(refusing) if refusing else _NO_TEXTS,
         pause=pause,
@@ -977,7 +995,7 @@ async def arun(
     pending. On Python 3.11 and 3.12 the cancel received is raised instead, ``stopped`` its note
     (`CanceledRunError`).
     """
-    unclashed(task, contracts)
+    unclashed(task, contracts, rules.get("sets"))
     runner = _runner(program, contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
     try:

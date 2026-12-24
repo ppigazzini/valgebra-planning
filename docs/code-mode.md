@@ -30,7 +30,11 @@ refused, as `g1.grasp(...)` would call a tool named `grasp`. An argument Python 
 `from` or `reply-to`, is passed by its name in a dictionary, `send(to=to, **{"from": sender})`, as
 its stub says, and tested as `send["from"]`. So is one named `__debug__`, a constant Python
 refuses as a keyword's name; a tool of that name is written `__debug___`, as Python reads
-`__debug__(...)` as a call of its constant. A `try` holds one call and one
+`__debug__(...)` as a call of its constant. The sets a library names in `sets.json` are written
+before the tools, as one class `sets` whose docstring gives the test of each and its schema,
+`if value in sets.within_reach:`. Each function takes them as `library.sets`:
+`stubs(library.tools, library.sets)`, and `critique`, `repair` and `run_on_server` with
+`sets=library.sets`. A `try` holds one call and one
 `except ToolError:`, as the preamble says: two calls in one, an `else` or a `finally` is refused at
 the `try`'s line, and two calls are written as two blocks, or with the `return` after the `try`
 where its handler ends the path. A handler is read as Python reads it (The Python Language

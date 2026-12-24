@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import itertools
 import json
 import math
@@ -1605,7 +1606,8 @@ def test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_give
     monitor = Monitor(policy)
     assert monitor.clock is policy_module.LAPSE_CLOCK
     assert Monitor.at(policy, monitor.snapshot()).clock is policy_module.LAPSE_CLOCK
-    assert run_module._ruled()[6] is policy_module.LAPSE_CLOCK
+    defaults = inspect.signature(run_module._ruled).parameters
+    assert defaults["clock"].default is policy_module.LAPSE_CLOCK
     tools = {
         name: read_contract({"name": name, "inputSchema": {"type": "object"}})
         for name in ("confirm", "walk")

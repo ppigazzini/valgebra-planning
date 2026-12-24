@@ -12,6 +12,7 @@ awaited or not, an ``await`` in a block or an ``async def``; fields as attribute
 subscripts; ``return``; ``stop(ref)``; and an argument as a value the program holds or a JSON
 constant (``state="delivered"``);
 ``if``/``elif``/``else`` testing a value against a tool's argument (``ref in tool.argument``),
+against a set the library names (``ref in sets.within_reach``),
 against a constant (``==``, ``!=``) or constants a tuple or a list lists (``in``, ``not in``),
 the two read by JSON's equality and refused where Python's would part from it, or a key of a record
 (``"field" in ref``), each test also negated by ``not``, as ``not ref in (...)``, which Python
@@ -38,7 +39,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, overload
 
-from valgebra_planning.contracts import Contract, Postcondition, Task
+from valgebra_planning.contracts import Contract, Postcondition, Slot, Task
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
 from valgebra_planning.policy import Policy
@@ -1636,10 +1637,11 @@ def critique(
     flows: Sequence[Flow] = (),
     types: Types | None = None,
     postconditions: Sequence[Postcondition] = (),
+    sets: Mapping[str, Slot] | None = None,
 ) -> Critique:
     """Read, verify and critique a program proposed for ``task`` under the rules it is held to.
 
-    ``errors``, ``policies``, ``flows`` and ``postconditions`` are held as
+    ``errors``, ``policies``, ``flows``, ``postconditions`` and the library's ``sets`` are held as
     `valgebra_planning.verify.verify` holds them. Mined ``types`` decide nothing: a binding
     crossing two types the observed calls show is a note, and the program is accepted or not on
     its links alone. Raises `ProgramError` for a program the reader does not read, and at the
@@ -1660,6 +1662,7 @@ def critique(
         policies=policies,
         flows=flows,
         postconditions=postconditions,
+        sets=sets,
     )
     _compared_alike(checked)
     notes = []

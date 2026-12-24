@@ -87,7 +87,8 @@ the link is undecided where none does.
 ## The verifier
 
 A program is calls, then one ending: a return, a stop, or a branch on whether a value lies in a
-tool's argument or in listed constants, or holds a key (`valgebra_planning/program.py`), each
+tool's argument, in a set the library names or in listed constants, or holds a key
+(`valgebra_planning/program.py`), each
 test also written negated, `not in` or `!=`; Python reads `not` before a test as the negated
 test, so `not v in (...)` is `v not in (...)`. A call binds each
 argument to a value the program holds or to a JSON constant written into it, and a test lists
@@ -95,6 +96,14 @@ JSON constants, each the literal `render` writes, `-1` and `[1, 2]` among them. 
 Python. The planner names each call's result `c` and a number, numbered past every input the task
 holds and every tool named so, as `c2` after an input `c1`: no result rebinds an input a later
 call reads, or a tool the program calls.
+
+A library names a set in `sets.json` for a condition no tool's argument states, as a pose at most
+5 m away and inside a fence, `if c1 in sets.within_reach:`. The name denotes the set its JSON
+Schema does, so a test of it is read and run as the test of an argument of that schema is. The
+set and a policy's guard are two texts, and nothing takes one for the other: valgebra is asked
+whether the side the test holds on lies inside the guard, so a set wider than the guard leaves the
+policy refuted. No tool takes a named set, so no plan calls one, and a test of a name the library
+does not give is refuted.
 
 The verifier (`valgebra_planning/verify.py`) walks a program with the set each value lies in,
 narrowed by intersection or complement at every branch, and asks valgebra each inclusion the
@@ -575,7 +584,7 @@ proposal, until a program is accepted or the rounds run out, any callable being 
 
 A check that passes without testing what its author meant is vacuous (Kupferman and Vardi 1999),
 and `valgebra_planning/vacuity.py` finds each kind a library can hold, every one a set question:
-a goal no value meets or every value meets; an input, an argument record or a result no value
+a goal or a named set no value meets or every value meets; an input, an argument record or a result no value
 meets, a result the closed reading empties named as such; a policy transition naming no tool, or
 whose guard no argument record of its tool meets or whose guard on the result no result of it does,
 or every one does where some JSON value fails it, each naming a key the guard reads that the
@@ -615,7 +624,8 @@ the companion's `interval` once each keyword outside its vocabularies is dropped
 it is, a `type` list by its numbers and an `anyOf` beside annotations alone by its branches, as
 pydantic writes an optional number; a keyword that asserts nothing, as its draft names no such
 keyword (JSON Schema 2020-12 Core, §4.3.1), and that comes near one that does, named beside it:
-`"maximun": 0.5` caps nothing, and `check` says `maximun ... (maximum?)`, where a keyword far
+`"maximun": 0.5` caps nothing, in a tool's schema or a named set's, and `check` says
+`maximun ... (maximum?)`, where a keyword far
 from every one, as pydantic's `discriminator`, or spelled `x-`, as MCP's `x-mcp-header`, is an
 annotation its author means; a `const` with no `type` beside it in an input schema; and a tool
 marked destructive, or left unmarked, whose results meet only arguments taking one value or a

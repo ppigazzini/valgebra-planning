@@ -2,9 +2,9 @@
 
 A program is a block: calls, each binding arguments to references or to constants and naming
 its result, then one ending. A return hands a reference back, a stop marks a value the program
-does not cover, and a test branches on whether a reference lies in a tool's argument, each
-branch a block of its own. A reference is a variable and a path of fields below it,
-``c1.order.status``; a constant is a JSON value, ``"delivered"``.
+does not cover, and a test branches on whether a reference lies in a tool's argument or in a set
+the library names, each branch a block of its own. A reference is a variable and a path of fields
+below it, ``c1.order.status``; a constant is a JSON value, ``"delivered"``.
 
 The text reads as Python, so a program written elsewhere in that form is read back by
 `valgebra_planning.critic`.
@@ -174,12 +174,13 @@ class Stop:
 
 @dataclass(frozen=True, slots=True)
 class Branch:
-    """Branch on whether ``ref`` lies in a set: a tool's argument, JSON values listed, or a key.
+    """Branch on whether ``ref`` lies in a set: a tool's argument, a set the library names, or more.
 
     With ``key`` set the set is every object holding that key, and the branch where it holds
     reads the fields the key opens. With ``tool`` empty the set is ``values``, read as a JSON
     Schema ``enum``: ``1`` and ``1.0`` are one value there. Otherwise it is the argument
-    ``argument`` of ``tool``.
+    ``argument`` of ``tool``, or, with `SETS` for ``tool`` in a library naming sets, the set it
+    names ``argument``: ``c1 in sets.within_reach``.
 
     ``then`` runs where ``ref`` lies in the set, and ``otherwise`` where it does not. With
     ``negated`` set the program writes the test negated, ``ref not in ...`` or ``ref != ...``,
@@ -274,6 +275,10 @@ def slot(tool: str, argument: str) -> str:
 #: read-only or idempotent tool again, and `ToolError`, the preamble's class, is what a handler
 #: tests a tool's error against.
 LANGUAGE = frozenset({"stop", "retry", "ToolError"})
+
+#: The name a program reads a library's sets off, as `sets.within_reach`. Only a library naming
+#: sets takes it, so a tool named so is refused there alone.
+SETS = "sets"
 
 #: The names a program and its stubs bind beside the tools: the language's own, the typing names
 #: the preamble imports, and the builtins a stub's hints read.

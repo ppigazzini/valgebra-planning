@@ -6,6 +6,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A library names sets of its own in `sets.json`, `{"sets": {name: schema}}`, and a program tests a
+  value against one: `if c1 in sets.within_reach:`. A policy may allow a call only past a result
+  inside some set, as a pose at most 5 m away and inside a fence. A program could test a value
+  only against a tool's argument, listed constants or a key, so where no tool's argument was that
+  set, no program could be proven. `critique`, `verify`, `run`, `arun`, `run_on_server` and
+  `codemode.repair` take `sets=library.sets`, `stubs` writes the sets before the tools, each with
+  its test and schema, and `contracts.read_sets` reads them. A test of a named set reads as one of
+  an argument of the same schema: a set wider than the policy's guard leaves the policy refuted, and
+  a name the library does not give is refuted. `check` notes a named set no value or every value
+  meets and a keyword its schema misspells. A library naming a set and listing a tool named `sets`
+  is refused naming both; one naming none keeps such a tool.
+
 ### Fixed
 
 - `critique` and `read_program` refuse a test of an argument written as a subscript where the

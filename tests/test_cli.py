@@ -1491,11 +1491,15 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
 ) -> None:
     # The library lists no tool, so only the live server's listing plans a program.
     library = _library(tmp_path, tools=[])
+    named_sets = {"sets": {"label": {"type": "string"}}}
+    (Path(library) / "sets.json").write_text(json.dumps(named_sets), encoding="utf-8")
     waited: list[float | None] = []
+    held: list[list[str]] = []
     ran = servers.run_on_server
 
     async def running(*args: Any, **named: Any) -> Any:
         waited.append(args[4].read_timeout_seconds)
+        held.append([*named["sets"]])
         return await ran(*args, **named)
 
     monkeypatch.setattr(servers, "run_on_server", running)
@@ -1503,6 +1507,7 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
     assert main(argv) == 0
     assert json.loads(capsys.readouterr().out)["value"].startswith("lbl_")
     assert waited == [30]
+    assert held == [["label"]]
     assert main(["plan", library, "--task", "settle a parcel", "--server", SERVER, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["strong"] is True
 

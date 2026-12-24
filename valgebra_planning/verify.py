@@ -72,6 +72,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Cells, Policy, result_guards
 from valgebra_planning.program import (
+    SETS,
     Block,
     Branch,
     Call,
@@ -374,6 +375,8 @@ class _Walk:
     rng: Stream | None = None
     seed: int = 0
     postconditions: tuple[Postcondition, ...] = ()
+    #: The sets the library names, which a test reads by name (`_Walk.named`).
+    sets: Mapping[str, Slot] | None = None
     #: Each return's `Tie`, where the walk is asked for them; None where it is not.
     ties: list[Tie] | None = None
     #: The arguments each call was given, by its result's version, each a literal or the
@@ -1057,7 +1060,7 @@ class _Walk:
         if test.key:
             tested = having(test.key)
         elif test.tool:
-            slot = self.argument(test.tool, test.argument, where)
+            slot = self.named(test, where)
             tested = None if slot is None else slot.values
         else:
             tested = listed(test.values)
@@ -2538,6 +2541,20 @@ class _Walk:
             read = self.resolve(shown, ref)
         return shown, read.held
 
+    def named(self, test: Branch, where: str) -> Slot | None:
+        """Return the slot a test names: a set the library names, or a tool's argument.
+
+        A test on either is a type-case, whose sides are the value's set met with the slot's and
+        with its complement (Castagna et al. 2022, §1). A name the library gives no set is
+        refuted, as an argument a tool lacks is.
+        """
+        if not self.sets or test.tool != SETS:
+            return self.argument(test.tool, test.argument, where)
+        slot = self.sets.get(test.argument)
+        if slot is None:
+            self.add(where, f"{test.against} is a set the library names", "refuted")
+        return slot
+
     def argument(self, tool: str, name: str, where: str) -> Slot | None:
         """Return the slot of ``tool.name``, or None with the link it fails added.
 
@@ -3288,6 +3305,7 @@ def verify(
     policies: Sequence[Policy] = (),
     flows: Sequence[Flow] = (),
     postconditions: Sequence[Postcondition] = (),
+    sets: Mapping[str, Slot] | None = None,
     ties: bool = False,
 ) -> Verification:
     """Ask every link of ``program`` of valgebra, for ``task`` over ``contracts``.
@@ -3307,13 +3325,15 @@ def verify(
     for every value from one of its sources bound to its sink, and, where implicit flows are
     read, for every call to the sink under a test on such a value. A read a postcondition
     covers is read in the set it declares the read shows, and each link over it names it
-    (`_Walk.shown`). With ``ties``, each return names the other values the program holds there
-    inside the goal, in `Verification.tied`. Raises `ValueError` for a task naming an input as
-    a tool, whose source no name could tell apart.
+    (`_Walk.shown`). ``sets`` are those the library names, each a test may read by its name
+    (`valgebra_planning.contracts.read_sets`). With ``ties``, each return names the other values
+    the program holds there inside the goal, in `Verification.tied`. Raises `ValueError` for a
+    task naming an input as a tool, whose source no name could tell apart, and for a tool named
+    ``sets`` beside sets the library names.
     """
-    unclashed(task, contracts)
+    unclashed(task, contracts, sets)
     walk = _Walk(contracts, task, examples or {}, errors, tuple(policies), tuple(flows))
-    walk.seed, walk.postconditions = seed, tuple(postconditions)
+    walk.seed, walk.postconditions, walk.sets = seed, tuple(postconditions), sets
     walk.ties = [] if ties else None
     _walked(walk, program)
     return Verification(
@@ -3341,6 +3361,7 @@ def exit_tests(
     policies: Sequence[Policy] = (),
     flows: Sequence[Flow] = (),
     postconditions: Sequence[Postcondition] = (),
+    sets: Mapping[str, Slot] | None = None,
 ) -> dict[int, dict[Cells, frozenset[str]]]:
     """Return the origins what follows each loop of ``program`` runs under a test on.
 
@@ -3354,7 +3375,7 @@ def exit_tests(
     as `verify` given them reads them.
     """
     walk = _Walk(contracts, task, {}, errors=False, policies=tuple(policies), flows=tuple(flows))
-    walk.postconditions = tuple(postconditions)
+    walk.postconditions, walk.sets = tuple(postconditions), sets
     _walked(walk, program)
     return walk.exited
 
