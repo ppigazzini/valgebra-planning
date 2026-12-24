@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from open_sets import SPARSE
 
 from valgebra_planning import verify as verifier
 from valgebra_planning._valgebra import (
@@ -930,14 +931,11 @@ _TESTED = (
     "    return c1\n"
     "return c1\n"
 )
-#: Each status but `lost` needs `more`, a list of distinct strings: an exclusive union valgebra
-#: leaves open, where it decides the one whose `more` is any value.
+#: Each status but `lost` needs `more` in a set valgebra leaves open, and the exclusive union with
+#: it, where valgebra decides the one whose `more` is any value.
 _UNLESS_LOST: list[dict[str, Any]] = [
     {"properties": {"status": {"const": "lost"}}},
-    {
-        "required": ["more"],
-        "properties": {"more": {"type": "array", "items": {"type": "string"}, "uniqueItems": True}},
-    },
+    {"required": ["more"], "properties": {"more": SPARSE}},
 ]
 
 
@@ -1019,21 +1017,13 @@ def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     assert set(drawn) == {"c1"}
 
 
-def _exclusive(w: dict[str, Any]) -> dict[str, Any]:
-    """Return a record holding `w` under an exclusive union valgebra leaves open where a program
-    tests a key of `w`: a record holding `v` and no `u`. A record holding both meets the first
-    and the second branch, whatever its `u`; the third, naming a list of distinct strings as
-    `u`, leaves the union open, where without it valgebra decides it."""
-    distinct = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
+def _beside(v: dict[str, Any], w: dict[str, Any]) -> dict[str, Any]:
+    """Return a record requiring `v` and holding no key but it and `w`."""
     return {
         "type": "object",
-        "properties": {"u": {}, "v": {}, "w": w},
+        "properties": {"v": v, "w": w},
+        "required": ["v"],
         "additionalProperties": False,
-        "oneOf": [
-            {"required": ["v"]},
-            {"required": ["u", "v"]},
-            {"required": ["u", "v"], "properties": {"u": distinct}},
-        ],
     }
 
 
@@ -1043,28 +1033,26 @@ def test_a_field_no_member_meets_is_drawn_from_its_own_schema(
 ) -> None:
     """`w` lists no values, so its members are edges, whose one record lacks `s`, and the first
     record drawn holds no `w`: a value drawn from `w`'s schema, carrying `s`, put in it shows the
-    return reached. Without the union valgebra proves the belief holds a value, and nothing is
-    drawn for `w`."""
+    return reached, `v` leaving the belief open. With any `v` valgebra proves the belief holds a
+    value, and nothing is drawn for `w`."""
     streamed: list[tuple[str, ...]] = []
     stream = Slot.stream
     monkeypatch.setattr(
         Slot, "stream", lambda self, *a: streamed.append(self.path) or stream(self, *a)
     )
     w = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^r[0-9]+$"}}}
-    schema = _exclusive(w)
     program = read_program(
         'c1 = look()\nif "w" in c1:\n    if "s" in c1.w:\n        return c1.w.s\n'
         "    stop(c1.w)\nstop(c1)\n"
     )
     task = read_task("look", {}, True)
-    verification = verify(program, _looked(schema), task)
+    verification = verify(program, _looked(_beside(SPARSE, w)), task)
     assert verification.verified
     assert verification.returns == ("then.then",)
     assert verification.unproven == ()
     assert ("w",) in streamed
     streamed.clear()
-    plain = {key: value for key, value in schema.items() if key != "oneOf"}
-    assert verify(program, _looked(plain), task).returns == ("then.then",)
+    assert verify(program, _looked(_beside({}, w)), task).returns == ("then.then",)
     assert ("w",) not in streamed
 
 
@@ -1073,12 +1061,12 @@ def test_a_field_below_a_record_is_met_before_the_record() -> None:
     """The member `"0"` that `c1.w.s`'s test names lies among a string's edges and in no value
     drawn; met first, `w` finds no member carrying it, so `s` is met first and `w` keeps it."""
     w = {"type": "object", "properties": {"s": {"type": "string"}}}
-    schema = _exclusive(w)
     program = read_program(
         'c1 = look()\nif "w" in c1:\n    if "s" in c1.w:\n        if c1.w.s in ("0",):\n'
         "            return c1.w.s\n        stop(c1.w.s)\n    stop(c1.w)\nstop(c1)\n"
     )
-    verification = verify(program, _looked(schema), read_task("look", {}, True))
+    looked = _looked(_beside(SPARSE, w))
+    verification = verify(program, looked, read_task("look", {}, True))
     assert verification.verified
     assert verification.returns == ("then.then.then",)
     assert verification.unproven == ()
@@ -1138,7 +1126,7 @@ def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet
     checked = verify(program, _looked(_OPENED), task)
     assert checked.returns == returns
     assert tuple((left.where, left.tested) for left in checked.unproven) == unproven
-    value = {"status": "open", "more": ["x"], "items": ["a"]}
+    value = {"status": "open", "more": 0.3, "items": ["a"]}
     calls = {"look": lambda: value}
     assert run(program, _looked(_OPENED), task, {"q": "a"} if inputs else {}, calls).outcome == (
         "returned"
@@ -3746,8 +3734,12 @@ def test_no_counterexample_is_built_past_a_test_no_known_member_meets() -> None:
                 "inputSchema": {"type": "object", "properties": {}},
                 "outputSchema": {
                     "type": "object",
-                    "properties": {"amt": {"type": "string", "pattern": "^[0-9]+$"}, "k": k},
-                    "required": ["amt"],
+                    "properties": {
+                        "amt": {"type": "string", "pattern": "^[0-9]+$"},
+                        "k": k,
+                        "w": SPARSE,
+                    },
+                    "required": ["amt", "w"],
                     "if": {"properties": {"k": {"required": ["x"]}}, "required": ["k"]},
                     "then": {"properties": {"amt": {"pattern": "^0"}}},
                 },

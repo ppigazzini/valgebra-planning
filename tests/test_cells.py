@@ -7,6 +7,7 @@ from typing import Any, cast
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from open_sets import UNMET, UNMET_ARRAY
 
 from valgebra_planning import cells
 from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection, nothing
@@ -265,11 +266,9 @@ def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> No
 def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No array holds three booleans without repeating one, which valgebra leaves undecided, and
-    # no candidate lies in it. Cut first, the part spelled whole is the set already asked, so it
-    # is asked once, and kept undecided.
-    unique = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
-    values = compile_schema(unique)
+    # No candidate lies in the array's set. Cut first, the part spelled whole is the set already
+    # asked, so it is asked once, and kept undecided.
+    values = compile_schema(UNMET_ARRAY)
     asked: list[Validator[Any]] = []
     emptiness = cells._emptiness
 
@@ -278,14 +277,10 @@ def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
         return emptiness(part)
 
     monkeypatch.setattr(cells, "_emptiness", counted)
-    cut = abstract(gather([("unique", values, unique, unique)]))
+    cut = abstract(gather([("unmet", values, UNMET_ARRAY, UNMET_ARRAY)]))
     assert asked == [intersection(KINDS["array"], values)]
     (inside,) = [cell for cell in cut.cells if cell.inside]
     assert (inside.kind, inside.status, inside.witness) == ("array", "undecided", ())
-
-
-#: Every multiple of 0.9 is one of 0.3, an emptiness valgebra leaves open on these floats.
-_EMPTY = {"type": "number", "multipleOf": 0.9, "not": {"multipleOf": 0.3}}
 
 
 def _read(*schemas: dict[str, Any], **seeded: int) -> Abstraction:
@@ -296,7 +291,7 @@ def _read(*schemas: dict[str, Any], **seeded: int) -> Abstraction:
 @pytest.mark.left_open
 def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None:
     held = {"type": "number", "minimum": 0}
-    read = _read(_EMPTY, held)
+    read = _read(UNMET, held)
     statuses = [cell.status for cell in read.cells]
     assert statuses == [
         "inhabited",
@@ -315,70 +310,55 @@ def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None
     assert read.asked == 3
 
 
-#: An array of unique booleans, which holds no record.
-_UNIQUE = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True}
-#: An array holding a record, from which the sampler draws none.
-_HOLDING = {
-    "type": "array",
-    "contains": {"type": "object", "properties": {"c": {"type": "integer"}}, "required": ["c"]},
+#: Records holding a string as `a`, their keys among `a` and `b`.
+_TEXT_A = {
+    "type": "object",
+    "properties": {"a": {"type": "string"}},
+    "required": ["a"],
+    "propertyNames": {"pattern": "^[ab]$"},
+}
+#: Records of a string as `a` and no other key: each lies in the set above.
+_TEXT_A_ALONE = {
+    "type": "object",
+    "properties": {"a": {"type": "string"}},
+    "required": ["a"],
+    "additionalProperties": False,
+}
+#: Records of two keys or more, a boolean as `a` among them: none lies in either.
+_FLAG_A = {
+    "type": "object",
+    "properties": {"a": {"type": "boolean"}},
+    "required": ["a"],
+    "minProperties": 2,
 }
 
 
 @pytest.mark.left_open
 def test_a_part_valgebra_decides_only_spelled_whole_is_proven_inhabited() -> None:
-    """Cut by cut, the arrays holding a record are asked outside the unique ones with their
-    complement, which valgebra leaves undecided, and no candidate lies there. Spelled whole, the
-    complement of a predicate sharing no value with one the part lies inside is left out, and
-    valgebra proves the part inhabited."""
-    read = _read(_UNIQUE, _HOLDING)
-    arrays = [
-        (sorted(cell.inside), cell.status, cell.witness)
-        for cell in read.cells
-        if cell.kind == "array"
-    ]
-    assert arrays == [
-        ([0], "inhabited", ([],)),
-        ([1], "inhabited", ()),
-        ([], "inhabited", ([None],)),
-    ]
-    (part,) = [cell for cell in read.cells if cell.inside == {1}]
+    """Cut by cut, the records holding a string as `a` and a `b` are asked with the complement of
+    the flagged ones, which valgebra leaves undecided, and no candidate lies there. Spelled
+    whole, the complement of a predicate sharing no value with one the part lies inside is left
+    out, and valgebra proves the part inhabited."""
+    read = _read(_TEXT_A_ALONE, _FLAG_A, _TEXT_A)
+    (part,) = [cell for cell in read.cells if cell.inside == {2}]
+    assert (part.kind, part.status, part.witness) == ("object", "inhabited", ())
+    assert part.values.is_valid({"a": "", "b": 0})
     assert cells._emptiness(part.values) == "undecided"
-
-
-#: Every value but an array of records whose `a`, where one holds it, is a string.
-_NOT_STRING_A = {
-    "not": {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}
-}
-#: Arrays of one record or more with an integer `a`, none repeated: each lies in the set above.
-_INTEGER_A = {
-    "type": "array",
-    "items": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
-    "minItems": 1,
-    "uniqueItems": True,
-}
-#: Arrays of records holding no key.
-_KEYLESS = {"type": "array", "items": {"type": "object", "additionalProperties": False}}
 
 
 @pytest.mark.left_open
 def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:
-    """The arrays outside the first predicate lie outside the second by a relation, so cut by
+    """The records outside the first predicate lie outside the second by a relation, so cut by
     cut, the part outside all three holds no complement of the second, and valgebra proves it
     inhabited where no candidate lies. Spelled whole, with that complement, it is left
     undecided."""
-    schemas = (_NOT_STRING_A, _INTEGER_A, _KEYLESS)
+    schemas = ({"not": _TEXT_A}, _FLAG_A, _TEXT_A_ALONE)
     read = _read(*schemas)
-    (part,) = [cell for cell in read.cells if cell.kind == "array" and not cell.inside]
+    (part,) = [cell for cell in read.cells if cell.kind == "object" and not cell.inside]
     assert (part.status, part.witness) == ("inhabited", ())
     assert cells._emptiness(part.values) == "inhabited"
-    whole = intersection(KINDS["array"], *(complement(compile_schema(s)) for s in schemas))
+    whole = intersection(KINDS["object"], *(complement(compile_schema(s)) for s in schemas))
     assert cells._emptiness(whole) == "undecided"
-
-
-#: Outside it, the arrays are those of three booleans or more, none repeated: there are none.
-_NOT_THREE_UNIQUE = {
-    "not": {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
-}
 
 
 @pytest.mark.left_open
@@ -386,7 +366,7 @@ def test_a_part_no_value_lies_in_is_not_read_inhabited_off_a_wider_set() -> None
     """The arrays outside the predicate hold no value, which valgebra leaves undecided cut by cut
     and spelled whole. The part is kept undecided: the arrays it lies in, which are inhabited,
     are not asked in its place."""
-    read = _read(_NOT_THREE_UNIQUE)
+    read = _read({"not": UNMET_ARRAY})
     arrays = [(sorted(cell.inside), cell.status) for cell in read.cells if cell.kind == "array"]
     assert arrays == [([0], "inhabited"), ([], "undecided")]
 
@@ -397,8 +377,7 @@ def test_a_part_s_emptiness_is_valgebra_s_answer_about_the_part_itself() -> None
     undecided where it does neither: the null kind holds `None`, and is inhabited."""
     assert cells._emptiness(nothing) == "empty"
     assert cells._emptiness(KINDS["null"]) == "inhabited"
-    unique = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True, "minItems": 3}
-    assert cells._emptiness(compile_schema(unique)) == "undecided"
+    assert cells._emptiness(compile_schema(UNMET_ARRAY)) == "undecided"
 
 
 @pytest.mark.left_open
@@ -408,9 +387,9 @@ def test_the_members_a_cut_draws_follow_its_seed_zero_unless_given() -> None:
     def members(read: Abstraction) -> list[tuple[Any, ...]]:
         return [read.members(cell) for cell in range(len(read.cells))]
 
-    unseeded = members(_read(_EMPTY, pattern))
-    assert unseeded == members(_read(_EMPTY, pattern, seed=0))
-    assert unseeded != members(_read(_EMPTY, pattern, seed=1))
+    unseeded = members(_read(UNMET, pattern))
+    assert unseeded == members(_read(UNMET, pattern, seed=0))
+    assert unseeded != members(_read(UNMET, pattern, seed=1))
 
 
 def test_the_pool_holds_the_edges_a_string_past_each_bound_and_each_listed_value() -> None:

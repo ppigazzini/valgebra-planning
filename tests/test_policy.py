@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from open_sets import SPARSE
 from reached_part import reached_part
 
 from valgebra_planning import policy as policy_module
@@ -2534,9 +2535,9 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
 
 @pytest.mark.left_open
 def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
-    """Two policies guard a result by one set, whose emptiness valgebra leaves open for a
-    number's multiples of 0.7: the second guard splits neither case again, each lying inside it
-    or outside it, which valgebra decides."""
+    """Two policies guard a result by one set, whose emptiness valgebra leaves open: the second
+    guard splits neither case again, each lying inside it or outside it, which valgebra
+    decides."""
     measure = read_contract(
         {
             "name": "measure",
@@ -2548,14 +2549,14 @@ def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
             },
         }
     )
-    multiples = {"properties": {"x": {"multipleOf": 0.7}}}
+    sparse = {"properties": {"x": SPARSE}}
     policies = [
         read_policy(
             {
-                "name": f"multiples {n}",
+                "name": f"sparse {n}",
                 "initial": "s",
                 "bad": [],
-                "transitions": [{"from": "s", "tool": "measure", "result": multiples, "to": "s"}],
+                "transitions": [{"from": "s", "tool": "measure", "result": sparse, "to": "s"}],
             }
         )
         for n in (1, 2)

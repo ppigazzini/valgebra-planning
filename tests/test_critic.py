@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
+from open_sets import SPARSE
 
 from valgebra_planning import critic
 from valgebra_planning import verify as verifier
@@ -2886,7 +2887,10 @@ _PARTED = (
         ({"enum": [True, 1]}, "c1.x not in (1,)", "refused"),
         ({"type": ["boolean", "integer"]}, "c1.x in (True,)", "refused"),
         pytest.param(
-            {"type": "array"}, "c1.x in ([0, 'a'],)", "refused", marks=pytest.mark.left_open
+            {"type": "array", "contains": SPARSE},
+            "c1.x in ([0, 'a'],)",
+            "refused",
+            marks=pytest.mark.left_open,
         ),
         ({"type": "object"}, "c1.x == 2", "read"),
         ({"type": "integer"}, "c1.x == 1", "read"),

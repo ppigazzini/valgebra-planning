@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from open_sets import UNMET
 
 from valgebra_planning import meaning
 from valgebra_planning._valgebra import Unsupported, compile_schema
@@ -1044,7 +1045,6 @@ def _gated(name: str, inputs: dict[str, Any], outputs: dict[str, Any], **hints: 
     return read_contract(spec)
 
 
-_FINE = {"type": "number", "multipleOf": 0.7, "minimum": 0.1}
 _GO = _gated("g", {"a": {"const": "go"}}, {"ok": {"type": "boolean"}})
 _TO_GO = _gated("d", {}, {"r": {"const": "go"}}, destructiveHint=True)
 _COUNTED = _gated(
@@ -1060,11 +1060,11 @@ _COUNTED = _gated(
     [
         (_TO_GO, {"g": _GO}, [], "proven"),
         (_TO_GO, {"g": _GO}, [{"type": "integer"}], "proven"),
-        (_COUNTED, {"g": _GO}, [_FINE], "undecided"),
+        (_COUNTED, {"g": _GO}, [UNMET], "undecided"),
         (_TO_GO, {"g": _GO}, [{"const": "go"}], None),
         (
             _COUNTED,
-            {"g": _GO, "h": _gated("h", {"x": _FINE}, {"ok": {"type": "boolean"}})},
+            {"g": _GO, "h": _gated("h", {"x": UNMET}, {"ok": {"type": "boolean"}})},
             [],
             "undecided",
         ),

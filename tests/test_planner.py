@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from open_sets import UNMET
 from reached_part import reached_part
 from rebinding import rebind
 
@@ -1024,18 +1025,13 @@ def test_a_reason_names_each_reference_a_test_on_the_way_to_the_return_narrowed(
 
 @pytest.mark.left_open
 def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
-    """No value of `w`'s exclusive union carries `u`, since one meeting the branch requiring `u`
-    meets the one requiring `v` alone; a test of `u` is written, and valgebra proves neither that a
-    value of `w` meets it nor that none does."""
+    """`w` requires a `v` no number is, which valgebra leaves open: a test of `u` is written, and
+    valgebra proves neither that a value of `w` meets it nor that none does."""
     w = {
         "type": "object",
-        "properties": {
-            "u": {"enum": ["b", "c"]},
-            "v": {"type": "integer", "minimum": 0},
-            "x": {"enum": ["a", "b", "c"]},
-        },
+        "properties": {"u": {"enum": ["b", "c"]}, "v": UNMET},
+        "required": ["v"],
         "additionalProperties": False,
-        "oneOf": [{"required": ["u", "v"]}, {"required": ["v"]}, {"required": ["v", "x"]}],
     }
     output = {
         "type": "object",
