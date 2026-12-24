@@ -8,14 +8,17 @@ first fix after a release takes the place of that release's probes.
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from mcp.client import Client
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract
+from valgebra_planning.library import read_library
 from valgebra_planning.proxy import proxy
 
 
@@ -53,7 +56,23 @@ def _ruled(rules: list[dict[str, Any]]) -> list[str]:
     return taken
 
 
+def _read(listing: str) -> list[str]:
+    """Return the tools of a library whose ``tools.json`` holds the text ``listing``."""
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "tools.json").write_text(listing, encoding="utf-8")
+        return sorted(read_library(Path(directory)).tools)
+
+
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`read_library`, and each command given a library, reads one with valgebra 0.0.43",
+        _read,
+        case='{"tools": [{"name": "look", "inputSchema": {"type": "object"}}]}',
+        then="raises TypeError",
+        now=["look"],
+        control="{",
+        alike="raises ValueError",
+    ),
     Probe(
         "`proxy`, `read_proxy` and `serve` refuse a rule of another form",
         _ruled,

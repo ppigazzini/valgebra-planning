@@ -48,6 +48,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `read_library`, and each command given a library, reads one with valgebra 0.0.43, which an install
+  of 0.0.18 takes, as it caps no version. 0.0.18 passes valgebra an option 0.0.43 does not have, so
+  each ended with `Validator.validate() got an unexpected keyword argument 'fail_fast'`.
 - `proxy`, `read_proxy` and `serve` refuse a rule of another form with the `TypeError` a library's
   reader raises. Given `forwards_elicitation=("confirm",)`, the form 0.0.17 took, `proxy` ended with
   an `AttributeError`, `'tuple' object has no attribute 'items'`, and it took in silence a mode
