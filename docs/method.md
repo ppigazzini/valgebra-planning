@@ -804,12 +804,13 @@ difference.
   in ECMA-262's carries, so a pattern holding one, or a `$` something may follow, leaves a
   narrowing undecided. A set, a note and a program held to a policy are ECMA-262's, so a program
   held inside a policy here may be refused a call by Progent's runtime.
-- **A privilege update from listed strings to a pattern of them reads as an expansion.** Progent's
-  runtime reads JSON calls, and valgebra-jsonschema reads a `str` subclass, which no JSON call
-  holds, as a `pattern` and `type: string` hold it and as `enum` and `const` do not. So `^kitchen`
-  of at most seven characters in place of `kitchen` and `hall` narrows the calls a runtime reads,
-  and reads as an expansion with no call shown: an approval asked for a narrowing, never a call
-  admitted. It belongs to the companion's reading of `const` and `enum`.
+- **A privilege update from listed numbers to a range of them reads as an expansion.** Progent's
+  runtime reads JSON calls, and valgebra-jsonschema reads an instance of a subclass of `int` or
+  `float`, which no JSON call holds, as `minimum`, `maximum` and `multipleOf` hold it and as
+  `enum` and `const` do not. So the integers from 1 to 1 in place of 1 and 2 narrow the calls a
+  runtime reads, and read as an expansion with no call shown: an approval asked for a narrowing,
+  never a call admitted. It belongs to the companion's reading of `const` and `enum`. A pattern
+  of listed strings in place of the list reads as the narrowing it is.
 - **Types are the specification.** A slot whose schema admits any string, as an unasserted
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
   assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a

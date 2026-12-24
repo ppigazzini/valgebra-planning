@@ -173,9 +173,9 @@ def _verdict(
 
     An update allowing no call the old policy refuses needs no approval (Shi et al. 2025, §4.3).
     The call is the first of ``calls`` that ``after`` allows and ``before`` does not; without
-    one, valgebra decides the inclusion, over the values valgebra-jsonschema reads: a `str`
-    subclass, which no JSON call holds, lies in a `pattern` and in no `enum`, so a pattern of
-    listed strings in place of the list is no subset.
+    one, valgebra decides the inclusion, over the values valgebra-jsonschema reads: an instance
+    of a subclass of `int`, which no JSON call holds, lies in a range and in no `enum`, so a
+    range of listed numbers in place of the list is no subset.
     """
     old, new = allowed(before), allowed(after)
     for call in calls:

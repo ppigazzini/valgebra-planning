@@ -3632,7 +3632,6 @@ def _answered(guard: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@pytest.mark.left_open
 def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> None:
     # No program's constant holds a number past the float range, so a guard listing one alone
     # names no member a test could write, and no cell is cut by it.

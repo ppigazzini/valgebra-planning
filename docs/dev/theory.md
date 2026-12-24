@@ -779,18 +779,19 @@ HELD-BY: test_a_pattern_of_constructs_the_dialects_read_alike_keeps_python_s_mea
 
 **An update is decided over the values valgebra reads, not over the JSON calls a runtime
 reads.** An update needs approval where the new policy allows a call the old one refuses (Shi et
-al. 2025, §4.3), and a call a runtime reads is a JSON instance, two of whose strings are equal
-where their code points are (JSON Schema 2020-12 Core, §4.2.1, §4.2.2). valgebra-jsonschema reads
-a `str` subclass, which no JSON call holds, as `type: string` and a `pattern` hold it and as
-`const` and `enum` do not. So a pattern holding only listed strings, in place of the list, reads
-as an expansion with no call shown where over JSON calls it narrows: `^kitchen` of at most seven
-characters in place of `kitchen` and `hall`. The verdict errs toward asking: it costs an approval
-asked for a narrowing, and admits no call.
+al. 2025, §4.3), and a call a runtime reads is a JSON instance, two of whose numbers are equal
+where their values are (JSON Schema 2020-12 Core, §4.2.1, §4.2.2). valgebra-jsonschema reads an
+instance of a subclass of `int` or `float`, which no JSON call holds, as a range and a
+`multipleOf` hold it and as `const` and `enum` do not. So a range holding only listed numbers, in
+place of the list, reads as an expansion with no call shown where over JSON calls it narrows: the
+integers from 1 to 1 in place of 1 and 2, as an argument or inside one. A string is read alike
+under each, so a pattern holding only listed strings narrows the list. The verdict errs toward
+asking: it costs an approval asked for a narrowing, and admits no call.
 **[DEVIATION: privilege-update-universe]**
 
 IMPLEMENTED-BY: privilege.py::_verdict
 
-HELD-BY: test_an_update_from_strings_listed_to_a_pattern_of_them_reads_as_an_expansion
+HELD-BY: test_an_update_from_numbers_listed_to_a_range_of_them_reads_as_an_expansion, test_an_update_from_strings_listed_to_a_pattern_of_them_is_a_narrowing
 
 **An update that narrows a policy needs no approval.** An update is a narrowing where the calls
 the new policy allows lie inside those the old one allows, and an expansion otherwise, which

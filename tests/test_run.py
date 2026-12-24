@@ -1562,21 +1562,21 @@ def test_a_canceled_run_raises_the_cancel_its_interpreter_s_timeouts_read(
 
 
 @pytest.mark.parametrize(
-    ("goal", "asserted", "keyword"),
+    ("goal", "asserted", "keywords"),
     [
         ({"enum": ["abc"]}, False, "enum"),
-        ({"type": "string", "pattern": "^a", "minLength": 5}, False, "pattern"),
+        ({"type": "string", "pattern": "^a", "minLength": 5}, False, "minLength; pattern"),
         ({"type": "string", "format": "email"}, True, "format"),
     ],
-    ids=["enum", "pattern", "format-asserted"],
+    ids=["enum", "length-and-pattern", "format-asserted"],
 )
-def test_a_value_returned_outside_the_goal_is_refused_by_the_goal_s_keyword(
-    goal: dict[str, Any], *, asserted: bool, keyword: str
+def test_a_value_returned_outside_the_goal_is_refused_by_each_keyword_it_fails(
+    goal: dict[str, Any], *, asserted: bool, keywords: str
 ) -> None:
     program = read_program("c1 = get(id=id)\nreturn c1.v\n")
     task = read_task("get one", {"id": {"type": "string"}}, goal, assert_format=asserted)
     ran = run(program, {"get": GET}, task, {"id": "abc"}, {"get": lambda **_: {"v": "zz"}})
-    assert ran.refused == f"returned a value outside the goal ({keyword})"
+    assert ran.refused == f"returned a value outside the goal ({keywords})"
 
 
 @pytest.mark.parametrize(

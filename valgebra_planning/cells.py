@@ -334,8 +334,8 @@ def _meet(kind: str, inside: set[int], outside: set[int], relations: _Relations)
 
     A part is asked first as the meet its cell holds with the new predicate or its complement,
     and in this spelling where valgebra leaves that one undecided. The two are one set, and
-    valgebra decides some meets of arrays holding records only in this one, which leaves out
-    the complements below, and some only in the meet built cut by cut, which holds the
+    valgebra decides some meets of records only in this one, which leaves out the complements
+    below, and some only in the meet built cut by cut, which holds the
     predicates it was cut by alone, never the complement of one the cell lies outside by a
     relation.
 

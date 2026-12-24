@@ -2610,15 +2610,12 @@ def _reads(spec: dict[str, Any]) -> bool:
     return True
 
 
-def test_a_spelling_past_the_depth_valgebra_reads_is_not_listed() -> None:
-    # The spelling's enum holds the value one array deeper than the const does: at the deepest
-    # const valgebra reads, the spelling is past its bound, and the tool is not spelled out. One
-    # level shallower it is, where pydantic writes the tool out, which on Windows it does not.
+def test_the_deepest_const_valgebra_reads_is_spelled_out() -> None:
+    # The spelling's `enum` of one compiles to the set the `const` does, so valgebra reads the
+    # two as deep. pydantic writes the tool out there, which on Windows it does not.
     deepest = next(depth for depth in range(1, 1000) if not _reads(_nested(depth))) - 1
-    for depth in (deepest - 1, deepest):
-        tool = types.Tool.model_validate(_nested(depth))
-        inside = depth < deepest and _writes_out(tool)
-        assert (spelled_out(tool) is not None) is inside
+    tool = types.Tool.model_validate(_nested(deepest))
+    assert (spelled_out(tool) is not None) is _writes_out(tool)
 
 
 def _writes_out(tool: types.Tool) -> bool:

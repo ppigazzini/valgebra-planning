@@ -15,6 +15,22 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- valgebra's floor is 0.0.43 and valgebra-jsonschema's 0.0.18, the releases the studies are read on.
+  A member of a `StrEnum` a Python tool returns is the text it holds, so `run` admits it where the
+  output schema lists that text, and refused it as `enum` with 0.0.17. A refusal names each keyword
+  of a string the value fails, `minLength; pattern`, where it named the pattern alone. valgebra
+  decides more: a rule on a sink that a loop's item breaks is refuted by the value breaking it, and
+  results that are unions of records, each requiring a key of its own, leave no cell of the
+  planner's undecided, as each did. The studies read every count they recorded. Over repeated calls
+  each case of `tools/perf.py` reads 0.91 to 1.01 of its count on 0.0.18, the lowest the bookings'
+  verification; on a first call `findings` reads 0.49 and 0.35, the bookings' verification 0.41 and
+  the parcels' 0.74 to 0.98, the parcels' plans 0.65 to 0.79 and the rest 0.89 and 0.99, a critique
+  0.51 to 0.98, sixty programs with mistakes 0.85, and `stubs` 1.03.
+- `privileges` reads a `pattern` of strings the old policy listed as the narrowing it is:
+  `^kitchen` of at most seven characters in place of `kitchen` and `hall`, an argument or a part of
+  one, read as an expansion with no call shown, and cost an approval. A range of listed numbers in
+  place of the list still does, as valgebra-jsonschema reads an instance of a subclass of `int` in
+  a range and in no `enum`.
 - The pages of a proxy over HTTP say that it admits a token its verifier gives no expiry, where they
   said that every token admitted is unexpired. The proxy is as it was: it refuses a token past the
   `expires_at` its verifier returns, and refusing one that must state an expiry and does not, as a

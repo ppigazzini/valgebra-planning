@@ -1465,6 +1465,7 @@ return c2
     assert ran.outcome == outcome
 
 
+@pytest.mark.left_open
 def test_a_run_reads_each_iteration_and_what_follows_in_the_case_the_loop_began_in() -> None:
     """The policy reads `web` again in each iteration, a cell of its own the walk reads inside the
     body alone: the nested loop and the loop after are read in the case of the first `web`, in
@@ -1897,14 +1898,12 @@ if query in ("q",):
 stop(query)"""
 
 
-@pytest.mark.left_open
 def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> None:
     """Each rule on a call's sink reads it, past a rule on another sink: a literal by the
     endorsed set, a value from a source by it or refuted where none is endorsed, a test by
     the sources the rule names, and a value a call that may act came after by its set. In the
-    loop's body `c1` holds an entity, and valgebra 0.0.41 leaves open whether a result with
-    `count` 0 holds one, so `c1.count`'s own link stands on a result made of the test's 0 and
-    an entity, which a run is refused on."""
+    loop's body `c1` holds an entity, so `c1.count`'s own link stands on a result made of the
+    test's 0 and an entity, which a run is refused on."""
     checked = verify(read_program(ALERTED), TOOLS, TASK, flows=[*map(read_flow, RULES)])
     tested = "flow tested: alert runs under a test on query, search"
     searched = "flow searched: alert runs under a test on search"
@@ -1929,7 +1928,7 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
         ("flow searched: c1.count from search reaches alert.message", "refuted", ()),
         ("flow raw: c1.count from search reaches alert.message", "refuted", ()),
         ("c1.count <= alert.message", "refuted", (0,)),
-        ("flow notices: entity.name from search reaches notify.name", "undecided", ()),
+        ("flow notices: entity.name from search reaches notify.name", "refuted", ("q",)),
         ("entity.name <= notify.name", "proven", ()),
     ]
     assert {link.where for link in checked.links[1:]} == {"then.for:entity.then"}
@@ -2466,8 +2465,8 @@ def test_two_tests_on_one_item_narrow_its_holder_by_the_item_they_leave_together
 
 
 def _repeating(item: Any) -> dict[str, Any]:
-    """Return the arrays that hold ``item`` twice and repeat no item: none, which valgebra 0.0.41
-    leaves open, as it asks `uniqueItems` of a value alone."""
+    """Return the arrays that hold ``item`` twice and repeat no item: none, which valgebra
+    leaves open."""
     return {"uniqueItems": True, "contains": {"const": item}, "minContains": 2}
 
 

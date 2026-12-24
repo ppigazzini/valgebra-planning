@@ -4,6 +4,7 @@ import inspect
 import json
 import re
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -455,22 +456,46 @@ def test_a_dot_python_reads_over_a_carriage_return_expands_what_ecma_262_narrows
     assert (update.change, update.python) == ("expansion", True)
 
 
-def test_an_update_from_strings_listed_to_a_pattern_of_them_reads_as_an_expansion() -> None:
-    """Over the JSON calls Progent's runtime reads, a pattern holding only `kitchen` in place of a
-    list holding it narrows the policy. valgebra-jsonschema reads a `str` subclass, which no JSON
-    call holds, as a `pattern` holds it and an `enum` does not, so the update reads as an
-    expansion with no call shown."""
+@pytest.mark.parametrize(
+    "holding",
+    [
+        lambda schema: schema,
+        lambda schema: {"type": "array", "prefixItems": [schema], "items": False, "minItems": 1},
+        lambda schema: {
+            "type": "object",
+            "properties": {"room": schema},
+            "required": ["room"],
+            "additionalProperties": False,
+        },
+    ],
+    ids=["an-argument", "an-item-of-one", "a-field-of-one"],
+)
+def test_an_update_from_strings_listed_to_a_pattern_of_them_is_a_narrowing(
+    holding: Callable[[dict[str, Any]], dict[str, Any]],
+) -> None:
+    """A pattern holding only `kitchen` in place of a list holding it narrows the policy, where
+    the argument is the string and where it holds it."""
+    old = {"move": [[1, 0, {"place": holding({"enum": ["kitchen", "hall"]})}, 0]]}
+    kitchen = {"type": "string", "pattern": "^kitchen", "maxLength": 7}
+    new = {"move": [[1, 0, {"place": holding(kitchen)}, 0]]}
+    assert _update(old, new) == Update("move", "narrowing")
 
-    class Named(str):
+
+def test_an_update_from_numbers_listed_to_a_range_of_them_reads_as_an_expansion() -> None:
+    """Over the JSON calls Progent's runtime reads, the integers from 1 to 1 in place of 1 and 2
+    narrow the policy. valgebra-jsonschema reads an instance of a subclass of `int`, which no JSON
+    call holds, as a range holds it and an `enum` does not, so the update reads as an expansion
+    with no call shown."""
+
+    class Counted(int):
         __slots__ = ()
 
-    old = {"move": [[1, 0, {"place": {"enum": ["kitchen", "hall"]}}, 0]]}
-    kitchen = {"type": "string", "pattern": "^kitchen", "maxLength": 7}
-    new = {"move": [[1, 0, {"place": kitchen}, 0]]}
-    assert _update(old, new) == Update("move", "expansion")
-    named = {"place": Named("kitchen")}
-    assert allowed(read_rules(new["move"])).is_valid(named)
-    assert not allowed(read_rules(old["move"])).is_valid(named)
+    old = {"take": [[1, 0, {"items": {"enum": [1, 2]}}, 0]]}
+    new = {"take": [[1, 0, {"items": {"type": "integer", "minimum": 1, "maximum": 1}}, 0]]}
+    assert _update(old, new) == Update("take", "expansion")
+    counted = {"items": Counted(1)}
+    assert allowed(read_rules(new["take"])).is_valid(counted)
+    assert not allowed(read_rules(old["take"])).is_valid(counted)
 
 
 def test_an_update_narrowing_in_both_dialects_is_a_narrowing() -> None:

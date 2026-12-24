@@ -3270,19 +3270,19 @@ def test_a_slot_lists_what_its_root_s_definitions_leave_and_a_true_one_declares_
 
 
 def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_alone() -> None:
-    """A set reading formats as annotations is refused by the length alone, and its failure is
+    """A set reading formats as annotations is refused by the `not` alone, and its failure is
     named so where no format flag is given; with no schema, only valgebra's code names it."""
     schema = {
         "type": "object",
-        "properties": {"to": {"type": "string", "format": "email", "minLength": 10}},
+        "properties": {"to": {"type": "string", "format": "email", "not": {"const": "plain"}}},
         "required": ["to"],
     }
-    values, short, names = compile_schema(schema), {"to": "plain"}, frozenset({"to"})
-    assert list(failed(values, short, names, schema)) == [
-        Failure(("to",), "minLength", "/properties/to/minLength", "too_short")
+    values, plain, names = compile_schema(schema), {"to": "plain"}, frozenset({"to"})
+    assert list(failed(values, plain, names, schema)) == [
+        Failure(("to",), "not", "/properties/to/not", "unexpected_match")
     ]
-    assert failures(values, short, names, schema) == "to: minLength"
-    assert list(failed(values, short, names)) == [Failure(("to",), None, None, "too_short")]
+    assert failures(values, plain, names, schema) == "to: not"
+    assert list(failed(values, plain, names)) == [Failure(("to",), None, None, "unexpected_match")]
 
 
 def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:

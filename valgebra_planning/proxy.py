@@ -1014,13 +1014,8 @@ def spelled_out(tool: types.Tool, *, assert_format: bool = False) -> types.Tool 
     if spelled == published["inputSchema"]:
         return tool
     before = read_tool(published, assert_format=assert_format).arguments
-    try:
-        after = read_tool(published | {"inputSchema": spelled}, assert_format=assert_format)
-    except Unsupported:
-        return None
-    if before.relation_to(after.arguments) != "subset":
-        return None
-    if after.arguments.relation_to(before) != "subset":
+    after = read_tool(published | {"inputSchema": spelled}, assert_format=assert_format).arguments
+    if before.relation_to(after) != "subset" or after.relation_to(before) != "subset":
         return None
     return tool.model_copy(update={"input_schema": spelled})
 

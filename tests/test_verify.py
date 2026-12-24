@@ -950,7 +950,7 @@ _UNLESS_LOST: list[dict[str, Any]] = [
         pytest.param(
             {"oneOf": _UNLESS_LOST},
             (),
-            ("then.then", "then.else", "else.else.else"),
+            ("then.then", "then.else"),
             marks=pytest.mark.left_open,
         ),
         ({"minProperties": 9, "additionalProperties": False}, (), ()),
@@ -964,9 +964,9 @@ def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A return shown field by field is one the belief asked whole reaches, and no other is,
-    where valgebra decides the belief whole. Of the exclusive union it decides no side: a status
-    other than `lost` needs `more`, which no value shown carries and a value drawn does, and
-    `lost` with no `more` is shown, so each return is reached, and asked whole none is."""
+    where valgebra decides the belief whole. Of the exclusive union it decides the side of `lost`,
+    which needs no `more`: a status other than `lost` needs one, which no value shown carries and
+    a value drawn does, so each return is reached, and asked whole the first two are not."""
     tools, task = _looked({**_LOOKED, **more}), read_task("look", {}, True)
     program = read_program(_TESTED)
     shown = verify(program, tools, task)
