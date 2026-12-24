@@ -40,9 +40,11 @@ from valgebra_planning._search import (
     _guards,
     _input_key,
     _Name,
+    _named_tests,
     _result_key,
     _result_name,
     _Search,
+    _set_name,
     _State,
 )
 from valgebra_planning._tidying import (
@@ -72,6 +74,7 @@ from valgebra_planning.contracts import (
     is_record,
     listed,
     retry_assumptions,
+    unshadowed,
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import Types
@@ -385,6 +388,7 @@ def predicates(
     task: Task,
     policies: Sequence[Policy] = (),
     postconditions: Sequence[Postcondition] = (),
+    sets: Mapping[str, Slot] | None = None,
 ) -> list[Predicate]:
     """Return every argument and the goal, and each result or input some of them may read.
 
@@ -398,8 +402,12 @@ def predicates(
     meets undecided, and which ones depends on the order the cut splits by and draws its members
     in, so a listing order of its own would make a library's count that order's. The members a
     policy's guard on a result lists cut the cells too, so the field it reads is held and a test
-    can split on it, and so does the field a key test on an acted postcondition's read opens.
+    can split on it, and so does the field a key test on an acted postcondition's read opens. So
+    does each of ``sets``, which the library names, that a test decides a guard by
+    (`valgebra_planning._search._deciding`), and the result or the field that test reads is held.
     """
+    named = _named_tests(contracts, policies, sets)
+    tested = {(tool, test.path) for tool, tests in named.items() for test in tests}
     listings = [
         (("guard", tool, str(index)), values)
         for tool, held in sorted(_guards(policies).items())
@@ -417,7 +425,11 @@ def predicates(
             *_opened({contract.name: contract}, postconditions),
             *_opening(contract),
         )
-        if _readable(slot.values, consumers)
+        if (contract.name, slot.path) in tested or _readable(slot.values, consumers)
+    ]
+    slots = {test.slot.path[0]: test.slot for tests in named.values() for test in tests}
+    entries += [
+        (_set_name(name), slot.values, slot.schema, slot.root) for name, slot in slots.items()
     ]
     entries += [
         (_held_name(slot), slot.values, slot.schema, slot.root)
@@ -592,6 +604,7 @@ def plan(
     flows: Sequence[Flow] = (),
     types: Types | None = None,
     postconditions: Sequence[Postcondition] = (),
+    sets: Mapping[str, Slot] | None = None,
 ) -> Plan:
     """Search a program for ``task`` over ``contracts``: strong first, then weak if asked.
 
@@ -611,13 +624,16 @@ def plan(
     stop toward the next is run whether or not ``weak`` is asked, and a program it leaves no
     stop in is strong, and returned. Where it leaves one, as where a call toward the first goal
     rules the next out, ``weak`` returns that program, and without it the one returned is strong
-    toward the union, if there is one.
-    Raises `ValueError` for a task naming an input as a tool, for two tools one alias spells
+    toward the union, if there is one. Where a policy's guard on a result lists no members, a
+    result is tested against one of ``sets``, which the library names, whose test decides it.
+    Raises `ValueError` for a task naming an input as a tool, for a tool named ``sets`` beside
+    a named set, for two tools one alias spells
     (`valgebra_planning.program.aliases`), as the program written would call one for the other,
     and for a negative ``depth``, which bounds no search.
     """
     bounds = _bounds(depth)
     fixes(task, contracts)
+    unshadowed(contracts, sets or {})
     aliases(contracts)
     first = _first_result(task, contracts)
     # The tools are tried in their names' order, so a server listing them in another order
@@ -633,7 +649,8 @@ def plan(
     listed = contracts
     contracts, mattering = _reachable(contracts, task, kept)
     guards = _guards(policies)
-    abstraction = abstract(predicates(contracts, task, policies, postconditions), seed=seed)
+    named = _named_tests(contracts, policies, sets)
+    abstraction = abstract(predicates(contracts, task, policies, postconditions, sets), seed=seed)
     # A task naming goals in an order gets a search toward each, the first's stops filled from
     # the next's: one toward their union would return in whichever is shallowest.
     names = [(*_GOAL, str(index)) for index in range(len(task.preferred))] or [_GOAL]
@@ -659,6 +676,7 @@ def plan(
     goals = [values for values, _ in task.preferred] or [task.goal]
     for one, goal in zip(searches, goals, strict=True):
         one.fixed, one.literals, one.guards = fixed, literals, guards
+        one.named, one.sets = named, sets or {}
         one.fresh, one.postconditions = frozenset(task.fresh), tuple(postconditions)
         one.goal_values = goal
         one.given_input = min(map(Ref, task.held), key=str, default=None)
@@ -693,6 +711,7 @@ def plan(
             policies=policies,
             flows=flows,
             postconditions=postconditions,
+            sets=sets,
         )
     )
 
@@ -727,7 +746,7 @@ def plan(
             abstraction=abstraction,
             expanded=sum(each.expanded for each in searches),
             assumed=(*_assumed(program, types, contracts), *_alike(program, one.alike)),
-            preferred=_preferred(program, contracts, task),
+            preferred=_preferred(program, contracts, task, sets),
             timing=_timing(program, policies, checked),
         )
 
@@ -753,6 +772,7 @@ def plan(
             unreturned=search.unreturned,
             never=_never(searches, start),
             policies=policies,
+            sets=sets,
         ),
         cut=search.cut,
     )

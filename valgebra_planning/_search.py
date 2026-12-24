@@ -3,8 +3,9 @@
 `valgebra_planning.planner.plan` runs it. A state (`_State`) holds the cells of each value a
 path holds, and what the policies, the flow rules and the task's reads make of the path.
 `_Search` writes a program from a state toward its goal: a call where each required argument
-meets a value held, a test of a guard a policy reads off a result (`_guards`) or of a key a
-result may lack (`_KeyTest`), and a stop naming the cells it leaves. A state that fails is
+meets a value held, a test of a guard a policy reads off a result, by the members it lists
+(`_guards`) or by a set the library names (`_named_tests`), or of a key a result may lack
+(`_KeyTest`), and a stop naming the cells it leaves. A state that fails is
 remembered by what every rule reads of it.
 """
 
@@ -39,6 +40,7 @@ from valgebra_planning.contracts import (
     Slot,
     apart,
     field_slot,
+    inside,
     is_record,
     listed,
     parting,
@@ -48,9 +50,10 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
-from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.policy import Policy, Reach, Transition, _taken
 from valgebra_planning.policy import listings as _listings
 from valgebra_planning.program import (
+    SETS,
     Block,
     Branch,
     Call,
@@ -85,18 +88,54 @@ class _Guard:
     whole: Validator[Any]
 
 
+class _Named(NamedTuple):
+    """A test of a result against a set the library names, one side of which decides a guard.
+
+    ``path`` is the field of the result it reads, the result itself where empty, ``slot`` the set,
+    ``parts`` the results the test holds on and the others, and ``met`` whether the results of
+    each part surely meet the guard, never do, or possibly.
+    """
+
+    path: tuple[str, ...]
+    slot: Slot
+    parts: tuple[Validator[Any], Validator[Any]]
+    met: tuple[Reach, Reach]
+
+
 class _Told(NamedTuple):
-    """A test of a result's field on the members a guard lists: its cells, and those inside."""
+    """A test of a result's field a guard is read by: its cells, and those inside.
+
+    What it reads the field against is ``values``, the members a guard lists, or ``named``, a set
+    the library names, a value inside which holds each field ``below`` it in the cells beside the
+    field.
+    """
 
     ref: Ref
     cells: frozenset[int]
     inside: frozenset[int]
-    values: tuple[Any, ...]
+    values: tuple[Any, ...] = ()
+    named: str = ""
+    below: _Held = ()
 
     @property
     def sure(self) -> bool:
-        """Return whether every value the field may hold is one listed, so no test is written."""
+        """Return whether every value the field may hold lies inside, so no test is written."""
         return self.inside == self.cells
+
+    def holds(self, state: _State) -> _State:
+        """Return the state on the side the test holds on."""
+        for ref, cells in ((self.ref, self.inside), *self.below):
+            state = state.narrowed(ref, cells)
+        return state
+
+    def fails(self, state: _State) -> _State:
+        """Return the state on the other side."""
+        return state.narrowed(self.ref, self.cells - self.inside)
+
+    def branch(self, then: Block, otherwise: Block) -> Branch:
+        """Return the test as a program writes it, with a program on each side."""
+        read = SETS if self.named else ""
+        return Branch(self.ref, read, self.named, then, otherwise, self.values)
 
 
 def _telling(slot: Slot, goal: Validator[Any]) -> tuple[tuple[Any, ...], bool] | None:
@@ -150,6 +189,76 @@ def _guard_tests(
     return tests if all(values for _, values in tests) else None
 
 
+def _named_tests(
+    contracts: Mapping[str, Contract],
+    policies: Sequence[Policy],
+    sets: Mapping[str, Slot] | None,
+) -> dict[str, tuple[_Named, ...]]:
+    """Return, by tool, each test of a named set deciding a guard on its result no listing tests."""
+    if not sets:
+        return {}
+    found: dict[str, dict[tuple[tuple[str, ...], str], _Named]] = {}
+    for policy in policies:
+        for transition in policy.transitions:
+            if (contract := contracts.get(transition.tool)) is not None:
+                held = found.setdefault(contract.name, {})
+                for test in _deciding(contract, transition, sets):
+                    held.setdefault((test.path, test.slot.path[0]), test)
+    return {tool: tuple(tests.values()) for tool, tests in found.items()}
+
+
+def _deciding(contract: Contract, transition: Transition, sets: Mapping[str, Slot]) -> list[_Named]:
+    """Return each test of a named set that decides a transition's guard on ``contract``'s result.
+
+    A test splits a belief, and a program goes on from each side for itself (Bertoli et al. 2006,
+    Def. 3.6), so a set serves where valgebra proves the results on one side of its test all
+    inside the guard, or all outside it, whichever side that is. A synthesizer given the
+    conditions a user names takes the weakest one that suffices, and none that is a contradiction
+    (Polikarpova et al. 2016, §3.4), so the tests come by the widest side each decides, one
+    strictly inside another's after it, and a test no result of the tool parts is none. A guard a
+    listing tests, or one every result decides, takes no other test.
+    """
+    guard, whole = transition.result, contract.returns
+    if guard is None or whole is None or _taken(whole, guard) != "possibly":
+        return []
+    fields = sorted(slot.path for slot in contract.results)
+    listing = _guard_tests(transition)
+    if listing is not None and all(path in fields for path, _ in listing):
+        return []
+    found: list[_Named] = []
+    for path, name in itertools.product(fields, sorted(sets)):
+        values = sets[name].values
+        # Every result holds the field, so those outside the set hold it outside.
+        held, left = (_carrying(path, part) for part in (values, complement(values)))
+        if _taken(whole, held) != "possibly":
+            continue
+        parts = intersection(whole, held), intersection(whole, left)
+        met = _taken(parts[0], guard), _taken(parts[1], guard)
+        if met != ("possibly", "possibly"):
+            found.append(_Named(path, sets[name], parts, met))
+
+    every = [
+        part
+        for test in found
+        for part, met in zip(test.parts, test.met, strict=True)
+        if met != "possibly"
+    ]
+
+    def narrowness(test: _Named) -> int:
+        # A set whose test decides both sides is the guard's own, and none decides a wider one.
+        side = test.parts[0 if test.met[0] != "possibly" else 1]
+        return sum(inside(side, one) == "subset" != inside(one, side) for one in every)
+
+    return sorted(found, key=narrowness)
+
+
+def _carrying(path: tuple[str, ...], values: Validator[Any]) -> Validator[Any]:
+    """Return the values holding one of ``values`` at ``path``, whatever else they hold."""
+    for key in reversed(path):
+        values = record_of({key: values}, closed=False)
+    return values
+
+
 #: A guard on a result a search tests: the results inside it and outside it, and its tests.
 _Cut = tuple[tuple[Validator[Any], Validator[Any]], Sequence[_Told]]
 
@@ -169,6 +278,10 @@ def _argument_name(slot: Slot) -> _Name:
 
 def _result_name(slot: Slot) -> _Name:
     return ("result", slot.tool, *slot.path)
+
+
+def _set_name(name: str) -> _Name:
+    return ("set", name)
 
 
 #: The references a program holds values by, each with the cells its value may lie in.
@@ -379,6 +492,9 @@ class _Search:
     literals: dict[Ref, Any] = field(default_factory=dict)
     #: The guards a policy reads off each tool's result that a test can split on (`split`).
     guards: Mapping[str, tuple[_Guard, ...]] = field(default_factory=dict)
+    #: The tests of a set the library names that decide a guard on each tool's result (`split`).
+    named: Mapping[str, tuple[_Named, ...]] = field(default_factory=dict)
+    sets: Mapping[str, Slot] = field(default_factory=dict)
     #: The arguments the task reads fresh, as ``(tool, argument)``: no value held before the
     #: last call that may act fills one.
     fresh: frozenset[tuple[str, str]] = frozenset()
@@ -591,6 +707,13 @@ class _Search:
         """
         guards = self.guards.get(contract.name, ())
         tested = {path for guard in guards for path, _ in guard.tests}
+        # A named set narrows the field its test reads and each field below it (`below`).
+        tested |= {
+            path
+            for test in self.named.get(contract.name, ())
+            for path, _ in self.given(contract)
+            if path[: len(test.path)] == test.path
+        }
         tested |= {
             slot.path for slot, cells in self.slots(contract) if self.narrows(contract, slot, cells)
         }
@@ -1035,7 +1158,9 @@ class _Search:
         policy is stepped on that side's set, so the transition is taken surely or never there. A
         guard of several fields is a test of each in turn, the next on the side the last one holds
         on, and outside it wherever one fails. No test is written of a field every value of which
-        lies inside, nor of a guard every result meets, which the call has taken.
+        lies inside, nor of a guard every result meets, which the call has taken. A guard no
+        listing tests is split on by each set the library names that decides it (`_deciding`),
+        whose two sides are the results inside that set and outside it.
         """
         for sets, tests in self.cuts(contract, result):
             written = [test for test in tests if not test.sure]
@@ -1085,7 +1210,7 @@ class _Search:
             for (block, side, left), test in zip(found, [*tests[:1], *tests], strict=True)
         )
         for test, otherwise in zip(tests, others, strict=True):
-            program = Block((), Branch(test.ref, "", "", program, otherwise, test.values))
+            program = Block((), test.branch(program, otherwise))
         return program
 
     def untestable(
@@ -1136,8 +1261,64 @@ class _Search:
                 )
                 for at, guard in enumerate(self.guards.get(contract.name, ()))
                 if all(path in held for path, _ in guard.tests)
+            ] + [
+                (test.parts, [self.naming(test, result, held)])
+                for test in self.named.get(contract.name, ())
             ]
         return self.told[key]
+
+    def naming(
+        self, test: _Named, result: str, held: Mapping[tuple[str, ...], frozenset[int]]
+    ) -> _Told:
+        """Return the test of a named set of a field ``held`` of a call's result, by its cells."""
+        ref, name = self.ref(result, test.path), test.slot.path[0]
+        cells, fields = held[test.path], {self.ref(result, path): held[path] for path in held}
+        taken = self.cells_of(_set_name(name))
+        below = tuple(self.below(test.slot, ref, fields).items())
+        return _Told(ref, cells, cells & taken, named=name, below=below)
+
+    def below(
+        self, slot: Slot, ref: Ref, held: Mapping[Ref, frozenset[int]]
+    ) -> dict[Ref, frozenset[int]]:
+        """Return the cells each field of ``ref`` holds where ``ref`` lies in the set of ``slot``.
+
+        A field lies in a cell on some value of the set where the set meets the records carrying a
+        member of the cell there, so a cell valgebra proves it apart from holds none.
+        """
+        depth = len(ref.path)
+        return {
+            one: frozenset(
+                i
+                for i in cells
+                if not apart(
+                    slot.values, _carrying(one.path[depth:], self.abstraction.cells[i].values)
+                )
+            )
+            for one, cells in held.items()
+            if one.variable == ref.variable and one.path[:depth] == ref.path and one != ref
+        }
+
+    def taken_by(self, end: Branch) -> frozenset[int]:
+        """Return the cells the set a test reads takes: a tool's argument's, or a named set's."""
+        if (contract := self.contracts.get(end.tool)) is not None:
+            return self.taken(contract, contract.argument(end.argument))
+        return self.cells_of(_set_name(end.argument))
+
+    def narrowed_by(
+        self, end: Branch, held: Mapping[Ref, frozenset[int]]
+    ) -> tuple[dict[Ref, frozenset[int]], dict[Ref, frozenset[int]]]:
+        """Return the cells each side of a test leaves the values it narrows.
+
+        A test for a key or against members leaves its value none, as no cells tell its sides
+        apart.
+        """
+        if not end.tool:
+            return {end.ref: frozenset()}, {end.ref: frozenset()}
+        cells, taken = held.get(end.ref, frozenset()), self.taken_by(end)
+        then = {end.ref: cells & taken}
+        if end.tool not in self.contracts:
+            then |= self.below(self.sets[end.argument], end.ref, held)
+        return then, {end.ref: cells - taken}
 
     def inside_of(
         self,
@@ -2266,12 +2447,12 @@ def _past(
     Each is read as it is asked for, as most sides past the first are asked for by nothing.
     """
     for test in written:
-        met = met.narrowed(test.ref, test.inside)
+        met = test.holds(met)
     yield met, depth - 1 - len(written)
     for at, test in reversed([*enumerate(written)]):
-        side = missed.narrowed(test.ref, test.cells - test.inside)
+        side = test.fails(missed)
         for passed in written[:at]:
-            side = side.narrowed(passed.ref, passed.inside)
+            side = passed.holds(side)
         yield side, depth - 2 - at
 
 

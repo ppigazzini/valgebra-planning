@@ -12,8 +12,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   value against one: `if c1 in sets.within_reach:`. A policy may allow a call only past a result
   inside some set, as a pose at most 5 m away and inside a fence. A program could test a value
   only against a tool's argument, listed constants or a key, so where no tool's argument was that
-  set, no program could be proven. `critique`, `verify`, `run`, `arun`, `run_on_server` and
-  `codemode.repair` take `sets=library.sets`, `stubs` writes the sets before the tools, each with
+  set, no program could be proven. `plan` tests a result, or a field of it, against the set whose
+  test decides a guard listing no members, the widest first, and goes on from the side the policy
+  allows; its reason names a guard no set decides. `plan`, `critique`, `verify`, `run`, `arun`,
+  `run_on_server` and `codemode.repair` take `sets=library.sets`, `stubs` writes the sets before the tools, each with
   its test and schema, and `contracts.read_sets` reads them. A test of a named set reads as one of
   an argument of the same schema: a set wider than the policy's guard leaves the policy refuted, and
   a name the library does not give is refuted. `check` notes a named set no value or every value

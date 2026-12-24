@@ -136,8 +136,7 @@ def _parted(
     cells = held.get(end.ref)
     if not (cells and end.tool):
         return frozenset(), Fraction(1, 2)
-    contract = search.contracts[end.tool]
-    inside = cells & search.taken(contract, contract.argument(end.argument))
+    inside = cells & search.taken_by(end)
     return inside, Fraction(len(inside), len(cells))
 
 
@@ -190,13 +189,8 @@ def _fits(search: _Search, start: _State, program: Block) -> bool:
             return held.get(end.ref, frozenset()) <= goal
         if not isinstance(end, Branch):
             return True
-        inside = outside = frozenset[int]()
-        if end.tool:
-            contract, cells = search.contracts[end.tool], held.get(end.ref, frozenset())
-            taken = search.taken(contract, contract.argument(end.argument))
-            inside, outside = cells & taken, cells - taken
-        then, otherwise = held | {end.ref: inside}, held | {end.ref: outside}
-        return fits(end.then, then) and fits(end.otherwise, otherwise)
+        then, otherwise = search.narrowed_by(end, held)
+        return fits(end.then, held | then) and fits(end.otherwise, held | otherwise)
 
     return fits(program, dict(search.held(start)))
 

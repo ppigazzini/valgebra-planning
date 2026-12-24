@@ -12,11 +12,19 @@ from typing import Any
 
 from valgebra_planning._distance import NEVER
 from valgebra_planning._reach import _callable, _feeding, _meets, _opening
-from valgebra_planning._search import MAX_BINDINGS, _guard_tests, _Search, _State, _telling
+from valgebra_planning._search import (
+    MAX_BINDINGS,
+    _deciding,
+    _guard_tests,
+    _Search,
+    _State,
+    _telling,
+)
 from valgebra_planning._valgebra import Validator
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
+    Slot,
     Task,
     apart,
     declared_slot,
@@ -70,6 +78,7 @@ def _reason(
     weak: bool,
     never: bool,
     policies: Sequence[Policy],
+    sets: Mapping[str, Slot] | None = None,
     unreturned: Verification | None = None,
 ) -> str:
     """Return why a search found no program: the bound, and what keeps the goal out of reach.
@@ -133,7 +142,7 @@ def _reason(
             f"; {opening} {', '.join(beside)}, of tools only a policy names, whose results "
             "lead to no goal"
         )
-    return reason + _past_the_search(contracts, task, mattering, listed, policies)
+    return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
 
 
 def _never(searches: Sequence[_Search], start: _State) -> bool:
@@ -161,6 +170,7 @@ def _past_the_search(
     mattering: frozenset[str],
     listed: Mapping[str, Contract],
     policies: Sequence[Policy],
+    sets: Mapping[str, Slot],
 ) -> str:
     """Return the clauses of a reason naming what meets the goal and the search does not read.
 
@@ -198,7 +208,7 @@ def _past_the_search(
             "where a program written elsewhere may read it"
         )
     needed = _needed(listed, task)
-    found += _untested_guards(listed, needed, policies)
+    found += _untested_guards(listed, needed, policies, sets)
     found += _unread_inputs(listed, task, needed)
     if empty := sorted(name for name in _feeding(listed, [task.goal]) if listed[name].empty()):
         found.append(
@@ -272,16 +282,21 @@ def _in_items(listed: Mapping[str, Contract], task: Task) -> list[str]:
 
 
 def _untested_guards(
-    listed: Mapping[str, Contract], needed: frozenset[str], policies: Sequence[Policy]
+    listed: Mapping[str, Contract],
+    needed: frozenset[str],
+    policies: Sequence[Policy],
+    sets: Mapping[str, Slot],
 ) -> list[str]:
-    """Return a clause for each guard on a result past which a policy allows a tool the goal needs.
+    """Return a clause for each guard on a result a call of a tool the goal needs waits on.
 
     A guard on a result the search writes a test of lists members, a `const` or an `enum` a
-    property at a time (`valgebra_planning.policy.listings`); any other that some results of the
-    tool alone meet it takes possibly at most, so a call the policy refuses before the guard and
-    allows past it is one the search makes on no path, and a program testing the guard, as
-    `if "approved" in c1:`, is written elsewhere. A guard is named where its transition starts in
-    a state the policy may reach and leads to one it does not refuse in.
+    property at a time (`valgebra_planning.policy.listings`), or is one a test of a set the
+    library names proves met, or unmet (`valgebra_planning._search._deciding`). Any other that
+    some results of the tool alone meet it takes possibly at most, so a call the policy allows on
+    one side of the guard and refuses on the other is one the search makes on no path, and a
+    program testing the guard, as `if "approved" in c1:`, is written elsewhere. A guard is named
+    where its transition starts in a state the policy may reach and leads to one it does not
+    refuse in.
     """
     found: list[str] = []
     for policy in policies:
@@ -304,19 +319,26 @@ def _untested_guards(
             and _partly(listed.get(transition.tool), transition.result)
         )
         for transition in untested:
-            allowed = [
-                name
-                for name in sorted(needed)
-                if _refused(policy, transition.source, listed[name])
-                and not _refused(policy, transition.target, listed[name])
-            ]
-            if allowed:
+            source, target = transition.source, transition.target
+            tests = _deciding(listed[transition.tool], transition, sets)
+            proven = {met for test in tests for met in test.met}
+            for met, waiting, going in (("surely", source, target), ("never", target, source)):
+                tools = [
+                    name
+                    for name in sorted(needed)
+                    if _refused(policy, waiting, listed[name])
+                    and not _refused(policy, going, listed[name])
+                ]
+                if not tools or met in proven:
+                    continue
+                allowed = met == "surely"
+                first, then = ("refuses", "allows") if allowed else ("allows", "refuses")
                 found.append(
-                    f"; policy {policy.name} refuses {', '.join(allowed)} in "
-                    f"{transition.source} and allows {'it' if len(allowed) == 1 else 'them'} "
-                    f"past a guard on a result of {transition.tool} that lists no members, which "
-                    "the search takes possibly at most, where a program written elsewhere may "
-                    "test it"
+                    f"; policy {policy.name} {first} {', '.join(tools)} in {source} and {then} "
+                    f"{'it' if len(tools) == 1 else 'them'} past a guard on a result of "
+                    f"{transition.tool} that lists no members and no set the library names proves "
+                    f"{'met' if allowed else 'unmet'}, which the search takes possibly at most, "
+                    "where a program written elsewhere may test it"
                 )
     return found
 

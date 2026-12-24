@@ -103,6 +103,7 @@ def _planned(
         flows=problem.flows,
         types=problem.types,
         postconditions=problem.postconditions,
+        sets=library.sets,
     )
     row: dict[str, Any] = {"task": problem.task.name, "program": None}
     if found.program is None:

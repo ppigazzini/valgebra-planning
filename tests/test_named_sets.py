@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import itertools
 import json
+from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,8 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning._search import _named_tests, _Search
+from valgebra_planning.cells import Abstraction, abstract
 from valgebra_planning.cli import main
 from valgebra_planning.codemode import stubs
 from valgebra_planning.contracts import Contract, Slot, read_contract, read_sets, read_task
@@ -19,7 +23,9 @@ from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.meaning import findings
-from valgebra_planning.program import Block, Branch, render
+from valgebra_planning.planner import plan, predicates
+from valgebra_planning.policy import read_policy
+from valgebra_planning.program import Block, Branch, Ref, Return, render
 from valgebra_planning.run import arun, run
 from valgebra_planning.vacuity import vacuities
 from valgebra_planning.verify import verify
@@ -255,6 +261,510 @@ def test_a_set_the_library_names_tests_as_an_argument_of_its_schema_does(
     assert ran == asyncio.run(arun(named, contracts, task, {}, tools, flows=[rule], sets=sets))
 
 
+NEAR = {"type": "object", "properties": {"distance": {"maximum": 5}}, "required": ["distance"]}
+FAR = {
+    "type": "object",
+    "properties": {"distance": {"exclusiveMinimum": 5}},
+    "required": ["distance"],
+}
+
+
+def _rule(*moves: tuple[Any, ...], initial: str = "unknown") -> dict[str, Any]:
+    """Return `in reach` moving from a state to one on a call, or on a result in a set."""
+    transitions = [
+        {"from": source, "tool": tool, "to": target}
+        | ({"result": result[0]} if (result := more) else {})
+        for source, tool, target, *more in moves
+    ]
+    return IN_REACH | {"initial": initial, "transitions": transitions}
+
+
+#: `walk` is allowed past a pose nearer than 5 m, wherever it lies, or refused past one farther.
+ALLOWED_NEAR = _rule(("unknown", "pose", "near", NEAR), ("unknown", "walk", "refused"))
+REFUSED_FAR = _rule(
+    ("asleep", "walk", "refused"),
+    ("asleep", "pose", "awake"),
+    ("awake", "pose", "far", FAR),
+    ("far", "walk", "refused"),
+    initial="asleep",
+)
+WALK_IN = "c1 = pose(object_id=object_id)\nif {test}:\n    c2 = walk({given})\n"
+WALK_IN += "    return c2.arrived\nelse:\n    stop({left})"
+WALK_OUT = "c1 = pose(object_id=object_id)\nif {test}:\n    stop({left})\nelse:\n"
+WALK_OUT += "    c2 = walk({given})\n    return c2.arrived"
+
+
+def _taking(**fields: Any) -> dict[str, Any]:
+    """Return the tools, `walk` taking each of ``fields`` too."""
+    pose, walk = json.loads(json.dumps(TOOLS_JSON))
+    walk["inputSchema"]["properties"] |= fields
+    walk["inputSchema"]["required"] += [*fields]
+    return {"tools": [pose, walk]}
+
+
+@pytest.mark.parametrize(
+    ("policy", "named", "written"),
+    [
+        (IN_REACH, {"r": _reach(5)}, WALK_IN.format(test="c1 in sets.r", left="c1", given="{}")),
+        (
+            IN_REACH,
+            {"a": _reach(1), "b": _reach(4), "c": _reach(5), "d": _reach(9)},
+            WALK_IN.format(test="c1 in sets.c", left="c1", given="{}"),
+        ),
+        (
+            IN_REACH,
+            {"out of reach": {"not": _reach(5)}},
+            WALK_OUT.format(test='c1 in sets["out of reach"]', left="c1", given="{}"),
+        ),
+        (
+            ALLOWED_NEAR,
+            {"near": {"type": "number", "maximum": 5}},
+            WALK_IN.format(test="c1.distance in sets.near", left="c1.distance", given="{}"),
+        ),
+        (
+            ALLOWED_NEAR,
+            {"far": {"type": "number", "exclusiveMinimum": 5}},
+            WALK_OUT.format(test="c1.distance in sets.far", left="c1.distance", given="{}"),
+        ),
+        (REFUSED_FAR, {"far": FAR}, WALK_OUT.format(test="c1 in sets.far", left="c1", given="{}")),
+        (
+            REFUSED_FAR,
+            {
+                "beyond": {"properties": {"distance": {"exclusiveMinimum": 2}}},
+                "past": {"properties": {"distance": {"exclusiveMinimum": 3}}},
+            },
+            WALK_OUT.format(test="c1 in sets.past", left="c1", given="{}"),
+        ),
+        # valgebra leaves open whether the poses outside `near` all lie in `far`, and the test's
+        # other side settles the guard.
+        pytest.param(
+            REFUSED_FAR,
+            {"near": NEAR},
+            WALK_IN.format(test="c1 in sets.near", left="c1", given="{}"),
+            marks=pytest.mark.left_open,
+        ),
+    ],
+    ids=[
+        "the-guard-itself",
+        "the-widest-inside-the-guard",
+        "what-the-guard-leaves",
+        "a-field-s-set",
+        "what-a-field-s-guard-leaves",
+        "a-set-refused-past",
+        "the-narrowest-holding-what-is-refused-past",
+        "what-a-set-refused-past-leaves",
+    ],
+)
+@pytest.mark.parametrize("taking", [{}, {"distance": {"type": "number"}}], ids=["object", "field"])
+def test_a_plan_tests_a_result_against_the_set_that_settles_a_guard(
+    policy: dict[str, Any],
+    named: dict[str, Any],
+    written: str,
+    taking: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A guard listing no members is tested by a set the library names, the widest that suffices
+    (Polikarpova et al. 2016, §3.4), and the plan goes on from the side the policy allows."""
+    folder = _library(
+        tmp_path, tools=_taking(**taking), policies={"policies": [policy]}, sets={"sets": named}
+    )
+    library = read_library(folder)
+    (problem,) = library.problems
+    found = plan(library.tools, problem.task, policies=problem.policies, sets=library.sets)
+    assert found.program is not None
+    given = "".join(f", {field}=c1.{field}" for field in taking)
+    assert render(found.program) == written.format("object_id=object_id" + given)
+    checked = critique(
+        render(found.program),
+        library.tools,
+        problem.task,
+        policies=problem.policies,
+        sets=library.sets,
+    )
+    assert checked.weak
+    # Each example of what the stop leaves lies on the side it is on.
+    (gap,), ((_, end),) = found.uncovered, [(1, _branch(found.program))]
+    values = library.sets[end.argument].values
+    assert gap.examples
+    assert {values.is_valid(one) for one in gap.examples} == {gap.where == "then"}
+
+
+def test_a_field_below_a_tested_result_is_passed_on_with_no_test_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """A pose in reach lies inside the fence, so past its test the position fills an argument of
+    the fence's set, and is returned where the goal is that set."""
+    folder = _library(tmp_path, tools=_taking(to=POINT, distance={"type": "number", "maximum": 5}))
+    library = read_library(folder)
+    task, policies = library.problems[0].task, library.problems[0].policies
+    rules: dict[str, Any] = {"policies": policies, "sets": library.sets}
+    found = plan(library.tools, task, **rules)
+    assert found.program is not None
+    given = "object_id=object_id, to=c1.position, distance=c1.distance"
+    assert render(found.program) == WALK_IN.format(
+        test="c1 in sets.within_reach", left="c1", given=given
+    )
+    # No argument takes a distance here, so the set alone brings it inside the goal: a bound of its
+    # steps finds the return as a deeper one does, past a tool tried before that it cuts.
+    pose, walk = TOOLS_JSON
+    named = {"type": "object", "properties": OBJECT_ID, "required": ["object_id"]}
+    look = walk | {"name": "look", "outputSchema": named}
+    tools = {str(spec["name"]): read_contract(spec) for spec in (pose, walk, look)}
+    short = {"type": "number", "maximum": 5}
+    for depth in (2, 6):
+        returned = plan(tools, read_task("t", OBJECT_ID, short), depth=depth, **rules)
+        assert returned.program is not None
+        assert render(returned.program) == (
+            "c1 = pose(object_id=object_id)\nif c1 in sets.within_reach:\n"
+            "    return c1.distance\nelse:\n    stop(c1)"
+        )
+
+
+def _fenced(root: dict[str, Any], anchored: dict[str, Any]) -> dict[str, Any]:
+    """Return a set of poses nearer than 5 m whose position a dynamic reference names.
+
+    It binds ``root`` where the pose is read whole, and ``anchored`` where the position is read
+    apart from it.
+    """
+    holder = {
+        "$id": "https://example.com/holder",
+        "type": "object",
+        "properties": {"distance": {"maximum": 5}, "position": {"$dynamicRef": "#node"}},
+        "required": ["distance", "position"],
+        "$defs": {"leaf": {"$dynamicAnchor": "node", **anchored}},
+    }
+    defined = {"holder": holder, "root": {"$dynamicAnchor": "node", **root}}
+    return {"$id": "https://example.com/root", "$ref": "holder", "$defs": defined}
+
+
+@pytest.mark.parametrize(
+    ("root", "anchored", "fenced"),
+    [(POINT, {"type": "object"}, True), ({"type": "object"}, POINT, False)],
+    ids=["narrower-within-its-record", "wider-within-its-record"],
+)
+def test_a_field_below_a_tested_result_is_read_within_the_set(
+    root: dict[str, Any], anchored: dict[str, Any], tmp_path: Path, *, fenced: bool
+) -> None:
+    """A position the set holds within the fence fills an argument of the fence's set, and one it
+    leaves anywhere is tested first, whatever its schema denotes apart from the set."""
+    sets = {"sets": {"r": _fenced(root, anchored)}}
+    folder = _library(
+        tmp_path, tools=_taking(to=POINT), policies={"policies": [ALLOWED_NEAR]}, sets=sets
+    )
+    library = read_library(folder)
+    task, policies = library.problems[0].task, library.problems[0].policies
+    beyond = {"distance": 1, "position": {"x": 99, "y": 0}}
+    assert library.sets["r"].values.is_valid(beyond) is not fenced
+    found = plan(library.tools, task, policies=policies, sets=library.sets)
+    assert found.program is not None
+    assert ("if c1.position in walk.to:" in render(found.program)) is not fenced
+    checked = verify(found.program, library.tools, task, policies=policies, sets=library.sets)
+    assert {link.verdict for link in checked.links} == {"proven"}
+
+
+def _cut_by(cells: Abstraction) -> set[Hashable]:
+    """Return the sets a library names that cut the cells."""
+    names = [name for one in cells.predicates for name in one.names]
+    return {name[1] for name in names if isinstance(name, tuple) and name[0] == "set"}
+
+
+def test_the_cells_are_cut_by_each_named_set_whose_test_decides_a_guard() -> None:
+    """A set wider than the guard decides it for the poses outside, one across its bound for none,
+    and one of no pose is no test; a guard on a tool the library lacks is asked of no set."""
+    across = {"properties": {"distance": {"minimum": 3, "maximum": 8}}}
+    named = {"r": _reach(5), "wide": _reach(9), "across": across, "text": {"type": "string"}}
+    contracts = {str(spec["name"]): read_contract(spec) for spec in TOOLS_JSON}
+    policy = read_policy(
+        _rule(
+            ("unknown", "pose", "reachable", _reach(5)),
+            ("unknown", "gone", "reachable", NEAR),
+            ("unknown", "walk", "refused"),
+        )
+    )
+    task = read_task("t", OBJECT_ID, {"type": "boolean"})
+    cells = abstract(predicates(contracts, task, [policy], sets=read_sets(named)))
+    assert _cut_by(cells) == {"r", "wide"}
+
+
+def test_a_result_no_schema_describes_is_tested_by_no_named_set() -> None:
+    """A tool declaring no output holds a program no value to test, whatever its guard reads."""
+    pose, walk = TOOLS_JSON
+    undeclared = {key: value for key, value in pose.items() if key != "outputSchema"}
+    contracts = {str(spec["name"]): read_contract(spec) for spec in (undeclared, walk)}
+    policy = read_policy(_rule(("unknown", "pose", "near", NEAR), ("unknown", "walk", "refused")))
+    assert _named_tests(contracts, [policy], read_sets({"near": NEAR})) == {"pose": (), "walk": ()}
+
+
+def test_two_names_of_one_set_come_before_a_set_neither_holds() -> None:
+    """A set is wider than another where it holds it and more, so naming one set twice puts it
+    after none it does not lie in."""
+    nearer = {"properties": {"distance": {"maximum": 3}}}
+    west = {"properties": {"distance": {"maximum": 4}, "position": {"properties": {"x": {}}}}}
+    west["properties"]["position"]["properties"]["x"] = {"maximum": 0}
+    named = {"a": nearer, "b": nearer, "c": west}
+    contracts = {str(spec["name"]): read_contract(spec) for spec in TOOLS_JSON}
+    policy = read_policy(_rule(("unknown", "pose", "near", NEAR), ("unknown", "walk", "refused")))
+    tests = _named_tests(contracts, [policy], read_sets(named))["pose"]
+    assert [test.slot.path[0] for test in tests] == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize(
+    ("guard", "test"),
+    [
+        ({"type": "object"}, None),
+        ({"properties": {"distance": {"enum": [1, 2]}}}, "if c1.distance in (1, 2,):"),
+    ],
+    ids=["a-guard-every-result-meets", "a-guard-listing-members"],
+)
+def test_a_guard_told_with_no_named_set_is_tested_against_none(
+    guard: dict[str, Any], test: str | None, tmp_path: Path
+) -> None:
+    policy = _rule(("unknown", "pose", "near", guard), ("unknown", "walk", "refused"))
+    named = {"sets": {"these": guard, "near": NEAR}}
+    library = read_library(_library(tmp_path, policies={"policies": [policy]}, sets=named))
+    task, policies = library.problems[0].task, library.problems[0].policies
+    found = plan(library.tools, task, policies=policies, sets=library.sets)
+    assert found.program is not None
+    written = [line for line in render(found.program).splitlines() if line.startswith("if ")]
+    assert written == ([test] if test else [])
+    # No cell is cut by a set no test is written of.
+    assert not _cut_by(found.abstraction)
+
+
+def test_a_guard_listing_the_members_of_a_key_a_result_may_lack_is_tested_by_a_named_set(
+    tmp_path: Path,
+) -> None:
+    """No field is held to list the members of, so the set the library names tests the result."""
+    pose, walk = json.loads(json.dumps(TOOLS_JSON))
+    pose["outputSchema"]["properties"]["said"] = {"enum": ["yes", "no"]}
+    guard = {"properties": {"said": {"const": "yes"}}, "required": ["said"]}
+    policy = _rule(("unknown", "pose", "near", guard), ("unknown", "walk", "refused"))
+    files: dict[str, Any] = {"policies": {"policies": [policy]}, "sets": {"sets": {"yes": guard}}}
+    library = read_library(_library(tmp_path, tools={"tools": [pose, walk]}, **files))
+    task, policies = library.problems[0].task, library.problems[0].policies
+    assert plan(library.tools, task, policies=policies).program is None
+    found = plan(library.tools, task, policies=policies, sets=library.sets)
+    assert found.program is not None
+    given = "object_id=object_id"
+    assert render(found.program) == WALK_IN.format(test="c1 in sets.yes", left="c1", given=given)
+
+
+@pytest.mark.parametrize(
+    ("named", "guards", "tests"),
+    [
+        ({"five": NEAR, "one": {"properties": {"distance": {"maximum": 1}}}}, ("five", "one"), ""),
+        ({"short": {"type": "number", "maximum": 5}}, ("distance", "x"), "short"),
+    ],
+    ids=["two-sets-of-one-result", "one-set-of-two-fields"],
+)
+def test_each_guard_on_a_result_is_tested_by_the_set_deciding_it(
+    named: dict[str, Any], guards: tuple[str, str], tests: str
+) -> None:
+    """`walk` waits on one guard and `drive` on the other, and a plan toward the result of each
+    tests its own."""
+    pose, walk = TOOLS_JSON
+    drove = {"type": "object", "properties": {"drove": {"type": "null"}}, "required": ["drove"]}
+    specs = [pose, walk, walk | {"name": "drive", "outputSchema": drove}]
+    contracts = {str(spec["name"]): read_contract(spec) for spec in specs}
+    short = {"type": "number", "maximum": 5}
+    fields = {
+        "distance": {"properties": {"distance": short}},
+        "x": {"properties": {"position": {"properties": {"x": short}}}},
+    }
+    policies = []
+    for tool, guard in zip(("walk", "drive"), guards, strict=True):
+        allowed = ("unknown", "pose", "near", (named | fields)[guard])
+        policies.append(read_policy(_rule(allowed, ("unknown", tool, "refused")) | {"name": tool}))
+    written = ["c1.distance in sets.short", "c1.position.x in sets.short"]
+    if not tests:
+        written = [f"c1 in sets.{guard}" for guard in guards]
+    for goal, test in zip(({"type": "boolean"}, {"type": "null"}), written, strict=True):
+        task = read_task("t", OBJECT_ID, goal)
+        found = plan(contracts, task, policies=policies, sets=read_sets(named))
+        assert found.program is not None
+        assert f"if {test}:\n" in render(found.program)
+
+
+def test_a_test_of_a_named_set_narrows_the_fields_below_the_value_it_tests() -> None:
+    """The cells each side leaves: the pose's position within the fence where the pose lies in the
+    set, and as it was on the other side and in another pose."""
+    contracts = {str(spec["name"]): read_contract(spec) for spec in _taking(to=POINT)["tools"]}
+    fenced = {"properties": {"position": POINT}}
+    task = read_task("t", OBJECT_ID, {"type": "boolean"})
+    inside_first = _rule(("unknown", "pose", "in", fenced), ("unknown", "walk", "refused"))
+    policies = [read_policy(IN_REACH), read_policy(inside_first)]
+    sets = read_sets({"r": _reach(5), "fence": POINT})
+    cut = abstract(predicates(contracts, task, policies, sets=sets))
+    search = _Search(contracts, cut, frozenset(), sets=sets)
+    whole, place, far = (), ("position",), ("distance",)
+    paths = {path: search.cells_of(("result", "pose", *path)) for path in (whole, place)}
+    paths[far] = search.cells_of(("argument", "pose", "object_id"))
+    held = {Ref(pose, path): cells for pose in ("c1", "c2") for path, cells in paths.items()}
+    ended = Block((), Return(Ref("c1")))
+    inside = search.cells_of(("argument", "walk", "to")) & paths[place]
+    assert inside < paths[place]
+
+    then, otherwise = search.narrowed_by(Branch(Ref("c1"), "sets", "r", ended, ended), held)
+    assert then.pop(Ref("c1", far)) == frozenset()
+    assert then == {Ref("c1"): search.cells_of(("set", "r")), Ref("c1", place): inside}
+    assert otherwise == {Ref("c1"): paths[whole] - then[Ref("c1")]}
+
+    field = Ref("c1", place)
+    then, otherwise = search.narrowed_by(Branch(field, "sets", "fence", ended, ended), held)
+    assert (then, otherwise) == ({field: inside}, {field: paths[place] - inside})
+
+
+@pytest.mark.parametrize(
+    ("named", "guard", "below"),
+    [
+        ({"r": _reach(5)}, _reach(5), {(), ("position",)}),
+        ({"fence": POINT}, {"properties": {"position": POINT}}, {("position",)}),
+    ],
+    ids=["the-result", "a-field"],
+)
+def test_the_steps_left_count_a_field_below_a_value_a_named_set_tests(
+    named: dict[str, Any], guard: dict[str, Any], below: set[tuple[str, ...]]
+) -> None:
+    """A test of the value may bring each field below it into the goal, a step after the call."""
+    contracts = {str(spec["name"]): read_contract(spec) for spec in TOOLS_JSON}
+    policies = [
+        read_policy(_rule(("unknown", "pose", "in", guard), ("unknown", "walk", "refused")))
+    ]
+    task, sets = read_task("t", OBJECT_ID, POINT), read_sets(named)
+    cut = abstract(predicates(contracts, task, policies, sets=sets))
+    search = _Search(contracts, cut, frozenset(), sets=sets)
+    search.named = _named_tests(contracts, policies, sets)
+    pose = contracts["pose"]
+    paths = [path for path, _ in search.given(pose)]
+    told = {path for path, (_, one) in zip(paths, search.tool(pose).fields, strict=True) if one}
+    assert told == below
+
+
+def test_a_return_a_named_set_brings_inside_the_first_goal_is_said_to_reach_it() -> None:
+    """A task wants a point within the fence, and takes any where it gets none."""
+    contracts = {str(spec["name"]): read_contract(spec) for spec in TOOLS_JSON}
+    task = read_task("t", OBJECT_ID, POINT, fallbacks=[{"type": "boolean"}])
+    sets = read_sets({"r": _reach(5)})
+    found = plan(contracts, task, policies=[read_policy(IN_REACH)], sets=sets)
+    assert found.program is not None
+    assert "    return c1.position\n" in render(found.program)
+    assert found.preferred
+
+
+def test_a_plan_is_strong_where_a_named_set_tells_both_sides_apart(tmp_path: Path) -> None:
+    pose, walk = TOOLS_JSON
+    tools = {"tools": [pose, walk, walk | {"name": "drive"}]}
+    both = _rule(
+        ("unknown", "pose", "near", _reach(5)),
+        ("unknown", "pose", "far", {"not": _reach(5)}),
+        *((source, tool, "refused") for source, tool in [("unknown", "walk"), ("far", "walk")]),
+        *((source, tool, "refused") for source, tool in [("unknown", "drive"), ("near", "drive")]),
+    )
+    found = {}
+    for name, schema in (("near", _reach(5)), ("far", {"not": _reach(5)}), ("less", _reach(3))):
+        policies = {"policies": [both]}
+        folder = _library(tmp_path, tools=tools, policies=policies, sets={"sets": {name: schema}})
+        library = read_library(folder)
+        task, policies = library.problems[0].task, library.problems[0].policies
+        for weak in (False, True):
+            planned = plan(library.tools, task, policies=policies, sets=library.sets, weak=weak)
+            found[name, weak] = planned.program and (planned.strong, render(planned.program))
+    program = (
+        "c1 = pose(object_id=object_id)\nif c1 in sets.{}:\n    c2 = {}(object_id=object_id)\n"
+        "    return c2.arrived\nelse:\n    c2 = {}(object_id=object_id)\n    return c2.arrived"
+    )
+    assert found["near", False] == (True, program.format("near", "walk", "drive"))
+    assert found["far", False] == (True, program.format("far", "drive", "walk"))
+    # Outside a set smaller than the guard a pose may still be near, which `drive` is refused past.
+    assert found["less", False] is None
+    assert found["less", True] == (
+        False,
+        WALK_IN.format(test="c1 in sets.less", left="c1", given="object_id=object_id"),
+    )
+
+
+ANSWERS = ("yes", "no", 1, None)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["stops", "goes-on-elsewhere"])
+@pytest.mark.parametrize(
+    "listed",
+    [some for many in range(1, len(ANSWERS)) for some in itertools.combinations(ANSWERS, many)],
+    ids=str,
+)
+def test_a_guard_a_named_set_tests_is_planned_as_the_one_listing_its_members(
+    listed: tuple[Any, ...], *, elsewhere: bool
+) -> None:
+    """A guard under an ``allOf`` lists no members the search reads and denotes the set it did, so
+    tested by a set the library names it is planned as the listing is, and by the set of the other
+    answers with its sides changed over."""
+    pose, walk = TOOLS_JSON
+    answered = {
+        "type": "object",
+        "properties": {"said": {"enum": [*ANSWERS]}},
+        "required": ["said"],
+    }
+    specs = [pose | {"name": "ask", "inputSchema": {"type": "object"}, "outputSchema": answered}]
+    specs += [walk | {"inputSchema": {"type": "object"}}]
+    specs += [specs[-1] | {"name": "wait"}] if elsewhere else []
+    contracts = {str(spec["name"]): read_contract(spec) for spec in specs}
+    task = read_task("t", {}, {"type": "boolean"})
+    others = [one for one in ANSWERS if one not in listed]
+    members = {"properties": {"said": {"enum": [*listed]}}}
+    refused = [("unknown", "walk", "refused"), ("unknown", "wait", "refused")][: 1 + elsewhere]
+    found = []
+    for guard, named in (
+        (members, {}),
+        ({"allOf": [members]}, {"these": {"enum": [*listed]}}),
+        ({"allOf": [members]}, {"others": {"enum": others}}),
+    ):
+        spec = _rule(("unknown", "ask", "said", guard), *refused)
+        sets = read_sets(named)
+        planned = plan(contracts, task, policies=[read_policy(spec)], sets=sets)
+        assert planned.program is not None
+        end = _branch(planned.program)
+        sides = [render(end.then), render(end.otherwise)]
+        examples = {one for gap in planned.uncovered for one in gap.examples}
+        found.append((planned.strong, sides[::-1] if "others" in named else sides, examples))
+    assert found[0] == found[1] == found[2]
+
+
+@pytest.mark.left_open
+def test_a_reason_names_a_guard_no_named_set_settles_the_side_a_call_waits_on(
+    tmp_path: Path,
+) -> None:
+    """A set wider than the guard proves poses outside it unmet, and none met."""
+    met = "refuses walk in unknown and allows it past a guard on a result of pose"
+    unmet = "allows walk in awake and refuses it past a guard on a result of pose"
+    said = (
+        "; policy in reach {} that lists no members and no set the library names proves {}, which "
+        "the search takes possibly at most, where a program written elsewhere may test it"
+    )
+    for policy, named, clause in (
+        (IN_REACH, {}, said.format(met, "met")),
+        (IN_REACH, {"wide": _reach(9)}, said.format(met, "met")),
+        (REFUSED_FAR, {}, said.format(unmet, "unmet")),
+        (REFUSED_FAR, {"near": NEAR}, None),
+        (IN_REACH, {"r": _reach(5)}, None),
+    ):
+        folder = _library(tmp_path, policies={"policies": [policy]}, sets={"sets": named})
+        library = read_library(folder)
+        task, policies = library.problems[0].task, library.problems[0].policies
+        found = plan(library.tools, task, policies=policies, sets=library.sets, depth=1)
+        assert (found.program, found.reason is not None) == (None, True)
+        assert (found.reason or "").endswith(clause or "within the bound of 1") or clause is None
+        assert clause is not None or "possibly at most" not in (found.reason or "")
+
+
+def test_a_reason_names_no_guard_on_a_tool_the_library_lacks() -> None:
+    contracts = {str(spec["name"]): read_contract(spec) for spec in TOOLS_JSON}
+    policy = read_policy(_rule(("unknown", "gone", "near", NEAR), ("unknown", "walk", "refused")))
+    task = read_task("t", OBJECT_ID, {"type": "boolean"})
+    found = plan(contracts, task, policies=[policy], depth=2)
+    assert (found.program, found.reason is not None) == (None, True)
+    assert "possibly at most" not in (found.reason or "")
+
+
 def _contracts(*names: str) -> dict[str, Contract]:
     schema = {"type": "object", "properties": {"to": {"type": "string"}}}
     return {name: read_contract({"name": name, "inputSchema": schema}) for name in names}
@@ -269,6 +779,7 @@ def test_a_tool_named_sets_is_refused_where_the_library_names_a_set(tmp_path: Pa
         lambda: verify(program, contracts, task, sets=sets),
         lambda: run(program, contracts, task, {"x": 1}, {}, sets=sets),
         lambda: asyncio.run(arun(program, contracts, task, {"x": 1}, {}, sets=sets)),
+        lambda: plan(contracts, task, sets=sets),
         lambda: stubs(contracts, sets),
         lambda: read_library(
             _library(
@@ -456,5 +967,9 @@ def test_the_command_line_holds_a_program_to_the_sets_its_library_names(
     _library(folder)
     assert main(["critique", str(folder), "--task", "reach it", str(program)]) == 1
     assert "5 of 5 links proven" in capsys.readouterr().out
+    assert main(["plan", str(folder)]) == 0
+    planned = capsys.readouterr().out
+    assert "if c1 in sets.within_reach:" in planned
+    assert "weak; 5 of 5 links proven" in planned
     assert main(["stubs", str(folder)]) == 0
     assert "if value in sets.within_reach" in capsys.readouterr().out

@@ -128,6 +128,10 @@ directions.
   Type-directed program synthesis for RESTful APIs. PLDI 2022.
   [doi:10.1145/3519939.3523450](https://doi.org/10.1145/3519939.3523450). Semantic types
   mined from observed calls, as APIphany.
+- **Polikarpova et al. 2016.** N. Polikarpova, I. Kuraj, A. Solar-Lezama. Program synthesis
+  from polymorphic refinement types. PLDI 2016.
+  [arXiv:1510.08419v3](https://arxiv.org/abs/1510.08419v3). Synquid, which abduces the
+  condition a branch tests from the predicates a user names.
 
 ## Language models as planners and agents
 

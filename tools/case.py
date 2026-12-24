@@ -85,6 +85,7 @@ def _program(spec: dict[str, Any], library: Library) -> tuple[dict[str, Any], li
             flows=problem.flows,
             types=problem.types,
             postconditions=problem.postconditions,
+            sets=library.sets,
         )
     except ProgramError as error:
         row["refused"] = str(error)
@@ -115,6 +116,7 @@ def _program(spec: dict[str, Any], library: Library) -> tuple[dict[str, Any], li
             policies=problem.policies,
             postconditions=problem.postconditions,
             flows=problem.flows,
+            sets=library.sets,
         )
         row["run"] = {"outcome": ran.outcome, "calls": made, "refused": ran.refused}
         text.append(f"- run: {row['run']}")
@@ -131,7 +133,14 @@ def study(example: Path) -> tuple[dict[str, Any], list[str]]:
         under, ruled = list(problem.policies), list(problem.flows)
         depth = problem.depth or DEPTH
         found = plan(
-            tools, task, depth=depth, errors=errors, policies=under, flows=ruled, types=types
+            tools,
+            task,
+            depth=depth,
+            errors=errors,
+            policies=under,
+            flows=ruled,
+            types=types,
+            sets=library.sets,
         )
         cells = found.abstraction.cells
         row: dict[str, Any] = {
@@ -147,7 +156,15 @@ def study(example: Path) -> tuple[dict[str, Any], list[str]]:
         }
         text.append(f"## {task.name}")
         if found.program is not None:
-            checked = verify(found.program, tools, task, errors=errors, policies=under, flows=ruled)
+            checked = verify(
+                found.program,
+                tools,
+                task,
+                errors=errors,
+                policies=under,
+                flows=ruled,
+                sets=library.sets,
+            )
             calls, tests, stops = _count(found.program)
             row |= {
                 "program": "strong" if found.strong else "weak",

@@ -102,8 +102,11 @@ A library names a set in `sets.json` for a condition no tool's argument states, 
 Schema does, so a test of it is read and run as the test of an argument of that schema is. The
 set and a policy's guard are two texts, and nothing takes one for the other: valgebra is asked
 whether the side the test holds on lies inside the guard, so a set wider than the guard leaves the
-policy refuted. No tool takes a named set, so no plan calls one, and a test of a name the library
-does not give is refuted.
+policy refuted. A test of a name the library does not give is refuted. The planner tests a result, or
+a field of it, against a named set where the test decides a policy's guard listing no members: valgebra
+proves the results on one side all inside the guard, or all outside it. It tries the test deciding
+the widest side first, and goes on from the side the policy allows, so a set of what a guard leaves
+serves as the guard's own does.
 
 The verifier (`valgebra_planning/verify.py`) walks a program with the set each value lies in,
 narrowed by intersection or complement at every branch, and asks valgebra each inclusion the
@@ -431,7 +434,7 @@ verifier, which adds a link for it.
   the yes, and a weak program goes on from whichever side reaches the goal: past a guard a policy
   refuses after, as a door read `shut`, it stops there and goes on where the guard fails. A guard
   of several fields, a yes and the question it answers, is a test of each inside
-  the one before, each a step of the bound; a guard of another form it takes where every result of the tool meets it, leaves where none does, and takes possibly at most elsewhere. A pending state is an obligation: a path may pass through it and must
+  the one before, each a step of the bound; a guard of another form is tested by a set the library names that decides it, `if c1 in sets.within_reach:`. With none, it takes the guard where every result of the tool meets it, leaves it where none does, and takes it possibly at most elsewhere. A pending state is an obligation: a path may pass through it and must
   not end in it, as a booking owes a notice. Every path of a program ends, a loop's after any
   number of items, so a pending state is decided before the run, where a monitor reading a prefix
   cannot decide it (Bauer et al. 2011); the runner reads it when the run ends. A path ends at a
@@ -827,6 +830,9 @@ difference.
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
   assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a
   plan mean what it should, and mined types narrow what observations support.
+- **A plan tests a guard by one named set.** It joins no two of them, so a guard they decide only
+  together, a distance and a fence each under its own name, is one its reason names: name the set of
+  both, or write the program, which `critique` proves on two tests.
 - **What is not modeled.** Side effects beyond the calls a policy reads, the readings a task's
   `fresh` holds stale after a call that may act, and the reads a library's postconditions declare; a field or an item inside a resource with an `$id` of its own that refers into that resource,
   which the walk resolves from the document's root and so reads as any value, a gap the
@@ -1037,8 +1043,9 @@ difference.
   could name. It names each form a program written elsewhere may take and the search does not
   write, a claim of the library at every bound: a field of an item of an array a callable tool's
   result holds that meets the goal, `f.items[].label`, since the search writes no loop; a guard on
-  a result that lists no members and that some results of its tool alone meet, past which a policy
-  allows a tool the goal needs that it refuses before, as `{"required": ["approved"]}`, which the search takes possibly at most; and an
+  a result that lists no members, that some results of its tool alone meet and that no set the
+  library names proves met, past which a policy allows a tool the goal needs that it refuses before,
+  or proves unmet, where it refuses one it allowed, as `{"required": ["approved"]}`, which the search takes possibly at most; and an
   optional argument of a tool the goal needs that takes no call without one, which only an input
   the task does not read fills, naming the input, since the search writes an optional argument
   from an input the task reads alone.

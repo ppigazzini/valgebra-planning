@@ -937,6 +937,21 @@ IMPLEMENTED-BY: contracts.py::read_sets, verify.py::_Walk.named
 
 HELD-BY: test_a_set_the_library_names_tests_as_an_argument_of_its_schema_does, test_a_program_testing_a_set_the_library_names_is_held_to_the_policy_past_it, test_a_name_the_library_gives_no_set_is_refuted_naming_it, test_a_tool_named_sets_is_refused_where_the_library_names_a_set
 
+**A plan tests a result against a named set that decides a guard, the widest first.** A synthesizer
+given the conditions a user names takes for a branch the weakest one that suffices and none that is a
+contradiction, and a condition its predicates cannot state is one the user names (Polikarpova et al.
+2016, §3.4). A set the library names is that condition: a test of a result against it decides a
+policy's guard where valgebra proves the results on one side all inside the guard, or all outside
+it, and a test holding on every result or on none is no test. An observation leaves a belief on each
+side (Bertoli et al. 2006, Def. 3.6), so either side may be the one that decides. A field below the
+value tested keeps the cells on which the set meets a record carrying a member of the cell there,
+which reads the field within the set and never apart from it. The program found is verified as any
+other. **[LOAD-BEARING: named-guards]**
+
+IMPLEMENTED-BY: _search.py::_deciding
+
+HELD-BY: test_a_plan_tests_a_result_against_the_set_that_settles_a_guard, test_a_guard_a_named_set_tests_is_planned_as_the_one_listing_its_members, test_a_plan_is_strong_where_a_named_set_tells_both_sides_apart, test_a_field_below_a_tested_result_is_read_within_the_set, test_a_guard_told_with_no_named_set_is_tested_against_none, test_a_reason_names_a_guard_no_named_set_settles_the_side_a_call_waits_on
+
 **A test is read where Python's equality and JSON's agree.** A test narrows the belief of the
 value it reads to the values it holds of on each side (Bertoli et al. 2006, Def. 3.4), and a
 belief holds the real state only where the test the walk narrows by is the one the program

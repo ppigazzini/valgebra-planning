@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from valgebra_planning._ranking import _called, _returned, _Shares
 from valgebra_planning.contracts import (
     Contract,
+    Slot,
     Task,
 )
 from valgebra_planning.program import (
@@ -347,7 +348,8 @@ def _aimed(program: Block, contracts: Mapping[str, Contract]) -> Block:
 def _named(holder: Block, _: int, *, contracts: Mapping[str, Contract]) -> Block:
     """Return the block with its test naming an argument of the same set its value is given to."""
     end = holder.end
-    if not isinstance(end, Branch) or not end.tool:
+    # A test of a set the library names is of no argument, and keeps the name it is read by.
+    if not isinstance(end, Branch) or end.tool not in contracts:
         return holder
     given = _taking(end.then, end.ref)
     if (end.tool, end.argument) in given:
@@ -483,8 +485,7 @@ def _sides(end: Branch, known: _Known, search: _Search) -> list[tuple[Block, _Kn
             for side, holds in ((end.then, True), (end.otherwise, False))
             if known.told.get(test, holds) == holds
         ]
-    contract = search.contracts[end.tool]
-    taken = search.taken(contract, contract.argument(end.argument))
+    taken = search.taken_by(end)
     return [
         (side, known._replace(held={**known.held, ref: left}))
         for side, left in ((end.then, cells & taken), (end.otherwise, cells - taken))
@@ -536,13 +537,18 @@ def _improved(
     return program
 
 
-def _preferred(program: Block, contracts: Mapping[str, Contract], task: Task) -> tuple[str, ...]:
+def _preferred(
+    program: Block,
+    contracts: Mapping[str, Contract],
+    task: Task,
+    sets: Mapping[str, Slot] | None = None,
+) -> tuple[str, ...]:
     """Return where each return the verifier proves inside a task's first goal lies."""
     if not task.preferred:
         return ()
     first = replace(task, goal=task.preferred[0][0], preferred=())
     return tuple(
         link.where
-        for link in verify(program, contracts, first).links
+        for link in verify(program, contracts, first, sets=sets).links
         if link.claim.startswith("return ") and link.verdict == "proven"
     )

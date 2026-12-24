@@ -1565,8 +1565,8 @@ GUARDED = {
 }
 GUARD = (
     "; policy approved first refuses act in start and allows it past a guard on a result of ask "
-    "that lists no members, which the search takes possibly at most, where a program written "
-    "elsewhere may test it"
+    "that lists no members and no set the library names proves met, which the search takes "
+    "possibly at most, where a program written elsewhere may test it"
 )
 
 
@@ -1654,8 +1654,8 @@ def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
     assert found.reason is not None
     assert found.reason.endswith(
         "; policy approved first refuses act, act2 in start and allows them past a guard on a "
-        "result of ask that lists no members, which the search takes possibly at most, where a "
-        "program written elsewhere may test it"
+        "result of ask that lists no members and no set the library names proves met, which the "
+        "search takes possibly at most, where a program written elsewhere may test it"
     )
 
 
