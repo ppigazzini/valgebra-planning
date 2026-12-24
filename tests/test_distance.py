@@ -42,13 +42,17 @@ def _tool(
 
 
 def _drawn_policy(drawn: random.Random, tools: list[str]) -> Policy:
-    """Return a policy of three states, its calls the ``tools``', one reading a result."""
+    """Return a policy of three states, its calls the ``tools``', one reading a result.
+
+    The guard on it lists members, or is one every result of some tools meets and none of others.
+    """
     moves: list[dict[str, Any]] = [
         {"from": drawn.choice("st"), "tool": drawn.choice(tools), "to": to}
         for to in drawn.sample(["s", "t", "u", "bad"], 3)
     ]
     if drawn.random() < 0.5:
-        answer = {"properties": {"y": {"enum": ["a_1", "g_1"]}}, "required": ["y"]}
+        said = drawn.choice([{"enum": ["a_1", "g_1"]}, A, G, {"type": "string"}])
+        answer = {"properties": {"y": said}, "required": ["y"]}
         moves[0] |= {"result": {"type": "object"} | answer}
     spec: dict[str, Any] = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": moves}
     if drawn.random() < 0.3:
@@ -156,7 +160,7 @@ def _cells(letters: str) -> frozenset[int]:
     return frozenset(CELLS[letter] for letter in letters)
 
 
-def _read(takes: str, *gives: str, tested: str = "", name: str = "t", sure: bool = False) -> Tool:
+def _read(takes: str, *gives: str, tested: str = "", name: str = "t") -> Tool:
     """Return a tool requiring a value in each word of ``takes`` and giving one in each of the rest.
 
     ``tested`` holds the fields, by their cells, a test of the members may be written of.
@@ -164,7 +168,7 @@ def _read(takes: str, *gives: str, tested: str = "", name: str = "t", sure: bool
     contract = _tool(name, {}, {})
     needs = [_cells(word) for word in takes.split()]
     fields = [(_cells(word), word in tested.split()) for word in gives]
-    return Tool(contract, takes=needs, needs=needs, fields=fields, sure=sure)
+    return Tool(contract, takes=needs, needs=needs, fields=fields)
 
 
 def _least(distances: Distances, *held: str, policed: tuple[str, ...] = ()) -> int:
@@ -312,11 +316,11 @@ def test_a_path_ends_in_no_pending_state() -> None:
     assert _tools(distances, 1, "g", policed=("owed",)) == {"answer"}
 
 
-def test_a_state_a_result_decides_is_held_a_test_of_the_result_later() -> None:
+@pytest.mark.parametrize("per", [{}, {"per": "x"}], ids=["one-instance", "per-value"])
+def test_a_state_a_result_decides_is_held_a_test_of_the_result_later(per: dict[str, str]) -> None:
     """`ask` leads to `yes` on one answer. The search tests the answer, a step, before it makes
-    `act`, refused elsewhere, save where every answer of the tool is that one."""
-    answered = _tool("ask", {}, {"said": {"enum": ["yes", "no"]}})
-    ask = Tool(answered, takes=(), needs=(), fields=[(_cells("z"), True)])
+    `act`, refused elsewhere, save where every answer of the tool is that one, and never makes it
+    where none is."""
     policy = read_policy(
         {
             "name": "p",
@@ -332,10 +336,13 @@ def test_a_state_a_result_decides_is_held_a_test_of_the_result_later() -> None:
                 },
             ],
         }
+        | per
     )
     act = _read("", "g", name="act")
-    for tool, left in ((ask, 3), (ask._replace(sure=True), 2)):
-        distances = Distances(_cells("g"), {"ask": tool, "act": act}, [policy])
+    for said, left in ((["yes", "no"], 3), (["yes"], 2), (["no"], NEVER)):
+        answered = _tool("ask", {}, {"said": {"enum": said}})
+        ask = Tool(answered, takes=(), needs=(), fields=[(_cells("z"), True)])
+        distances = Distances(_cells("g"), {"ask": ask, "act": act}, [policy])
         assert _least(distances, policed=("s",)) == left
 
 

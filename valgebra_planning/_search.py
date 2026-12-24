@@ -613,7 +613,6 @@ class _Search:
                 for test in opened
                 for slot, cells in test.fields
             ],
-            sure=any(all(test.sure for test in tests) for _, tests in self.cuts(contract, "")),
         )
 
     def values(self, cells: frozenset[int]) -> Validator[Any]:
@@ -1029,20 +1028,21 @@ class _Search:
     ) -> Block | None:
         """Return a test on a guard a policy reads off the call's result, and a program each side.
 
-        Read without its result, a transition on the result is taken possibly, so a call it
-        alone allows is never made after it. Tested, each side of the guard is a case, as an
-        observation splits a belief execution tree (Bertoli et al. 2006, Def. 3.6): the result is
-        held inside the guard on one side and outside it on the other, and each policy is stepped
-        on that side's set, so the transition is taken surely or never there. A guard of several
-        fields is a test of each in turn, the next on the side the last one holds on, and outside
-        it wherever one fails. Where every value a field may hold lies inside the guard, no result
-        lies on the other side: no test is written of it, and the path goes on a step deeper.
+        Read by the tool's output set (`policed`), a transition some results alone take is taken
+        possibly, so a call it alone allows is never made after it. Tested, each side of the guard
+        is a case, as an observation splits a belief execution tree (Bertoli et al. 2006, Def.
+        3.6): the result is held inside the guard on one side and outside it on the other, and each
+        policy is stepped on that side's set, so the transition is taken surely or never there. A
+        guard of several fields is a test of each in turn, the next on the side the last one holds
+        on, and outside it wherever one fails. No test is written of a field every value of which
+        lies inside, nor of a guard every result meets, which the call has taken.
         """
         for sets, tests in self.cuts(contract, result):
             written = [test for test in tests if not test.sure]
             # Where no value of some field lies inside, the side the guard holds on is no path.
             if (
-                not all(test.inside for test in tests)
+                not written
+                or not all(test.inside for test in tests)
                 or any(self.parts(test.cells, test.values) for test in written)
                 or self.untestable(after, written, depth, weak=weak)
             ):
@@ -1071,8 +1071,6 @@ class _Search:
         cases a program is written for apart (Bertoli et al. 2006, Def. 3.6): a guard on what a
         policy refuses past goes on where it fails.
         """
-        if not written:
-            return self.solve(met, depth - 1, weak=weak)
         found: list[tuple[Block | None, _State, int]] = []
         for side, left in _past(met, missed, written, depth):
             block = self.solve(side, left, weak=weak)
@@ -2005,7 +2003,9 @@ class _Search:
 
         A policy with ``per`` steps its instances as the walk does, each by the references
         holding its value (`valgebra_planning._instances`): two references hold one value only
-        where their cells meet, the cells partitioning every value.
+        where their cells meet, the cells partitioning every value. ``result`` is the set the
+        result lies in on one side of a split, and otherwise it lies in the tool's output set, so
+        a guard every result meets is taken surely, and one no result meets never.
         """
         if not self.policies:
             return state.policed, state.instances
@@ -2025,6 +2025,7 @@ class _Search:
         if kept and kept in self.steps:
             return self.steps[kept]
         argued = self.argued(state, bindings)
+        result = contract.returns if result is None else result
         apart = _apart(state)
         given = dict(bindings)
         after, moved = [], []

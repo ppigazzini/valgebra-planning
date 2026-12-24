@@ -45,8 +45,6 @@ class Tool(NamedTuple):
     fields: Sequence[tuple[Cells, bool]]
     #: The cells of each field a test of a key opens, with whether one of its members may follow.
     opened: Sequence[tuple[Cells, bool]] = ()
-    #: Whether some transition on the result is taken with no test of it.
-    sure: bool = False
 
 
 class _Move(NamedTuple):
@@ -234,21 +232,26 @@ class Distances:
         """Return what a call leaves a policy in, by the state it was made in.
 
         A state a transition on the result leads to is held a test of the result later, the result
-        until then being any its tool returns, unless a transition is taken with no test.
+        until then being any its tool returns, unless every result takes one of the transitions.
         """
         called = tool.contract.name, tool.contract.accepts, tool.contract.hints
         steps = {}
         for state in _states(policy):
+            now, later = set[str](), set[str]()
             # A policy with ``per`` steps the instance of the value the call carries, its own event.
-            held = frozenset({state})
-            every = policy.step(held, *called, instance=True)
-            sent = every if tool.sure or self.loose else policy.sent(held, *called)
-            now, later = (
-                sum(self.states[at, to] for to in states - policy.bad) for states in (sent, every)
-            )
-            if later:
-                steps[self.states[at, state]] = now, later
+            for sent in policy.sent(frozenset({state}), *called, instance=True):
+                past = policy.answered(
+                    frozenset({sent}), *called, tool.contract.returns, instance=True
+                )
+                later |= past
+                now |= past if self.loose or sent not in past else {sent}
+            if later - policy.bad:
+                steps[self.states[at, state]] = self._bits(at, now), self._bits(at, later)
         return steps
+
+    def _bits(self, at: int, states: set[str]) -> int:
+        """Return the bits of the states of a policy that are not bad."""
+        return sum(self.states[at, state] for state in states - self.policies[at].bad)
 
 
 def _called(held: Held, move: _Move) -> Held | None:

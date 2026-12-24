@@ -51,7 +51,7 @@ def _tested(argument: str) -> str:
 
 
 def _planned(after: str) -> str:
-    """Return the plan of a call a policy has ``after`` an answer its guard lists."""
+    """Return the plan of a call a policy has ``after`` an answer its guard lists or describes."""
     refusing = after == "refused"
     answers, ended = {"enum": ["yes", "no"]}, {"type": "boolean"}
     contracts = {
@@ -68,7 +68,12 @@ def _planned(after: str) -> str:
         )
         for name, field, values in (("ask", "answer", answers), ("act", "done", ended))
     }
-    guard = {"properties": {"answer": {"const": "no" if refusing else "yes"}}}
+    guard = {
+        "refused": {"properties": {"answer": {"const": "no"}}},
+        "allowed": {"properties": {"answer": {"const": "yes"}}},
+        "every answer": {"required": ["answer"]},
+        "some answers": {"properties": {"answer": {"pattern": "^y"}}},
+    }[after]
     policy = read_policy(
         {
             "name": "asked first",
@@ -87,6 +92,15 @@ def _planned(after: str) -> str:
 
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "`plan` takes a policy's guard every result of the tool meets, and leaves one none meets",
+        _planned,
+        case="every answer",
+        then="none",
+        now="c1 = ask()\nc2 = act()\nreturn c2.done",
+        control="some answers",
+        alike="none",
+    ),
     Probe(
         "`plan` goes on from the side a policy's guard on a result fails on",
         _planned,

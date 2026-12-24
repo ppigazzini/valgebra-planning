@@ -22,6 +22,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `plan` takes a policy's guard every result of the tool meets, and leaves one none meets. 0.0.19
+  read a guard listing no members, as `{"required": ["answer"]}` on a tool whose every result has an
+  `answer`, as one some results may fail, so it found no program where a policy allows the call past
+  that guard alone, though `critique` proves `c1 = ask()` then `c2 = act()`. The plan reads each
+  guard against the tool's output set, as the verifier does.
 - `plan` goes on from the side a policy's guard on a result fails on. Where a policy refuses a call
   after a result the guard lists, as `act` once `ask` answered `no`, 0.0.19 went on only from the side
   the guard holds on, found no program, and its reason claimed none the search writes. The plan

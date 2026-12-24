@@ -269,9 +269,11 @@ class Policy:
         tool: str,
         record: Validator[Any],
         hints: frozenset[str] = frozenset(),
+        *,
+        instance: bool = False,
     ) -> frozenset[str]:
         """Return the states the automaton may be in once a call is made and not yet answered."""
-        return self._stepped(states, tool, record, hints, returned=False)
+        return self._stepped(states, tool, record, hints, returned=False, instance=instance)
 
     def answered(
         self,
@@ -279,12 +281,18 @@ class Policy:
         tool: str,
         record: Validator[Any],
         hints: frozenset[str] = frozenset(),
+        result: Validator[Any] | None = None,
+        *,
+        instance: bool = False,
     ) -> frozenset[str]:
         """Return the states the automaton may be in once a call sent in ``states`` is answered.
 
-        No result is known, so a transition reading one is taken possibly at most.
+        A transition reading the result is read as `step` reads it, by the set ``result`` the
+        result lies in where one is given, and taken possibly at most without.
         """
-        return self._stepped(states, tool, record, hints, returned=True)
+        return self._stepped(
+            states, tool, record, hints, returned=True, result=result, instance=instance
+        )
 
     def _stepped(
         self,

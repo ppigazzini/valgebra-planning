@@ -398,15 +398,8 @@ def test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_hold
 def test_a_guard_s_field_holding_its_members_alone_is_tested_by_none() -> None:
     """The field answered to lists `act` alone, so one test is written and its step is left. The
     call alone takes the transition where every field does."""
-
-    def taken(tools: dict[str, Contract], policy: Policy) -> bool:
-        search = _Search(tools, abstract(predicates(tools, task, [policy])), frozenset())
-        search.guards = _guards([policy])
-        return search.tool(tools["ask"]).sure
-
     tools, agreed = _answering(answer={"enum": ["yes", "no"]}, to={"const": "act"})
     task = read_task("act", {}, NAMED)
-    assert not taken(tools, agreed)
     found = plan(tools, task, policies=[agreed], depth=3)
     assert found.program is not None
     assert render(found.program) == (
@@ -415,7 +408,6 @@ def test_a_guard_s_field_holding_its_members_alone_is_tested_by_none() -> None:
     )
     # With every field's members the guard's, no test is written and the plan is strong.
     tools, agreed = _answering(answer={"const": "yes"}, to={"const": "act"})
-    assert taken(tools, agreed)
     sure = plan(tools, task, policies=[agreed], depth=2)
     assert sure.program is not None
     assert (sure.strong, render(sure.program)) == (True, "c1 = ask()\nc2 = act()\nreturn c2.done")
@@ -3748,6 +3740,137 @@ def _answered(guard: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _described(*moves: tuple[Any, ...]) -> Policy:
+    """Return a policy of `ask` and `act` moving from a state to one, on a result in a set."""
+    transitions = [
+        {"from": source, "tool": tool, "to": target} | ({"result": more[0]} if more else {})
+        for source, tool, target, *more in moves
+    ]
+    return read_policy(
+        {"name": "p", "initial": "start", "bad": ["violated"], "transitions": transitions}
+    )
+
+
+EVERY, NONE, SOME = (
+    {"required": ["answer"]},
+    {"properties": {"answer": {"type": "integer"}}},
+    {"properties": {"answer": {"pattern": "^y"}}},
+)
+ACT_FIRST = ("start", "act", "violated")
+
+
+@pytest.mark.parametrize("per", [False, True], ids=["one-instance", "per-value"])
+@pytest.mark.parametrize(
+    ("moves", "acts"),
+    [
+        ([("start", "ask", "met", EVERY), ACT_FIRST], True),
+        ([("start", "ask", "met", NONE), ACT_FIRST], False),
+        ([("start", "ask", "met", SOME), ACT_FIRST], False),
+        (
+            [
+                ("start", "ask", "asked"),
+                ("asked", "ask", "met", NONE),
+                ("met", "act", "violated"),
+                ACT_FIRST,
+            ],
+            True,
+        ),
+        (
+            [
+                ("start", "ask", "asked"),
+                ("asked", "ask", "met", EVERY),
+                ("met", "act", "violated"),
+                ACT_FIRST,
+            ],
+            False,
+        ),
+        (
+            [
+                ("start", "ask", "one", {"properties": {"answer": {"pattern": "^y"}}}),
+                ("start", "ask", "other", EVERY),
+                ACT_FIRST,
+            ],
+            True,
+        ),
+    ],
+    ids=[
+        "allowed-past-one-every-result-meets",
+        "allowed-past-one-none-meets",
+        "allowed-past-one-some-meet",
+        "refused-past-one-none-meets",
+        "refused-past-one-every-result-meets",
+        "two-guards-between-them",
+    ],
+)
+def test_a_guard_listing_no_members_is_read_against_the_results_of_its_tool(
+    moves: list[tuple[Any, ...]], *, per: bool, acts: bool
+) -> None:
+    """A call takes the transition of a guard every result meets and leaves that of one none does,
+    so the search calls `act` past it exactly where the walk proves the calls with no test, in as
+    many steps."""
+    who = {"who": NAMED} if per else {}
+    tools = {
+        "ask": _closed("ask", who, {"answer": {"enum": ["yes", "no"]}}),
+        "act": _closed("act", who, {"done_id": DONE}),
+    }
+    policy = _described(*moves)
+    policy = replace(policy, per="who") if per else policy
+    task = read_task("act", who, DONE)
+    given = "who=who" if per else ""
+    source = f"c1 = ask({given})\nc2 = act({given})\nreturn c2.done_id"
+    links = verify(read_program(source + "\n"), tools, task, policies=[policy]).links
+    assert ({link.verdict for link in links} == {"proven"}) is acts
+    for depth in (2, 5):
+        planned = plan(tools, task, policies=[policy], depth=depth)
+        assert (planned.program is not None and render(planned.program)) == (acts and source)
+        assert planned.strong is acts
+    assert ("possibly at most" in (planned.reason or "")) is (moves[0][-1] is SOME)
+
+
+@pytest.mark.parametrize(
+    ("guard", "answers", "named"),
+    [(SOME, True, True), (EVERY, True, False), (NONE, True, False), (SOME, False, False)],
+    ids=["some-results-meet", "every-result-meets", "no-result-meets", "no-output-schema"],
+)
+def test_a_reason_names_a_guard_a_program_written_elsewhere_may_test(
+    guard: dict[str, Any], *, answers: bool, named: bool
+) -> None:
+    """`act` wants a name the task does not hold, so no plan is found, and the guard is a cause
+    where a test parts the results of its tool: a program holds none of a tool that states no
+    output schema."""
+    ask = _closed("ask", {}, {"answer": {"enum": ["yes", "no"]}})
+    if not answers:
+        ask = read_contract({"name": "ask", "inputSchema": {"type": "object"}})
+    tools = {"ask": ask, "act": _closed("act", {"who": NAMED}, {"done_id": DONE})}
+    policy = _described(("start", "ask", "met", guard), ACT_FIRST)
+    planned = plan(tools, read_task("act", {}, DONE), policies=[policy])
+    assert planned.reason is not None
+    assert ("past a guard on a result of ask" in planned.reason) is named
+
+
+def test_a_guard_every_result_meets_is_stepped_on_no_side(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The call takes its transition, so past it the search asks for no side of a test: one asked
+    would step each policy again on the results it was stepped on."""
+    tools = {
+        "ask": _closed("ask", {}, {"answer": {"const": "yes"}}),
+        "act": _closed("act", {"who": NAMED}, {"done_id": DONE}),
+    }
+    asked: list[object] = []
+    policed = _Search.policed
+
+    def asking(self: Any, state: Any, contract: Any, bindings: Any, result: Any = None) -> Any:
+        asked.append(result)
+        return policed(self, state, contract, bindings, result)
+
+    monkeypatch.setattr(_Search, "policed", asking)
+    policy = _described(
+        ("start", "ask", "met", {"properties": {"answer": {"const": "yes"}}}), ACT_FIRST
+    )
+    assert plan(tools, read_task("act", {}, DONE), policies=[policy]).program is None
+    assert asked
+    assert not any(result is not None for result in asked)
+
+
 def test_a_guard_listing_only_an_infinity_is_no_test_the_planner_writes() -> None:
     # No program's constant holds a number past the float range, so a guard listing one alone
     # names no member a test could write, and no cell is cut by it.
@@ -3790,7 +3913,7 @@ def test_a_guard_no_result_of_its_tool_meets_opens_no_path_to_the_call_it_guards
     policy = read_policy(_answered({"properties": {"answer": {"const": "maybe"}}}))
     task = read_task("act", {}, DONE)
     planned = plan(tools, task, policies=[policy])
-    assert (planned.program, planned.expanded) == (None, 13)
+    assert (planned.program, planned.expanded) == (None, 13 if read else 8)
     passed = "answer=c1.answer" if read else ""
     direct = read_program(f"c1 = ask()\nc2 = act({passed})\nreturn c2.done_id\n")
     links = verify(direct, tools, task, policies=[policy]).links
@@ -5622,8 +5745,8 @@ def test_two_states_reading_the_required_inputs_apart_are_searched_apart() -> No
 
 
 def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
-    # Read without its result, the guard's transition is taken possibly, and a test of it needs
-    # a result on each side: where every answer is a yes, no program acted after the ask.
+    # A test of the guard needs a result on each side, and every answer is a yes: the call takes
+    # the transition, read against the results the tool returns.
     done = {"type": "string", "pattern": "^done_[0-9]+$"}
     asking = _required("ask", {}, {"answer": {"const": "yes"}}, {"readOnlyHint": True})
     tools = {"ask": asking, "act": _required("act", {}, {"done_id": done})}
@@ -5650,10 +5773,10 @@ def test_a_guard_every_result_meets_is_taken_surely_with_no_test() -> None:
     assert render(found.program) == "c1 = ask()\nc2 = act()\nreturn c2.done_id"
     assert verify(found.program, tools, task, policies=[answered]).proven
     # Taken surely, the guard costs no step of the bound: within two the ask and the act are
-    # found, after four expansions over the bounds of one call and of two.
+    # found, after three expansions over the bounds of one call and of two.
     within = plan(tools, task, policies=[answered], depth=2)
     assert within.program == found.program
-    assert (within.strong, within.expanded) == (True, 4)
+    assert (within.strong, within.expanded) == (True, 3)
     assert plan(tools, task, policies=[answered], depth=1).program is None
 
 

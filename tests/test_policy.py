@@ -3147,6 +3147,12 @@ def test_a_call_sent_under_a_policy_per_value_is_any_value_s_event() -> None:
     )
     assert policy.sent(frozenset({"s"}), "t", record) == {"s", "a"}
     assert policy.answered(frozenset({"s"}), "t", record) == {"s"}
+    on_answer = {"from": "s", "tool": "t", "result": {"type": "object"}, "to": "b"}
+    answering = read_policy(
+        {"name": "p", "initial": "s", "bad": [], "per": "x", "transitions": [on_answer]}
+    )
+    given = compile_schema({"type": "object"})
+    assert answering.answered(frozenset({"s"}), "t", record, result=given) == {"s", "b"}
 
 
 @pytest.mark.parametrize("reading", ["imaged", "unread"])

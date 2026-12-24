@@ -13,6 +13,7 @@ from typing import Any
 from valgebra_planning._distance import NEVER
 from valgebra_planning._reach import _callable, _feeding, _meets, _opening
 from valgebra_planning._search import MAX_BINDINGS, _guard_tests, _Search, _State, _telling
+from valgebra_planning._valgebra import Validator
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
@@ -23,7 +24,7 @@ from valgebra_planning.contracts import (
     item_slots,
     record_of,
 )
-from valgebra_planning.policy import Policy
+from valgebra_planning.policy import Policy, _taken
 from valgebra_planning.program import (
     Block,
     Branch,
@@ -276,11 +277,11 @@ def _untested_guards(
     """Return a clause for each guard on a result past which a policy allows a tool the goal needs.
 
     A guard on a result the search writes a test of lists members, a `const` or an `enum` a
-    property at a time (`valgebra_planning.policy.listings`); any other it takes possibly at
-    most, so a call the policy refuses before the guard and allows past it is one the search
-    makes on no path, and a program testing the guard, as `if "approved" in c1:`, is written
-    elsewhere. A guard is named where its transition starts in a state the policy may reach and
-    leads to one it does not refuse in.
+    property at a time (`valgebra_planning.policy.listings`); any other that some results of the
+    tool alone meet it takes possibly at most, so a call the policy refuses before the guard and
+    allows past it is one the search makes on no path, and a program testing the guard, as
+    `if "approved" in c1:`, is written elsewhere. A guard is named where its transition starts in
+    a state the policy may reach and leads to one it does not refuse in.
     """
     found: list[str] = []
     for policy in policies:
@@ -300,6 +301,7 @@ def _untested_guards(
             and transition.source in reached
             and transition.target not in policy.bad
             and _guard_tests(transition) is None
+            and _partly(listed.get(transition.tool), transition.result)
         )
         for transition in untested:
             allowed = [
@@ -317,6 +319,12 @@ def _untested_guards(
                     "test it"
                 )
     return found
+
+
+def _partly(contract: Contract | None, guard: Validator[Any]) -> bool:
+    """Return whether a program may hold results of a tool, and some alone may meet ``guard``."""
+    whole = contract.returns if contract is not None else None
+    return whole is not None and _taken(whole, guard) == "possibly"
 
 
 def _refused(policy: Policy, state: str, contract: Contract) -> bool:

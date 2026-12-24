@@ -457,7 +457,7 @@ no value of a case reaches. The planner writes the observation as a test where t
 members of each field it reads, `if c3.confirmed in (True,):`, one test inside another where it
 reads several, and steps the automaton on each side's set as the walk does (Bertoli et al. 2006,
 Def. 3.6). A weak program goes on from any side the goal is reached from, the one a guard fails on
-as the one it holds on, and stops on each other; any other guard it takes possibly at most. A policy is read only where each bad or
+as the one it holds on, and stops on each other. It steps the automaton on the tool's output set where it writes no test, so a guard every result meets is taken, one none meets is left, and any other is taken possibly at most. A policy is read only where each bad or
 pending state it names, and each state a transition or a lapse leaves, is reached from its
 initial state through them, guards aside: a protocol is well formed only where every state is
 reachable from its first, and one that is not is rejected as it is built, naming the states

@@ -431,7 +431,7 @@ verifier, which adds a link for it.
   the yes, and a weak program goes on from whichever side reaches the goal: past a guard a policy
   refuses after, as a door read `shut`, it stops there and goes on where the guard fails. A guard
   of several fields, a yes and the question it answers, is a test of each inside
-  the one before, each a step of the bound; a guard of another form it takes possibly at most. A pending state is an obligation: a path may pass through it and must
+  the one before, each a step of the bound; a guard of another form it takes where every result of the tool meets it, leaves where none does, and takes possibly at most elsewhere. A pending state is an obligation: a path may pass through it and must
   not end in it, as a booking owes a notice. Every path of a program ends, a loop's after any
   number of items, so a pending state is decided before the run, where a monitor reading a prefix
   cannot decide it (Bauer et al. 2011); the runner reads it when the run ends. A path ends at a
@@ -1037,8 +1037,8 @@ difference.
   could name. It names each form a program written elsewhere may take and the search does not
   write, a claim of the library at every bound: a field of an item of an array a callable tool's
   result holds that meets the goal, `f.items[].label`, since the search writes no loop; a guard on
-  a result that lists no members, past which a policy allows a tool the goal needs that it refuses
-  before, as `{"required": ["approved"]}`, which the search takes possibly at most; and an
+  a result that lists no members and that some results of its tool alone meet, past which a policy
+  allows a tool the goal needs that it refuses before, as `{"required": ["approved"]}`, which the search takes possibly at most; and an
   optional argument of a tool the goal needs that takes no call without one, which only an input
   the task does not read fills, naming the input, since the search writes an optional argument
   from an input the task reads alone.
