@@ -6,6 +6,21 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.19] - 2026-12-24
+
+A release that reads a library with valgebra 0.0.43, with which 0.0.18 reads none, tested on
+valgebra 0.0.43 and valgebra-jsonschema 0.0.18. A proxy refuses a rule of a form it does not read, a
+policy states that it is one instance, and a refusal names each keyword a string breaks. No task of
+the regression corpus reads worse than on 0.0.18, and the studies read the counts they read there.
+Counted by `tools/perf.py` against 0.0.18 with the dependencies it was tested with, valgebra 0.0.42
+and valgebra-jsonschema 0.0.17, over repeated calls a call the proxy refuses takes 0.44 of the
+instructions on the parcels and 0.63 on the robot's library, the bookings' verification 0.91, its
+critique and the parcels' `findings` 0.96, and every other case 0.98 to 1.00. On a first call
+verifying the parcels' programs takes 0.32 to 0.92, the bookings' 0.35 and the robot's 0.92; sixty
+programs with mistakes 0.85; a critique 0.46 to 0.94; the parcels' plans 0.65 to 0.79, the bookings'
+0.88 and the robot's 0.99; `findings` 0.49 and 0.35; `stubs` 1.03 and a refusal 1.04, where 0.0.18
+beside the new dependencies takes 1.03 of either; and every other case 0.99 to 1.00.
+
 ### Added
 
 - A policy states that it is one instance: `"per": null`, a `TypeError` in 0.0.18. It holds one
@@ -18,14 +33,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - valgebra's floor is 0.0.43 and valgebra-jsonschema's 0.0.18, the releases the studies are read on.
   A member of a `StrEnum` a Python tool returns is the text it holds, so `run` admits it where the
   output schema lists that text, and refused it as `enum` with 0.0.17. A refusal names each keyword
-  of a string the value fails, `minLength; pattern`, where it named the pattern alone. valgebra
-  decides more: a rule on a sink that a loop's item breaks is refuted by the value breaking it, and
-  results that are unions of records, each requiring a key of its own, leave no cell of the
-  planner's undecided, as each did. The studies read every count they recorded. Over repeated calls
-  each case of `tools/perf.py` reads 0.91 to 1.01 of its count on 0.0.18, the lowest the bookings'
-  verification; on a first call `findings` reads 0.49 and 0.35, the bookings' verification 0.41 and
-  the parcels' 0.74 to 0.98, the parcels' plans 0.65 to 0.79 and the rest 0.89 and 0.99, a critique
-  0.51 to 0.98, sixty programs with mistakes 0.85, and `stubs` 1.03.
+  of a string the value fails, `s: minLength; s: pattern`, where it named the one the schema lists
+  first. valgebra decides more: a rule on a sink that a loop's item breaks is refuted by the value
+  breaking it, and results that are unions of records, each requiring a key of its own, leave no
+  cell of the planner's undecided, as each did.
 - `privileges` reads a `pattern` of strings the old policy listed as the narrowing it is:
   `^kitchen` of at most seven characters in place of `kitchen` and `hall`, an argument or a part of
   one, read as an expansion with no call shown, and cost an approval. A range of listed numbers in
@@ -34,13 +45,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `Contract.names` gives the property names a contract's schemas declare, in place of the function
   `contract_names`, and `Contract.refused` says where a value lies outside a tool's arguments or,
   with `result=True`, its result, as `run` and the proxy write it. A contract keeps the names and
-  the compiler that names a broken keyword, so a refusal after the first by a proxy takes 0.43 of
-  its instructions on the parcels' `find_parcel` and 0.61 on the robot's `detect`, and the first
-  1.02 (`tools/perf.py refused:parcels:0 refused:robot-skills:9`).
-- Whether a tool returns at all is asked of valgebra, which builds a member of its own, where a first
-  verification drew a string of each patterned field. On a first call, verifying the parcels'
-  programs takes 0.32 to 0.95 of the instructions it took drawing one, the bookings' 0.84 and a
-  critique 0.89 and 0.93; no program and no verdict changes.
+  the compiler that names a broken keyword, so a refusal after the first compiles no part of a
+  schema one before it read.
+- Whether a tool returns at all is asked of valgebra, which builds a member of its own, where a
+  first verification drew a string of each patterned field. No program and no verdict changes.
 - The pages of a proxy over HTTP say that it admits a token its verifier gives no expiry, where they
   said that every token admitted is unexpired. The proxy is as it was: it refuses a token past the
   `expires_at` its verifier returns, and refusing one that must state an expiry and does not, as a
@@ -49,8 +57,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 ### Fixed
 
 - `read_library`, and each command given a library, reads one with valgebra 0.0.43, which an install
-  of 0.0.18 takes, as it caps no version. 0.0.18 passes valgebra an option 0.0.43 does not have, so
-  each ended with `Validator.validate() got an unexpected keyword argument 'fail_fast'`.
+  of 0.0.18 takes where nothing pins it, as 0.0.18 caps no version. 0.0.18 passes valgebra an option
+  0.0.43 does not have, so each ended with `Validator.validate() got an unexpected keyword argument
+  'fail_fast'`.
 - `proxy`, `read_proxy` and `serve` refuse a rule of another form with the `TypeError` a library's
   reader raises. Given `forwards_elicitation=("confirm",)`, the form 0.0.17 took, `proxy` ended with
   an `AttributeError`, `'tuple' object has no attribute 'items'`, and it took in silence a mode
@@ -2860,7 +2869,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...HEAD
+[0.0.19]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...v0.0.18
 [0.0.17]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...v0.0.17
 [0.0.16]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.15...v0.0.16
