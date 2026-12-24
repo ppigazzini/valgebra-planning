@@ -21,6 +21,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   a name the library does not give is refuted. `check` notes a named set no value or every value
   meets and a keyword its schema misspells. A library naming a set and listing a tool named `sets`
   is refused naming both; one naming none keeps such a tool.
+- A policy takes a `reason`, a text saying why it holds, as a flow rule does, and each refusal under
+  it, by a run or a proxy, of a call or a result, gives the reason, ahead of the calls that admit
+  the refused one.
 
 ### Changed
 
@@ -29,6 +32,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A policy's refusal names a call by the arguments that lead on, and the refused tool's own call
+  where other arguments of it do: `set_posture(posture='stand') with status 'done' leads to
+  standing`, and `arm(action='release') leads to free` where a gesture is refused while the arm
+  holds a pose. 0.0.19 named `set_posture with status 'done'`, as true of sitting down, and for the
+  gesture no way out. It also named a call an earlier transition of the state takes elsewhere, one
+  that leads back to that state, and, under `per`, a call on another object, none of which admits
+  the refused call. The refused tool is named only where its new arguments lead to a state that
+  admits the call refused.
+- `critique` and `read_program` read a test of equality with a number below zero, `if c1.n == -1:`,
+  as they read `if c1.n in (-1,):`, where 0.0.19 refused it as no constant. A bare value,
+  `if c1.arrived:`, stays refused, and the message names the test to write, `c1.arrived == True`.
 - `run` and `arun` hold copies of the values they check, so a tool in the caller's own process that
   writes in an object after the check changes nothing of the run. In 0.0.19 a run held the object the
   tool returned and gave each tool its own, and nothing was refused: under a maximum of 0.6, a tool

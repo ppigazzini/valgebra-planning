@@ -413,10 +413,22 @@ def _negated(test: ast.expr) -> tuple[ast.expr, bool]:
     return test, negated
 
 
-def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
+def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
+    """Return the one comparison a test writes, and whether an odd count of `not` negates it."""
     test, negated = _negated(statement.test)
-    if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
-        raise _fail(statement, "a test compares one value once")
+    if isinstance(test, ast.Compare) and len(test.ops) == 1:
+        return test, negated
+    if isinstance(test, (ast.Name, ast.Attribute, ast.Subscript)):
+        # Python reads a bare value by its truth, which `0`, `""` and `[]` lack beside `False`.
+        wanted = f"{ast.unparse(test)} == {not negated}"
+        raise _fail(
+            statement, f"a test names the value it looks for: write `{wanted}` for a boolean"
+        )
+    raise _fail(statement, "a test compares one value once")
+
+
+def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
+    test, negated = _comparison(statement)
     op, right = test.ops[0], test.comparators[0]
     then = _block(statement.body, statement, looping=looping)
     otherwise = _block(statement.orelse, statement, looping=looping)
@@ -436,24 +448,27 @@ def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
     ref = _ref(left)
     if isinstance(op, (ast.In, ast.NotIn)) and (tested := _slot(right)) is not None:
         return Branch(ref, *tested, then, otherwise, negated=negated, line=_line(statement))
-    if isinstance(op, (ast.In, ast.NotIn)):
-        _listing(statement, right)
-    if isinstance(op, (ast.Eq, ast.NotEq)) and not isinstance(right, ast.Constant):
-        raise _fail(statement, "a value is compared for equality with a constant")
-    if not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
-        raise _fail(statement, "a test is a membership or an equality")
+    _tested(statement, op, right)
     values = _constants(right)
     return Branch(ref, "", "", then, otherwise, values, negated=negated, line=_line(statement))
 
 
-def _listing(statement: ast.If, right: ast.expr) -> None:
-    """Refuse ``in`` against anything but a tuple or a list display of constants.
+def _tested(statement: ast.If, op: ast.cmpop, right: ast.expr) -> None:
+    """Refuse a test but ``in`` a tuple or a list display and ``==`` a constant, by its operator.
 
     Python tests ``in`` a tuple or a list by ``==`` on each item (The Python Language Reference,
     3.15, §6.10.2), as a run reads an ``enum``. ``in`` a dict tests its keys, ``in`` a string a
     substring, and ``in`` a number, ``None`` or a boolean raises; a set display hashes each item,
-    and raises on a list among them or on a value tested that is one.
+    and raises on a list among them or on a value tested that is one. A number below zero is the
+    ``-`` of one (The Python Language Reference, 3.15, §6.6), read beside ``==`` as `_constants`
+    reads it among an ``in``'s items.
     """
+    if isinstance(op, (ast.Eq, ast.NotEq)):
+        if not isinstance(right.operand if isinstance(right, ast.UnaryOp) else right, ast.Constant):
+            raise _fail(statement, "a value is compared for equality with a constant")
+        return
+    if not isinstance(op, (ast.In, ast.NotIn)):
+        raise _fail(statement, "a test is a membership or an equality")
     if isinstance(right, ast.Constant) and isinstance(right.value, (str, bytes)):
         raise _fail(statement, "`in` a string tests a substring; list the members as a tuple")
     if not isinstance(right, (ast.Tuple, ast.List)):

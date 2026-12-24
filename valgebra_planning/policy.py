@@ -61,6 +61,7 @@ from valgebra_planning._valgebra import (
     JSON,
     Validator,
     compile_schema,
+    intersection,
     json_key,
     nothing,
 )
@@ -71,8 +72,10 @@ from valgebra_planning.contracts import (
     keys_read,
     left_by,
     meet,
+    reason_of,
     scope_of,
 )
+from valgebra_planning.program import quoted, spelled
 
 __all__ = [
     "Lapse",
@@ -204,6 +207,12 @@ class Policy:
     scope: str = "shared"
     #: The states that lapse, each once and to one state, no chain of them leading back.
     lapses: tuple[Lapse, ...] = ()
+    #: Why the policy holds, in its author's words, which a refusal under it carries.
+    reason: str = ""
+
+    def refused(self, message: str) -> str:
+        """Return a refusal under the policy, its ``reason`` after it: what an agent reads."""
+        return f"{message}: {self.reason}" if self.reason else message
 
     def lapse(self, state: str) -> Lapse | None:
         """Return the lapse out of ``state``, or None where it is held until a call leaves it."""
@@ -407,7 +416,9 @@ def _taken(record: Validator[Any], guard: Validator[Any]) -> Reach:
 
 
 #: The keys a policy, each of its transitions and each of its lapses read.
-_POLICY_KEYS = frozenset({"name", "initial", "bad", "transitions", "pending", "per", "scope"})
+_POLICY_KEYS = frozenset(
+    {"name", "initial", "bad", "transitions", "pending", "per", "scope", "reason"}
+)
 _TRANSITION_KEYS = frozenset({"from", "to", "tool", "hint", "arguments", "result"})
 _LAPSE_KEYS = frozenset({"from", "to", "after_s"})
 
@@ -424,7 +435,8 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     property of no parameter reads the whole trace (Roşu and Chen 2012, Def. 11, 12).
     With ``scope`` ``"principal"`` a proxy holds an instance for each principal a token names,
     and with ``"shared"``, the default, one for every client; a program runs as one principal,
-    so the critic and the runner read either alike. A transition of ``from``, ``after_s`` and
+    so the critic and the runner read either alike. ``reason`` is why it holds, which a refusal
+    under it carries. A transition of ``from``, ``after_s`` and
     ``to`` alone is a lapse, taken where the state has been held that many seconds with no call
     leaving it (`Lapse`). A key neither reads is refused, naming it, and so is a transition
     naming both a tool and a hint, or neither, a ``scope`` that is neither, and a bad or pending
@@ -467,6 +479,7 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
         _per(spec),
         scope_of(spec, f"policy {spec.get('name')!r}"),
         lapses,
+        reason_of(spec, f"policy {spec.get('name')!r}"),
     )
 
 
@@ -549,16 +562,58 @@ def _per(spec: Mapping[str, Any]) -> str | None:
     return per
 
 
-def _answered(schema: object) -> str:
-    """Return how a way out names the result a transition reads: the tests a program writes."""
-    read = listings(schema)
-    if read is None or not all(path for path, _ in read):
-        return ", by its result,"
-    said = [
-        f"{'.'.join(path)} {repr(values[0]) if len(values) == 1 else f'in {values!r}'}"
-        for path, values in read
-    ]
-    return f" with {' and '.join(said)}"
+def _called(transition: Transition) -> str:
+    """Return how a way out names a transition: its call, and the test of its result, as written.
+
+    A guard is written where it lists members, of an argument, ``arm(action='release')``, or of a
+    result's field, ``confirm with status 'yes'``, and is named as what the transition reads
+    otherwise.
+    """
+    passed = _passed(transition)
+    given = ", ".join(
+        [
+            f"{name if spelled(name) else quoted(name)}{_among(values, '=', ' in ')}"
+            for name, values in (passed or {}).items()
+        ]
+    )
+    if transition.tool:
+        call = transition.tool + (f"({given})" if given else "")
+    else:
+        call = f"a call{given and f' with {given}'} setting {transition.hint}"
+    fields = () if transition.result is None else listings(transition.result_schema)
+    if fields is not None and not all(path for path, _ in fields):
+        fields = None
+    unsaid = [said for said, read in (("arguments", passed), ("result", fields)) if read is None]
+    if unsaid:
+        call += f", by its {' and '.join(unsaid)},"
+    if not fields:
+        return call
+    tests = [f"{'.'.join(path)}{_among(values, ' ', ' in ')}" for path, values in fields]
+    return f"{call} with {' and '.join(tests)}"
+
+
+@functools.lru_cache(maxsize=256)
+def _given(names: tuple[str, ...], at: str) -> Validator[Any]:
+    """Return the records holding each of ``names``, its ``properties`` the JSON object ``at``.
+
+    A refusal asks it of each way out, and a policy names few, so a set compiled is kept.
+    """
+    return compile_schema({"type": "object", "required": list(names), "properties": json.loads(at)})
+
+
+def _among(values: tuple[Any, ...], one: str, several: str) -> str:
+    """Return the members a guard lists as a program writes them, after how it tests one or more."""
+    return f"{one}{values[0]!r}" if len(values) == 1 else f"{several}{values!r}"
+
+
+def _passed(transition: Transition) -> dict[str, tuple[Any, ...]] | None:
+    """Return each argument a transition's guard lists with its members, or None for no listing."""
+    if transition.guard == JSON:
+        return {}
+    read = listings(transition.guard_schema)
+    if read is None or not all(len(path) == 1 for path, _ in read):
+        return None
+    return {path[0]: values for path, values in read}
 
 
 #: The cell of the guards each result a policy reads on a path lies in, by the id of the call
@@ -1005,7 +1060,7 @@ class Monitor:
         a monitor that dropped an instance (`forget`) names the one a monitor keeping it does.
         """
         instance, state = min(found, key=lambda each: each[0].value)
-        self.violations.append(f"{self.named(instance)}: {says} {state}")
+        self.violations.append(self.policy.refused(f"{self.named(instance)}: {says} {state}"))
 
     def forget(self) -> None:
         """Drop each instance the call read last stepped that holds the states this one holds.
@@ -1071,50 +1126,80 @@ class Monitor:
     ) -> list[str]:
         """Return each call that may lead the run on to where a refused call to ``tool`` is made.
 
-        Each is a transition from a state the run may be in to one that is not bad, on a call
-        other than ``tool``'s, as `from start, approve_freight leads to approved`: the calls the
-        policy waits for. Those into a state that takes a call with ``arguments`` to no bad one are
-        named alone where there are any, a no that leads back left out, and otherwise those past
-        which some path reaches such a state. Where none does, or a bad state may be held, there is
-        no way out, and no call is named: an agent reads one named in a denial and leading
-        elsewhere as another route to what was denied (Lian et al. 2026, §7.3).
+        Each is a transition from a state the run may be in to one that is not bad, as `from start,
+        approve_freight leads to approved`: the calls the policy waits for. Those into a state that
+        takes a call with ``arguments`` to no bad one are named alone where there are any, and
+        otherwise those the fewest steps short of such a state; one that leads back is no way out.
+        Where no path reaches one, or a bad state may be held, there is no way out, and no call is
+        named: an agent reads one named in a denial and leading elsewhere as another route to what
+        was denied (Lian et al. 2026, §7.3). So a call of ``tool`` itself is named only where its
+        guard refuses ``arguments`` and it leads into a state that admits them at once.
 
-        A transition reading a result is named by the test a program writes where its guard reads
-        one field's members, `confirm with status 'yes'`, and otherwise as reading its result; one
-        reading a hint by the hint; each is named once, the lapses first and then the calls in the
-        order the policy lists them. A call carrying the ``per`` argument in ``arguments`` is an
-        event of its value's instance alone (Roşu and Chen 2012, Def. 11), so the states read are
-        that instance's, or, for a value no call has carried, the states a new instance starts in;
-        no instance is made.
+        A transition is named by the call and the test a program writes where its guards list
+        members, `arm(action='release')` and `confirm with status 'yes'`, and otherwise as reading
+        its arguments or its result; one reading a hint by the hint; each is named once, the lapses
+        first and then the calls in the order the policy lists them. One is not named where the
+        earlier transitions of its state take each of its calls (`leads`). A call carrying the
+        ``per`` argument in ``arguments`` is an event of its value's instance alone (Roşu and Chen
+        2012, Def. 11), so the states read are that instance's, or, for a value no call has carried,
+        the states a new instance starts in; no instance is made.
         """
         held, bad = self.instance_held(arguments), self.policy.bad
         if held & bad:
             return []
+        steps = [*self.policy.transitions, *self.policy.lapses]
+        leading = {step.target for step in steps} - bad
+        leading = {at for at in leading if not self.refuses(at, tool, hints, arguments)}
         ways: dict[str, str] = {}
         for lapse in self.policy.lapses:
             if lapse.source in held and lapse.target not in bad:
                 way = f"from {lapse.source}, {lapse.seconds:g} s lead to {lapse.target}"
                 ways[way] = lapse.target
         for transition in self.policy.transitions:
-            if (
-                transition.source not in held
-                or transition.target in bad
-                or transition.reads(tool, hints)
+            if transition.source not in held or transition.target in bad | {transition.source}:
+                continue
+            again = transition.reads(tool, hints)
+            if again and (
+                arguments is None
+                or transition.target not in leading
+                or transition.guard.is_valid(dict(arguments))
             ):
                 continue
-            call = transition.tool or f"a call setting {transition.hint}"
-            if transition.result is not None:
-                call += _answered(transition.result_schema)
-            way = f"from {transition.source}, {call} leads to {transition.target}"
-            ways[way] = transition.target
-        steps = [*self.policy.transitions, *self.policy.lapses]
-        leading = {step.target for step in steps} - bad
-        leading = {at for at in leading if not self.refuses(at, tool, hints, arguments)}
-        if any(target in leading for target in ways.values()):
-            return [way for way, target in ways.items() if target in leading]
-        while more := {step.source for step in steps if step.target in leading} - leading - bad:
+            if self.leads(transition, (tool, hints) if again else None, arguments):
+                way = f"from {transition.source}, {_called(transition)} leads to"
+                ways[f"{way} {transition.target}"] = transition.target
+        while not (named := [way for way, target in ways.items() if target in leading]):
+            more = {step.source for step in steps if step.target in leading} - leading - bad
+            if not more:
+                break
             leading |= more
-        return [way for way, target in ways.items() if target in leading]
+        return named
+
+    def leads(
+        self,
+        transition: Transition,
+        call: tuple[str, frozenset[str]] | None,
+        arguments: Mapping[str, Any] | None,
+    ) -> bool:
+        """Return whether a call named as ``transition`` reads it may lead to its target.
+
+        The policy steps on such a call as the walk steps on one (`Policy.sent`, `Policy.answered`),
+        so an earlier transition of the state takes its calls first, whatever a later one says.
+        The call holds each argument the guard lists, and the ``per`` argument, where it is given,
+        at the value in ``arguments``, since another's is another instance's event. ``call`` is its
+        tool and the hints that sets, or None for a tool of which the transition says all there is
+        to read.
+        """
+        tool, hints = call or (transition.tool, frozenset({transition.hint}))
+        per, held = self.policy.per, arguments or {}
+        at = {per: {"const": held[per]}} if per and per in held else {}
+        given = _given(tuple(_passed(transition) or ()), json.dumps(at))
+        record = intersection(transition.guard, given)
+        source = frozenset({transition.source})
+        states = self.policy.sent(source, tool, record, hints, instance=True)
+        if transition.result is not None:
+            states = self.policy.answered(states, tool, record, hints, transition.result)
+        return transition.target in states
 
     def instance_held(self, arguments: Mapping[str, Any] | None = None) -> frozenset[str]:
         """Return the states a call carrying ``arguments`` steps from, every instance's for none.

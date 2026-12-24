@@ -145,7 +145,33 @@ def _caught(handler: str) -> str:
             _tested("c1.parcel.state in (tracking,)"),
             "line 2: a value is tested against a tool's argument or listed constants",
         ),
-        (_tested("c1.parcel.state"), "line 2: a test compares one value once"),
+        (
+            _tested("c1.parcel.delivered"),
+            (
+                "line 2: a test names the value it looks for: write "
+                "`c1.parcel.delivered == True` for a boolean"
+            ),
+        ),
+        (
+            _tested('not c1["parcel"]'),
+            (
+                "line 2: a test names the value it looks for: write `c1['parcel'] == False` "
+                "for a boolean"
+            ),
+        ),
+        (
+            _tested("not not c1"),
+            "line 2: a test names the value it looks for: write `c1 == True` for a boolean",
+        ),
+        (_tested("c1.a in (1,) and c1.b"), "line 2: a test compares one value once"),
+        (
+            _tested("c1.parcel.weight_g == -tracking"),
+            "line 2: a value is compared for equality with a constant",
+        ),
+        (
+            _tested("c1.parcel.weight_g == -True"),
+            "line 2: a value is tested against a tool's argument or listed constants",
+        ),
         (_tested("1 < c1.parcel.weight_g < 3"), "line 2: a test compares one value once"),
         (_tested('"parcel" == c1'), "line 2: a key is tested with `in` or `not in`"),
         (_tested("c1.parcel.weight_g < 3"), "line 2: a test is a membership or an equality"),
@@ -207,6 +233,11 @@ def _caught(handler: str) -> str:
         "two-names",
         "a-name-listed",
         "a-truth",
+        "a-truth-negated",
+        "a-truth-negated-twice",
+        "two-tests",
+        "a-name-below-zero",
+        "a-boolean-below-zero",
         "chained",
         "a-key-compared",
         "an-order",
@@ -282,6 +313,15 @@ def test_a_call_left_unbound_is_answered_only_with_an_assignment_the_reader_read
     with pytest.raises(ProgramError) as refused:
         read_program(source)
     assert str(refused.value) == said
+
+
+@pytest.mark.parametrize("number", ["-1", "-0.5", "+2", "0", "-0"])
+def test_a_number_is_compared_as_it_is_listed(number: str) -> None:
+    """`r.n == -1` is the test `r.n in (-1,)`, whose `-` Python reads apart from the number."""
+    for equal, listed in (("==", "in"), ("!=", "not in")):
+        end = read_program(_tested(f"c1.parcel.weight_g {equal} {number}"))
+        assert end == read_program(_tested(f"c1.parcel.weight_g {listed} ({number},)"))
+        assert read_program(render(end)) == end
 
 
 @pytest.mark.parametrize(

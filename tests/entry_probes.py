@@ -20,7 +20,7 @@ from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import read_policy
+from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.program import Branch, render
 from valgebra_planning.proxy import proxy
 from valgebra_planning.run import run
@@ -96,6 +96,33 @@ def _planned(after: str) -> str:
     )
     program = plan(contracts, read_task("t", {}, ended), policies=[policy]).program
     return "none" if program is None else render(program)
+
+
+def _compared(number: str) -> str:
+    """Return the test of a value's equality with ``number`` as it is read."""
+    try:
+        read = read_program(f"c1 = look()\nif c1.n == {number}:\n    return c1\nstop(c1)\n")
+    except ProgramError:
+        return "refused"
+    return render(read).splitlines()[1]
+
+
+def _led_out(refused: str) -> list[str]:
+    """Return the ways out named where a gesture is ``refused`` while the arm holds a pose."""
+    release = {"properties": {"action": {"const": "release"}}}
+    leading = {"tool": "arm", "arguments": release} if refused == "arm" else {"tool": "rest"}
+    policy = read_policy(
+        {
+            "name": "one pose at a time",
+            "initial": "posed",
+            "bad": ["refused"],
+            "transitions": [
+                {"from": "posed", **leading, "to": "free"},
+                {"from": "posed", "tool": refused, "to": "refused"},
+            ],
+        }
+    )
+    return Monitor(policy).ways_out(refused, arguments={"action": "bow"})
 
 
 def _returned(tool: str) -> dict[str, Any]:
@@ -196,6 +223,24 @@ def _answers_with_its_label(label: str) -> object:
 
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "A policy's refusal names a call by the arguments that lead on",
+        _led_out,
+        case="arm",
+        then=[],
+        now=["from posed, arm(action='release') leads to free"],
+        control="walk",
+        alike=["from posed, rest leads to free"],
+    ),
+    Probe(
+        "`critique` and `read_program` read a test of equality with a number below zero",
+        _compared,
+        case="-1",
+        then="refused",
+        now="if c1.n in (-1,):",
+        control="1",
+        alike="if c1.n in (1,):",
+    ),
     Probe(
         "`plan` answers with no value a test for a tool's argument alone puts inside the goal",
         _answers_with_its_label,

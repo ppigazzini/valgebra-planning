@@ -548,8 +548,10 @@ absent `else` among them, and what follows a `try` after a handler that runs out
 as outside one, each side carrying the rest, which is read once and shared. A test of `in` against
 a string, a substring test in Python, is refused, naming the tuple to write, and so is one against
 any value but a tuple or a list display of constants: Python tests `in` a dict by its keys, and a
-set display hashes. A test compares as a run does, by JSON's equality, under which a boolean is
-no number (JSON Schema 2020-12 Core, §4.2.2), and Python holds `True` equal to `1` and `False` to
+set display hashes. A bare value, `if c2.arrived:`, is refused naming the test to write,
+`c2.arrived == True`, since Python reads it by its truth, which `0`, `""` and `[]` lack beside
+`False`, and a program says which of them it looks for. A test compares as a run does, by JSON's
+equality, under which a boolean is no number (JSON Schema 2020-12 Core, §4.2.2), and Python holds `True` equal to `1` and `False` to
 `0` at any depth, so a test is refused at its line where the value may hold a boolean where the
 test lists the number it behaves as, or the number where it lists the boolean, and listing both
 reads. So is what Python would run otherwise: a decorated function, which Python replaces by what the decorator returns; a

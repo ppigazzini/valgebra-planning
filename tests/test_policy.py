@@ -10,6 +10,7 @@ import random
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -2474,32 +2475,323 @@ def test_a_join_holds_when_each_state_an_instance_starts_in_was_entered() -> Non
 
 
 def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
-    # Two guards on the check lead to one state, and a way out names no guard: one way, once.
-    checks = read_policy(
+    """Two guards on the check lead to one state: each that lists its member is a call of its own,
+    and two that list none are one way, named once."""
+
+    def checked(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
+        policy = read_policy(
+            {
+                "name": "a walk needs two checks",
+                "initial": "unchecked",
+                "bad": ["refused"],
+                "transitions": [
+                    {"from": "unchecked", "tool": "walk", "to": "refused"},
+                    {"from": "once", "tool": "walk", "to": "refused"},
+                    {"from": "unchecked", "tool": "check", "arguments": one, "to": "once"},
+                    {"from": "unchecked", "tool": "check", "arguments": other, "to": "once"},
+                    {"from": "once", "tool": "check", "to": "twice"},
+                ],
+            }
+        )
+        return Monitor(policy).ways_out("walk")
+
+    assert checked(_of(by=["eye"]), _of(by=["lidar"])) == [
+        "from unchecked, check(by='eye') leads to once",
+        "from unchecked, check(by='lidar') leads to once",
+    ]
+    assert checked({"required": ["by"]}, {"required": ["with"]}) == [
+        "from unchecked, check, by its arguments, leads to once"
+    ]
+
+
+def _of(**members: list[Any]) -> dict[str, Any]:
+    """Return the guard listing each argument's or field's members."""
+    return {"properties": {name: {"enum": listed} for name, listed in members.items()}}
+
+
+#: A move of a policy under test: its source, its tool, its target and its guards.
+_Moved = tuple[str, str, str, dict[str, Any]]
+
+
+def _move(move: _Moved) -> dict[str, Any]:
+    source, tool, to, guards = move
+    return {"from": source, "tool": tool, "to": to, **guards}
+
+
+def _refusing(*moves: _Moved, **keys: Any) -> Monitor:
+    """Return a monitor of the policy of ``moves``, held in `s`, `bad` its bad state."""
+    return Monitor(
+        read_policy(
+            {
+                "name": "p",
+                "initial": "s",
+                "bad": ["bad"],
+                "transitions": [*map(_move, moves)],
+                **keys,
+            }
+        )
+    )
+
+
+#: One pose holds at a time: a gesture past another is refused, and releasing the arm frees it.
+_POSED: tuple[_Moved, ...] = (
+    ("s", "arm", "free", {"arguments": _of(action=["release"])}),
+    ("s", "arm", "bad", {}),
+    ("free", "arm", "s", {"arguments": _of(action=["wave", "bow"])}),
+)
+
+
+@pytest.mark.parametrize(
+    ("moves", "keys", "arguments", "ways"),
+    [
+        (_POSED, {}, {"action": "bow"}, ["from s, arm(action='release') leads to free"]),
+        # With no arguments known, the call named may be the one refused.
+        (_POSED, {}, None, []),
+        # A call its guard holds is the refused one, which an earlier transition took.
+        ((_POSED[1], ("s", "arm", "free", {}), _POSED[2]), {}, {"action": "bow"}, []),
+        # What the policy refuses every call for is no way out, whatever a later one says.
+        ((_POSED[1], _POSED[0], _POSED[2]), {}, {"action": "bow"}, []),
+        # Released into a state that refuses the gesture still, the arm is no way named.
+        (
+            (*_POSED[:2], ("free", "arm", "bad", {}), ("free", "ask", "asked", {})),
+            {},
+            {"action": "bow"},
+            [],
+        ),
+        # The call of another tool a first transition takes elsewhere leads to no later one's.
+        (
+            (
+                _POSED[1],
+                ("s", "ask", "no", {}),
+                ("s", "ask", "free", {"arguments": _of(x=[1])}),
+                ("no", "arm", "bad", {}),
+            ),
+            {},
+            {},
+            [],
+        ),
+        # Nor does an answer a first transition reads.
+        (
+            (
+                _POSED[1],
+                ("s", "ask", "no", {"result": _of(said=["yes"])}),
+                ("s", "ask", "free", {"result": _of(said=["yes"])}),
+                ("no", "arm", "bad", {}),
+            ),
+            {},
+            {},
+            [],
+        ),
+        # A release of the cup is no event of the mug's.
+        (
+            (
+                ("s", "arm", "bad", {"arguments": _of(action=["bow"])}),
+                ("s", "drop", "free", {"arguments": _of(object=["cup"])}),
+            ),
+            {"per": "object"},
+            {"action": "bow", "object": "mug"},
+            [],
+        ),
+        (
+            (
+                ("s", "arm", "bad", {"arguments": _of(action=["bow"])}),
+                ("s", "drop", "free", {"arguments": _of(object=["cup"])}),
+            ),
+            {"per": "object"},
+            {"action": "bow", "object": "cup"},
+            ["from s, drop(object='cup') leads to free"],
+        ),
+        # Two asks away, the first is named, and neither what leads back nor the longer way.
+        (
+            (
+                _POSED[1],
+                ("s", "look", "s", {"result": {}}),
+                ("s", "ask", "asked", {}),
+                ("s", "call", "called", {}),
+                ("called", "arm", "bad", {}),
+                ("called", "ask", "asked", {}),
+                ("asked", "arm", "bad", {}),
+                ("asked", "ask", "free", {}),
+            ),
+            {},
+            {},
+            ["from s, ask leads to asked"],
+        ),
+    ],
+    ids=[
+        "through-the-refused-tool",
+        "no-arguments",
+        "the-refused-call",
+        "taken-by-the-refusal",
+        "into-a-refusal",
+        "taken-elsewhere",
+        "answered-elsewhere",
+        "another-object",
+        "its-object",
+        "the-nearest",
+    ],
+)
+def test_a_way_out_is_a_call_the_policy_takes_there(
+    moves: tuple[_Moved, ...],
+    keys: dict[str, Any],
+    arguments: dict[str, Any] | None,
+    ways: list[str],
+) -> None:
+    """An agent reads a call named in a denial as another route to what was denied, so one is named
+    only where the policy's own step takes it out of the state the refusal leaves."""
+    assert _refusing(*moves, **keys).ways_out("arm", arguments=arguments) == ways
+
+
+@pytest.mark.parametrize(
+    ("fast", "ways"),
+    [
+        (
+            {"tool": "arm", "arguments": _of(speed=["fast"])},
+            [
+                "from s, a call with speed='slow' setting destructiveHint leads to warm",
+                "from s, arm(speed='slow') leads to warm",
+                "from s, a call setting idempotentHint leads to warm",
+            ],
+        ),
+        (
+            {"hint": "destructiveHint"},
+            [
+                "from s, a call setting idempotentHint leads to warm",
+            ],
+        ),
+    ],
+    ids=["by-its-arguments", "taken-by-the-refusal"],
+)
+def test_a_way_out_through_a_hint_is_named_by_it(fast: dict[str, Any], ways: list[str]) -> None:
+    """`arm` sets the hint, so a transition reading it takes a call to `arm` too, and one reading
+    every such call into the bad state leaves none to a later one."""
+    slow = _of(speed=["slow"])
+    policy = read_policy(
         {
-            "name": "a walk needs two checks",
-            "initial": "unchecked",
-            "bad": ["refused"],
+            "name": "p",
+            "initial": "s",
+            "bad": ["bad"],
             "transitions": [
-                {"from": "unchecked", "tool": "walk", "to": "refused"},
-                {"from": "once", "tool": "walk", "to": "refused"},
-                {
-                    "from": "unchecked",
-                    "tool": "check",
-                    "arguments": {"properties": {"by": {"const": "eye"}}},
-                    "to": "once",
-                },
-                {
-                    "from": "unchecked",
-                    "tool": "check",
-                    "arguments": {"properties": {"by": {"const": "lidar"}}},
-                    "to": "once",
-                },
-                {"from": "once", "tool": "check", "to": "twice"},
+                {"from": "s", **fast, "to": "bad"},
+                {"from": "s", "hint": "destructiveHint", "arguments": slow, "to": "warm"},
+                {"from": "s", "tool": "arm", "arguments": slow, "to": "warm"},
+                {"from": "s", "hint": "idempotentHint", "to": "warm"},
             ],
         }
     )
-    assert Monitor(checks).ways_out("walk") == ["from unchecked, check leads to once"]
+    hints = frozenset({"destructiveHint"})
+    assert Monitor(policy).ways_out("arm", hints, {"speed": "fast"}) == ways
+
+
+#: The calls and the results a drawn policy is stepped on: each value its guards tell apart, and
+#: one they do not.
+_TRIED = [
+    dict(zip(("a", "o"), pair, strict=True))
+    for pair in itertools.product((None, 0, 1, 2, 3), (None, "x", "y"))
+]
+_CALLS = [{name: value for name, value in call.items() if value is not None} for call in _TRIED]
+_ANSWERS: list[dict[str, Any]] = [{}, {"r": 0}, {"r": 1}, {"r": 2}]
+
+
+def _drawn_move(drawn: random.Random) -> _Moved:
+    """Return a drawn move, of one of two tools between four states, guarded or not."""
+    guards: dict[str, Any] = {}
+    asked = drawn.random()
+    if asked < 0.6:
+        guards["arguments"] = _of(a=drawn.sample([1, 2, 3], drawn.choice([1, 2])))
+    elif asked < 0.8:
+        guards["arguments"] = _of(o=[drawn.choice("xy")])
+    if drawn.random() < 0.3:
+        guards["result"] = drawn.choice([{}, _of(r=[1]), _of(r=[1, 2])])
+    states = ("s", "t", "u", "bad")
+    return drawn.choice(states[:3]), drawn.choice("fg"), drawn.choice(states), guards
+
+
+def test_each_call_leading_out_of_a_refusal_is_named_and_no_other_is() -> None:
+    """Drawn, the ways out are the calls that a monitor stepped on every call and result takes out
+    of the state refusing one, the fewest steps short of admitting it, and through the refused tool
+    only into a state that does. Several guards on one tool's result may cover a call and its
+    result between them and none alone, which the policy's step keeps as possible, so such a draw
+    is left out."""
+    drawn, named = random.Random(1), Counter[bool]()
+    for _ in range(1500):
+        moves = [_drawn_move(drawn) for _ in range(drawn.randint(2, 6))]
+        moves += [("s", tool, "bad", {}) for tool in "fg"]
+        read = [tool for source, tool, _, guards in moves if source == "s" and "result" in guards]
+        spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": [*map(_move, moves)]}
+        if drawn.random() < 0.4:
+            spec["per"] = "o"
+        monitor = Monitor(read_policy(reached_part(spec)))
+        refused, tool = drawn.choice(_CALLS), drawn.choice("fg")
+        if len(set(read)) < len(read) or not monitor.refuses("s", tool, frozenset(), refused):
+            continue
+        ways = monitor.ways_out(tool, arguments=refused)
+        assert ways == _ways_tried(monitor, tool, refused), (spec, tool, refused)
+        named.update(way.startswith(f"from s, {tool}") for way in ways)
+    assert min(named[True], named[False]) > 50, named
+
+
+def _ways_tried(monitor: Monitor, tool: str, refused: dict[str, Any]) -> list[str]:
+    """Return the ways out of `s` found by stepping each call and result, one at a time."""
+    policy, per = monitor.policy, monitor.policy.per
+
+    def after(state: str, name: str, call: dict[str, Any], *answer: Any) -> str:
+        taken = monitor.taken(state, name, call, frozenset(), *answer)
+        return state if taken is None else taken.target
+
+    states = {move.target for move in policy.transitions} - policy.bad
+    admitting = {state for state in states if after(state, tool, refused) != "bad"}
+    ways: dict[str, str] = {}
+    for move in policy.transitions:
+        again = move.tool == tool
+        if move.source != "s" or move.target in {"s", "bad"}:
+            continue
+        if again and (move.target not in admitting or move.guard.is_valid(refused)):
+            continue
+        listed = {path[0] for path, _ in policy_module.listings(move.guard_schema) or ()}
+        calls = [
+            call
+            for call in _CALLS
+            if listed <= set(call)
+            and move.guard.is_valid(call)
+            and (not per or per not in refused or call.get(per, refused[per]) == refused[per])
+        ]
+        left = {after("s", move.tool, call) for call in calls}
+        if move.result is not None:
+            left = {
+                after(after("s", move.tool, call), move.tool, call, answer)
+                for call in calls
+                for answer in _ANSWERS
+                if move.result.is_valid(answer)
+            }
+        if move.target in left:
+            ways[f"from s, {policy_module._called(move)} leads to {move.target}"] = move.target
+    while not (named := [way for way, target in ways.items() if target in admitting]):
+        short = {move.source for move in policy.transitions if move.target in admitting}
+        if short <= admitting:
+            break
+        admitting |= short
+    return named
+
+
+def test_a_policy_s_refusal_carries_its_reason() -> None:
+    """A state a call reaches, a result returns into or a lapse leads to is refused for the reason
+    the author gives, ahead of the ways out, and one with none is refused as it was."""
+    reason = "a person agrees to each walk"
+    walked: _Moved = ("s", "walk", "bad", {})
+    monitor = _refusing(walked, reason=reason)
+    monitor.observe("walk", {})
+    assert monitor.violations == [f"p: walk reached bad: {reason}"]
+    monitor = _refusing(("s", "ask", "bad", {"result": {"const": "no"}}), reason=reason)
+    monitor.observe("ask", {})
+    monitor.returned("ask", {}, "no")
+    assert monitor.violations == [f"p: ask returned into bad: {reason}"]
+    monitor = _refusing(walked)
+    monitor.observe("walk", {})
+    assert monitor.violations == ["p: walk reached bad"]
+    with pytest.raises(TypeError) as raised:
+        _refusing(walked, reason=["a", "b"])
+    assert str(raised.value) == "policy 'p': 'reason' is a text, not ['a', 'b']"
 
 
 def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
@@ -2632,7 +2924,7 @@ _TOOLED = [{"from": "s", "tool": "t", "to": "b"}]
             {**_READ, "transitions": _TOOLED, "oops": 1},
             (
                 "policy 'p': 'oops' is no key it reads; it reads bad, initial, name, pending, "
-                "per, scope, transitions"
+                "per, reason, scope, transitions"
             ),
         ),
         (
@@ -2792,23 +3084,46 @@ def test_a_later_transition_reads_only_the_calls_every_earlier_one_leaves() -> N
 
 
 @pytest.mark.parametrize(
-    ("guard", "named"),
+    ("guards", "named"),
     [
-        ({"properties": {"a": {"properties": {"b": {"const": True}}}}}, " with a.b True"),
-        ({"properties": {"a": {"enum": [1, 2]}}}, " with a in (1, 2)"),
+        ({"result": {"properties": {"a": _of(b=[True])}}}, "t with a.b True"),
+        ({"result": _of(a=[1, 2])}, "t with a in (1, 2)"),
+        ({"result": _of(a=["yes"], b=[1, 2])}, "t with a 'yes' and b in (1, 2)"),
+        ({"result": {"const": "yes"}}, "t, by its result,"),
+        ({"result": {"minimum": 1}}, "t, by its result,"),
+        ({"arguments": _of(a=["yes"])}, "t(a='yes')"),
+        ({"arguments": _of(a=[1, 2], **{"from": [None]})}, 't(a in (1, 2), "from"=None)'),
+        ({"arguments": _of(a=[1]), "result": _of(b=[2])}, "t(a=1) with b 2"),
+        ({"arguments": {"properties": {"a": _of(b=[1])}}}, "t, by its arguments,"),
+        ({"arguments": {"required": ["a"]}, "result": _of(b=[2])}, "t, by its arguments, with b 2"),
+        ({"arguments": _of(a=[1]), "result": {"minimum": 1}}, "t(a=1), by its result,"),
         (
-            {"properties": {"a": {"const": "yes"}, "b": {"enum": [1, 2]}}},
-            " with a 'yes' and b in (1, 2)",
+            {"arguments": {"required": ["a"]}, "result": {"minimum": 1}},
+            "t, by its arguments and result,",
         ),
-        ({"const": "yes"}, ", by its result,"),
-        ({"minimum": 1}, ", by its result,"),
+        ({"arguments": True, "result": _of(b=[2])}, "t with b 2"),
     ],
-    ids=["one-member-below-a-field", "members", "two-fields", "the-result", "no-listing"],
+    ids=[
+        "one-member-below-a-field",
+        "members",
+        "two-fields",
+        "the-result",
+        "no-listing",
+        "an-argument",
+        "a-name-python-does-not-spell",
+        "both",
+        "below-an-argument",
+        "no-listing-of-an-argument",
+        "no-listing-of-the-result",
+        "neither",
+        "every-record",
+    ],
 )
-def test_a_way_out_names_the_result_a_transition_reads_as_a_program_tests_it(
-    guard: dict[str, Any], named: str
+def test_a_way_out_names_what_a_transition_reads_as_a_program_writes_it(
+    guards: dict[str, Any], named: str
 ) -> None:
-    assert policy_module._answered(guard) == named
+    (transition,) = _refusing(("s", "t", "bad", guards)).policy.transitions
+    assert policy_module._called(transition) == named
 
 
 def test_a_chain_of_lapses_leading_back_past_where_it_began_is_refused() -> None:

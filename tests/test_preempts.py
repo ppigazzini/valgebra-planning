@@ -291,6 +291,7 @@ def test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused() -> None
     arriving = read_policy(
         {
             "name": "no stop once arrived",
+            "reason": "a robot at its goal is still",
             "initial": "idle",
             "bad": ["violated"],
             "transitions": [
@@ -320,9 +321,9 @@ def test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused() -> None
                 walked.append(await flying)
 
     asyncio.run(session())
-    assert (
-        _refused(walked[0])
-        == "refused: no stop once arrived: walk_to may have returned into violated"
+    assert _refused(walked[0]) == (
+        "refused: no stop once arrived: walk_to may have returned into violated: "
+        "a robot at its goal is still"
     )
 
 

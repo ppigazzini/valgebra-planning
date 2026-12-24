@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from valgebra_planning._valgebra import Validator, compile_schema
-from valgebra_planning.contracts import MCP_HINTS, Contract, flag, keys_read, scope_of
+from valgebra_planning.contracts import MCP_HINTS, Contract, flag, keys_read, reason_of, scope_of
 from valgebra_planning.program import place
 
 __all__ = ["Flow", "read_flow"]
@@ -135,10 +135,6 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
         message = f"{where}: 'fresh' and 'key' read a value's return, so they need 'only'"
         raise ValueError(message)
     endorsed = spec.get("endorsed")
-    reason = spec.get("reason", "")
-    if not isinstance(reason, str):
-        message = f"{where}: 'reason' is a text, not {reason!r}"
-        raise TypeError(message)
     return Flow(
         name=spec["name"],
         sources=frozenset(spec["sources"]),
@@ -153,7 +149,7 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
         key=key,
         scope=scope_of(spec, where),
         withdrawn_by=withdrawn_by,
-        reason=reason,
+        reason=reason_of(spec, where),
     )
 
 

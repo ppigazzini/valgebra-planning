@@ -2361,10 +2361,54 @@ def test_a_flow_rule_s_refusal_carries_its_reason() -> None:
         "refused: flow verified addresses: notify.email holds a value none of verify_contact "
         "returned: notify only an address verify_contact returned"
     )
-    with pytest.raises(TypeError, match="'reason' is a text"):
+    with pytest.raises(TypeError, match=r"^flow 'r': 'reason' is a text, not 1$"):
         read_flow(
             {"name": "r", "sources": ["a"], "sink": {"tool": "b", "argument": "c"}, "reason": 1}
         )
+
+
+def test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it() -> None:
+    """The reason says why, and the policy which call leads on: the refused tool's own, by the
+    arguments that take it there, where the refused ones do not."""
+    action = {"type": "string", "enum": ["wave", "bow", "release"]}
+    tools = {
+        "arm": read_contract(
+            {
+                "name": "arm",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"action": action},
+                    "required": ["action"],
+                },
+            }
+        )
+    }
+    release = {"properties": {"action": {"const": "release"}}}
+    gesture = {"properties": {"action": {"enum": ["wave", "bow"]}}}
+    policy = read_policy(
+        {
+            "name": "one pose at a time",
+            "initial": "free",
+            "bad": ["refused"],
+            "reason": "a pose is held until the arm is released",
+            "transitions": [
+                {"from": "free", "tool": "arm", "arguments": gesture, "to": "posed"},
+                {"from": "posed", "tool": "arm", "arguments": release, "to": "free"},
+                {"from": "posed", "tool": "arm", "to": "refused"},
+            ],
+        }
+    )
+    gate = Gate(tools, [Monitor(policy)], [])
+    said = [gate.before("arm", {"action": action}) for action in ("wave", "bow", "release", "bow")]
+    assert said == [
+        None,
+        (
+            "one pose at a time: arm reached refused: a pose is held until the arm is released; "
+            "from posed, arm(action='release') leads to free"
+        ),
+        None,
+        None,
+    ]
 
 
 def test_a_tool_pydantic_cannot_write_out_is_not_spelled_out() -> None:

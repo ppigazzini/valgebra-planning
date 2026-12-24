@@ -1677,6 +1677,15 @@ def scope_of(spec: Mapping[str, Any], what: str) -> str:
     return value
 
 
+def reason_of(spec: Mapping[str, Any], what: str) -> str:
+    """Return the ``reason`` ``spec`` gives, empty where absent; refuse one that is no text."""
+    reason = spec.get("reason", "")
+    if not isinstance(reason, str):
+        message = f"{what}: 'reason' is a text, not {reason!r}"
+        raise TypeError(message)
+    return reason
+
+
 def flag(spec: Mapping[str, Any], key: str, what: str) -> bool:
     """Return the boolean ``spec`` holds at ``key``, false where absent; refuse any other value."""
     value = spec.get(key, False)

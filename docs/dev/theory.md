@@ -489,13 +489,20 @@ reaches what was denied is the main source of the calls that go around it: taken
 denials, agents bypass 18% of the high-risk ones where they bypass 63% with it (Lian et al. 2026,
 §7.3). So a policy's refusal names a call only where the automaton says it leads to the refused one:
 the states taking the refused call, its arguments read, to no bad state are found first, then, back
-over the transitions and the lapses, those some path leads on from, and a call is named where the
-state it leads to is among them. Where none is, or a bad state may be held, which no call leaves,
-the refusal names none. **[LOAD-BEARING: refusals-name-ways-out]**
+over the transitions and the lapses, a step at a time, those some path leads on from, and a call is
+named where the state it leads to is among the first of them found. A call is named by the members
+its guards list, and leads where the policy's own step takes it from the state the refusal leaves:
+an earlier transition of that state takes its calls first, and under `per` another object's call is
+none of its events. One of the refused tool is named only where its guard refuses the arguments
+refused and the state it leads to admits them, since a nearer step by that tool may be what was
+denied. Where no state is found, or a bad state may be held, which no call leaves, the refusal names
+none. An author's `reason` is no part of this: a denial's free text is one of the ways a hint
+reaches an agent (Lian et al. 2026, §1), so the guide has it say why and name no other route.
+**[LOAD-BEARING: refusals-name-ways-out]**
 
 IMPLEMENTED-BY: policy.py::Monitor.ways_out
 
-HELD-BY: test_a_way_out_leads_on_to_where_the_refused_call_is_made, test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one, test_a_refusal_no_call_lifts_names_none, test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call, test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named, test_a_refusal_names_no_way_out_the_refused_call_itself_takes
+HELD-BY: test_a_way_out_is_a_call_the_policy_takes_there, test_each_call_leading_out_of_a_refusal_is_named_and_no_other_is, test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it, test_a_way_out_leads_on_to_where_the_refused_call_is_made, test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one, test_a_refusal_no_call_lifts_names_none, test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call, test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named, test_a_refusal_names_no_way_out_the_refused_call_itself_takes
 
 **A state may lapse, by an event-recording clock.** A run is a timed word, each event with the time
 it occurred (Bauer et al. 2011, Def. 4.1), and the time since an event occurred last is its

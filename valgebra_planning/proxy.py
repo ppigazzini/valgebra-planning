@@ -883,6 +883,7 @@ class Gate:
         for monitor, before in held:
             if bad := sorted((monitor.held() - before) & monitor.policy.bad):
                 message = f"{monitor.policy.name}: {tool} may have returned into {bad[0]}"
+                message = monitor.policy.refused(message)
                 monitor.violations.append(message)
                 return message
         return None
