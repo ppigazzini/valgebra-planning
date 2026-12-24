@@ -454,7 +454,12 @@ def _proxy(args: argparse.Namespace) -> int:
         return 2
 
     async def served() -> None:
-        async with connect(args.server, read_timeout_seconds=args.timeout) as upstream:
+        upstream_client = connect(
+            args.server,
+            read_timeout_seconds=args.timeout,
+            forwards_elicitation=bool(held.get("forwards_elicitation")),
+        )
+        async with upstream_client as upstream:
             if http is None:
                 await serve(upstream, spell_out=args.spell_out, **held)
                 return

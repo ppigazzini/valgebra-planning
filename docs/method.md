@@ -979,8 +979,14 @@ difference.
   send the person on, which no check here reads. MCP types a form as asking for non-sensitive information
   (MCP 2026-07-28, `ElicitRequestFormParams`) and nothing else holds an upstream to it, and the
   person's client names the proxy as the server asking, so each forwarded message opens with a
-  sentence naming the server behind the proxy and the tool. The round may have acted, so
-  each policy holds the states before it; the server's state travels unread inside the proxy's,
+  sentence naming the server behind the proxy and the tool. A server relies on no capability a
+  client leaves undeclared (MCP 2026-07-28, Basic, the per-request protocol fields), and the
+  proxy is a client of the one side and a server of the other: each call it sends declares the
+  modes the library forwards among those the agent's client declares for that call, so the
+  server learns before it acts that no person can be asked, and a request of a mode that client
+  leaves out is answered with error -32021 naming it, never forwarded. A server of an older
+  protocol asks by a request of its own, which names no call the proxy holds: it is told that no
+  one can be asked. The round may have acted, so each policy holds the states before it; the server's state travels unread inside the proxy's,
   which the mcp SDK's request-state boundary seals under a key the process alone holds and binds
   to the call, the principal the token names, its client, issuer and subject, and an expiry; and
   the answers that resume it reach the server only inside the schema each form asked under, read

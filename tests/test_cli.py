@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import asking_server
 import httpx2
 import pytest
-from mcp import Client
+from mcp import Client, MCPError, StdioServerParameters, types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 
@@ -536,6 +537,70 @@ def test_the_proxy_calls_the_tools_its_library_names_after_a_violation(
     approved, found = asyncio.run(called())
     assert approved.is_error
     assert found.is_error is not named
+
+
+@pytest.mark.parametrize("forwards", [True, False], ids=["a-tool-named", "none"])
+def test_the_proxy_s_client_declares_elicitation_only_for_a_library_forwarding_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, forwards: bool
+) -> None:
+    named = {"open_claim": {"form": asking_server.YES}} if forwards else {}
+    library = _library(tmp_path, forwardsElicitation=named)
+    made: list[Any] = []
+
+    def connected(server: str, **rules: Any) -> Any:
+        made.append((server, rules))
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(servers, "connect", connected)
+    with pytest.raises(ConnectionRefusedError):
+        main(["proxy", "--server", "robot", "--library", library, "--timeout", "2"])
+    assert made == [("robot", {"read_timeout_seconds": 2.0, "forwards_elicitation": forwards})]
+
+
+@pytest.mark.parametrize("declares", [True, False], ids=["a-client-asking", "a-client-alone"])
+def test_the_proxy_asks_a_person_through_the_agent_s_client_where_it_declares_it(
+    tmp_path: Path, *, declares: bool
+) -> None:
+    """The robot asks only a client declaring it, and the proxy's call declares the agent's."""
+    forwarded = {"confirm": {"form": asking_server.YES}}
+    listing = {"tools": asking_server.LISTING, "forwardsElicitation": forwarded}
+    (tmp_path / "tools.json").write_text(json.dumps(listing), encoding="utf-8")
+    yes_first = {
+        "name": "a walk follows a yes",
+        "initial": "unasked",
+        "bad": ["violated"],
+        "transitions": [
+            {
+                "from": "unasked",
+                "tool": "confirm",
+                "result": {"properties": {"yes": {"const": True}}},
+                "to": "granted",
+            },
+            {"from": "unasked", "tool": "walk", "to": "violated"},
+        ],
+    }
+    (tmp_path / "policies.json").write_text(json.dumps({"policies": [yes_first]}), "utf-8")
+    (tmp_path / "flows.json").write_text('{"flows": []}', encoding="utf-8")
+    robot = shlex.join([sys.executable, asking_server.__file__])
+    entry = "from valgebra_planning.cli import main; raise SystemExit(main())"
+    command = ["-c", entry, "proxy", "--server", robot, "--library", str(tmp_path)]
+
+    async def answering(context: Any, params: Any) -> types.ElicitResult:
+        assert context is not None
+        assert params.message.endswith("through confirm: May the robot walk?")
+        return types.ElicitResult(action="accept", content={"yes": True})
+
+    async def called() -> tuple[Any, Any]:
+        front = StdioServerParameters(command=sys.executable, args=command)
+        async with Client(front, elicitation_callback=answering if declares else None) as client:
+            try:
+                asked: Any = (await client.call_tool("confirm", {})).structured_content
+            except MCPError as error:
+                asked = error.error.data
+            return asked, (await client.call_tool("walk", {})).is_error
+
+    lacks = {"requiredCapabilities": {"elicitation": {"form": {}}}}
+    assert asyncio.run(called()) == (({"yes": True}, False) if declares else (lacks, True))
 
 
 @pytest.mark.parametrize("spelling", [False, True], ids=["as-published", "spelled-out"])

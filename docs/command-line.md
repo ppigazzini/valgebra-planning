@@ -274,8 +274,12 @@ confirm_with_user: `, since the person's client names the proxy as the server as
 is sealed by the mcp SDK's request-state boundary, bound to the call and the principal its token
 names, and the answers that resume it reach the server only inside the schema each form asked
 under, read closed, its `format` asserted, a decline or a cancel carrying no content, the resumed
-call stepping each policy no second time. An agent connects to the proxy as to any stdio server, and no agent
-changes.
+call stepping each policy no second time. A server asks only a client that declares it can be asked
+(MCP 2026-07-28, Basic), so each call to such a tool declares the modes, form or URL, that the
+library names and the agent's client declares, and a request of a mode that client leaves out is
+answered with error `-32021`, naming it. No one is asked through a client or a server of an older
+protocol, whose results hold no request. An agent connects to the proxy as to any stdio server, and
+no agent changes.
 
 ```bash
 uv run valgebra-planning proxy --server "uv run python tests/parcel_server.py" --library examples/parcels \

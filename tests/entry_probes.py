@@ -8,15 +8,21 @@ first fix after a release takes the place of that release's probes.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from mcp import Client, MCPError, types
+from mcp.server.lowlevel import Server
+
+from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import Branch, render
+from valgebra_planning.proxy import proxy
 from valgebra_planning.run import run
 
 
@@ -127,7 +133,53 @@ def _returned(tool: str) -> dict[str, Any]:
     return {"sent": sent, "returned": ran.value, "the caller's": given["pose"]["x"]}
 
 
+def _asked_through_a_proxy(robot: str) -> object:
+    """Return what a proxy's client is answered by a tool whose server asks it, or asks no one."""
+    yes = {"type": "object", "properties": {"yes": {"type": "boolean"}}, "required": ["yes"]}
+    spec = {"name": "confirm", "inputSchema": {"type": "object"}, "outputSchema": yes}
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(spec)])
+
+    async def called(context: Any, params: types.CallToolRequestParams) -> Any:
+        if robot == "asks no one" or params.input_responses is not None:
+            return types.CallToolResult(content=[], structured_content={"yes": True})
+        if context.session.client_capabilities.elicitation is None:
+            raise MCPError(-32021, "no one to ask")
+        form = types.ElicitRequestFormParams(message="Yes?", requested_schema=yes)
+        return types.InputRequiredResult(input_requests={"q": types.ElicitRequest(params=form)})
+
+    async def answering(context: Any, params: Any) -> types.ElicitResult:
+        assert (context, params) != (None, None)
+        return types.ElicitResult(action="accept", content={"yes": True})
+
+    async def session() -> object:
+        declaring = getattr(servers, "declaring", None)
+        server = Server("robot", on_list_tools=listed, on_call_tool=called)
+        layers = None if declaring is None else [declaring]
+        async with Client(server, middleware=layers) as upstream:
+            listing = (await upstream.list_tools()).tools
+            rule = {"confirm": {"form": yes}}
+            front = proxy(
+                upstream, listing, {"confirm": read_contract(spec)}, forwards_elicitation=rule
+            )
+            async with Client(front, elicitation_callback=answering) as client:
+                answer = await client.call_tool("confirm", {})
+                return answer.structured_content or getattr(answer.content[0], "text", None)
+
+    return asyncio.run(session())
+
+
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        "A proxy's call declares the elicitation the agent's client can answer",
+        _asked_through_a_proxy,
+        case="asks",
+        then="confirm did not answer: error -32021",
+        now={"yes": True},
+        control="asks no one",
+        alike={"yes": True},
+    ),
     Probe(
         "`run` and `arun` hold copies of the values they check",
         _returned,

@@ -46,6 +46,7 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
+from mcp.server import ServerRequestContext
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import TokenVerifier, principal_components
 from mcp.server.auth.settings import AuthSettings
@@ -77,7 +78,13 @@ from valgebra_planning.library import (
 )
 from valgebra_planning.meaning import drifts
 from valgebra_planning.policy import LAPSE_CLOCK, Monitor, Policy, Snapshot, Span, check_policy
-from valgebra_planning.servers import read_listing, read_server, refused_by_client
+from valgebra_planning.servers import (
+    DECLARED,
+    declaring,
+    read_listing,
+    read_server,
+    refused_by_client,
+)
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -182,6 +189,11 @@ class Asking:
     form: Validator[Any] | None = None
     url: Validator[Any] | None = None
 
+    @property
+    def modes(self) -> frozenset[str]:
+        """Return the modes of elicitation forwarded, by MCP's names: ``form`` and ``url``."""
+        return frozenset(mode for mode in ("form", "url") if getattr(self, mode) is not None)
+
     def refuses(
         self, tool: str, params: types.ElicitRequestFormParams | types.ElicitRequestURLParams
     ) -> str | None:
@@ -209,6 +221,8 @@ class Asking:
         return None
 
 
+#: The revision of MCP whose results may ask for input, a request naming its client's capabilities.
+_ASKS_BY_RESULT = "2026-07-28"
 #: What a forwarded request's message opens with: the person's client names the proxy as the
 #: server asking, and the server behind it is the one that wrote the rest.
 ASKER = "The server behind this proxy asks, through {tool}: "
@@ -443,9 +457,17 @@ class Gate:
                 return f"{tool} answers {name} with a value its server reads as another"
         return None
 
+    def asking(self, tool: str) -> Asking:
+        """Return what the server of ``tool`` may ask a person: nothing, where no rule names it."""
+        return self.forwards_elicitation.get(tool, Asking())
+
     def forwarded(
-        self, tool: str, result: types.InputRequiredResult, resumed: str | None = None
-    ) -> types.CallToolResult | types.InputRequiredResult:
+        self,
+        tool: str,
+        result: types.InputRequiredResult,
+        modes: frozenset[str],
+        resumed: str | None = None,
+    ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
         """Return the upstream's request for input as the proxy forwards it, or a tool error.
 
         The round ends with the request, and the call may have acted, so each policy reading it
@@ -454,7 +476,10 @@ class Gate:
         with a state holding the upstream's own and the schema each form asked an answer under
         (None for a URL), which the server's request-state boundary seals (`proxy`); a sampling
         or a request for roots is not forwarded, a model's text or the client's files reaching
-        the call held to no contract, and neither is a request its `Asking` refuses. The states
+        the call held to no contract, and neither is a request its `Asking` refuses. One of a mode
+        outside ``modes``, those the agent's client declares, is answered with the error naming
+        what the client lacks (`_undeclared`), as no server relies on what a client does not
+        declare. The states
         the call's step reached are kept under the state it is forwarded with, a round it
         ``resumed`` carrying the first round's on, for `Gate.completed`.
         """
@@ -473,7 +498,8 @@ class Gate:
             self.errored(tool)
         asked: dict[str, Any] = {}
         sent: dict[str, types.InputRequest] = {}
-        asking = self.forwards_elicitation.get(tool, Asking())
+        lacked: set[str] = set()
+        asking = self.asking(tool)
         for name, request in (result.input_requests or {}).items():
             if not isinstance(request, types.ElicitRequest):
                 text = f"{tool} asked for input other than a person's answer"
@@ -484,6 +510,8 @@ class Gate:
                 return types.CallToolResult(
                     content=[types.TextContent(text=refused)], is_error=True
                 )
+            if form.mode not in modes:
+                lacked.add(form.mode)
             asked[name] = (
                 dict(form.requested_schema)
                 if isinstance(form, types.ElicitRequestFormParams)
@@ -491,6 +519,8 @@ class Gate:
             )
             opened = form.model_copy(update={"message": ASKER.format(tool=tool) + form.message})
             sent[name] = request.model_copy(update={"params": opened})
+        if lacked:
+            return _undeclared(tool, lacked)
         # Minted once and read back byte for byte, the state is parsed alone (`_answered_input`).
         state = json.dumps({"state": result.request_state, "asked": asked})
         self._rounds[state] = [(m, stepped, m.snapshot()) for m, stepped in made]
@@ -1024,6 +1054,67 @@ def _refusal(reason: str) -> types.CallToolResult:
     return types.CallToolResult(content=[text], is_error=True)
 
 
+def _modes(declared: types.ElicitationCapability | None) -> frozenset[str]:
+    """Return the modes an elicitation capability names; one naming none is of forms alone.
+
+    The capability is older than its modes, so one written with none declares forms, and one
+    naming URLs alone declares no form (MCP 2026-07-28, ``ClientCapabilities``).
+    """
+    if declared is None:
+        return frozenset()
+    named = {"form": declared.form, "url": declared.url}
+    return frozenset(mode for mode, held in named.items() if held is not None) or frozenset(
+        {"form"}
+    )
+
+
+def _askable(context: ServerRequestContext[Any, Any]) -> frozenset[str]:
+    """Return the modes the client a request came from can be asked by, through a call's result.
+
+    A client of an older protocol reads no result that asks for input, whatever it declares.
+    """
+    stated = context.session.client_capabilities
+    # A revision's name is its date, so the later of two is the greater text.
+    if stated is None or context.protocol_version < _ASKS_BY_RESULT:
+        return frozenset()
+    return _modes(stated.elicitation)
+
+
+def _undeclared(tool: str, modes: Iterable[str]) -> MCPError:
+    """Return the error a call is answered with whose request the agent's client does not declare.
+
+    A server returns it naming each capability it needs and the client left out (MCP 2026-07-28,
+    ``MissingRequiredClientCapabilityError``): the client may declare it and call again.
+    """
+    needed = types.ElicitationCapability.model_validate({mode: {} for mode in modes})
+    data = types.MissingRequiredClientCapabilityErrorData(
+        required_capabilities=types.ClientCapabilities(elicitation=needed)
+    )
+    named = " and ".join(f"elicitation.{mode}" for mode in sorted(modes))
+    return MCPError(
+        types.MISSING_REQUIRED_CLIENT_CAPABILITY,
+        f"{tool} asks a person, through a client declaring {named} by MCP {_ASKS_BY_RESULT}",
+        data.model_dump(by_alias=True, exclude_none=True),
+    )
+
+
+def _required(error: Exception) -> frozenset[str]:
+    """Return the modes an upstream's error says a client lacks, where it names nothing else."""
+    if (
+        not isinstance(error, MCPError)
+        or error.error.code != types.MISSING_REQUIRED_CLIENT_CAPABILITY
+    ):
+        return frozenset()
+    try:
+        data = types.MissingRequiredClientCapabilityErrorData.model_validate(error.error.data)
+    except ValueError:
+        return frozenset()
+    needed = data.required_capabilities
+    if needed.model_dump(exclude_none=True).keys() != {"elicitation"}:
+        return frozenset()
+    return _modes(needed.elicitation)
+
+
 def _answered_input(
     gate: Gate, params: types.CallToolRequestParams
 ) -> types.CallToolResult | tuple[str | None] | None:
@@ -1049,19 +1140,28 @@ async def _made(
     upstream: Client,
     params: types.CallToolRequestParams,
     resumed: tuple[str | None] | None,
+    modes: frozenset[str],
 ) -> types.CallToolResult | types.InputRequiredResult:
-    """Make a checked call through ``upstream``, the rounds driven here for a forwarding tool."""
+    """Make a checked call through ``upstream``, the rounds driven here for a forwarding tool.
+
+    Such a call declares the modes its library forwards among ``modes``, those the agent's client
+    declares, so a server that asks no client it may not learns so before it acts.
+    """
     arguments = dict(params.arguments or {})
     if params.name not in gate.forwards_elicitation:
         return await upstream.call_tool(params.name, arguments)
     # Drive the rounds here, so a request for a person's answer reaches the proxy's client.
-    result = await upstream.session.call_tool(
-        params.name,
-        arguments,
-        input_responses=params.input_responses,
-        request_state=None if resumed is None else resumed[0],
-        allow_input_required=True,
-    )
+    declared = DECLARED.set(gate.forwards_elicitation[params.name].modes & modes)
+    try:
+        result = await upstream.session.call_tool(
+            params.name,
+            arguments,
+            input_responses=params.input_responses,
+            request_state=None if resumed is None else resumed[0],
+            allow_input_required=True,
+        )
+    finally:
+        DECLARED.reset(declared)
     if not isinstance(result, (types.CallToolResult, types.InputRequiredResult)):
         msg = f"{params.name} answered a result of no kind the proxy reads"
         raise MCPError(-32603, msg)
@@ -1073,16 +1173,18 @@ def _read(
     tool: str,
     arguments: dict[str, Any],
     result: types.CallToolResult | types.InputRequiredResult,
+    modes: frozenset[str],
     ticket: tuple[int, bool] | None = None,
     resumed: str | None = None,
-) -> types.CallToolResult | types.InputRequiredResult:
+) -> types.CallToolResult | types.InputRequiredResult | MCPError:
     """Return what the agent is answered with, the upstream's answer checked.
 
+    ``modes`` are those of the elicitation the agent's client declares (`Gate.forwarded`).
     ``resumed`` is the state a resumed round was forwarded with: answered with a result, the
     one call it retries was made (`Gate.completed`).
     """
     if isinstance(result, types.InputRequiredResult):
-        return gate.forwarded(tool, result, resumed)
+        return gate.forwarded(tool, result, modes, resumed)
     if result.is_error:
         if gate.policed(tool):
             gate.errored(tool)
@@ -1099,10 +1201,12 @@ def _read(
 
 
 async def _checked(
-    gate: Gate, upstream: Client, params: types.CallToolRequestParams
-) -> types.CallToolResult | types.InputRequiredResult:
+    gate: Gate, upstream: Client, params: types.CallToolRequestParams, modes: frozenset[str]
+) -> types.CallToolResult | types.InputRequiredResult | MCPError:
     """Check a call, make it through ``upstream`` and check its result: the proxy's answer.
 
+    ``modes`` are those of the elicitation the agent's client declares. An error is one the
+    server raises, a mode a request needs and that client does not declare (`_undeclared`).
     A fault of the gate itself gives no verdict, and blocks (Xiao 2026, Def. 3): one before the
     call is sent makes none, and one while its result is read leaves an outcome unread, the call's
     whole image held (Bertoli et al. 2006, Def. 3.4).
@@ -1117,8 +1221,8 @@ async def _checked(
     ticket = gate.made(params.name)
     state = params.request_state if resumed is not None else None
     try:
-        result = await _made(gate, upstream, params, resumed)
-        return _read(gate, params.name, arguments, result, ticket, state)
+        result = await _made(gate, upstream, params, resumed, modes)
+        return _read(gate, params.name, arguments, result, modes, ticket, state)
     except BaseException as error:
         # Once the call is sent, every way it ends but a result read is an outcome unread, the
         # gate's own fault reading one among them: the call may have acted and returned anything,
@@ -1128,6 +1232,9 @@ async def _checked(
         gate.unread(params.name, arguments)
         if not isinstance(error, Exception):
             raise
+        lacked = _required(error)
+        if lacked - modes and lacked <= gate.asking(params.name).modes:
+            return _undeclared(params.name, lacked - modes)
         return _unanswered(params.name, error)
     finally:
         gate.landed(params.name)
@@ -1226,7 +1333,11 @@ def proxy(
     in the JSON Schema ``error_texts`` gives its tool, and is otherwise a fixed text naming the
     tool (`Gate.erred`). A call to a tool of ``forwards_elicitation`` that the upstream answers
     by asking a person, a form or a URL, is answered with that request, and the answers that
-    resume it are held to what was asked (`Gate.forwarded`). A client must not change a
+    resume it are held to what was asked (`Gate.forwarded`). A server asks only a client that
+    declares it can be asked, so ``upstream`` is then a client that writes what each call
+    declares (`valgebra_planning.servers.declaring`), as
+    ``connect(server, forwards_elicitation=True)`` returns, or one that answers a request
+    itself; a ValueError says it is neither. A client must not change a
     request's state, and a server protects its integrity (MCP 2026-07-28, the multi round-trip
     pattern), so the server carries the mcp SDK's request-state boundary: a state leaves sealed
     under a key the process alone holds, bound to the call's tool and arguments, to the principal
@@ -1234,24 +1345,41 @@ def proxy(
     an echo it did not seal so is answered with a protocol error before any check reads it.
     """
     gate = _gate(contracts, **rules)
+    if gate.forwards_elicitation and not (
+        upstream.elicitation_callback or declaring in (upstream.middleware or ())
+    ):
+        message = (
+            "forwards_elicitation needs an upstream client that declares it: "
+            "servers.connect(server, forwards_elicitation=True), or a Client whose middleware "
+            "holds servers.declaring"
+        )
+        raise ValueError(message)
     held = asyncio.Lock()
 
     async def listed(_: Any, __: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=list(listing))
 
-    async def called(
-        _: Any, params: types.CallToolRequestParams
-    ) -> types.CallToolResult | types.InputRequiredResult:
+    async def checked(
+        params: types.CallToolRequestParams, modes: frozenset[str]
+    ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
         # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
         # call held in order is in flight, and the gate reads it in either order (`Gate.ahead`).
         if params.name in gate.preempts or not gate.ordered(params.name):
-            return await _checked(gate, upstream, params)
+            return await _checked(gate, upstream, params, modes)
         arrived = gate.arrived()
         async with held:
             superseded = gate.superseded(params.name, arrived)
             if superseded is not None:
                 return _refusal(superseded)
-            return await _checked(gate, upstream, params)
+            return await _checked(gate, upstream, params, modes)
+
+    async def called(
+        context: ServerRequestContext[Any, Any], params: types.CallToolRequestParams
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        answer = await checked(params, _askable(context))
+        if isinstance(answer, MCPError):
+            raise answer
+        return answer
 
     server = Server("valgebra-planning proxy", on_list_tools=listed, on_call_tool=called)
     security = RequestStateSecurity.ephemeral(ttl=SEALED_SECONDS)

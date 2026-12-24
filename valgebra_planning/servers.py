@@ -26,7 +26,8 @@ import threading
 import warnings
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any, Unpack
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
 
@@ -49,9 +50,14 @@ from valgebra_planning.run import (
     run,
 )
 
+if TYPE_CHECKING:
+    from mcp.client import MCPMessage, SendNext
+
 __all__ = [
+    "DECLARED",
     "MAX_PAGES",
     "connect",
+    "declaring",
     "read_listing",
     "read_server",
     "refused_by_client",
@@ -64,7 +70,34 @@ __all__ = [
 _CLIENT_REFUSALS = ("Invalid structured content returned by tool ", "Invalid schema for tool ")
 
 
-def connect(server: str, *, read_timeout_seconds: float | None = None) -> Client:
+#: The modes of elicitation, ``form`` and ``url``, declared by the call this task is sending, as
+#: `declaring` writes them; None where the client's own declaration stands.
+DECLARED: ContextVar[frozenset[str] | None] = ContextVar("DECLARED", default=None)
+
+
+async def declaring(message: MCPMessage[Any], call_next: SendNext) -> dict[str, Any]:
+    """Send a call declaring the elicitation `DECLARED` holds: middleware of a mcp ``Client``.
+
+    A request states what the client it is made for can be asked, and a server relies on nothing
+    it leaves out (MCP 2026-07-28, Basic, the per-request protocol fields). The SDK writes one
+    declaration on every request of a connection, and a proxy's connection carries the calls of
+    clients that declare apart, so the declaration is the call's. A connection opened by the
+    older handshake states its capabilities once and its calls none, so its calls pass unchanged.
+    """
+    modes, stated = DECLARED.get(), message.meta.get(types.CLIENT_CAPABILITIES_META_KEY)
+    if modes is not None and stated is not None:
+        kept = {name: held for name, held in stated.items() if name != "elicitation"}
+        asked = {"elicitation": {mode: {} for mode in sorted(modes)}} if modes else {}
+        message = message.with_meta({types.CLIENT_CAPABILITIES_META_KEY: {**kept, **asked}})
+    return await call_next(message)
+
+
+def connect(
+    server: str,
+    *,
+    read_timeout_seconds: float | None = None,
+    forwards_elicitation: bool = False,
+) -> Client:
     """Return a client for a server: a URL is Streamable HTTP, anything else a stdio command.
 
     The command is split as a POSIX shell splits it (``shlex.split``), on Windows as well: a
@@ -72,12 +105,16 @@ def connect(server: str, *, read_timeout_seconds: float | None = None) -> Client
     ``shlex.quote`` quotes it, the way pre-commit quotes the interpreter in a hook's ``entry``.
     With ``read_timeout_seconds``, a request the server has not answered by then fails as a
     protocol error, so a call fails as a tool error; with none, a request waits for its answer.
+    With ``forwards_elicitation``, a call declares what `DECLARED` holds as it is sent, as a
+    proxy's call declares the modes its library forwards and the agent's client takes; with none,
+    a server is told the client asks no person.
     """
-    if server.startswith(("http://", "https://")):
-        return Client(server, read_timeout_seconds=read_timeout_seconds)
-    command, *arguments = shlex.split(server)
-    parameters = StdioServerParameters(command=command, args=arguments)
-    return Client(parameters, read_timeout_seconds=read_timeout_seconds)
+    where: Any = server
+    if not server.startswith(("http://", "https://")):
+        command, *arguments = shlex.split(server)
+        where = StdioServerParameters(command=command, args=arguments)
+    layers = [declaring] if forwards_elicitation else None
+    return Client(where, read_timeout_seconds=read_timeout_seconds, middleware=layers)
 
 
 #: How many pages of a server's tool listing are read before the listing is refused.

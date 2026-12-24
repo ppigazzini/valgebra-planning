@@ -13,6 +13,7 @@ from typing import Any, TypedDict
 
 import pytest
 from mcp import Client, StdioServerParameters, types
+from mcp.client import MCPMessage
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
 from pydantic import ValidationError
@@ -751,3 +752,43 @@ def test_a_tool_s_hints_read_alike_from_a_library_and_a_live_listing(
             return await read_server(client, listing=[types.Tool.model_validate(spec)])
 
     assert asyncio.run(listed())["f"].hints == live
+
+
+@pytest.mark.parametrize("server", ["https://robot.example/mcp", "python robot.py"])
+def test_a_client_declares_a_call_s_elicitation_only_where_it_forwards_one(server: str) -> None:
+    """The SDK keeps a listing it may answer again from, unless a client holds a middleware."""
+    assert connect(server).middleware is None
+    assert connect(server, forwards_elicitation=True).middleware == [servers.declaring]
+
+
+@pytest.mark.parametrize(
+    ("modes", "declared"),
+    [
+        (None, {"elicitation": {"url": {}}, "roots": {}}),
+        (frozenset(), {"roots": {}}),
+        (frozenset({"form"}), {"elicitation": {"form": {}}, "roots": {}}),
+        (frozenset({"url", "form"}), {"elicitation": {"form": {}, "url": {}}, "roots": {}}),
+    ],
+    ids=["none-set", "no-mode", "a-form", "both"],
+)
+def test_a_call_s_declaration_stands_for_the_client_s_elicitation_alone(
+    modes: frozenset[str] | None, declared: dict[str, Any]
+) -> None:
+    stated = {types.CLIENT_CAPABILITIES_META_KEY: {"elicitation": {"url": {}}, "roots": {}}}
+    sent = MCPMessage(
+        method="tools/call",
+        params={"name": "walk", "_meta": {**stated, "other": 1}},
+        is_notification=False,
+        context=None,
+    )
+
+    async def passed(message: MCPMessage[Any]) -> dict[str, Any]:
+        return dict(message.params)
+
+    held = servers.DECLARED.set(modes)
+    try:
+        params = asyncio.run(servers.declaring(sent, passed))
+    finally:
+        servers.DECLARED.reset(held)
+    meta = {types.CLIENT_CAPABILITIES_META_KEY: declared, "other": 1}
+    assert params == {"name": "walk", "_meta": meta}

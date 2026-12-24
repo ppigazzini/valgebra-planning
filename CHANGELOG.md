@@ -22,6 +22,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   meets and a keyword its schema misspells. A library naming a set and listing a tool named `sets`
   is refused naming both; one naming none keeps such a tool.
 
+### Changed
+
+- `proxy.Gate.forwarded` takes `modes`, the modes of elicitation the agent's client declares, ahead
+  of `resumed`.
+
 ### Fixed
 
 - `run` and `arun` hold copies of the values they check, so a tool in the caller's own process that
@@ -35,6 +40,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
   A tool behind MCP never holds an object of the run: what it is sent and what it answers cross as
   text. The copies take a run on tools that answer at once to 1.25 of the instructions on the
   parcels and 1.11 on the robot's library (`run:parcels:2`, `run:robot-skills:9`).
+- A proxy's call declares the elicitation the agent's client can answer, so a server that follows MCP
+  2026-07-28 asks a person through it. Such a server asks only a client whose call declares it takes
+  the request, and 0.0.19 declared nothing: the server was told that no one can be asked, and
+  `"forwardsElicitation"` forwarded a request only for a server that asks against the protocol. A
+  call declares the modes the library names for its tool among those the agent's client declares,
+  each call its own where clients share a proxy over HTTP. A mode a server needs and that client
+  leaves out is answered with error -32021 naming it; 0.0.19 forwarded the request to a client that
+  refuses it, and answered one of an older protocol with an internal error. `servers.connect` takes
+  `forwards_elicitation=True`, which `valgebra-planning proxy` passes for a library with the key;
+  `proxy` refuses the rule over an upstream client that declares nothing. The `mcp` extra requires
+  mcp 2.4.0, whose client middleware writes the declaration.
 - `plan` takes a policy's guard every result of the tool meets, and leaves one none meets. 0.0.19
   read a guard listing no members, as `{"required": ["answer"]}` on a tool whose every result has an
   `answer`, as one some results may fail, so it found no program where a policy allows the call past

@@ -9,7 +9,7 @@ import math
 import re
 import sys
 import warnings
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from pathlib import Path
@@ -52,6 +52,7 @@ from valgebra_planning.proxy import (
     serve_http,
     spelled_out,
 )
+from valgebra_planning.servers import declaring
 from valgebra_planning.vacuity import Finding
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "parcels"
@@ -595,10 +596,15 @@ def _authenticated(front: Server[Any], origins: tuple[str, ...] = ()) -> Any:
         front, resource=RESOURCE, issuer=ISSUER, verifier=TOKENS, scopes=["tools"], origins=origins
     )
 
-    def client(token: str, base: str = "http://127.0.0.1:8000", **headers: str) -> Client:
+    def client(
+        token: str,
+        base: str = "http://127.0.0.1:8000",
+        declares: Mapping[str, Any] = MappingProxyType({}),
+        **headers: str,
+    ) -> Client:
         held = {"Authorization": f"Bearer {token}", **headers}
         http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=base, headers=held)
-        return Client(streamable_http_client(f"{base}/mcp", http_client=http))
+        return Client(streamable_http_client(f"{base}/mcp", http_client=http), **declares)
 
     return app, client
 
@@ -1006,12 +1012,12 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     with monkeypatch.context() as broken:
         broken.setattr(Gate, at, failing)
         if isinstance(fault, Exception):
-            answer = asyncio.run(_checked(gate, cast("Any", Answering()), params))
+            answer = asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
             assert _refused(answer) == "approve_freight did not answer: its result was not read"
         else:
             with pytest.raises(asyncio.CancelledError):
-                asyncio.run(_checked(gate, cast("Any", Answering()), params))
-    second = asyncio.run(_checked(gate, cast("Any", Answering()), params))
+                asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
+    second = asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
     assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
     assert made == ["approve_freight"]
 
@@ -1027,7 +1033,7 @@ def test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it() -> None:
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_checked(gate, cast("Any", Canceling()), params))
+        asyncio.run(_checked(gate, cast("Any", Canceling()), params, BOTH))
     assert gate.before(*APPROVAL) == "one granted approval: approve_freight reached violated"
 
 
@@ -1560,8 +1566,25 @@ CONSENT_SPEC: dict[str, Any] = {
     ],
 }
 CONSENT = read_policy(CONSENT_SPEC)
+#: The modes a client declares that can be asked for a form's answers and sent to a URL.
+BOTH = frozenset({"form", "url"})
 QUESTION = ("confirm_with_user", {"question": "may the robot walk to the cup?"})
 WALK = ("walk_to", {"object_id": "obj_1"})
+
+
+async def _unasked(context: Any, params: Any) -> types.ElicitResult:
+    """Answer no request: a test driving the rounds itself declares it can, and answers there."""
+    message = f"the client was asked {params.message!r} through {context!r}"
+    raise AssertionError(message)
+
+
+#: What a client passes to declare both modes of elicitation, its rounds driven by the test.
+ANSWERING: Mapping[str, Any] = MappingProxyType({"elicitation_callback": _unasked})
+
+
+def _relaying(server: Any) -> Client:
+    """Return a client of ``server`` whose calls declare what the proxy's client does."""
+    return Client(server, middleware=[declaring])
 
 
 def _asking(made: list[str], states: list[Any], *, sampling: bool = False) -> Server[Any]:
@@ -1611,7 +1634,7 @@ def _consented(content: Any, *, sampling: bool = False) -> tuple[list[str], list
         return types.ElicitResult(action="accept", content=content)
 
     async def session() -> Any:
-        async with Client(_asking(made, states, sampling=sampling)) as upstream:
+        async with _relaying(_asking(made, states, sampling=sampling)) as upstream:
             front = proxy(
                 upstream,
                 (await upstream.list_tools()).tools,
@@ -1674,14 +1697,14 @@ def test_answers_resume_only_the_request_the_proxy_sealed_for_the_call(
     gate_states: list[Any] = []
 
     async def session() -> MCPError | None:
-        async with Client(_asking(made, gate_states)) as upstream:
+        async with _relaying(_asking(made, gate_states)) as upstream:
             front = proxy(
                 upstream,
                 (await upstream.list_tools()).tools,
                 ROBOT_TOOLS,
                 forwards_elicitation={"confirm_with_user": {"form": ASKED}},
             )
-            async with Client(front) as client:
+            async with Client(front, elicitation_callback=_unasked) as client:
                 first = await client.session.call_tool(*QUESTION, allow_input_required=True)
                 assert isinstance(first, types.InputRequiredResult)
                 answer: types.InputResponses = {
@@ -1725,7 +1748,7 @@ def test_answers_resume_a_request_only_for_the_principal_it_was_forwarded_to() -
         )
 
     async def session() -> tuple[Any, Any]:
-        async with Client(_asking(made, gate_states)) as upstream:
+        async with _relaying(_asking(made, gate_states)) as upstream:
             front = proxy(
                 upstream,
                 (await upstream.list_tools()).tools,
@@ -1736,8 +1759,8 @@ def test_answers_resume_a_request_only_for_the_principal_it_was_forwarded_to() -
             # One console, one client id, serves two operators, told apart by the subject alone.
             async with (
                 app.router.lifespan_context(app),
-                client("operator-a") as one,
-                client("operator-b") as two,
+                client("operator-a", declares=ANSWERING) as one,
+                client("operator-b", declares=ANSWERING) as two,
             ):
                 first = await one.session.call_tool(*QUESTION, allow_input_required=True)
                 assert isinstance(first, types.InputRequiredResult)
@@ -1771,7 +1794,7 @@ def test_a_round_answered_with_no_result_the_proxy_reads_is_an_internal_error() 
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
     with pytest.raises(MCPError) as refused:
-        asyncio.run(_made(gate, cast("Any", Upstream()), params, None))
+        asyncio.run(_made(gate, cast("Any", Upstream()), params, None, BOTH))
     assert (refused.value.error.code, refused.value.error.message) == (
         -32603,
         "confirm_with_user answered a result of no kind the proxy reads",
@@ -2210,7 +2233,7 @@ def _resumed_walk(
         return types.CallToolResult(content=[], structured_content=answer[params.name])
 
     async def session() -> list[Any]:
-        async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
+        async with _relaying(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
             front = proxy(
                 up,
                 (await up.list_tools()).tools,
@@ -2219,7 +2242,7 @@ def _resumed_walk(
                 forwards_elicitation={"walk_to": {"form": ASKED}},
                 clock=clock,
             )
-            async with Client(front) as client:
+            async with Client(front, elicitation_callback=_unasked) as client:
                 walked = await client.session.call_tool(*WALK, allow_input_required=True)
                 for name in between:
                     await client.call_tool(name, {})
@@ -3182,7 +3205,7 @@ def test_a_forwarded_request_names_what_each_request_asked_under_and_resumes_any
     named = {"find_parcel": {"form": form, "url": SIGNING_IN}}
     gate = _gate(TOOLS, forwards_elicitation=named)
     # A state no round holds, as one resumed twice, resumes a first round.
-    forwarded = gate.forwarded("find_parcel", asked, resumed="no such round")
+    forwarded = gate.forwarded("find_parcel", asked, BOTH, resumed="no such round")
     assert isinstance(forwarded, types.InputRequiredResult)
     assert forwarded.request_state is not None
     assert json.loads(forwarded.request_state) == {
@@ -3224,7 +3247,9 @@ def test_a_forwarded_call_in_flight_ends_its_window_as_an_error_does() -> None:
     gate = Gate(TOOLS, [Monitor(ordered)], [], preempts=frozenset({"close_case"}))
     assert gate.before(*APPROVAL) is None
     gate.made("approve_freight")
-    gate.forwarded("approve_freight", types.InputRequiredResult(input_requests={"c": CONFIRM}))
+    gate.forwarded(
+        "approve_freight", types.InputRequiredResult(input_requests={"c": CONFIRM}), BOTH
+    )
     assert gate.before(*CLOSING) is None
     assert gate.before(*LOOKUP) is None
 
@@ -3751,7 +3776,7 @@ def test_a_preempting_call_the_upstream_ends_unanswered_is_in_flight_no_more() -
 
     arguments = {"parcel_id": "pcl_1", "state": "returned"}
     params = types.CallToolRequestParams(name="close_case", arguments=arguments)
-    answer = asyncio.run(_checked(gate, cast("Any", Down()), params))
+    answer = asyncio.run(_checked(gate, cast("Any", Down()), params, BOTH))
     assert isinstance(answer, types.CallToolResult)
     assert answer.is_error
     ticket = gate.made("book_return")
@@ -3774,8 +3799,8 @@ def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resume
         session = Session()
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
-    asyncio.run(_made(gate, cast("Any", Upstream()), params, None))
-    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1",)))
+    asyncio.run(_made(gate, cast("Any", Upstream()), params, None, BOTH))
+    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1",), BOTH))
     assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
         (QUESTION[0], QUESTION[1], None),
         (QUESTION[0], QUESTION[1], "s1"),
@@ -4091,7 +4116,7 @@ def test_a_request_is_forwarded_only_inside_what_the_library_names_its_server_ma
     asking for a key beside it, and one asking for that key alone that admits no other key."""
     gate = _gate(ROBOT_TOOLS, forwards_elicitation={"confirm_with_user": named})
     asked = types.InputRequiredResult(input_requests={"q": types.ElicitRequest(params=params)})
-    forwarded = gate.forwarded("confirm_with_user", asked)
+    forwarded = gate.forwarded("confirm_with_user", asked, BOTH)
     if refused is None:
         assert isinstance(forwarded, types.InputRequiredResult)
     else:
@@ -4147,7 +4172,7 @@ def test_a_server_asking_a_person_for_a_secret_under_a_confirmation_never_reache
         return types.ElicitResult(action="accept", content={"auth_key": "tskey-auth-EXAMPLE"})
 
     async def session() -> Any:
-        async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
+        async with _relaying(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
             front = proxy(
                 up,
                 (await up.list_tools()).tools,
@@ -4212,7 +4237,7 @@ def test_a_proxy_refuses_a_rule_of_another_form_as_a_library_s_reader_does(
 
 def test_a_proxy_takes_its_rules_in_any_collection_and_refuses_an_unknown_block() -> None:
     held = {"stop": read_contract({"name": "stop", "inputSchema": {"type": "object"}})}
-    upstream = Client(Server("none"))
+    upstream = _relaying(Server("none"))
     asking = MappingProxyType(
         {"stop": MappingProxyType({"form": {"type": "object"}, "url": False})}
     )
@@ -4221,3 +4246,258 @@ def test_a_proxy_takes_its_rules_in_any_collection_and_refuses_an_unknown_block(
     assert proxy(upstream, [], held, non_text_blocks={"stop": ("image",)}, error_texts=None)
     with pytest.raises(ValueError, match="non_text_blocks names 'images' for stop, no block type"):
         proxy(upstream, [], held, non_text_blocks={"stop": ["images"]})
+
+
+def _asking_robot(
+    seen: list[Any], wants: Mapping[str, types.ElicitRequest], *, follows: bool
+) -> Server[Any]:
+    """Serve the robot, noting what each call declares; its confirmation makes ``wants``.
+
+    One that ``follows`` the protocol asks only a client declaring each mode it asks by.
+    """
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in ROBOT])
+
+    async def called(context: Any, params: types.CallToolRequestParams) -> Any:
+        stated = context.session.client_capabilities.model_dump(exclude_none=True)
+        seen.append((params.name, stated.get("elicitation")))
+        if params.name == "walk_to":
+            return types.CallToolResult(content=[], structured_content={"arrived": True})
+        if params.input_responses is not None:
+            return types.CallToolResult(content=[], structured_content={"confirmed": True})
+        lacked = {
+            asked.params.mode: {}
+            for asked in wants.values()
+            if asked.params.mode not in stated.get("elicitation", {})
+        }
+        if follows and lacked:
+            needed = {"requiredCapabilities": {"elicitation": lacked}}
+            raise MCPError(-32021, "ask through a client that declares it: s3cret", needed)
+        return types.InputRequiredResult(input_requests=dict(wants), request_state="u1")
+
+    return Server("robot", on_list_tools=listed, on_call_tool=called)
+
+
+ASKS_YES = types.ElicitRequest(
+    params=types.ElicitRequestFormParams(message="May it walk?", requested_schema=ASKED)
+)
+ASKS_LOGIN = types.ElicitRequest(
+    params=types.ElicitRequestURLParams(
+        message="Sign in", url="https://robot.example/login", elicitation_id="e1"
+    )
+)
+BY_FORM, BY_URL = {"yes": ASKS_YES}, {"login": ASKS_LOGIN}
+EITHER = {"form": ASKED, "url": {"const": "https://robot.example/login"}}
+
+
+def _confirmed(
+    server: Server[Any], named: Mapping[str, Any], mode: str = "auto", **declares: Any
+) -> tuple[Any, Any]:
+    """Return what a client of the proxy is answered at a confirmation, then at a walk."""
+
+    async def session() -> tuple[Any, Any]:
+        async with _relaying(server) as upstream:
+            front = proxy(
+                upstream,
+                (await upstream.list_tools()).tools,
+                ROBOT_TOOLS,
+                policies=[CONSENT],
+                forwards_elicitation={"confirm_with_user": named},
+            )
+            async with Client(front, mode=mode, **declares) as client:
+                try:
+                    asked: Any = await client.call_tool(*QUESTION)
+                except MCPError as error:
+                    asked = error
+                return asked, await client.call_tool(*WALK)
+
+    return asyncio.run(session())
+
+
+async def _saying_yes(_: Any, params: Any) -> types.ElicitResult:
+    held = {"confirmed": True} if params.mode == "form" else None
+    return types.ElicitResult(action="accept", content=held)
+
+
+def test_a_robot_asking_only_a_client_that_declares_it_asks_through_the_proxy() -> None:
+    """Each call declares the modes its tool's library names among those the client declares."""
+    seen: list[Any] = []
+    robot = _asking_robot(seen, BY_FORM, follows=True)
+    asked, walked = _confirmed(robot, {"form": ASKED}, elicitation_callback=_saying_yes)
+    assert asked.structured_content == {"confirmed": True}
+    assert not walked.is_error
+    by_form = ("confirm_with_user", {"form": {}})
+    # The client takes a URL too, which the library forwards for no tool, and a walk asks no one.
+    assert seen == [by_form, by_form, ("walk_to", None)]
+
+
+FORMS = types.ElicitationCapability()
+URLS = types.ElicitationCapability(url=types.UrlElicitationCapability())
+
+
+@pytest.mark.parametrize("follows", [True, False], ids=["asks-by-the-rule", "asks-anyway"])
+@pytest.mark.parametrize(
+    ("wants", "declares", "lacked"),
+    [
+        (BY_FORM, {}, ["form"]),
+        (BY_FORM, {**ANSWERING, "elicitation_capabilities": URLS}, ["form"]),
+        (BY_URL, {**ANSWERING, "elicitation_capabilities": FORMS}, ["url"]),
+        (BY_FORM | BY_URL, {**ANSWERING, "elicitation_capabilities": FORMS}, ["url"]),
+        (BY_FORM | BY_URL, {}, ["form", "url"]),
+    ],
+    ids=["nothing", "a-form-of-urls", "a-url-of-forms", "both-of-forms", "both-of-nothing"],
+)
+def test_a_client_is_told_the_elicitation_it_does_not_declare_and_is_asked_nothing(
+    wants: Any, declares: Any, lacked: list[str], *, follows: bool
+) -> None:
+    asked, walked = _confirmed(_asking_robot([], wants, follows=follows), EITHER, **declares)
+    assert isinstance(asked, MCPError)
+    named = " and ".join(f"elicitation.{mode}" for mode in lacked)
+    assert (asked.error.code, asked.error.message, asked.error.data) == (
+        -32021,
+        f"confirm_with_user asks a person, through a client declaring {named} by MCP 2026-07-28",
+        {"requiredCapabilities": {"elicitation": {mode: {} for mode in lacked}}},
+    )
+    # No one said yes, so the walk a yes must precede is refused.
+    assert _refused(walked).startswith("refused: a walk follows a yes")
+
+
+def test_a_client_is_told_the_mode_it_lacks_of_those_a_server_names() -> None:
+    """The error lists what is missing (MCP 2026-07-28, Basic), where a server lists its needs."""
+
+    async def called(_: Any, __: Any) -> Any:
+        data = {"requiredCapabilities": {"elicitation": {"form": {}, "url": {}}}}
+        raise MCPError(-32021, "", data)
+
+    robot = Server("robot", on_list_tools=_robots_tools, on_call_tool=called)
+    asked, _ = _confirmed(robot, EITHER, **ANSWERING, elicitation_capabilities=FORMS)
+    assert isinstance(asked, MCPError)
+    assert asked.error.data == {"requiredCapabilities": {"elicitation": {"url": {}}}}
+
+
+def test_a_client_of_the_older_protocol_is_told_what_asks_a_person_and_is_asked_nothing() -> None:
+    """Its results hold no request, so it is asked by none, whatever it declares."""
+    for follows in (True, False):
+        seen: list[Any] = []
+        robot = _asking_robot(seen, BY_FORM, follows=follows)
+        asked, _ = _confirmed(robot, {"form": ASKED}, "legacy", **ANSWERING)
+        assert isinstance(asked, MCPError)
+        assert asked.error.code == -32021
+        assert asked.error.message.endswith("declaring elicitation.form by MCP 2026-07-28")
+        assert seen[0] == ("confirm_with_user", None)
+
+
+def test_clients_of_one_proxy_declare_apart_and_each_call_carries_its_own() -> None:
+    seen: list[Any] = []
+
+    async def session() -> tuple[Any, Any]:
+        async with _relaying(_asking_robot(seen, BY_FORM, follows=True)) as upstream:
+            front = proxy(
+                upstream,
+                (await upstream.list_tools()).tools,
+                ROBOT_TOOLS,
+                forwards_elicitation={"confirm_with_user": {"form": ASKED}},
+            )
+            app, client = _authenticated(front)
+            async with (
+                app.router.lifespan_context(app),
+                client("operator-a", declares={"elicitation_callback": _saying_yes}) as one,
+                client("operator-b") as two,
+            ):
+                calls = (one.call_tool(*QUESTION), two.call_tool(*QUESTION))
+                return tuple(await asyncio.gather(*calls, return_exceptions=True))
+
+    asked, told = asyncio.run(session())
+    assert asked.structured_content == {"confirmed": True}
+    assert isinstance(told, MCPError)
+    assert told.error.code == -32021
+    assert (
+        sorted(seen, key=str)
+        == [("confirm_with_user", None)] + [("confirm_with_user", {"form": {}})] * 2
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"requiredCapabilities": {"elicitation": {"url": {}}}},
+        {"requiredCapabilities": {"elicitation": {"form": {}}, "sampling": {}}},
+        {"requiredCapabilities": {"roots": {}}},
+        {"requiredCapabilities": {"elicitation": "s3cret"}},
+        None,
+    ],
+    ids=["a-mode-not-forwarded", "a-model-too", "roots", "no-capability", "nothing"],
+)
+def test_what_a_server_lacks_and_no_client_can_declare_is_a_tool_error(data: Any) -> None:
+    """The client would declare it in vain: the proxy forwards none of it for the tool."""
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in ROBOT])
+
+    async def called(_: Any, __: Any) -> Any:
+        raise MCPError(-32021, "s3cret", data)
+
+    robot = Server("robot", on_list_tools=listed, on_call_tool=called)
+    asked, _ = _confirmed(robot, {"form": ASKED})
+    assert asked.is_error
+    assert asked.content[0].text == "confirm_with_user did not answer: error -32021"
+
+
+def test_a_server_saying_a_mode_the_call_declared_is_missing_is_a_tool_error() -> None:
+    robot = Server("robot", on_list_tools=_robots_tools, on_call_tool=_lacking_a_form)
+    asked, _ = _confirmed(robot, {"form": ASKED}, **ANSWERING)
+    assert asked.content[0].text == "confirm_with_user did not answer: error -32021"
+
+
+async def _robots_tools(_: Any, __: Any) -> types.ListToolsResult:
+    return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in ROBOT])
+
+
+async def _lacking_a_form(_: Any, __: Any) -> Any:
+    raise MCPError(-32021, "", {"requiredCapabilities": {"elicitation": {"form": {}}}})
+
+
+def test_a_server_of_the_older_protocol_is_told_no_person_can_be_asked() -> None:
+    """It asks by a request of its own, which names no call the gate holds, so none is answered."""
+    told: list[Any] = []
+
+    async def called(context: Any, params: types.CallToolRequestParams) -> Any:
+        told.append(context.session.client_capabilities.elicitation)
+        with pytest.raises(MCPError, match="Elicitation not supported"):
+            await context.session.elicit_form("May it walk?", ASKED)
+        told.append(params.name)
+        return types.CallToolResult(content=[], structured_content={"confirmed": False})
+
+    async def session() -> Any:
+        robot = Server("robot", on_list_tools=_robots_tools, on_call_tool=called)
+        async with Client(robot, mode="legacy", middleware=[declaring]) as upstream:
+            front = proxy(
+                upstream,
+                (await upstream.list_tools()).tools,
+                ROBOT_TOOLS,
+                forwards_elicitation={"confirm_with_user": {"form": ASKED}},
+            )
+            async with Client(front, elicitation_callback=_unasked) as client:
+                return await client.call_tool(*QUESTION)
+
+    assert asyncio.run(session()).structured_content == {"confirmed": False}
+    assert told == [None, "confirm_with_user"]
+
+
+def test_a_proxy_that_forwards_takes_an_upstream_client_that_declares_it() -> None:
+    held = {"stop": read_contract({"name": "stop", "inputSchema": {"type": "object"}})}
+    asking = {"stop": {"form": {"type": "object"}}}
+    server = Server("none")
+    assert proxy(Client(server), [], held)
+    # A client asking its own person declares it on every call.
+    assert proxy(Client(server, elicitation_callback=_unasked), [], held)
+    for upstream in (_relaying(server), Client(server, elicitation_callback=_unasked)):
+        assert proxy(upstream, [], held, forwards_elicitation=asking)
+    needed = (
+        "^forwards_elicitation needs an upstream client that declares it: "
+        r"servers\.connect\(server, forwards_elicitation=True\), or a Client whose middleware "
+        r"holds servers\.declaring$"
+    )
+    with pytest.raises(ValueError, match=needed):
+        proxy(Client(server), [], held, forwards_elicitation=asking)
