@@ -1292,6 +1292,11 @@ RUNS = {
             {"limit": 0},
             "limit: minimum",
         ),
+        (
+            {"type": "object", "properties": {"runs": {"type": "array", "items": RUNS}}},
+            {"runs": [{"limit": 1}, {"limit": 0}]},
+            "runs[1].limit: minimum",
+        ),
     ],
 )
 def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(

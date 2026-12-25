@@ -351,6 +351,46 @@ def test_a_state_a_result_decides_is_held_a_test_of_the_result_later(per: dict[s
         assert _least(distances, policed=("s",)) == left
 
 
+@pytest.mark.parametrize(
+    ("answered", "depth"), [(False, 3), (True, 4)], ids=["by-the-call", "past-its-answer"]
+)
+def test_a_program_is_found_from_each_state_a_call_may_leave_a_policy_in(
+    *, answered: bool, depth: int
+) -> None:
+    """`ask` leaves the policy in the state of the mode `get` gives it, and past an answer of `ok`
+    in one after it, and `act` is allowed in one state alone. Whichever that is, the program is
+    found within its own length, though the bound first cuts a longer way, from `aim`, and the
+    search then leaves out each call it reads as too long."""
+    modes = {"enum": ["a", "b"]}
+    tools = {
+        "act": _tool("act", {}, {"n": {"type": "integer"}}),
+        "aim": _tool("aim", {"m": modes}, {"x": A}),
+        "ask": _tool("ask", {"m": modes}, {"ok": {"type": "boolean"}}),
+        "end": _tool("end", {"z": G}, {"n": {"type": "integer"}}),
+        "read": _tool("read", {"x": A}, {"y": B}),
+        "tell": _tool("tell", {"y": B}, {"z": G}),
+    }
+    ok = {"type": "object", "properties": {"ok": {"const": True}}, "required": ["ok"]}
+    moves: list[dict[str, Any]] = []
+    for mode in "ab":
+        asked = {"type": "object", "properties": {"m": {"const": mode}}, "required": ["m"]}
+        moves.append({"from": "s", "tool": "ask", "arguments": asked, "to": mode})
+        if answered:
+            moves.append({"from": mode, "tool": "ask", "result": ok, "to": f"{mode} ok"})
+    states = sorted({"s", *(move["to"] for move in moves)})
+    for mode in "ab":
+        allowing = f"{mode} ok" if answered else mode
+        refused = [
+            {"from": state, "tool": "act", "to": "bad"} for state in states if state != allowing
+        ]
+        spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": [*moves, *refused]}
+        get = {"get": _tool("get", {}, {"m": {"enum": [mode]}})}
+        task = read_task("t", {}, {"type": "integer"})
+        found = plan(tools | get, task, depth=depth, policies=[read_policy(spec)])
+        assert found.program is not None
+        assert "act()" in render(found.program)
+
+
 def test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps() -> None:
     """`first` takes an a to a b, and `last` a b to the goal: the path from an a calls both, and
     from a b `last` alone. `aside` is on no path to the goal."""

@@ -311,8 +311,8 @@ class Policy:
         hints: frozenset[str],
         *,
         returned: bool,
+        instance: bool,
         result: Validator[Any] | None = None,
-        instance: bool = False,
     ) -> frozenset[str]:
         after: set[str] = set()
         for state in states:
@@ -336,7 +336,7 @@ class Policy:
         *,
         returned: bool,
         result: Validator[Any] | None,
-        instance: bool = False,
+        instance: bool,
     ) -> tuple[set[str], bool]:
         """Return the states the transitions from ``state`` take on a call, and whether it stays.
 

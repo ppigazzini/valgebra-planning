@@ -2589,16 +2589,16 @@ def test_a_value_lacks_an_item_where_no_array_at_its_path_holds_one(
 
 
 def _nested(xs: dict[str, Any], item: Any = 2) -> dict[str, Any]:
-    """Return results whose rows hold `xs`, and none where `k` is "p", which valgebra leaves open
-    (`_repeating`)."""
+    """Return results whose rows hold `xs`, and none where `k` is "p", beside a weight whose set
+    valgebra leaves open, and so each question on a result."""
     rows = {
         "type": "array",
         "items": {"type": "object", "properties": {"xs": xs}, "required": ["xs"]},
     }
     return {
         "type": "object",
-        "properties": {"k": {"enum": ["p", "q"]}, "rows": rows},
-        "required": ["k", "rows"],
+        "properties": {"k": {"enum": ["p", "q"]}, "weight": SPARSE, "rows": rows},
+        "required": ["k", "weight", "rows"],
         "if": {"properties": {"k": {"const": "p"}}},
         "then": {"properties": {"rows": {"items": {"properties": {"xs": _repeating(item)}}}}},
     }
@@ -2607,17 +2607,22 @@ def _nested(xs: dict[str, Any], item: Any = 2) -> dict[str, Any]:
 ONES = {"type": "array", "items": {"enum": [1, 2, 3]}}
 
 
+@pytest.mark.left_open
 @pytest.mark.parametrize(
     ("xs", "item", "value"),
     [
-        (ONES, 2, {"k": "q", "rows": [{"xs": [2]}]}),
-        (ONES | {"contains": {"const": 3}}, 2, {"k": "q", "rows": [{"xs": [2, 3]}]}),
+        (ONES, 2, {"k": "q", "weight": 0.3, "rows": [{"xs": [2]}]}),
+        (ONES | {"contains": {"const": 3}}, 2, {"k": "q", "weight": 0.3, "rows": [{"xs": [2, 3]}]}),
         (
             {"type": "array", "items": {"type": "string"}},
             "zz",
-            {"k": "q", "rows": [{"xs": ["zz"]}]},
+            {"k": "q", "weight": 0.3, "rows": [{"xs": ["zz"]}]},
         ),
-        (ONES | {"minItems": 2, "maxItems": 2}, 2, {"k": "q", "rows": [{"xs": [2, 1]}]}),
+        (
+            ONES | {"minItems": 2, "maxItems": 2},
+            2,
+            {"k": "q", "weight": 0.3, "rows": [{"xs": [2, 1]}]},
+        ),
     ],
     ids=["any-row", "row-holding-a-3", "an-item-no-draw-holds", "row-of-two-items"],
 )
@@ -2678,6 +2683,7 @@ def test_a_holder_of_a_tested_item_s_holder_is_refuted_by_a_value_built_from_the
     assert run(read_program(source), tools, task, {}, calls).why is not None
 
 
+@pytest.mark.left_open
 def test_a_record_of_a_holder_built_from_its_item_and_another_result_reads_each_apart() -> None:
     """`c1` and `s` are two values, each asked for itself: under `it in ("zz",)`, `c1` is built
     from the item out, as no value drawn holds "zz", and its `k` is "q", and `s` holds a `b` of
@@ -2704,21 +2710,26 @@ def test_a_record_of_a_holder_built_from_its_item_and_another_result_reads_each_
     assert [(link.verdict, link.counterexample) for link in links if link.claim == claim] == [
         ("refuted", ({"a": "q", "b": 1},))
     ]
-    value = {"id": "c_1", "k": "q", "rows": [{"xs": ["zz"]}]}
+    value = {"id": "c_1", "k": "q", "weight": 0.3, "rows": [{"xs": ["zz"]}]}
     calls = {"get": lambda: value, "other": lambda: {"b": 1}, "pair": dict}
     (broken,) = run(read_program(source), tools, task, {}, calls).broken
     assert broken.startswith("pair refuses its arguments")
 
 
+@pytest.mark.left_open
 def test_an_item_a_test_on_its_field_narrowed_is_built_into_its_holder() -> None:
     """Under `it.n in (2,)`, `c1` holds an item whose `n` is 2, so its `k` is "q", which
-    valgebra leaves open as an `if` spells it: the witness "q" stands on a result built from
-    the item, as every item read from the holder is (`_inner`)."""
+    valgebra leaves open beside a weight whose set it does: the witness "q" stands on a result
+    built from the item, as every item read from the holder is (`_inner`)."""
     item = {"type": "object", "properties": {"n": {"enum": [1, 2, 3]}}, "required": ["n"]}
     schema = {
         "type": "object",
-        "properties": {"k": {"enum": ["p", "q"]}, "xs": {"type": "array", "items": item}},
-        "required": ["k", "xs"],
+        "properties": {
+            "k": {"enum": ["p", "q"]},
+            "weight": SPARSE,
+            "xs": {"type": "array", "items": item},
+        },
+        "required": ["k", "weight", "xs"],
         "if": {"properties": {"k": {"const": "p"}}},
         "then": {"properties": {"xs": {"not": {"contains": {"properties": {"n": {"const": 2}}}}}}},
     }
@@ -2742,7 +2753,7 @@ def test_an_item_a_test_on_its_field_narrowed_is_built_into_its_holder() -> None
     assert [(link.verdict, link.counterexample) for link in links if "usep" in link.claim] == [
         ("refuted", ("q",))
     ]
-    calls = {"get": lambda: {"k": "q", "xs": [{"n": 2}]}, "usep": dict}
+    calls = {"get": lambda: {"k": "q", "weight": 0.3, "xs": [{"n": 2}]}, "usep": dict}
     assert run(read_program(source), tools, task, {}, calls).why is not None
 
 
@@ -2973,23 +2984,23 @@ def test_a_holder_valgebra_leaves_open_is_read_with_its_item() -> None:
     )
 
 
+@pytest.mark.left_open
 def test_a_holder_templated_on_a_value_drawn_holds_an_item_no_value_made_shows() -> None:
     """Under `it.k in ("zz",)` no value is made for the item, which valgebra proves held, and
-    `c1`'s belief holding such an item is one valgebra leaves open, as its `if` spells it past
-    tags that repeat none. A value drawn for `c1`, its `xs` any array of such items, is one
-    valgebra proves inside, its `mode` "q" among the fields kept: the return is reached
+    `c1`'s belief holding such an item is one valgebra leaves open beside a weight whose set it
+    does. A value drawn for `c1`, its `xs` any array of such items, is one valgebra proves
+    inside, its `mode` "q" and its weight among the fields kept: the return is reached
     (`_Walk.built`)."""
     item = {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}
     zz = {"properties": {"k": {"const": "zz"}}}
-    tags = {"type": "array", "items": {"type": "string"}, "uniqueItems": True}
     held = {
         "type": "object",
         "properties": {
             "mode": {"enum": ["p", "q"]},
             "xs": {"type": "array", "items": item},
-            "tags": tags,
+            "weight": SPARSE,
         },
-        "required": ["mode", "xs"],
+        "required": ["mode", "xs", "weight"],
         "if": {"properties": {"mode": {"const": "p"}}},
         "then": {"properties": {"xs": {"not": {"contains": zz}}}},
     }
@@ -3001,7 +3012,7 @@ def test_a_holder_templated_on_a_value_drawn_holds_an_item_no_value_made_shows()
     task = read_task("t", {}, True, stops={"get": held})
     checked = verify(read_program(source), {"get": get}, task)
     assert (checked.returns, checked.unproven, checked.weak) == (("for:it.then",), (), True)
-    value = {"mode": "q", "xs": [{"k": "zz"}]}
+    value = {"mode": "q", "xs": [{"k": "zz"}], "weight": 0.3}
     ran = run(read_program(source), {"get": get}, task, {}, {"get": lambda: value})
     assert ran.outcome == "returned"
 

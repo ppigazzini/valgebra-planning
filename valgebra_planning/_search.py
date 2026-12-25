@@ -937,10 +937,12 @@ class _Search:
         could. A search no policy reads keeps none.
         """
         left: dict[Any, int] | None = None
-        failures = self.failed.get(key, ())
+        failures = self.failed.get(key)
+        if not failures:
+            return False, None
         if not self.reads_calls() and not any(failed.failed for _, failed in failures):
-            return bool(failures), None
-        leading = self.leading(state, depth) if failures else ()
+            return True, None
+        leading = self.leading(state, depth)
         for failure in failures:
             had, failed = failure
             if any(one[0] in leading and one not in state.failed for one in failed.failed):
