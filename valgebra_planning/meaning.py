@@ -50,14 +50,13 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import get_close_matches
 from itertools import chain
 from typing import Any
 
 from valgebra_planning._reach import _meets
 from valgebra_planning._valgebra import (
-    ANNOTATIONS,
     JSON,
     SUPPORTED,
     Compiler,
@@ -95,8 +94,6 @@ _NAMED = frozenset({"properties", "patternProperties", "$defs", "definitions", "
 #: of that one: `maximun`, `requried` and `tpye` read 0.86, 0.88 and 0.75, and the annotations
 #: generators write read below, pydantic's `discriminator` 0.44 and `propertyOrder` 0.70.
 _SLIP = 0.75
-#: What an `anyOf` may hold beside its branches for a number to be read through them.
-_BESIDE_BRANCHES = ANNOTATIONS | {"anyOf"}
 
 _STRINGS: Validator[Any] = compile_schema({"type": "string"})
 
@@ -282,13 +279,14 @@ _Places = dict[tuple[str, ...], tuple[Validator[Any], tuple[object, ...]]]
 
 @dataclass(slots=True)
 class _Read:
-    """A result as its places are read, and the sets its slots compiled already.
+    """A schema document as its places are read, and the sets its slots compiled already.
 
-    ``compiled`` holds each slot's set by its subschema's identity, read against the same root.
+    ``whole`` is a slot read against the document, and ``compiled`` holds the set of each slot
+    of it by its subschema's identity.
     """
 
     whole: Slot
-    compiled: Mapping[int, Validator[Any]]
+    compiled: Mapping[int, Validator[Any]] = field(default_factory=dict)
     #: What compiles a place no slot compiled, made at the first.
     compiler: Compiler | None = None
 
@@ -388,42 +386,91 @@ def _either(branches: list[_Places]) -> _Places:
     }
 
 
-def _open_sides(slot: Slot) -> list[str]:
-    """Return the sides of the numbers ``slot`` takes that no bound closes, where it reads them."""
-    low, high = _open(slot.schema)
-    return [side for side, is_open in (("lower", low), ("upper", high)) if is_open]
+#: What a schema says of one side of the numbers it admits, each past the one before it where a
+#: value may meet either of two: a bound closes the side, or no number is admitted; no bound
+#: closes it, and no ``type`` names a number; and none closes it for a number a ``type`` names.
+_SHUT, _UNNAMED, _OPEN = range(3)
+
+#: The lower and the upper side of the numbers a schema admits, by the schema's identity.
+_Sides = dict[int, tuple[int, int]]
+
+#: The keywords applying a schema in place that a range is read through, and those naming the
+#: schema they stand in: none of either bounds a number.
+_THROUGH = frozenset({"$ref", "allOf", "anyOf", "$id", "$anchor", "$dynamicAnchor"})
 
 
-def _open(schema: object) -> tuple[bool, bool]:
-    """Return whether the numbers ``schema`` admits pass every lower bound, and every upper one.
+def _open_sides(arguments: Sequence[Slot]) -> Iterator[tuple[Slot, list[str]]]:
+    """Yield each of a tool's arguments with the sides of its numbers that no bound closes.
 
-    It is read as the companion's `interval` reads a range once each keyword outside its
-    vocabularies is dropped, an annotation (`READ_KEYWORDS`); a ``type`` list by its numbers, since
-    a bound holds of numbers alone (JSON Schema 2020-12 Validation, §6.1.1, §6.2); and an
-    ``anyOf`` beside annotations alone by each branch, a value meeting one meeting it (JSON
-    Schema 2020-12 Core, §10.2.1.2), as pydantic writes an optional number. A ``oneOf`` is not
-    read: branches open on one side may close it, a value past both meeting two. Any other
-    schema passes neither, as one admitting no number does, so a side is open only where a
-    number of the schema's own spelling passes it.
+    The arguments are read against one document, so what one reads of a schema serves the others.
+    """
+    if not arguments:
+        return
+    read = _Read(arguments[0])
+    known: _Sides = {}
+    for slot in arguments:
+        low, high = _sides(read, slot.schema, known)
+        yield slot, [side for side, said in (("lower", low), ("upper", high)) if said == _OPEN]
+
+
+def _sides(read: _Read, schema: object, known: _Sides) -> tuple[int, int]:
+    """Return what ``schema`` says of the lower and of the upper side of the numbers it admits.
+
+    A value meets the schema's own keywords (`_own_sides`), what its ``$ref`` names, resolved as
+    the companion resolves it, and each branch of its ``allOf``, so one bound among them closes a
+    side; and it meets some branch of its ``anyOf``, so a side is as open as the most open branch
+    leaves it (JSON Schema 2020-12 Core, §8.2.3.1, §10.2.1.1, §10.2.1.2). A side open in two
+    schemas is open in their meet: past the last bound each holds every multiple of its step.
+    An older draft, in which a ``$ref`` hides the keywords beside it, is upgraded already
+    (`Slot.root`). ``known`` holds each schema read, so one that several references name is read
+    once, and the companion compiles no schema that comes back to itself in place.
     """
     if not isinstance(schema, dict):
-        return False, False
-    kinds = schema.get("type")
-    if isinstance(kinds, list):
+        # `true` admits every number and names none, and `false` admits none.
+        said = _UNNAMED if schema is True else _SHUT
+        return said, said
+    if id(schema) in known:
+        return known[id(schema)]
+    low, high = _own_sides(schema)
+    met = [_sides(read, branch, known) for branch in schema.get("allOf", ())]
+    if "$ref" in schema:
+        met.append(_sides(read, read.target(schema["$ref"], schema), known))
+    if "anyOf" in schema:
+        branches = [_sides(read, branch, known) for branch in schema["anyOf"]]
+        met.append((max(low for low, _ in branches), max(high for _, high in branches)))
+    for lower, upper in met:
+        # Shut where either shuts the side, and otherwise what the one that says more says.
+        low, high = low and lower and max(low, lower), high and upper and max(high, upper)
+    known[id(schema)] = low, high
+    return low, high
+
+
+def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
+    """Return what the keywords ``schema`` asserts itself say of the sides, `_THROUGH` aside.
+
+    They are read as the companion's `interval` reads a range once each keyword outside its
+    vocabularies is dropped, an annotation (`READ_KEYWORDS`); a ``type`` list by its numbers, since
+    a bound holds of numbers alone (JSON Schema 2020-12 Validation, §6.1.1, §6.2); and one with
+    no ``type`` as of a number. Any other keyword beside them shuts both sides, as an ``enum``
+    does and as a ``oneOf`` may: branches open on one side may close it, a value past both
+    meeting two. So does a ``$dynamicRef``, whose target the schemas applied before it choose.
+    """
+    kinds = schema.get("type", "number")
+    if isinstance(kinds, list) and ("number" in kinds or "integer" in kinds):
         # Read as numbers, an integer type list too: its sides are those of its numbers.
-        kinds = "number" if "number" in kinds or "integer" in kinds else None
-    if kinds in ("integer", "number"):
-        kept = {keyword: value for keyword, value in schema.items() if keyword in READ_KEYWORDS}
-        kept["type"] = kinds
-        reading = interval(kept)
-        return (False, False) if reading is None else (reading.low is None, reading.high is None)
-    branches = schema.get("anyOf")
-    if not isinstance(branches, list) or not _BESIDE_BRANCHES.issuperset(
-        schema.keys() & READ_KEYWORDS
-    ):
-        return False, False
-    sides = [_open(branch) for branch in branches]
-    return any(low for low, _ in sides), any(high for _, high in sides)
+        kinds = "number"
+    if kinds not in ("integer", "number"):
+        return _SHUT, _SHUT
+    own = {
+        keyword: value
+        for keyword, value in schema.items()
+        if keyword in READ_KEYWORDS and keyword not in _THROUGH
+    }
+    reading = interval(own | {"type": kinds})
+    if reading is None:
+        return _SHUT, _SHUT
+    said = _OPEN if "type" in schema else _UNNAMED
+    return (said if reading.low is None else _SHUT), (said if reading.high is None else _SHUT)
 
 
 def _slips(
@@ -544,7 +591,7 @@ def findings(library: Library) -> list[Finding]:
     found: list[Finding] = []
     for name, contract in sorted(tools.items()):
         where = f"tool {name}"
-        for slot in contract.arguments:
+        for slot, open_sides in _open_sides(contract.arguments):
             certainty = _format_alone(slot)
             if certainty is not None:
                 found.append(
@@ -557,7 +604,7 @@ def findings(library: Library) -> list[Finding]:
                 )
             found += [
                 Finding(where, f"{place(slot.tool, slot.path)} has no {side} bound", "proven")
-                for side in _open_sides(slot)
+                for side in open_sides
             ]
         if contract.arguments:
             found += [

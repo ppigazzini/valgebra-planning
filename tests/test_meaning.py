@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from open_sets import UNMET
 
 from valgebra_planning import meaning
@@ -100,7 +102,13 @@ def test_an_argument_a_format_alone_types_takes_every_string(
                 "upper",
             ],
         ),
-        ({"anyOf": [{"type": "number"}, {"type": "null"}], "maximum": 5}, []),
+        ({"anyOf": [{"type": "number"}, {"type": "null"}], "maximum": 5}, ["lower"]),
+        ({"type": "number", "anyOf": [{"minimum": 0}, {"maximum": 5}]}, ["lower", "upper"]),
+        ({"anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, True]}, []),
+        ({"allOf": [{"type": "number", "minimum": 0}, {"maximum": 5}]}, []),
+        ({"allOf": [{"type": "number", "minimum": 0}, True]}, ["upper"]),
+        ({"allOf": [{"type": "number"}, False]}, []),
+        ({"minimum": 0}, []),
         ({"oneOf": [{"type": "number"}, {"type": "number", "minimum": 0}]}, []),
         ({"type": "number", "enum": [1, 2]}, []),
         (True, []),
@@ -119,6 +127,12 @@ def test_an_argument_a_format_alone_types_takes_every_string(
         "an-optional-number-capped",
         "two-ranges-each-open-on-a-side",
         "a-bound-beside-the-branches",
+        "branches-of-one-side-each",
+        "a-branch-of-any-value",
+        "a-side-bound-in-each-of-two",
+        "a-meet-with-any-value",
+        "a-meet-with-no-value",
+        "a-bound-with-no-type",
         "one-of",
         "a-number-listed",
         "any-value",
@@ -128,10 +142,10 @@ def test_a_numeric_argument_s_open_side_is_found(
     argument: dict[str, Any], sides: list[str]
 ) -> None:
     """A side is open where a number the schema's spelling admits passes every bound there: a
-    keyword no vocabulary names is an annotation, a `type` list and an `anyOf` beside annotations
-    alone, as pydantic writes an optional number, are read by their numbers. A bound beside the
-    branches, a `oneOf`, whose branches open on one side may close it, a number the companion
-    reads as no range, and a schema of no `type` are not read."""
+    keyword no vocabulary names is an annotation, a `type` list is read by its numbers, an `anyOf`
+    by its branches, as pydantic writes an optional number, and an `allOf` and the keywords beside
+    either all hold. A `oneOf`, whose branches open on one side may close it, a number the
+    companion reads as no range, and a schema naming no number by a `type` are not read."""
     listing = [DETECT, _tool("move", {"meters": argument}, {"ok": {"type": "boolean"}}, None)]
     open_sides = {
         side
@@ -139,6 +153,170 @@ def test_a_numeric_argument_s_open_side_is_found(
         if f"tool move: move.meters has no {side} bound" in _found(listing)
     }
     assert open_sides == set(sides)
+
+
+_NUMBER = {"type": "number"}
+_UNIT = {"type": "number", "minimum": 0, "maximum": 1}
+
+
+def _open_of(argument: object, **root: Any) -> list[str]:
+    """Return the sides `check` notes open of a tool's one argument, its schema's root holding
+    ``root`` beside it."""
+    given = {"type": "object", "properties": {"x": argument}, "required": ["x"], **root}
+    found = _found([DETECT, {"name": "move", "inputSchema": given}])
+    return [
+        side for side in ("lower", "upper") if f"tool move: move.x has no {side} bound" in found
+    ]
+
+
+@pytest.mark.parametrize(
+    ("argument", "held", "sides"),
+    [
+        ({"$ref": "#/$defs/x"}, {"x": _NUMBER}, ["lower", "upper"]),
+        ({"$ref": "#/$defs/x"}, {"x": _UNIT}, []),
+        ({"$ref": "#/$defs/x", "maximum": 1}, {"x": _NUMBER}, ["lower"]),
+        ({"$ref": "#/$defs/x", "maximum": 9}, {"x": {**_NUMBER, "maximum": 1}}, ["lower"]),
+        ({"$ref": "#/$defs/x", "maximum": 9}, {"x": {**_NUMBER, "minimum": 1}}, []),
+        ({"$ref": "#/$defs/x", "type": "number"}, {"x": {"maximum": 1}}, ["lower"]),
+        ({"$ref": "#/$defs/x", "type": "string"}, {"x": _NUMBER}, []),
+        ({"$ref": "#/$defs/x", "enum": [1, 2]}, {"x": _NUMBER}, []),
+        ({"$ref": "#/$defs/x"}, {"x": {"$ref": "#/$defs/y"}, "y": _NUMBER}, ["lower", "upper"]),
+        ({"$ref": "#/$defs/a~1b%20c"}, {"a/b c": _NUMBER}, ["lower", "upper"]),
+        ({"$ref": "#x"}, {"x": {"$anchor": "x", **_NUMBER}}, ["lower", "upper"]),
+        ({"$ref": "#x"}, {"x": {"$dynamicAnchor": "x", **_NUMBER}}, ["lower", "upper"]),
+        ({"$dynamicRef": "#x"}, {"x": {"$dynamicAnchor": "x", **_NUMBER}}, []),
+        (
+            {"$ref": "https://a.example/x"},
+            {"x": {"$id": "https://a.example/x", **_NUMBER}},
+            ["lower", "upper"],
+        ),
+        (
+            {"allOf": [{"$ref": "#/$defs/x"}], "default": 1},
+            {"x": {**_NUMBER, "minimum": 0}},
+            ["upper"],
+        ),
+        (
+            {"anyOf": [{"$ref": "#/$defs/x"}, {"type": "null"}], "default": None},
+            {"x": {**_NUMBER, "maximum": 1}},
+            ["lower"],
+        ),
+        ({"$ref": "#/$defs/x"}, {"x": True}, []),
+        ({"$ref": "#/$defs/x", "type": "number"}, {"x": False}, []),
+    ],
+    ids=[
+        "a-number",
+        "a-number-bounded-there",
+        "a-bound-beside",
+        "a-bound-in-both",
+        "a-side-bound-in-each",
+        "the-type-beside",
+        "a-type-of-no-number-beside",
+        "a-list-beside",
+        "a-reference-to-a-reference",
+        "a-name-escaped",
+        "an-anchor",
+        "a-dynamic-anchor-by-a-plain-reference",
+        "a-dynamic-reference",
+        "an-embedded-resource",
+        "through-all-of",
+        "through-any-of",
+        "any-value",
+        "no-value",
+    ],
+)
+def test_a_side_is_read_through_a_reference(
+    argument: dict[str, Any], held: dict[str, Any], sides: list[str]
+) -> None:
+    """A `$ref` applies its target in place beside the keywords it stands with (JSON Schema 2020-12
+    Core, §8.2.3.1), so a bound of either closes a side. A `$dynamicRef`, whose target the schemas
+    applied before it choose, is not read."""
+    assert _open_of(argument, **{"$defs": held}) == sides
+
+
+@pytest.mark.parametrize("draft", ["draft-04", "draft-06", "draft-07"])
+def test_a_bound_an_older_draft_hides_beside_a_reference_closes_no_side(draft: str) -> None:
+    """Up to draft 7 a `$ref` hides the keywords beside it, so the number is capped by none."""
+    held = {"$schema": f"http://json-schema.org/{draft}/schema#", "definitions": {"x": _NUMBER}}
+    argument = {"$ref": "#/definitions/x", "maximum": 1}
+    assert _open_of(argument, **held) == ["lower", "upper"]
+    later = {"$schema": "https://json-schema.org/draft/2019-09/schema", "$defs": {"x": _NUMBER}}
+    assert _open_of({"$ref": "#/$defs/x", "maximum": 1}, **later) == ["lower"]
+
+
+@pytest.mark.parametrize(
+    ("inner", "outer", "sides"),
+    [(_UNIT, _NUMBER, []), (_NUMBER, _UNIT, ["lower", "upper"])],
+    ids=["bounded-there", "open-there"],
+)
+def test_a_reference_is_resolved_from_the_schema_holding_it(
+    inner: dict[str, Any], outer: dict[str, Any], sides: list[str]
+) -> None:
+    """Below an `$id`, `#/$defs/x` names the embedded resource's (JSON Schema 2020-12 Core, §8.2.1),
+    as the set the argument compiles to reads it, and not the document's schema of that name."""
+    part = {"$id": "https://a.example/part", "$defs": {"x": inner, "y": {"$ref": "#/$defs/x"}}}
+    held = {"x": outer, "part": part}
+    assert _open_of({"$ref": "#/$defs/part/$defs/y"}, **{"$defs": held}) == sides
+
+
+def test_a_schema_many_references_name_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Twelve levels each naming the next twice are 4,096 paths to one number, and two arguments
+    read it: each of the schemas is read once, the two arguments' own beside them."""
+    read: list[object] = []
+    own = meaning._own_sides
+    monkeypatch.setattr(meaning, "_own_sides", lambda one: read.append(one) or own(one))
+    levels = {f"x{at}": {"allOf": [{"$ref": f"#/$defs/x{at + 1}"}] * 2} for at in range(12)}
+    given = {
+        "type": "object",
+        "properties": {"near": {"$ref": "#/$defs/x0"}, "far": {"$ref": "#/$defs/x0"}},
+        "$defs": levels | {"x12": _NUMBER},
+    }
+    found = _found([DETECT, {"name": "move", "inputSchema": given}])
+    assert {f"tool move: move.{name} has no upper bound" for name in ("near", "far")} <= found
+    named = [one for one in read if one == _NUMBER]
+    assert len(named) == 1
+    # Each level is its `allOf` and the one reference object it holds twice.
+    assert sum(isinstance(one, dict) and bool(one.keys() & {"$ref", "allOf"}) for one in read) == 26
+
+
+_BOUNDS = st.fixed_dictionaries(
+    {},
+    optional={
+        "minimum": st.integers(-9, 9),
+        "exclusiveMinimum": st.integers(-9, 9),
+        "maximum": st.integers(-9, 9),
+        "exclusiveMaximum": st.integers(-9, 9),
+        "multipleOf": st.integers(1, 6),
+        "type": st.sampled_from(["number", "integer", "string", ["integer", "null"]]),
+        "title": st.just("a number"),
+    },
+)
+_REFERENCE = st.sampled_from(["x", "y"]).map(lambda name: {"$ref": f"#/$defs/{name}"})
+_RANGES = st.recursive(
+    _BOUNDS | _REFERENCE | st.booleans(),
+    lambda inner: st.builds(
+        lambda own, applied: own | applied,
+        _BOUNDS | _REFERENCE,
+        st.dictionaries(
+            st.sampled_from(["allOf", "anyOf"]), st.lists(inner, min_size=1, max_size=3)
+        ),
+    ),
+    max_leaves=6,
+)
+
+
+@given(_RANGES, _BOUNDS, _BOUNDS)
+def test_an_open_side_is_one_the_set_holds_numbers_past(
+    drawn: object, x: dict[str, Any], y: dict[str, Any]
+) -> None:
+    """A side is noted exactly where the argument's set holds a number past every bound written:
+    60, a multiple of each step drawn, times a power of ten past each bound. A schema read beside
+    a `type` naming a number, so a note is owed wherever the set is open."""
+    argument = {"type": "number", "allOf": [drawn]}
+    root = {"$defs": {"x": x, "y": y}}
+    values = compile_schema(argument | root)
+    past = 60 * 10**6
+    held = [side for side, at in (("lower", -past), ("upper", past)) if values.is_valid(at)]
+    assert _open_of(argument, **root) == held
 
 
 @pytest.mark.parametrize(

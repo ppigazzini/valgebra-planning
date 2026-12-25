@@ -90,6 +90,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   otherwise. `if x in send.to:` was refused already. A key test on such a value, `if "n" in send.a:`,
   names no tool, and a program calling `send` further down is refused at the call, where 0.0.19
   named the test's line.
+- `check` notes a number with no bound on a side where the argument names it by a `$ref`, as a
+  generator writes a type of its own: `{"$ref": "#/$defs/Speed"}`, alone, in an `allOf` or beside a
+  `null` in an `anyOf`. 0.0.19 read a number only where the argument writes its `type` itself, and
+  said nothing of any other. A bound beside the reference closes its side, but up to draft 7, which
+  hides it: there `{"$ref": "#/definitions/speed", "maximum": 0.5}` admits 5, a plan passes it, and
+  `check` says that `walk.speed has no upper bound`. A `$dynamicRef` is not read.
 
 ## [0.0.19] - 2026-12-24
 

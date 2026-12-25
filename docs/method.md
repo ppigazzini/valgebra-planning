@@ -631,13 +631,13 @@ A contract may also be wider than its keywords suggest, and `valgebra_planning/m
 notes eleven such readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`; a numeric argument a side of which no bound closes, read by
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
-it is, a `type` list by its numbers and an `anyOf` beside annotations alone by its branches, as
-pydantic writes an optional number; a keyword that asserts nothing, as its draft names no such
-keyword (JSON Schema 2020-12 Core, §4.3.1), and that comes near one that does, named beside it:
-`"maximun": 0.5` caps nothing, in a tool's schema or a named set's, and `check` says
-`maximun ... (maximum?)`, where a keyword far
-from every one, as pydantic's `discriminator`, or spelled `x-`, as MCP's `x-mcp-header`, is an
-annotation its author means; a `const` with no `type` beside it in an input schema; and a tool
+it is, a `type` list by its numbers, an `anyOf` by its branches, as pydantic writes an optional
+number, and a `$ref` and an `allOf` with the keywords beside them, so a bound of either closes the
+side, but beside a `$ref` up to draft 7, which hides it; a keyword that asserts nothing, as its
+draft names no such keyword (JSON Schema 2020-12 Core, §4.3.1), and that comes near one that does,
+named beside it: `"maximun": 0.5` caps nothing, in a tool's schema or a named set's, and `check`
+says `maximun ... (maximum?)`, where a keyword far from every one, as pydantic's `discriminator`,
+or spelled `x-`, as MCP's `x-mcp-header`, is an annotation its author means; a `const` with no `type` beside it in an input schema; and a tool
 marked destructive, or left unmarked, whose results meet only arguments taking one value or a
 boolean and no task's goal, which a plan calls only to fill a gate; and a whole result, read as
 declared, that meets an argument or a goal only through keys its output schema does not

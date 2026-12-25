@@ -19,6 +19,8 @@ from mcp.server.lowlevel import Server
 from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
+from valgebra_planning.library import Library
+from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.program import Branch, render
@@ -222,6 +224,25 @@ def _answers_with_its_label(label: str) -> object:
     return "return label" in render(program)
 
 
+def _open_sides(speed: str) -> list[str]:
+    """Return what `check` notes of a walk whose speed's number is written ``speed``."""
+    written = {
+        "in place": {"type": "number"},
+        "behind a reference": {"$ref": "#/definitions/speed"},
+    }
+    walk = {
+        "name": "walk",
+        "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": {"speed": written[speed] | {"maximum": 0.5}},
+            "definitions": {"speed": {"type": "number"}},
+        },
+    }
+    found = findings(Library({"walk": read_contract(walk)}, ()))
+    return [one.finding for one in found if one.finding.endswith("bound")]
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         "A policy's refusal names a call by the arguments that lead on",
@@ -300,5 +321,14 @@ PROBES: tuple[Probe, ...] = (
         now="refused",
         control="send.to",
         alike="refused",
+    ),
+    Probe(
+        "`check` notes a number with no bound on a side where the argument names it by a `$ref`",
+        _open_sides,
+        case="behind a reference",
+        then=[],
+        now=["walk.speed has no lower bound", "walk.speed has no upper bound"],
+        control="in place",
+        alike=["walk.speed has no lower bound"],
     ),
 )
