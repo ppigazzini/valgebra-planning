@@ -96,6 +96,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
   said nothing of any other. A bound beside the reference closes its side, but up to draft 7, which
   hides it: there `{"$ref": "#/definitions/speed", "maximum": 0.5}` admits 5, a plan passes it, and
   `check` says that `walk.speed has no upper bound`. A `$dynamicRef` is not read.
+- A policy's transition reading a result is not taken by a call the earlier ones take between them.
+  Where `ask(mode='a')` and `ask(mode='b')` each lead on once `ok` is true, no such answer is left to
+  a later transition on `ask(mode in ('a', 'b'))`. 0.0.19 took it as one that may be: `critique` left
+  a program undecided where it leads to a bad state, and a refusal named that call as a way out,
+  though it leads there from no call. A guard of a state is read on the pairs of a call and its
+  answer the earlier ones leave.
+
+### Removed
+
+- `contracts.left_by`, which built what some sets leave of another. Ask `inside(values, union(*taken))`
+  for whether they leave nothing.
 
 ## [0.0.19] - 2026-12-24
 

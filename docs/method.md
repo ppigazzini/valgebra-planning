@@ -401,8 +401,9 @@ verifier, which adds a link for it.
   among them, which runs no `check`, and one reached only past a guard no record meets is
   `check`'s to name. A state's
   transitions on one call are read in file order, the first whose guards hold taken, before the
-  run as at it: a transition is read on what the earlier ones leave, and one they leave no record
-  for is reported vacuous. A guard's `properties` holds of a key only where the record carries it
+  run as at it: a transition is read on what the earlier ones leave, of the records and, for one
+  reading the result, of the pairs of a record and a result, and one they leave no record for is
+  reported vacuous. A guard's `properties` holds of a key only where the record carries it
   (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard; a guard into
   a state that allows a call fails closed with the key in `required` too, as the robot example's
   `{"properties": {"confirmed": {"const": true}}, "required": ["confirmed"]}`, and one into a bad

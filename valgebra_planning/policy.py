@@ -54,6 +54,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import get_close_matches
+from types import GenericAlias
 from typing import Any, Literal, NamedTuple, TypeAlias
 
 from valgebra_planning._valgebra import (
@@ -64,13 +65,13 @@ from valgebra_planning._valgebra import (
     intersection,
     json_key,
     nothing,
+    union,
 )
 from valgebra_planning.contracts import (
     MCP_HINTS,
     Contract,
     inside,
     keys_read,
-    left_by,
     meet,
     reason_of,
     scope_of,
@@ -90,6 +91,12 @@ __all__ = [
 ]
 
 Reach = Literal["never", "possibly", "surely"]
+#: A set of argument records and one of results: the pairs of a record and a result they hold.
+_Pair: TypeAlias = tuple[Validator[Any], Validator[Any]]
+
+#: How many answers `_taken_after` keeps, and `_answered_after` as many: whether a guard is taken
+#: after the ones before it.
+_STEPS = 1024
 
 #: The clock of each platform that counts the time its host spends suspended, by `sys.platform`:
 #: Linux's ``CLOCK_BOOTTIME``, as its ``CLOCK_MONOTONIC``, `time.monotonic`, counts none of it
@@ -252,10 +259,9 @@ class Policy:
         A transition taken surely leaves its source; one taken possibly adds its target and
         keeps the source, as does a call no guard of the state surely matches. A bad state is
         never left. A state's transitions are read in file order, each on what the earlier ones
-        leave: the record outside each earlier guard on the call, and the result outside each
-        earlier guard on the result whose guard on the call surely holds, so a state's guards meet
-        in nothing, a deterministic automaton (D'Antoni and Veanes 2017, §2), and the walk takes
-        no transition the monitor's first match would not. A
+        leave, of the records or, for those reading the result, of the pairs of a record and a
+        result, so a state's guards meet in nothing, a deterministic automaton (D'Antoni and Veanes
+        2017, §2), and the walk takes no transition the monitor's first match would not. A
         transition reading the result is stepped after those reading the call, from the states
         they leave: where ``result`` holds the set the result lies in, as in one case of a split
         on it, its guard is read against that set; otherwise it is taken possibly at most, no
@@ -341,15 +347,13 @@ class Policy:
         """Return the states the transitions from ``state`` take on a call, and whether it stays.
 
         The monitor takes the first transition in file order whose guards hold, so a later one is
-        taken only by what the earlier ones leave: the record outside each earlier guard on the
-        call, and, where an earlier transition's guard on the call surely holds, the result outside
-        its guard on the result. Where that guard only possibly holds, nothing is taken away,
-        which keeps every state the monitor may reach.
+        taken only by what the earlier ones leave: of the call's record or, once it answered, of the
+        pairs of a record and a result.
         """
         reached: set[str] = set()
         stays = True
         on_call: list[Validator[Any]] = []
-        on_result: list[Validator[Any]] = []
+        on_pair: list[_Pair] = []
         for transition in self.transitions:
             if (
                 transition.source != state
@@ -357,18 +361,16 @@ class Policy:
                 or (transition.result is not None) != returned
             ):
                 continue
-            taken = _taken_after(record, on_call, transition.guard)
-            if returned and transition.result is not None:
-                met = (
-                    "possibly"
-                    if result is None
-                    else _taken_after(result, on_result, transition.result)
-                )
-                if taken == "surely" and result is not None:
-                    on_result.append(transition.result)
-                taken = _both(taken, met)
-            else:
+            if transition.result is None:
+                taken = _taken_after(record, tuple(on_call), transition.guard)
                 on_call.append(transition.guard)
+            elif result is None:
+                # No answer is known: one may have been read here, and none may have come.
+                taken = "never" if _taken(record, transition.guard) == "never" else "possibly"
+            else:
+                pair = transition.guard, transition.result
+                taken = _answered_after((record, result), tuple(on_pair), pair)
+                on_pair.append(pair)
             if self.per and not instance and taken == "surely":
                 # A call may be another value's event: no value's identity is held here.
                 taken = "possibly"
@@ -389,19 +391,40 @@ class Policy:
         return "surely" if bad == states else "possibly"
 
 
-def _both(one: Reach, other: Reach) -> Reach:
-    """Return whether two guards are both met, from whether each is."""
-    if "never" in (one, other):
-        return "never"
-    return "surely" if one == other == "surely" else "possibly"
-
-
+@functools.lru_cache(maxsize=_STEPS)
 def _taken_after(
-    values: Validator[Any], earlier: list[Validator[Any]], guard: Validator[Any]
+    values: Validator[Any], earlier: tuple[Validator[Any], ...], guard: Validator[Any]
 ) -> Reach:
-    """Return whether ``guard`` is met by what the ``earlier`` guards leave of ``values``."""
-    left = left_by(tuple(earlier), values) if earlier else values
-    return "never" if left is None else _taken(left, guard)
+    """Return whether ``guard`` is met by what the ``earlier`` guards leave of ``values``.
+
+    What they leave lies in the guard where the values lie in it and them together, and shares
+    nothing with it where they hold all the values share with it: no complement is asked of.
+    """
+    if not earlier:
+        return _taken(values, guard)
+    taken = union(*earlier)
+    if inside(intersection(values, guard), taken) == "subset":
+        return "never"
+    return "surely" if inside(values, union(taken, guard)) == "subset" else "possibly"
+
+
+@functools.lru_cache(maxsize=_STEPS)
+def _answered_after(values: _Pair, earlier: tuple[_Pair, ...], guard: _Pair) -> Reach:
+    """Return whether ``guard`` is met by what the ``earlier`` ones leave of a call and its answer.
+
+    An ``a`` answered yes and a ``b`` answered yes leave no yes to a call that is one of them,
+    though each leaves an answer to it, so the pairs are asked of. The results alone tell what is
+    left where each guard holds every record or none.
+    """
+    record, result = values
+    met = [(_taken(record, pair[0]), pair) for pair in (*earlier, guard)]
+    if met[-1][0] == "never":
+        return "never"
+    pairs = [pair for on_call, pair in met if on_call != "never"]
+    if all(on_call != "possibly" for on_call, _ in met):
+        return _taken_after(result, tuple(pair[1] for pair in pairs[:-1]), guard[1])
+    held = [Validator(GenericAlias(tuple, pair)) for pair in (values, *pairs)]
+    return _taken_after(held[0], tuple(held[1:-1]), held[-1])
 
 
 def _taken(record: Validator[Any], guard: Validator[Any]) -> Reach:

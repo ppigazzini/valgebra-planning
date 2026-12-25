@@ -390,9 +390,17 @@ unasked, and is named with the code that owns it.
   it may be in, and each asks the call's record of the same guards, so `_taken` in
   `valgebra_planning/policy.py` asks them through `inside` and `meet`
   (`test_a_step_asked_again_asks_valgebra_nothing_again`). A state's transitions are read in turn,
-  each on what the guards before it leave of the record, so that set is kept by the guards and the
-  record too (`left_by` in `valgebra_planning/contracts.py`): a step of three guards in turn on a
-  record holding a pattern, asked again, takes 0.02 of the instructions of one that builds it.
+  each on what the guards before it leave, so that answer is kept by the guards and the record too
+  (`_taken_after`): a step of three guards in turn on a record holding a pattern, asked again, takes
+  0.02 of the instructions of one that builds it.
+- **What earlier guards leave is asked of with no complement.** What a set holds past the earlier
+  guards lies in a guard exactly where the set lies in all of them together, and shares nothing with
+  it exactly where they hold what the set shares with it, so `_taken_after` asks two inclusions in
+  a union: the first step of those three guards takes 0.89 of the instructions of one that builds
+  what they leave, and valgebra decides unions where it leaves a complement open. Guards on a call
+  and its result are asked of the pairs of the two (`_answered_after`), 4.6 M instructions the
+  first time for three patterns, and of the results alone where each guard holds every record or
+  none, which decides more.
 - **A call's record is built for the first step that asks it.** A policy with `per` steps each
   instance once for a call's cells and keeps the step, so most calls a search tries step every
   instance from a kept one and build no record of their arguments (`_Search.argued` in

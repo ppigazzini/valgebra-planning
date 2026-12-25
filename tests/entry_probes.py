@@ -243,6 +243,31 @@ def _open_sides(speed: str) -> list[str]:
     return [one.finding for one in found if one.finding.endswith("bound")]
 
 
+def _asked_again(modes: list[str]) -> list[str]:
+    """Return where each way out of a refusal leads, a yes to an `a` and to a `b` taken before.
+
+    A later transition takes a yes to each of ``modes`` to the state the refused call is made in.
+    """
+
+    def ask(to: str, *asked: str) -> dict[str, Any]:
+        guards = ("arguments", "mode", asked), ("result", "ok", (True,))
+        held = {
+            side: {
+                "type": "object",
+                "properties": {key: {"enum": list(members)}},
+                "required": [key],
+            }
+            for side, key, members in guards
+        }
+        return {"from": "start", "tool": "ask", "to": to} | held
+
+    act = [{"from": state, "tool": "act", "to": "refused"} for state in ("start", "asked")]
+    moves = [ask("asked", "a"), ask("asked", "b"), ask("done", *modes), *act]
+    policy = {"name": "asked", "initial": "start", "bad": ["refused"], "transitions": moves}
+    ways = Monitor(read_policy(policy)).ways_out("act")
+    return [way.rpartition(" leads to ")[2] for way in ways]
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         "A policy's refusal names a call by the arguments that lead on",
@@ -330,5 +355,14 @@ PROBES: tuple[Probe, ...] = (
         now=["walk.speed has no lower bound", "walk.speed has no upper bound"],
         control="in place",
         alike=["walk.speed has no lower bound"],
+    ),
+    Probe(
+        "A policy's transition reading a result is not taken by a call the earlier ones take",
+        _asked_again,
+        case=["a", "b"],
+        then=["done"],
+        now=[],
+        control=["a", "b", "c"],
+        alike=["done"],
     ),
 )

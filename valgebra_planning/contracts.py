@@ -1995,19 +1995,6 @@ def inside(values: Validator[Any], target: Validator[Any]) -> str:
 
 
 @functools.lru_cache(maxsize=_PAIRS)
-def left_by(taken: tuple[Validator[Any], ...], values: Validator[Any]) -> Validator[Any] | None:
-    """Return what the sets ``taken`` leave of ``values``, or None where they take every value.
-
-    valgebra is asked the inclusion, which it decides where it may leave the emptiness of the
-    difference open, as of a fixpoint's complement, and the answer is kept as `meet`'s is.
-    """
-    every = union(*taken)
-    if values.relation_to(every) == "subset":
-        return None
-    return intersection(values, complement(every))
-
-
-@functools.lru_cache(maxsize=_PAIRS)
 def emptiness(values: Validator[Any]) -> str:
     """Return valgebra's answer on whether ``values`` hold no value, ``subset`` where proven.
 

@@ -25,7 +25,7 @@ from valgebra_planning import policy as policy_module
 from valgebra_planning import proxy as proxy_module
 from valgebra_planning import run as run_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
-from valgebra_planning.contracts import inside, left_by, meet, read_contract, read_task
+from valgebra_planning.contracts import inside, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, Policy, check_policy, read_policy
@@ -1163,6 +1163,105 @@ def test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to(
     for value in [v for v in GRID if bounds[0][0] <= v <= bounds[0][1]]:
         for outcome in [w for w in GRID if bounds[1][0] <= w <= bounds[1][1]]:
             assert _first_match(policy, value, outcome) in walked
+
+
+def _one_of(key: str, *members: Any) -> dict[str, Any]:
+    """Return the records of ``key`` alone, holding one of ``members``."""
+    return {
+        "type": "object",
+        "properties": {key: {"enum": list(members)}},
+        "required": [key],
+        "additionalProperties": False,
+    }
+
+
+_asked = functools.partial(_one_of, "mode")
+_answered = functools.partial(_one_of, "ok")
+
+
+def _asking(*moves: tuple[str, str, tuple[bool, ...]]) -> Policy:
+    """Return a policy whose ``ask`` leads from `s` by the modes, a letter each, and the answers.
+
+    `act` is refused in `s` and in `x`.
+    """
+    blocked = ["s", *({"x"} & {to for to, _, _ in moves})]
+    return read_policy(
+        {
+            "name": "act past an answer",
+            "initial": "s",
+            "bad": ["refused"],
+            "transitions": [
+                *(
+                    {"from": "s", "tool": "ask", "to": to}
+                    | {"arguments": _asked(*modes), "result": _answered(*answers)}
+                    for to, modes, answers in moves
+                ),
+                *({"from": at, "tool": "act", "to": "refused"} for at in blocked),
+            ],
+        }
+    )
+
+
+def test_a_call_the_earlier_guards_take_between_them_leads_nowhere_later() -> None:
+    """An `a` and a `b` answered yes lead to `x`, so no yes is left to a call that is one of them.
+
+    No earlier guard holds every such call, and each leaves some answer to some call: the pairs
+    of a call and its answer are what they leave none of. A `c` is left, and is named.
+    """
+    yes, any_answer = (True,), (True, False)
+    covered = _asking(("x", "a", yes), ("x", "b", yes), ("done", "ab", yes))
+    assert Monitor(covered).ways_out("act") == []
+    left = _asking(("x", "a", yes), ("x", "b", yes), ("done", "abc", yes))
+    assert Monitor(left).ways_out("act") == [
+        "from s, ask, by its arguments and result, leads to done"
+    ]
+    # A `d` no guard names stays, its answer known or not, and an `a` of no answer may lead on.
+    other, one = compile_schema(_asked("d")), compile_schema(_asked("a"))
+    assert left.step(frozenset({"s"}), "ask", other) == {"s"}
+    assert left.step(frozenset({"s"}), "ask", other, result=compile_schema(_answered(True))) == {
+        "s"
+    }
+    assert left.step(frozenset({"s"}), "ask", one) == {"s", "x", "done"}
+    # A no is left where the earlier guards take the yes of both.
+    no = _asking(("x", "a", yes), ("x", "b", yes), ("done", "ab", any_answer))
+    walked = functools.partial(no.step, frozenset({"s"}), "ask", compile_schema(_asked("a", "b")))
+    assert "done" not in walked(result=compile_schema(_answered(True)))
+    assert walked(result=compile_schema(_answered(False))) == {"done"}
+    assert "done" in walked(result=compile_schema(_answered(True, False)))
+
+
+def test_a_guard_every_pair_left_meets_takes_the_call_out_of_its_state() -> None:
+    """The last guard holds every call and answer, and the two before it took each of them.
+
+    So the call leaves `s` for theirs alone. Under ``per`` it may be another value's event, and
+    `s` is held beside them.
+    """
+    any_answer = (True, False)
+    policy = _asking(("x", "a", any_answer), ("y", "b", any_answer), ("done", "abc", any_answer))
+    event = (frozenset({"s"}), "ask", compile_schema(_asked("a", "b")))
+    result = compile_schema(_answered(True))
+    assert policy.step(*event, result=result) == {"x", "y"}
+    slices = replace(policy, per="mode")
+    assert slices.step(*event, result=result) == {"s", "x", "y"}
+    assert slices.step(*event, result=result, instance=True) == {"x", "y"}
+
+
+MODES = st.sets(st.sampled_from("abc"), min_size=1).map(sorted)
+ANSWERS = st.sets(st.booleans(), min_size=1).map(sorted)
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.lists(st.tuples(MODES, ANSWERS), min_size=1, max_size=4), MODES, ANSWERS)
+def test_the_walk_on_a_call_and_its_answer_holds_the_states_the_monitor_takes_a_pair_of_them_to(
+    guards: list[tuple[list[str], list[bool]]], modes: list[str], answers: list[bool]
+) -> None:
+    policy = _asking(*((f"t{at}", "".join(on), tuple(met)) for at, (on, met) in enumerate(guards)))
+    taken = {
+        next((f"t{at}" for at, (on, met) in enumerate(guards) if mode in on and answer in met), "s")
+        for mode, answer in itertools.product(modes, answers)
+    }
+    call, result = compile_schema(_asked(*modes)), compile_schema(_answered(*answers))
+    assert policy.step(frozenset({"s"}), "ask", call, result=result, instance=True) == taken
 
 
 def test_a_result_of_null_takes_the_transition_whose_guard_holds_it() -> None:
@@ -2816,15 +2915,12 @@ def test_a_step_asked_again_asks_valgebra_nothing_again() -> None:
         {"type": "object", "properties": {"by": {"type": "string"}}, "required": ["by"]}
     )
     first = checks.step(frozenset({"unchecked"}), "check", record)
-    kept = (inside, meet, left_by)
+    kept = (inside, meet, policy_module._taken_after)
     misses = [answers.cache_info().misses for answers in kept]
-    hits = [answers.cache_info().hits for answers in (inside, left_by)]
+    hits = policy_module._taken_after.cache_info().hits
     assert checks.step(frozenset({"unchecked"}), "check", record) == first
     assert [answers.cache_info().misses for answers in kept] == misses
-    assert all(
-        answers.cache_info().hits > before
-        for answers, before in zip((inside, left_by), hits, strict=True)
-    )
+    assert policy_module._taken_after.cache_info().hits > hits
 
 
 @pytest.mark.left_open
