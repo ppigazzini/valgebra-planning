@@ -791,3 +791,68 @@ def test_a_library_answers_alike_whichever_draft_a_schema_is_written_in(
         written.append(read_library(folder))
     old, current = map(_answers, written)
     assert old == current
+
+
+@pytest.mark.parametrize(
+    ("at", "noted"),
+    [
+        ("set", {"set passable": "/"}),
+        ("held", {"task one": "/inputs/to", "task two": "/inputs/to"}),
+        ("goal", {"task one": "/goal", "task two": "/goals/1"}),
+        ("goals", {"task two": "/goals/0"}),
+        ("result", {"policy doors": "/transitions/0/result/properties/door"}),
+        ("arguments", {"policy doors": "/transitions/1/arguments/properties/to"}),
+        ("when", {"postcondition of go on look": "/when/properties/room"}),
+        ("shows", {"postcondition of go on look": "/shows/properties/door"}),
+    ],
+)
+def test_a_misspelled_keyword_is_noted_wherever_a_library_writes_a_schema(
+    tmp_path: Path, at: str, noted: dict[str, str]
+) -> None:
+    """A misspelled `enum` lists nothing: a guard holding it admits every answer, and a goal every
+    text. The note names the place in the entry of the file the author wrote."""
+
+    def slip(schema: dict[str, Any]) -> dict[str, Any]:
+        text = json.dumps(schema).replace('"enum"', '"enun"').replace('"const"', '"enun"')
+        return json.loads(text)
+
+    for file, document in _doors(at, slip, {"enum": ["open", "ajar"]}, named=False).items():
+        (tmp_path / f"{file}.json").write_text(json.dumps(document), encoding="utf-8")
+    read = read_library(tmp_path)
+    said = "its `enun` at {} asserts nothing: its draft names no such keyword (enum?)"
+    assert {one.where: one.finding for one in findings(read) if "`enun`" in one.finding} == {
+        where: said.format(place) for where, place in noted.items()
+    }
+
+
+def test_a_misspelled_keyword_is_noted_in_a_stop_an_endorsed_set_and_inputs_read_as_one(
+    tmp_path: Path,
+) -> None:
+    """A place holding a `/` is one step of the pointer (RFC 6901, §3), and `fromat` misspells a
+    keyword that asserts only where the library asserts `format`."""
+    slip = {"type": "string", "fromat": "email"}
+    listed = [
+        {"name": "ask/~me", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
+        {
+            "name": "mail",
+            "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}}},
+        },
+    ]
+    inputs = {"type": "object", "properties": {"to": slip}, "required": ["to"]}
+    task = {"name": "tell", "inputs": inputs, "goal": True, "stops": {"ask/~me": slip}}
+    flow = {"name": "known", "sources": ["to"], "sink": {"tool": "mail", "argument": "to"}}
+    documents: dict[str, Any] = {
+        "tasks": {"tasks": [task | {"flows": ["known"]}]},
+        "flows": {"flows": [flow | {"endorsed": slip}]},
+    }
+    said = "its `fromat` at {} asserts nothing: its draft names no such keyword (format?)"
+    for asserted in (False, True):
+        documents["tools"] = {"tools": listed, "assertFormat": asserted}
+        for file, document in documents.items():
+            (tmp_path / f"{file}.json").write_text(json.dumps(document), encoding="utf-8")
+        found = [(f.where, f.finding) for f in findings(read_library(tmp_path))]
+        assert [one for one in found if "`fromat`" in one[1]] == asserted * [
+            ("flow known", said.format("/endorsed")),
+            ("task tell", said.format("/inputs/properties/to")),
+            ("task tell", said.format("/stops/ask~1~0me")),
+        ]

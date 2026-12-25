@@ -392,11 +392,136 @@ def test_a_keyword_misspelled_is_noted_in_either_schema_at_every_place_one_asser
     library = Library({"tag": read_contract(tool)}, (), {})
     assert {f.certainty for f in findings(library) if said in f.finding} == {"proven"}
     once = read_contract(tool)
-    assert once.unread() is once.unread()
+    assert meaning._said(once) is meaning._said(once)
     assert {f for f in _found([DETECT, tool], assert_format=True) if said in f} == {
         *noted,
         formatted,
     }
+
+
+def _drafted(draft: str) -> dict[str, Any]:
+    """Return an object schema of ``draft`` whose speed, by a `$ref`, has a maximum beside it."""
+    beside = {
+        "maximum": 0.5,
+        "title": "Speed",
+        "$id": "#capped",
+        "markdownDescription": "**m/s**",
+        "x-unit": "m/s",
+        "maximun": 1,
+    }
+    return {
+        "$schema": f"http://json-schema.org/{draft}/schema#",
+        "type": "object",
+        "properties": {"speed/up": {"$ref": "#/definitions/speed", **beside}},
+        "definitions": {"speed": {"type": "number"}},
+    }
+
+
+@pytest.mark.parametrize("draft", ["draft-04", "draft-06", "draft-07"])
+@pytest.mark.parametrize("which", ["input", "output"])
+def test_a_keyword_an_older_draft_ignores_beside_a_reference_is_noted(
+    which: str, draft: str
+) -> None:
+    """Up to draft 7 a schema is its `$ref` alone, so a cap beside one asserts nothing. A keyword
+    that would assert is noted at its place, and a misspelled one as anywhere; a title, a name of
+    the schema, another tool's annotation and an extension assert nothing by themselves."""
+    schemas = {"input": {"type": "object"}, "output": {"type": "object"}, which: _drafted(draft)}
+    walk = {"name": "walk", "inputSchema": schemas["input"], "outputSchema": schemas["output"]}
+    at = f"the {which} schema's `{{}}` at /properties/speed~1up asserts nothing: its draft"
+    noted = [f for f in _found([DETECT, walk]) if "asserts nothing" in f]
+    assert sorted(noted) == [
+        f"tool walk: {at.format('maximum')} ignores it there",
+        f"tool walk: {at.format('maximun')} names no such keyword (maximum?)",
+    ]
+    # A result read closed is held as another schema, and the note reads the author's.
+    closed = findings(Library({"walk": read_contract(walk, closed_results=True)}, ()))
+    assert {f"tool walk: {note.finding}" for note in closed} >= set(noted)
+
+
+@pytest.mark.parametrize(
+    ("schema", "noted"),
+    [
+        ({"$schema": "http://json-schema.org/draft-07/schema#"}, True),
+        ({"$schema": "https://json-schema.org/draft/2019-09/schema"}, True),
+        ({"$schema": "https://json-schema.org/draft/2020-12/schema"}, False),
+        ({}, False),
+    ],
+    ids=["draft-07", "draft-2019-09", "draft-2020-12", "no-draft"],
+)
+def test_a_keyword_of_a_later_draft_is_noted_where_the_schema_s_own_does_not_define_it(
+    schema: dict[str, Any], *, noted: bool
+) -> None:
+    """`prefixItems` is draft 2020-12's: in an earlier draft it holds no item to its type."""
+    pair = {"type": "array", "prefixItems": [{"type": "number"}]}
+    root = {**schema, "type": "object", "properties": {"pose": pair}}
+    said = (
+        "tool walk: the input schema's `prefixItems` at /properties/pose asserts nothing:"
+        " its draft ignores it there"
+    )
+    assert (said in _found([DETECT, {"name": "walk", "inputSchema": root}])) is noted
+
+
+@pytest.mark.parametrize(
+    ("draft", "held", "noted"),
+    [
+        ("2020-12", {"additionalItems": False}, "additionalItems"),
+        ("2020-12", {"items": {"type": "number"}, "additionalItems": False}, None),
+        ("2019-09", {"additionalItems": False}, "additionalItems"),
+        ("2019-09", {"items": [{}], "additionalItems": False}, None),
+        ("2019-09", {"items": {"type": "number"}, "additionalItems": False}, None),
+        ("2020-12", {"then": {"maxItems": 2}}, "then"),
+        ("2020-12", {"if": {"minItems": 1}, "then": {"maxItems": 2}}, None),
+        ("2020-12", {"minContains": 2}, "minContains"),
+        ("2020-12", {"divisibleBy": 2}, None),
+        ("2020-12", {"items": {}, "additionalItems": False, "then": {"maxItems": 2}}, "then"),
+    ],
+)
+@pytest.mark.parametrize("place", ["a/b~c", "allOf"])
+def test_a_keyword_with_no_effect_where_it_stands_is_noted(
+    draft: str, held: dict[str, Any], noted: str | None, place: str
+) -> None:
+    """`additionalItems` holds the items past an `items` array and has no effect beside none, and
+    draft 2020-12 has it nowhere; beside an `items` schema none is left for it. A `then` has none
+    beside no `if`, and a bound on a count none beside no `contains`."""
+    pose = {"type": "array", **held}
+    properties = {place: pose if place != "allOf" else {"allOf": [{"type": "array"}, pose]}}
+    schema = f"https://json-schema.org/draft/{draft}/schema"
+    root = {"$schema": schema, "type": "object", "properties": properties}
+    at = {"a/b~c": "/properties/a~1b~0c", "allOf": "/properties/allOf/allOf/1"}[place]
+    said = f"tool walk: the input schema's `{noted}` at {at} asserts nothing: its draft ignores it"
+    found = _found([DETECT, {"name": "walk", "inputSchema": root}])
+    assert [f for f in found if "asserts nothing" in f] == ([f"{said} there"] if noted else [])
+
+
+def test_a_recursive_reference_a_draft_does_not_define_is_noted() -> None:
+    """`$recursiveRef` is draft 2019-09's: in draft 7 the objects below hold any value."""
+    root = {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {"part": {"$recursiveRef": "#"}},
+    }
+    said = "the input schema's `$recursiveRef` at /properties/part asserts nothing: its draft"
+    assert f"tool walk: {said} ignores it there" in (
+        _found([DETECT, {"name": "walk", "inputSchema": root}])
+    )
+
+
+def test_a_format_an_older_draft_ignores_is_no_misspelling() -> None:
+    """Every draft defines `format`, so none is listed as ignored, and a word coming near one is
+    noted only where the library asserts it."""
+    root = {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {"at": {"$ref": "#/definitions/at", "fromat": "date", "minLength": 4}},
+        "definitions": {"at": {"type": "string"}},
+    }
+    listing = [DETECT, {"name": "tag", "inputSchema": root}]
+    at = "tool tag: the input schema's `{}` at /properties/at asserts nothing: its draft"
+    dropped = f"{at.format('minLength')} ignores it there"
+    slipped = f"{at.format('fromat')} names no such keyword (format?)"
+    assert {f for f in _found(listing) if "asserts nothing" in f} == {dropped}
+    asserted = {f for f in _found(listing, assert_format=True) if "asserts nothing" in f}
+    assert asserted == {dropped, slipped}
 
 
 def test_a_const_with_no_type_beside_it_is_found_where_it_is() -> None:
@@ -875,7 +1000,7 @@ def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPa
         return compiled(meaning._Read(self.whole, {}), schema)
 
     monkeypatch.setattr(meaning._Read, "set_of", again)
-    monkeypatch.setattr(meaning, "_TEXTS", {})
+    monkeypatch.setattr(meaning, "_SAID", {})
     assert [findings(read_library(EXAMPLES / name)) for name in names] == kept
 
 
@@ -1310,14 +1435,14 @@ def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
         "inputSchema": {"type": "object"},
         "outputSchema": {"type": "object", "properties": {"f": {"type": "string"}}},
     }
-    monkeypatch.setattr(meaning, "_TEXTS", {})
+    monkeypatch.setattr(meaning, "_SAID", {})
     monkeypatch.setattr(meaning, "_KEPT_CONTRACTS", 2)
     one, other = read_contract(tool), read_contract(tool)
     found = meaning._open_strings(one)
     assert meaning._open_strings(one) is found
-    meaning._TEXTS[id(other)] = (one, {})
+    meaning._SAID[id(other)] = (one, ({}, []))
     assert meaning._open_strings(other) == found
-    assert list(meaning._TEXTS) == [id(other)]
+    assert list(meaning._SAID) == [id(other)]
 
 
 def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -> None:

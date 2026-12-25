@@ -135,11 +135,12 @@ unasked, and is named with the code that owns it.
 - **A constant's set is kept by its text.** `listed` keeps the set of a program's constants by
   their JSON text, in which `1`, `1.0` and `true` are three texts, where Python finds one equal to
   another (`test_a_listed_set_is_the_enum_s_whether_its_text_was_read_or_not`).
-- **A contract's result is read once.** What each place of a result may hold that no contract
-  bounds, which `check` notes, is kept with the contract by its identity, the contract held, up
-  to a bound (`_open_strings` in `valgebra_planning/meaning.py`), so a `findings` call past the
-  first draws no string and asks no set again: it takes 0.84 of the instructions on the parcels
-  and 0.66 on the bookings of one reading every place
+- **A contract's schemas are read once.** What each place of a result may hold that no contract
+  bounds, and each keyword a schema's draft ignores, which `check` notes, are kept with the
+  contract by its identity, the contract held, up to a bound (`_said` in
+  `valgebra_planning/meaning.py`), so a `findings` call past the first draws no string and asks no
+  set again: it takes 0.48 of the instructions on the parcels and 0.33 on the bookings of one
+  reading both schemas
   (`test_a_contract_s_result_is_read_once_and_kept_with_the_contract`). A side of a place one
   probe string lies outside of is settled by membership, with no pattern compiled and no
   question asked (`test_a_side_a_probe_lies_outside_of_is_settled_without_asking`).

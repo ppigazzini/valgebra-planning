@@ -936,6 +936,7 @@ def test_check_notes_a_named_set_no_value_or_every_value_meets_and_a_keyword_mis
         "never": {"type": "string", "enum": [1]},
         "always": {},
         "near": {"type": "number", "maximun": 5},
+        "inside": {"type": "object", "properties": {"x": {"maximun": 5}}},
         "kept": {"type": "number", "maximum": 5, "x-unit": "m"},
         "day": {"type": "string", "minLength": 1, "formatt": "date"},
         # valgebra leaves both open, `uniqueItems` and a step of 0.3 being the companion's own
@@ -943,16 +944,27 @@ def test_check_notes_a_named_set_no_value_or_every_value_meets_and_a_keyword_mis
         "pair": {"$ref": "#/$defs/two", "$defs": {"two": TWO_APART}},
         "off step": {"not": {"type": "number", "multipleOf": 0.3, "minimum": 0.4, "maximum": 1.6}},
     }
-    said = "its schema's `maximun` at / asserts nothing: its draft names no such keyword (maximum?)"
+    said = "its `maximun` at {} asserts nothing: its draft names no such keyword (maximum?)"
     assert _noted(named, tmp_path) == [
         ("set never", "no value meets it", "proven"),
         ("set always", "every JSON value meets it", "proven"),
-        ("set near", said, "proven"),
+        ("set near", said.format("/"), "proven"),
+        ("set inside", said.format("/properties/x"), "proven"),
     ]
     # Where the library asserts `format`, a keyword near it is likely one the author meant.
     tools = {"tools": TOOLS_JSON, "assertFormat": True}
-    said = "its schema's `formatt` at / asserts nothing: its draft names no such keyword (format?)"
+    said = "its `formatt` at / asserts nothing: its draft names no such keyword (format?)"
     assert ("set day", said, "proven") in _noted(named, tmp_path, tools=tools)
+
+
+def test_check_notes_a_keyword_a_named_set_s_draft_ignores(tmp_path: Path) -> None:
+    """A set of draft 7 is its `$ref` alone, so it holds 9 whatever maximum is beside it."""
+    near = {"$ref": "#/definitions/far", "maximum": 5, "definitions": {"far": {"type": "number"}}}
+    older: Any = {"near": {"$schema": "http://json-schema.org/draft-07/schema#", **near}}
+    said = "its `maximum` at / asserts nothing: its draft ignores it there"
+    assert _noted(older, tmp_path) == [("set near", said, "proven")]
+    later: Any = {"near": near}
+    assert _noted(later, tmp_path) == []
 
 
 def test_the_command_line_holds_a_program_to_the_sets_its_library_names(

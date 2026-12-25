@@ -9,8 +9,11 @@ first fix after a release takes the place of that release's probes.
 from __future__ import annotations
 
 import asyncio
+import json
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from mcp import Client, MCPError, types
@@ -19,7 +22,7 @@ from mcp.server.lowlevel import Server
 from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, read_program
-from valgebra_planning.library import Library
+from valgebra_planning.library import Library, read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, read_policy
@@ -243,6 +246,47 @@ def _open_sides(speed: str) -> list[str]:
     return [one.finding for one in found if one.finding.endswith("bound")]
 
 
+def _capped(draft: str) -> list[str]:
+    """Return the keywords `check` notes of a speed capped beside a `$ref` in a schema's draft."""
+    walk = {
+        "name": "walk",
+        "inputSchema": {
+            "$schema": draft,
+            "type": "object",
+            "properties": {"speed": {"$ref": "#/definitions/speed", "maximum": 0.5}},
+            "definitions": {"speed": {"type": "number"}},
+        },
+    }
+    found = findings(Library({"walk": read_contract(walk)}, ()))
+    notes = [one.finding for one in found if "asserts nothing" in one.finding]
+    return [note.removeprefix("the input schema's ") for note in notes]
+
+
+def _guarded(place: str) -> list[str]:
+    """Return what `check` notes of an `enum` misspelled in a policy's guard, or in a tool's schema.
+
+    The library is read from its files, whose text the note reads.
+    """
+    listing = {"enun" if place == "schema" else "enum": ["ready", "off"]}
+    asked = {"enun" if place == "guard" else "enum": ["ready"]}
+    output = {"type": "object", "properties": {"status": listing}, "required": ["status"]}
+    tools = [
+        {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": output},
+        {"name": "walk", "inputSchema": {"type": "object"}},
+    ]
+    look = {"from": "start", "tool": "look", "result": {"properties": {"status": asked}}}
+    walk = {"from": "start", "tool": "walk", "to": "hit"}
+    moves = [look | {"to": "seen"}, walk]
+    policy = {"name": "walking", "initial": "start", "bad": ["hit"], "transitions": moves}
+    with tempfile.TemporaryDirectory() as folder:
+        for name, listed in (("tools", tools), ("policies", [policy])):
+            text = json.dumps({name: listed})
+            (Path(folder) / f"{name}.json").write_text(text, encoding="utf-8")
+        found = findings(read_library(Path(folder)))
+    said = (f"{one.where}: {one.finding}" for one in found if "`enun`" in one.finding)
+    return [note.partition(" asserts nothing")[0] for note in said]
+
+
 def _asked_again(modes: list[str]) -> list[str]:
     """Return where each way out of a refusal leads, a yes to an `a` and to a `b` taken before.
 
@@ -410,6 +454,24 @@ PROBES: tuple[Probe, ...] = (
         now=["walk.speed has no lower bound", "walk.speed has no upper bound"],
         control="in place",
         alike=["walk.speed has no lower bound"],
+    ),
+    Probe(
+        "`check` notes a keyword the schema's draft ignores where it stands",
+        _capped,
+        case="http://json-schema.org/draft-07/schema#",
+        then=[],
+        now=["`maximum` at /properties/speed asserts nothing: its draft ignores it there"],
+        control="https://json-schema.org/draft/2020-12/schema",
+        alike=[],
+    ),
+    Probe(
+        "`check` notes a misspelled keyword in each schema a library writes",
+        _guarded,
+        case="guard",
+        then=[],
+        now=["policy walking: its `enun` at /transitions/0/result/properties/status"],
+        control="schema",
+        alike=["tool look: the output schema's `enun` at /properties/status"],
     ),
     Probe(
         "`plan` reads a goal that lists its values in an older draft",

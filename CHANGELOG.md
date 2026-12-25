@@ -36,6 +36,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - valgebra-jsonschema's floor is 0.0.19, which reads a schema in the draft it declares, wherever it
   stands. A result of draft 2019-09 that holds a `contains` beside an `unevaluatedItems`, or a schema of
   another draft, is checked as its draft reads it, where on 0.0.18 some it refuses are taken.
+- `Contract.unread` is removed, and `Contract.listing` holds the entry of the server's tool list a
+  contract is read from. `valgebra_jsonschema.ignored_keywords(contract.listing["inputSchema"])`
+  gives what `unread` gave of the input schema, each keyword with its location, a JSON Pointer to
+  it, and the ones an older draft ignores among them, where `unread` read the schema as rewritten to
+  draft 2020-12, which holds none.
 
 ### Fixed
 
@@ -109,6 +114,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   said nothing of any other. A bound beside the reference closes its side, but up to draft 7, which
   hides it: there `{"$ref": "#/definitions/speed", "maximum": 0.5}` admits 5, a plan passes it, and
   `check` says that `walk.speed has no upper bound`. A `$dynamicRef` is not read.
+- `check` notes a keyword the schema's draft ignores where it stands: for that `maximum` it says
+  `the input schema's `maximum` at /properties/speed asserts nothing: its draft ignores it there`,
+  and so of `prefixItems` in draft 7, of `additionalItems` in draft 2020-12 and of a `then` beside no
+  `if`. 0.0.19 read the schema as rewritten to draft 2020-12, which holds no keyword an older draft
+  ignores, and said nothing of it, nor of a misspelled one beside a `$ref`.
+- `check` notes a misspelled keyword in each schema a library writes: a task's inputs, goals and
+  stops, a policy's guards, a postcondition, a flow's endorsed set and a named set, where 0.0.19 read
+  the tools' alone. A guard on a result whose `enum` is written `enun` admits every result, so a
+  policy asking for `ready` let the call past any status; the note names the place in the entry of the
+  file, `policy walking: its `enun` at /transitions/0/result/properties/status asserts nothing`.
 - `plan` reads a goal that lists its values in an older draft, as
   `{"$schema": "http://json-schema.org/draft-07/schema#", "const": "spoken"}`, as the same goal in
   draft 2020-12. 0.0.19 raised `Unsupported`, so the command planned none of the library's tasks,

@@ -123,31 +123,6 @@ _HOLDERS = frozenset({"$defs", "definitions", "$id", "$anchor"})
 #: its vocabularies, an annotation where no `Keyword` registers it (JSON Schema 2020-12 Core,
 #: §4.3.1, §6.5), and a library registers none.
 READ_KEYWORDS = SUPPORTED | ANNOTATIONS | REFUSED
-#: The keywords holding one schema, those holding a list of them, and those mapping names to
-#: them, ``dependencies`` mapping a name to a schema or to names: every place a schema object of
-#: a contract asserts at.
-_SCHEMA_ONE = frozenset(
-    {
-        "additionalProperties",
-        "items",
-        "contains",
-        "propertyNames",
-        "not",
-        "if",
-        "then",
-        "else",
-        "unevaluatedItems",
-        "unevaluatedProperties",
-    }
-)
-_SCHEMA_LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
-_SCHEMA_MAPS = frozenset(
-    {"properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"}
-)
-#: Each of them by what its value holds, one lookup where three sets would take three.
-_SCHEMA_PLACES: Mapping[str, type] = (
-    dict.fromkeys(_SCHEMA_ONE, object) | dict.fromkeys(_SCHEMA_LISTS, list)
-) | dict.fromkeys(_SCHEMA_MAPS, dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,6 +348,9 @@ class Contract:
     #: its annotations' title, empty where it gives none. No set reads them; a stub shows them.
     description: str = ""
     title: str = ""
+    #: The entry of a server's tool list the contract is read from, its schemas as their author
+    #: wrote them: an older draft's holds each keyword that draft ignores, which ``schemas`` lost.
+    listing: Mapping[str, Any] = field(default_factory=dict)
     #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
     #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -381,10 +359,6 @@ class Contract:
     )
     #: What `empty` found, in a tuple of one, kept from its first call.
     _empty: tuple[bool, ...] = field(default=(), init=False, repr=False, compare=False)
-    #: What `unread` found, in a tuple of one, kept from its first call.
-    _unread: tuple[tuple[tuple[str, str, str], ...], ...] = field(
-        default=(), init=False, repr=False, compare=False
-    )
     #: What `names` found, in a tuple of one, kept from its first call.
     _names: tuple[frozenset[str], ...] = field(default=(), init=False, repr=False, compare=False)
     #: The compilers of the input schema, and of the output schema, that no refusal is asking.
@@ -510,23 +484,6 @@ class Contract:
                         pending.append((tested.narrowed, *tested.opened))
             object.__setattr__(self, "_optional", (tuple(found),))
         return self._optional[0]
-
-    def unread(self) -> tuple[tuple[str, str, str], ...]:
-        """Return each keyword of the input and the output schema the companion does not read.
-
-        Each is an annotation and asserts nothing (`READ_KEYWORDS`), and is returned with its
-        schema, ``input`` or ``output``, and its place there, each schema read as the contract
-        reads it, an older draft upgraded, which copies such a keyword as it stands.
-        """
-        if not self._unread:
-            given, returned = self.schemas
-            found = tuple(
-                (which, at, keyword)
-                for which, schema in (("input", given), ("output", returned))
-                for at, keyword in unread_keywords(schema)
-            )
-            object.__setattr__(self, "_unread", (found,))
-        return self._unread[0]
 
     def carries(
         self,
@@ -1557,6 +1514,7 @@ def read_contract(
         refuses=refuses,
         description=_text(spec.get("description")),
         title=_text(spec.get("title")) or _text(annotations.get("title")),
+        listing=spec,
     )
 
 
@@ -1701,6 +1659,11 @@ def flag(spec: Mapping[str, Any], key: str, what: str) -> bool:
     return value
 
 
+def by_name(inputs: Mapping[str, Any]) -> bool:
+    """Return whether a task's ``inputs`` map each name to its schema, and are not one schema."""
+    return all(isinstance(schema, (dict, bool)) for schema in inputs.values())
+
+
 def read_task(
     name: str,
     inputs: Mapping[str, object],
@@ -1748,7 +1711,7 @@ def read_task(
     """
     held = {}
     optional: frozenset[str] = frozenset()
-    if not all(isinstance(schema, (dict, bool)) for schema in inputs.values()):
+    if not by_name(inputs):
         # The object is compiled whole first, as a tool's `inputSchema` is: a keyword no schema
         # may hold, as a `required` that is no list, is refused, not read as no input.
         try:
@@ -2034,28 +1997,6 @@ def _built(slots: Sequence[Slot]) -> Any:
             return _UNKNOWN
         built = placed(built, slot.path, known[0])
     return built
-
-
-def unread_keywords(schema: object, at: str = "") -> Iterator[tuple[str, str]]:
-    """Yield the place and the name of each keyword of ``schema`` outside the companion's.
-
-    Each schema object a keyword asserts by is read (`_SCHEMA_PLACES`); the value of a keyword
-    outside them is an annotation's, so no schema of it asserts, and is not read.
-    """
-    if not isinstance(schema, dict):
-        return
-    if not READ_KEYWORDS.issuperset(schema):
-        yield from ((at or "/", word) for word in schema if word not in READ_KEYWORDS)
-    for word, value in schema.items():
-        holds = _SCHEMA_PLACES.get(word)
-        if holds is object:
-            yield from unread_keywords(value, f"{at}/{word}")
-        elif holds is list and isinstance(value, list):
-            for index, part in enumerate(value):
-                yield from unread_keywords(part, f"{at}/{word}/{index}")
-        elif holds is dict and isinstance(value, dict):
-            for name, part in value.items():
-                yield from unread_keywords(part, f"{at}/{word}/{name}")
 
 
 def placed(value: Any, path: tuple[str, ...], held: Any) -> Any:

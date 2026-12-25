@@ -11,9 +11,10 @@ which `check` reports beside the vacuous specifications:
   author meant, infinity among them where it is a number;
 - a `const` with no `type` beside it in an input schema, which a template showing a model the
   schema with `const` dropped shows as any value;
-- a keyword of an input or an output schema that asserts nothing, as no draft of it names it,
-  and that likely misspells one that does: `"maximun": 0.5` caps nothing, an annotation (JSON
-  Schema 2020-12 Core, §4.3.1);
+- a keyword of a schema a library writes, a tool's, a task's, a rule's or a named set's, that
+  asserts nothing where its author likely means it to: one that likely misspells another, as
+  `"maximun": 0.5` caps nothing, an annotation (JSON Schema 2020-12 Core, §4.3.1), and one the
+  schema's draft ignores there, as a `maximum` beside a `$ref` in draft 7;
 - a tool marked destructive, or left unmarked as MCP defaults to, whose results meet only
   arguments taking one value or a boolean and no task's goal: a plan calls it only to fill a
   gate, a motion made to answer a confirmation;
@@ -66,6 +67,7 @@ from valgebra_planning._valgebra import (
     closed,
     compile_schema,
     complement,
+    ignored_keywords,
     intersection,
     interval,
     json_key,
@@ -79,7 +81,6 @@ from valgebra_planning.contracts import (
     inside,
     meet,
     placed,
-    unread_keywords,
 )
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
@@ -90,6 +91,11 @@ __all__ = ["findings"]
 
 #: The keywords whose value maps names to schemas, each of a part of the instance or of it.
 _NAMED = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+#: The keywords an earlier draft asserts by that draft 2020-12 lacks, beside `dependencies`, which
+#: valgebra-jsonschema reads in each.
+_EARLIER = frozenset({"additionalItems", "$recursiveRef"})
+#: The keywords naming the schema they stand in, which assert nothing.
+_NAMES = frozenset({"$id", "$anchor", "$dynamicAnchor"})
 #: How near a keyword outside them comes to one that asserts for the note to take it for a slip
 #: of that one: `maximun`, `requried` and `tpye` read 0.86, 0.88 and 0.75, and the annotations
 #: generators write read below, pydantic's `discriminator` 0.44 and `propertyOrder` 0.70.
@@ -126,28 +132,63 @@ def _named(tool: str, path: tuple[str, ...]) -> str:
 
 
 def _open_strings(contract: Contract) -> _Texts:
-    """Return what each place in a contract's result may hold that no contract bounds (`_texts`).
+    """Return what each place in a contract's result may hold that no contract bounds (`_texts`)."""
+    return _said(contract)[0]
 
-    A contract's result is read once, and kept with the contract: what its schemas admit does
-    not change, and the findings of a library are read again as each command asks them.
+
+def _said(contract: Contract) -> tuple[_Texts, _Words]:
+    """Return what a contract's schemas say of its result's texts and of their own keywords.
+
+    They are read once, and what is found kept with the contract: a schema does not change, and
+    the findings of a library are read again as each command asks them. The keywords are the ones
+    each schema's draft ignores, as valgebra-jsonschema's `ignored_keywords` lists them of the
+    schema its author wrote.
     """
-    kept = _TEXTS.get(id(contract))
+    kept = _SAID.get(id(contract))
     if kept is not None and kept[0] is contract:
         return kept[1]
-    found = _texts(contract)
-    if len(_TEXTS) >= _KEPT_CONTRACTS:
-        _TEXTS.clear()
-    _TEXTS[id(contract)] = contract, found
+    words = [
+        word
+        for which in ("input", "output")
+        for word in _words(f"the {which} schema's", "", contract.listing.get(f"{which}Schema"))
+    ]
+    if len(_SAID) >= _KEPT_CONTRACTS:
+        _SAID.clear()
+    _SAID[id(contract)] = contract, (_texts(contract), words)
+    return _SAID[id(contract)][1]
+
+
+def _words(whose: str, at: str, schema: object) -> _Words:
+    """Return each keyword the draft of ``schema``, itself at ``at``, ignores, and its location.
+
+    A note names the keyword as ``whose``: a tool's input schema's, or a rule's by "its".
+
+    An `additionalItems` beside an `items` is left out: `items` holds every item an array there
+    has, so none is left that the keyword would hold.
+    """
+    found = []
+    for keyword, location in ignored_keywords(schema):
+        if keyword == "additionalItems":
+            holder: Any = schema
+            for step in location.split("/")[1:-1]:
+                name = step.replace("~1", "/").replace("~0", "~")
+                holder = holder[int(name)] if isinstance(holder, list) else holder[name]
+            if "items" in holder:
+                continue
+        found.append((whose, keyword, at + location))
     return found
 
 
 #: What each place in a result may hold that no contract bounds, and how surely, by its steps.
 _Texts = dict[tuple[str, ...], tuple[str, Certainty]]
 
-#: Each contract read by `_open_strings`, with what it found, by the contract's identity; the
+#: Each keyword a schema's draft ignores, with how a note names the schema and its location there.
+_Words = list[tuple[str, str, str]]
+
+#: Each contract read by `_said`, with what it found, by the contract's identity; the
 #: contract is held, so no other takes its identity while it is kept, and the most kept is a
 #: bound on what a process holds, past which the kept are dropped.
-_TEXTS: dict[int, tuple[Contract, _Texts]] = {}
+_SAID: dict[int, tuple[Contract, tuple[_Texts, _Words]]] = {}
 _KEPT_CONTRACTS = 256
 
 
@@ -396,7 +437,7 @@ _Sides = dict[int, tuple[int, int]]
 
 #: The keywords applying a schema in place that a range is read through, and those naming the
 #: schema they stand in: none of either bounds a number.
-_THROUGH = frozenset({"$ref", "allOf", "anyOf", "$id", "$anchor", "$dynamicAnchor"})
+_THROUGH = _NAMES | {"$ref", "allOf", "anyOf"}
 
 
 def _open_sides(arguments: Sequence[Slot]) -> Iterator[tuple[Slot, list[str]]]:
@@ -473,30 +514,32 @@ def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
     return (said if reading.low is None else _SHUT), (said if reading.high is None else _SHUT)
 
 
-def _slips(
-    where: str, unread: Iterable[tuple[str, str, str]], *, asserted: bool
-) -> Iterator[Finding]:
-    """Yield a note on each keyword a schema holds that asserts nothing and likely misspells one.
+def _ignored(where: str, ignored: _Words, *, asserted: bool) -> Iterator[Finding]:
+    """Yield a note on each keyword a schema's draft ignores that its author likely means to assert.
 
-    A keyword outside the companion's vocabularies is an annotation, so `"maximun": 0.5` caps
-    nothing, and where it comes within `_SLIP` of a keyword that asserts, `format` among them
-    where the library asserts it, it likely misspells that one. One spelled ``x-`` is an
-    extension's, as MCP spells `x-mcp-header` in an input schema (MCP 2026-07-28, Tools), and
-    is not read. ``unread`` holds each such keyword with how the note names its schema and its
-    place there, and a note says which keyword it likely means.
+    One of the companion's own is ignored where the draft does not define it, as `prefixItems`
+    in draft 7 and `additionalItems` in draft 2020-12; beside a ``$ref`` in drafts 4 to 7, where a
+    schema is its ``$ref`` alone, so a `maximum` there caps nothing, and valgebra reads it so; and
+    beside none of the keyword it adds to, as a `then` beside no `if`. Any other is an
+    annotation, so `"maximun": 0.5` caps nothing either, and where it comes within `_SLIP` of a
+    keyword that asserts, `format` among them where the library asserts it, it likely misspells
+    that one, which the note names. One naming its schema (`_NAMES`) asserts nothing where it is
+    read, and one spelled ``x-`` is an extension's, as MCP spells `x-mcp-header` in an input
+    schema (MCP 2026-07-28, Tools): neither is noted. ``ignored`` holds whose keyword the note
+    says each is, the keyword and its location, and the note gives the object holding it.
     """
     asserting = (SUPPORTED | {"format"}) if asserted else SUPPORTED
-    for schema, at, keyword in unread:
-        if keyword.startswith("x-"):
+    for whose, keyword, location in ignored:
+        if keyword.startswith("x-") or keyword in _NAMES:
             continue
+        at = location.rpartition("/")[0] or "/"
+        said = f"{whose} `{keyword}` at {at} asserts nothing: its draft"
         # The best match is first.
         near = get_close_matches(keyword, asserting, cutoff=_SLIP)
-        if near:
-            said = (
-                f"{schema}'s `{keyword}` at {at} asserts nothing: its draft names no such keyword"
-                f" ({near[0]}?)"
-            )
-            yield Finding(where, said, "proven")
+        if keyword in asserting or keyword in _EARLIER:
+            yield Finding(where, f"{said} ignores it there", "proven")
+        elif near:
+            yield Finding(where, f"{said} names no such keyword ({near[0]}?)", "proven")
 
 
 def _untyped_consts(schema: object, path: str = "") -> Iterator[str]:
@@ -615,8 +658,7 @@ def findings(library: Library) -> list[Finding]:
                 )
                 for at in _untyped_consts(contract.arguments[0].root)
             ]
-        unread = ((f"the {which} schema", at, word) for which, at, word in contract.unread())
-        found += _slips(where, unread, asserted=contract.asserted)
+        found += _ignored(where, _said(contract)[1], asserted=contract.asserted)
         found += [
             Finding(
                 where,
@@ -641,10 +683,10 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
-    for name, slot in library.sets.items():
-        # A misspelled bound leaves the set holding values its author meant it to refuse.
-        unread = (("its schema", at, word) for at, word in unread_keywords(slot.schema))
-        found += _slips(f"set {name}", unread, asserted=slot.asserted)
+    for held in library.written:
+        # A misspelled bound leaves a goal, a guard or a set holding what its author refuses.
+        words = _words("its", held.at, held.schema)
+        found += _ignored(held.where, words, asserted=library.asserted)
     return (
         found
         + _unlisted(library)

@@ -20,9 +20,8 @@ The module decides nothing about sets: valgebra-jsonschema reads each pattern it
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
-
-from valgebra_planning.contracts import _SCHEMA_PLACES
 
 #: The characters ECMA-262 gives a pattern's syntax: each is itself in both dialects only escaped.
 _SYNTAX = frozenset("^$\\.*+?()[]{}|")
@@ -35,6 +34,31 @@ _COUNT = re.compile(r"\{(?P<low>[0-9]+)(?:,(?P<high>[0-9]*))?\}")
 #: The pairs Python warns of inside a class, as set operations a later release may read.
 _SET_OPERATIONS = ("--", "&&", "||", "~~")
 
+#: The keywords holding one schema, those holding a list of them, and those mapping names to
+#: them, ``dependencies`` mapping a name to a schema or to names: every place a schema object of
+#: a document asserts at.
+_SCHEMA_ONE = frozenset(
+    {
+        "additionalProperties",
+        "items",
+        "contains",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+_SCHEMA_LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_SCHEMA_MAPS = frozenset(
+    {"properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"}
+)
+#: Each of them by what its value holds, one lookup where three sets would take three.
+_SCHEMA_PLACES: Mapping[str, type] = (
+    dict.fromkeys(_SCHEMA_ONE, object) | dict.fromkeys(_SCHEMA_LISTS, list)
+) | dict.fromkeys(_SCHEMA_MAPS, dict)
 
 #: The surrogates, which ECMA-262 under ``u`` pairs and Python reads one by one.
 _SURROGATES = range(0xD800, 0xE000)
@@ -216,7 +240,7 @@ def python_schema(schema: Any, unread: list[str]) -> Any:
 
     A pattern left unread stays as written and is appended to ``unread``, and so is each key
     of ``patternProperties`` Python reads apart, which a reference may name. Only the places a
-    schema sits at are read (`contracts._SCHEMA_PLACES`), so a ``const`` or an ``enum`` naming
+    schema sits at are read (`_SCHEMA_PLACES`), so a ``const`` or an ``enum`` naming
     an object with a ``pattern`` keeps it.
     """
     if not isinstance(schema, dict):

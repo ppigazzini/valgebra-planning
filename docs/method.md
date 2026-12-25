@@ -635,11 +635,18 @@ library does not assert `format`; a numeric argument a side of which no bound cl
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
 it is, a `type` list by its numbers, an `anyOf` by its branches, as pydantic writes an optional
 number, and a `$ref` and an `allOf` with the keywords beside them, so a bound of either closes the
-side, but beside a `$ref` up to draft 7, which hides it; a keyword that asserts nothing, as its
-draft names no such keyword (JSON Schema 2020-12 Core, §4.3.1), and that comes near one that does,
-named beside it: `"maximun": 0.5` caps nothing, in a tool's schema or a named set's, and `check`
-says `maximun ... (maximum?)`, where a keyword far from every one, as pydantic's `discriminator`,
-or spelled `x-`, as MCP's `x-mcp-header`, is an annotation its author means; a `const` with no `type` beside it in an input schema; and a tool
+side, but beside a `$ref` up to draft 7, which hides it; a keyword that asserts nothing where its
+author likely means it to, in each schema a library writes, a tool's, a task's inputs, goals and
+stops, a guard's, a postcondition's, an endorsed set's and a named set's, as the companion's
+`ignored_keywords` lists it from the schema as written: a guard whose `enum` is written `enun`
+admits every result, and `check` names the place, `/transitions/0/result/properties/status`. One
+its draft ignores there is noted so: `prefixItems` in draft 7, `additionalItems` in draft 2020-12 where no `items` stands
+beside it, each keyword beside a `$ref` in drafts 4 to 7, where a schema is its `$ref` alone, and a
+`then` beside no `if`. One no draft names is an annotation (JSON Schema 2020-12 Core,
+§4.3.1), and is noted where it comes near one that asserts, named beside it: `"maximun": 0.5` caps
+nothing, and `check` says `maximun ... (maximum?)`, where a keyword far from every one, as
+pydantic's `discriminator`, or spelled `x-`, as MCP's `x-mcp-header`, is an annotation its author
+means; a `const` with no `type` beside it in an input schema; and a tool
 marked destructive, or left unmarked, whose results meet only arguments taking one value or a
 boolean and no task's goal, which a plan calls only to fill a gate; and a whole result, read as
 declared, that meets an argument or a goal only through keys its output schema does not
