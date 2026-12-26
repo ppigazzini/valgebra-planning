@@ -5,8 +5,8 @@ a plan means what its contracts let it mean: an argument taking any string takes
 program holds. Each finding here names a contract whose set is wider than its keywords suggest,
 which `check` reports beside the vacuous specifications:
 
-- an argument a `format` alone types, which takes every string where the library does not
-  assert `format`;
+- an argument a `format` alone types, in its schema or in one it applies, which takes every
+  string where the library does not assert `format`;
 - an argument with a numeric side no bound closes, which takes a number past any bound the
   author meant, infinity among them where it is a number;
 - a `const` with no `type` beside it in an input schema, which a template showing a model the
@@ -78,6 +78,7 @@ from valgebra_planning.contracts import (
     READ_KEYWORDS,
     Contract,
     Slot,
+    compiled,
     inside,
     meet,
     placed,
@@ -109,12 +110,32 @@ def _certainty(answer: str) -> Certainty | None:
     return "proven" if answer == "subset" else ("undecided" if answer == "undecided" else None)
 
 
+#: The keywords by which a schema applies another in place, one of which may write a `format`.
+_APPLYING = frozenset({"$ref", "allOf", "anyOf", "oneOf"})
+
+
 def _format_alone(slot: Slot) -> Certainty | None:
-    """Return whether ``slot`` takes every string though its schema writes a `format`."""
+    """Return whether ``slot`` takes every string though its schema writes a `format`.
+
+    The schema writes it itself, or applies in place one that does, as a ``$ref`` to a type of its
+    own, or an ``anyOf`` with a ``null``, as pydantic writes an optional address. A branch beside
+    that one may take every string as its author means, so there the slot is noted where the same
+    schema, read with ``format`` as an assertion, is not proven to take them all.
+    """
     schema = slot.schema if isinstance(slot.schema, dict) else {}
-    if "format" not in schema or slot.asserted:
+    if slot.asserted or not ("format" in schema or _APPLYING & schema.keys()):
         return None
-    return _certainty(_STRINGS.relation_to(slot.values))
+    certainty = _certainty(_STRINGS.relation_to(slot.values))
+    if "format" in schema:
+        return certainty
+    if certainty != "proven":
+        return None
+    try:
+        asserted = compiled(Compiler(slot.root, assert_format=True), schema)
+    except Unsupported:
+        # The document is read as it stands, so this is a `format` the companion does not assert.
+        return certainty
+    return None if _STRINGS.relation_to(asserted) == "subset" else certainty
 
 
 #: How a note writes a step to a key no property names, and to an item.

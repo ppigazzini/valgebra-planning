@@ -119,6 +119,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   and so of `prefixItems` in draft 7, of `additionalItems` in draft 2020-12 and of a `then` beside no
   `if`. 0.0.19 read the schema as rewritten to draft 2020-12, which holds no keyword an older draft
   ignores, and said nothing of it, nor of a misspelled one beside a `$ref`.
+- `check` notes an argument that takes every string though its schema types it by a `format`, where
+  the `format` is behind a `$ref` or in a branch: `{"$ref": "#/$defs/Email"}` and the `anyOf` of an
+  address and `null`, as pydantic writes an optional one. 0.0.19 noted only a `format` the argument
+  writes itself, 967 of the 57,420 arguments of 8,503 published schemas, and 143 more are noted. One
+  whose other branch takes every string as written is not noted.
 - `check` notes a misspelled keyword in each schema a library writes: a task's inputs, goals and
   stops, a policy's guards, a postcondition, a flow's endorsed set and a named set, where 0.0.19 read
   the tools' alone. A guard on a result whose `enum` is written `enun` admits every result, so a

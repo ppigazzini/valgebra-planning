@@ -506,6 +506,74 @@ def test_a_recursive_reference_a_draft_does_not_define_is_noted() -> None:
     )
 
 
+_EMAIL = {"type": "string", "format": "email"}
+
+
+@pytest.mark.parametrize(
+    ("to", "noted"),
+    [
+        (_EMAIL, True),
+        ({"$ref": "#/$defs/address"}, True),
+        ({"allOf": [{"$ref": "#/$defs/address"}]}, True),
+        ({"anyOf": [{"$ref": "#/$defs/address"}, {"type": "null"}]}, True),
+        ({"oneOf": [_EMAIL, {"type": "null"}]}, True),
+        ({"anyOf": [_EMAIL, {"type": "string", "format": "date"}]}, True),
+        # No reading of the format is asserted by the companion, and the schema takes every string.
+        ({"$ref": "#/$defs/coined"}, True),
+        # One branch takes every string as its author wrote it.
+        ({"anyOf": [_EMAIL, {"type": "string"}]}, False),
+        # The set is bounded beside the reference, or by the branches: no slot takes every string.
+        ({"$ref": "#/$defs/address", "maxLength": 9}, False),
+        ({"anyOf": [{"$ref": "#/$defs/address", "maxLength": 9}, {"type": "null"}]}, False),
+        ({"$ref": "#/$defs/plain"}, False),
+        ({"type": "array", "items": _EMAIL}, False),
+    ],
+)
+def test_a_format_applied_in_place_is_noted_as_one_the_argument_writes(
+    to: dict[str, Any], *, noted: bool
+) -> None:
+    """A type of its own is named by a `$ref`, and an optional one is an `anyOf` with a `null`: the
+    argument takes every string by either as by the `format` written in it."""
+    defs = {"address": _EMAIL, "plain": {"type": "string"}}
+    defs["coined"] = {"type": "string", "format": "made-up"}
+    root = {"type": "object", "properties": {"to": to}, "$defs": defs}
+    said = "tool mail: mail.to takes every string: its `format` is read as an annotation"
+    listing = [DETECT, {"name": "mail", "inputSchema": root}]
+    assert [one for one in _found(listing) if "`format`" in one] == [said] * noted
+    if to != {"$ref": "#/$defs/coined"}:
+        del defs["coined"]
+        assert not [one for one in _found(listing, assert_format=True) if "`format`" in one]
+
+
+def test_a_format_of_a_property_is_not_the_argument_s_own() -> None:
+    """An argument taking a text or an object takes every string as its author wrote it: the
+    `format` is of the object's property, and is noted there alone."""
+    at = {"type": "string", "format": "made-up"}
+    to = {"type": ["string", "object"], "properties": {"at": at}}
+    root = {"type": "object", "properties": {"to": to}}
+    slots = read_contract({"name": "mail", "inputSchema": root}).arguments
+    assert [meaning._format_alone(slot) for slot in slots if slot.schema == to] == [None]
+
+
+@pytest.mark.parametrize(
+    ("to", "certainty"),
+    [
+        (_EMAIL, "undecided"),
+        ({"anyOf": [_EMAIL, {"type": "null"}]}, None),
+        ({"anyOf": [{"type": "string"}, {"type": "null"}]}, None),
+    ],
+)
+def test_a_format_in_a_branch_is_noted_only_where_the_argument_is_proven_to_take_every_string(
+    monkeypatch: pytest.MonkeyPatch, to: dict[str, Any], certainty: str | None
+) -> None:
+    """Left open, the answer says as little of a schema with no `format`, so a branch is not noted;
+    a `format` the argument writes itself is there to be read, and its note is as sure."""
+    root = {"type": "object", "properties": {"to": to}}
+    [slot] = read_contract({"name": "mail", "inputSchema": root}).arguments
+    monkeypatch.setattr(meaning, "_STRINGS", _Relating("undecided", lambda _: True))
+    assert meaning._format_alone(slot) == certainty
+
+
 def test_a_format_an_older_draft_ignores_is_no_misspelling() -> None:
     """Every draft defines `format`, so none is listed as ignored, and a word coming near one is
     noted only where the library asserts it."""

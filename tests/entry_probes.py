@@ -287,6 +287,14 @@ def _guarded(place: str) -> list[str]:
     return [note.partition(" asserts nothing")[0] for note in said]
 
 
+def _addressed(to: dict[str, Any]) -> list[str]:
+    """Return what `check` notes of a tool's argument ``to`` whose type is an address's."""
+    address = {"type": "string", "format": "email"}
+    root = {"type": "object", "properties": {"to": to}, "$defs": {"Email": address}}
+    found = findings(Library({"mail": read_contract({"name": "mail", "inputSchema": root})}, ()))
+    return [one.finding for one in found]
+
+
 def _asked_again(modes: list[str]) -> list[str]:
     """Return where each way out of a refusal leads, a yes to an `a` and to a `b` taken before.
 
@@ -463,6 +471,15 @@ PROBES: tuple[Probe, ...] = (
         now=["`maximum` at /properties/speed asserts nothing: its draft ignores it there"],
         control="https://json-schema.org/draft/2020-12/schema",
         alike=[],
+    ),
+    Probe(
+        "`check` notes an argument that takes every string though its schema types it by a",
+        _addressed,
+        case={"anyOf": [{"$ref": "#/$defs/Email"}, {"type": "null"}]},
+        then=[],
+        now=["mail.to takes every string: its `format` is read as an annotation"],
+        control={"type": "string", "format": "email"},
+        alike=["mail.to takes every string: its `format` is read as an annotation"],
     ),
     Probe(
         "`check` notes a misspelled keyword in each schema a library writes",

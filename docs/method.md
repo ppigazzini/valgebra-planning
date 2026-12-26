@@ -631,7 +631,9 @@ as undecided.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
 notes eleven such readings: an argument a `format` alone types, which takes every string where the
-library does not assert `format`; a numeric argument a side of which no bound closes, read by
+library does not assert `format`, written in the argument's schema or in one it applies, as a
+`$ref` to a type of its own and an `anyOf` with a `null` do, asked there of valgebra: the argument
+takes every string and the same schema asserting `format` is not proven to; a numeric argument a side of which no bound closes, read by
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
 it is, a `type` list by its numbers, an `anyOf` by its branches, as pydantic writes an optional
 number, and a `$ref` and an `allOf` with the keywords beside them, so a bound of either closes the
