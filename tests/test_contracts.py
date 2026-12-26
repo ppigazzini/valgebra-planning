@@ -1247,9 +1247,9 @@ SEARCH = read_contract(
                         "type": "object",
                         "properties": {
                             "name": {"type": "string", "maxLength": 8},
-                            "elo": {"type": "number", "minimum": -1000, "maximum": 1000},
+                            "balance": {"type": "number", "minimum": -1000, "maximum": 1000},
                         },
-                        "required": ["name", "elo"],
+                        "required": ["name", "balance"],
                         "additionalProperties": False,
                     },
                 }
@@ -1262,21 +1262,21 @@ SEARCH = read_contract(
 
 
 def test_a_refusal_of_a_value_failing_everywhere_lists_three_failures() -> None:
-    rows = [{"name": f"t{n}", "elo": 5000} for n in range(1800)]
+    rows = [{"name": f"t{n}", "balance": 5000} for n in range(1800)]
     named = SEARCH.names()
     assert failures(SEARCH.accepts, {"rows": rows}, named, SEARCH.schemas[0]) == (
-        "rows[0].elo: maximum; rows[1].elo: maximum; rows[2].elo: maximum"
+        "rows[0].balance: maximum; rows[1].balance: maximum; rows[2].balance: maximum"
     )
-    two = [*rows[:2], {"name": "t", "elo": 0}]
+    two = [*rows[:2], {"name": "t", "balance": 0}]
     assert failures(SEARCH.accepts, {"rows": two}, named) == (
-        "rows[0].elo: union_error; rows[1].elo: union_error"
+        "rows[0].balance: union_error; rows[1].balance: union_error"
     )
 
 
-#: The porter's listing: an integer bounded below and a string one of two values.
+#: The arguments of a listing: an integer bounded below and a string one of two values.
 RUNS = {
     "type": "object",
-    "properties": {"limit": {"type": "integer", "minimum": 1}, "kind": {"enum": ["elo", "spsa"]}},
+    "properties": {"limit": {"type": "integer", "minimum": 1}, "kind": {"enum": ["open", "paid"]}},
     "additionalProperties": False,
 }
 
@@ -1285,8 +1285,8 @@ RUNS = {
     ("schema", "arguments", "named"),
     [
         (RUNS, {"limit": 0}, "limit: minimum"),
-        (RUNS, {"kind": "sprt"}, "kind: enum"),
-        (RUNS, {"limit": 0, "kind": "sprt"}, "kind: enum; limit: minimum"),
+        (RUNS, {"kind": "void"}, "kind: enum"),
+        (RUNS, {"limit": 0, "kind": "void"}, "kind: enum; limit: minimum"),
         (RUNS, {"limit": 2, "secret": "s3cr3t"}, "*: additionalProperties"),
         (
             {**RUNS, "$schema": "http://json-schema.org/draft-07/schema#"},
@@ -1314,13 +1314,13 @@ def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
     )
     written = contract.refused(arguments)
     assert written == named
-    assert not {"sprt", "s3cr3t", "secret"} & set(re.split(r"[^a-z0-9]+", written))
+    assert not {"void", "s3cr3t", "secret"} & set(re.split(r"[^a-z0-9]+", written))
 
 
 @given(
     rows=st.lists(
         st.dictionaries(
-            st.sampled_from(["name", "elo", "secret"]),
+            st.sampled_from(["name", "balance", "secret"]),
             st.integers(-2000, 2000) | st.text(max_size=12) | st.none(),
         )
         | st.integers(),

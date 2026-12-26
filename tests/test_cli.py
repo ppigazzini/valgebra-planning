@@ -694,7 +694,7 @@ def test_the_proxy_serves_http_to_a_client_holding_a_token_issued_for_it() -> No
 
 
 def test_a_library_names_a_refusal_text_only_for_a_tool_it_lists_refusing(tmp_path: Path) -> None:
-    texts = {"get_params": {"const": "not a tune"}}
+    texts = {"get_params": {"const": "no refund"}}
     tools = tmp_path / "tools.json"
     tools.write_text(json.dumps({"tools": [], "refusalTexts": texts}), encoding="utf-8")
     with pytest.raises(ValueError, match="names a tool 'refuses' does not: \\['get_params'\\]"):

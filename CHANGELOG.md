@@ -1553,14 +1553,15 @@ sits under, the release's one security entry.
   an error outlasting the attempts reaches the block, so it rests on no fairness.
 
 - Three of the critic's remedies name a step the program can take. A field read below a key the
-  record may lack is tested at that key, `if "sprt" in run:`, where the remedy named the key at
-  the read's end, `if "llr" in run.sprt:`, and the program following it was refuted again. A
-  binding whose value valgebra proves lies in none of the argument's set is told no value passes
-  there, and offered a loop where the value found is an array, where the remedy suggested a test
-  no value passes, which left the call on a branch no run reaches. A retry of a tool refusing some
-  arguments its contract admits is told to give the call a block for the error the attempts
-  leave, where it was told to retry only a read-only tool, which it was. `Verification` gains `lacking`, the path to the
-  key each such record may lack by the link's place, and `apart`, the bindings no test narrows in.
+  record may lack is tested at that key, `if "refund" in order:`, where the remedy named the key
+  at the read's end, `if "amount" in order.refund:`, and the program following it was refuted
+  again. A binding whose value valgebra proves lies in none of the argument's set is told no value
+  passes there, and offered a loop where the value found is an array, where the remedy suggested a
+  test no value passes, which left the call on a branch no run reaches. A retry of a tool refusing
+  some arguments its contract admits is told to give the call a block for the error the attempts
+  leave, where it was told to retry only a read-only tool, which it was. `Verification` gains
+  `lacking`, the path to the key each such record may lack by the link's place, and `apart`, the
+  bindings no test narrows in.
 
 - A stop on the side of a key test a result's key is missing from names the key and a value of the
   result without it, in `Uncovered.lacks` and `Uncovered.examples` and in the command line's
@@ -1620,10 +1621,9 @@ valgebra 0.0.37.
   `examples/robot-skills` holds `a grasp needs its own yes`, a task under it and two programs.
 - The planner tests a key of a call's result into the goal, for every task: a field the result
   declares and does not guarantee, whose set meets the goal, is held on the side of the test
-  showing it, as `if "sprt" in c1: return c1.sprt`, and the other side takes a strong program or
-  stops. A goal only such a field meets had no program; four of the 18 optional fields of
-  fishtest's `get_run` plan a read of the field, and the critic verifies each. The other 14
-  planned before, and plan a return of another value their goal does not tell from the field.
+  showing it, as `if "refund" in c1: return c1.refund`, and the other side takes a strong program
+  or stops. A goal only such a field meets had no program, and plans a read of the field, which
+  the critic verifies.
 - `run.paced` and the run rule `pause`: the seconds a run waits before making a call again, by
   the attempt. `paced`, the default, waits 0.1 s doubling to 5 s; `pause` replaces it, zero for
   no wait.
@@ -1634,9 +1634,7 @@ valgebra 0.0.37.
 - `Plan.ties`: for a strong program, each other tool a strong program within the same bound
   calls first, in their names' order. The program returned is the first the names' order
   reaches, and two tools whose results both meet the goal were told apart by nothing a caller
-  could read; the plan now says which tools the order broke the tie among. Over fishtest's
-  contracts, a count asked of a run's id plans `get_run` and names `get_spsa`,
-  `list_active_runs`, `list_active_workers` and `list_finished_runs`. The other tools are tried
+  could read; the plan now says which tools the order broke the tie among. The other tools are tried
   until `RANKING` expansions are spent, and `Plan.expanded` counts the search alone. Counted by
   `tools/perf.py` against 0.0.10, a strong plan with no tie takes 1.00 of its instructions
   (`plan:parcels:6`), and one with ties 1.04 (`plan:robot-skills:8`, two) to 1.16
@@ -1645,10 +1643,10 @@ valgebra 0.0.37.
 - `Contract.refuses`, set for each tool a library's `tools.json` lists under `"refuses": [...]`:
   a tool that refuses some arguments its contract admits. Its error is an outcome whatever
   `errors` says, so a call to it needs an error
-  block and a retry of it is refuted. Over fishtest's contracts `get_spsa`, which refuses a run that
-  is no tune, planned strong for a tune's parameters with no error block, and with `errors` as
-  `retry(get_spsa(...))` on the assumption its error is transient; listed, it plans weak with the
-  refusal's block, its stop naming the run. A name the list holds that is no tool is a
+  block and a retry of it is refuted. A tool reading an order's refund, which refuses an
+  order that has none, planned strong with no error block, and with `errors` as a retry on the
+  assumption its error is transient; listed, it plans weak with the refusal's block, its stop
+  naming the order. A name the list holds that is no tool is a
   `ValueError` where the library is read.
 
 ### Changed
@@ -1694,7 +1692,7 @@ valgebra 0.0.37.
   memo keys on, so it moved with a release's speed, 160 to 110 on one toy library, while the
   verdict did not.
 - A failed plan's reason names each result field that meets the goal where present and that no
-  record guarantees, as `get_run.sprt`, and says a program reads it under a key test, which the
+  record guarantees, as `get_order.refund`, and says a program reads it under a key test, which the
   search does not write; where no path reached the bound it reads "no program the search writes".
   The reason said "no deeper search finds one" of a goal a key test reaches, and named the fields
   of other tools. The four studies read every reason they recorded.
@@ -1787,8 +1785,7 @@ valgebra 0.0.37.
   planner's own rule says, where it was written into the first the mined types agreed with:
   with no types mined that is the first optional argument listed, so a tool listing an integer
   `page` before a string `username` was given the name where the page goes, no binding filled
-  it, and no program was found. Over fishtest's contracts "a user's active runs" planned nothing
-  in 379 states and now plans `list_active_runs(username=username)` in one. Counted by
+  it, and no program was found. Counted by
   `tools/perf.py` against the change before, the planner cases take 0.98 to 1.00 of their
   instructions.
 - A stop under a test that left a value the program holds no member is no gap. `if "a" in r:`
@@ -1807,15 +1804,13 @@ valgebra 0.0.37.
   by, so a key test on a result a guard splits walked its `then` side in the case lacking the
   key and refuted a call no run makes there, and a link under a key test on a read a
   postcondition narrowed was proven naming no postcondition at all. Both hold of each side now:
-  a program testing `"spsa" in r` before `get_spsa`, under a policy guarding `get_spsa` on that
-  key, verifies, and the link names the declaration it rests on.
+  a program testing `"refund" in r` before `get_refund`, under a policy guarding `get_refund` on
+  that key, verifies, and the link names the declaration it rests on.
 - A record a program reads a field it lacks from is shrunk before it is shown, as a link's
   witness is: a key fewer, then each field shrunk in place, while it stays one the record's
   declared set holds and the call may return. The method page says every refuted link's witness
-  is shrunk, and the record was shown as drawn: a worker read for a field its item does not
-  declare was a record of three strings drawn to their 5,120-character bound. Over fishtest's
-  contracts the feedback on `for m in w.workers: return m.worker` reads 445 characters where it
-  read 11,270, and on `return g.worker` after `get_run` 493 where it read 16,524.
+  is shrunk, and the record was shown as drawn, each string at whatever length it was
+  drawn to.
 
 ## [0.0.10] - 2026-11-27
 
@@ -2115,8 +2110,8 @@ studies read every count 0.0.7 recorded, and a study of a humanoid robot's skill
 
 - `Run.error`: a run ended by an error no block handles keeps the error's text where it lies in the
   set `"errorTexts"` names for the tool, as a proxy passes one on, and drops any other, so a
-  caller reads why `get_spsa` failed, "run 0 is no tune", without a server's text reaching it
-  unbounded. `run`, `arun` and `run_on_server` take `error_texts`, and `valgebra-planning run`
+  caller reads why `get_refund` failed, "order 0 has no refund", without a server's text reaching
+  it unbounded. `run`, `arun` and `run_on_server` take `error_texts`, and `valgebra-planning run`
   passes the library's and prints the text. A call no result answered keeps none.
 
 - `run`, `arun` and `run_on_server` take `flows` and hold each flow rule before a call is made,

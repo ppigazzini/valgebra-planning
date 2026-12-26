@@ -1149,31 +1149,43 @@ def test_a_call_no_result_answered_into_a_bad_state_ends_the_run() -> None:
     assert ran.refused == "never drop: grasp may have returned into dropped"
 
 
-SPSA = read_contract(
+REFUND = read_contract(
     {
-        "name": "get_spsa",
+        "name": "get_refund",
         "inputSchema": {
             "type": "object",
-            "properties": {"run_id": {"type": "string"}},
-            "required": ["run_id"],
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
         },
         "outputSchema": {
             "type": "object",
-            "properties": {"iter": {"type": "integer"}},
-            "required": ["iter"],
+            "properties": {"amount": {"type": "integer"}},
+            "required": ["amount"],
         },
     }
 )
-TUNE = read_task("tune", {"run_id": {"type": "string"}}, {"type": "integer"})
+REFUNDED = read_task("refund", {"order_id": {"type": "string"}}, {"type": "integer"})
 
 
 @pytest.mark.parametrize(
     ("raised", "texts", "kept"),
     [
-        (ToolError("run 0 is no tune"), {"get_spsa": {"enum": ["run 0 is no tune"]}}, True),
-        (ToolError("run 0 is no tune"), None, False),
-        (ToolError("token sk-123 expired"), {"get_spsa": {"enum": ["run 0 is no tune"]}}, False),
-        (UnansweredError("run 0 is no tune"), {"get_spsa": {"enum": ["run 0 is no tune"]}}, False),
+        (
+            ToolError("order 0 has no refund"),
+            {"get_refund": {"enum": ["order 0 has no refund"]}},
+            True,
+        ),
+        (ToolError("order 0 has no refund"), None, False),
+        (
+            ToolError("token sk-123 expired"),
+            {"get_refund": {"enum": ["order 0 has no refund"]}},
+            False,
+        ),
+        (
+            UnansweredError("order 0 has no refund"),
+            {"get_refund": {"enum": ["order 0 has no refund"]}},
+            False,
+        ),
     ],
     ids=["listed", "no-set", "outside", "unanswered"],
 )
@@ -1186,21 +1198,21 @@ def test_a_run_keeps_an_error_s_text_inside_its_set(
     one on: only inside the set ``"errorTexts"`` names for the tool, and never for a call no
     result answered, whose message is the client's.
     """
-    program = read_program("c1 = get_spsa(run_id=run_id)\nreturn c1.iter\n")
+    program = read_program("c1 = get_refund(order_id=order_id)\nreturn c1.amount\n")
 
-    def get_spsa(**_: Any) -> Any:
+    def get_refund(**_: Any) -> Any:
         raise raised
 
     ran = run(
         program,
-        {"get_spsa": SPSA},
-        TUNE,
-        {"run_id": "0"},
-        {"get_spsa": get_spsa},
+        {"get_refund": REFUND},
+        REFUNDED,
+        {"order_id": "0"},
+        {"get_refund": get_refund},
         error_texts=texts,
     )
     assert ran.outcome == "error"
-    assert ran.error == ("run 0 is no tune" if kept else None)
+    assert ran.error == ("order 0 has no refund" if kept else None)
 
 
 def test_a_run_s_flow_refusal_carries_the_rule_s_reason() -> None:

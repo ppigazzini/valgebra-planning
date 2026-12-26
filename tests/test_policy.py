@@ -742,35 +742,40 @@ def _run_record(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> An
     )
 
 
-#: A run, which holds a tune's parameters where it is a tune, and the tool that reads them.
-TUNES = {
-    "get_run": _run_record(
-        "get_run",
-        {"run_id": {"type": "string"}},
-        {"type": "object", "properties": {"spsa": {"type": "object"}}},
+#: An order, which holds its refund where it has one, and the tool that reads a refund's lines.
+REFUNDS = {
+    "get_order": _run_record(
+        "get_order",
+        {"order_id": {"type": "string"}},
+        {"type": "object", "properties": {"refund": {"type": "object"}}},
     ),
-    "get_spsa": _run_record(
-        "get_spsa",
-        {"run_id": {"type": "string"}},
-        {"type": "object", "properties": {"params": {"type": "array"}}, "required": ["params"]},
+    "get_refund": _run_record(
+        "get_refund",
+        {"order_id": {"type": "string"}},
+        {"type": "object", "properties": {"lines": {"type": "array"}}, "required": ["lines"]},
     ),
 }
-A_TUNE_FIRST = read_policy(
+A_REFUND_FIRST = read_policy(
     {
-        "name": "a tune's parameters only of a tune",
+        "name": "a refund's lines only of an order refunded",
         "initial": "unknown",
         "bad": ["violated"],
         "transitions": [
-            {"from": "unknown", "tool": "get_run", "result": {"required": ["spsa"]}, "to": "tune"},
-            {"from": "unknown", "tool": "get_spsa", "to": "violated"},
+            {
+                "from": "unknown",
+                "tool": "get_order",
+                "result": {"required": ["refund"]},
+                "to": "refunded",
+            },
+            {"from": "unknown", "tool": "get_refund", "to": "violated"},
         ],
     }
 )
 KEY_TESTED = (
-    "r = get_run(run_id=run_id)\n"
-    'if "spsa" in r:\n'
-    "    t = get_spsa(run_id=run_id)\n"
-    "    return t.params\n"
+    "r = get_order(order_id=order_id)\n"
+    'if "refund" in r:\n'
+    "    t = get_refund(order_id=order_id)\n"
+    "    return t.lines\n"
     "stop(r)\n"
 )
 
@@ -861,10 +866,12 @@ def test_a_gate_names_the_ways_out_of_the_refused_call_s_instance() -> None:
 def test_a_key_test_narrows_the_case_of_the_result_it_reads() -> None:
     # The split holds the result with the key in one case and without it in the other, and the
     # test on the key reaches its then side in the first case alone.
-    task = read_task("parameters", {"run_id": {"type": "string"}}, {"type": "array"})
-    checked = verify(read_program(KEY_TESTED), TUNES, task, policies=[A_TUNE_FIRST])
+    task = read_task("lines", {"order_id": {"type": "string"}}, {"type": "array"})
+    checked = verify(read_program(KEY_TESTED), REFUNDS, task, policies=[A_REFUND_FIRST])
     assert checked.verified
-    held = sorted(link.where for link in checked.links if link.claim.startswith("policy a tune's"))
+    held = sorted(
+        link.where for link in checked.links if link.claim.startswith("policy a refund's")
+    )
     assert held == ["case:r:0.then", "case:r:1.else"]
     assert [gap.where for gap in checked.gaps] == ["case:r:1.else"]
 

@@ -372,8 +372,8 @@ verifier, which adds a link for it.
   round-trip request is the client's loop around one call and leaves the plan unchanged.
 - **Refusals** (`Contract.refuses`, set for each tool a library's `tools.json` lists under
   `"refuses"`, by `read_contract(..., refuses=True)` or for the tools `read_server(...,
-  refuses=...)` names). A tool that refuses some arguments its contract admits, as a tool reading a
-  tune's parameters refuses a run that is no tune, has an outcome its contract does not state. A
+  refuses=...)` names). A tool that refuses some arguments its contract admits, as a tool reading an
+  order's refund refuses an order that has none, has an outcome its contract does not state. A
   strong solution is strong of the model it is planned in (Cimatti et al. 2003, Def. 2.1, Def.
   2.10), and a contract holding only argument schemas puts no such refusal there, so a plan over the
   tool reads strong where the server refuses. Where its contract `refuses`, the tool's error is an

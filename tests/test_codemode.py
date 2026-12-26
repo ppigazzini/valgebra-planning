@@ -134,24 +134,24 @@ def test_an_argument_whose_declarations_meet_is_typed_by_the_kind_one_states(
     assert stub(read_contract(tool)).splitlines()[0] == "def u(*, s: str) -> Any:"
 
 
-def test_annex_b_s_view_argument_is_typed_as_its_two_literals() -> None:
-    # The report's tool: `view` was `str`, and a program passing "summary" was refuted only by
-    # the critic, where the stub could say so.
-    get_run = read_contract(
+def test_an_argument_listing_two_strings_is_typed_as_their_literals() -> None:
+    # Typed `str`, the argument admits "summary" on the page a model reads, and the critic alone
+    # says no value of `view` is spelled so.
+    get_order = read_contract(
         {
-            "name": "get_run",
+            "name": "get_order",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run_id": {"type": "string", "pattern": "^[a-f0-9]{24}$"},
+                    "order_id": {"type": "string", "pattern": "^ord_[0-9]{1,6}$"},
                     "view": {"type": "string", "enum": ["brief", "full"]},
                 },
-                "required": ["run_id", "view"],
+                "required": ["order_id", "view"],
             },
         }
     )
-    text = stubs({"get_run": get_run})
-    assert "def get_run(*, run_id: str, view: Literal['brief', 'full'])" in text
+    text = stubs({"get_order": get_order})
+    assert "def get_order(*, order_id: str, view: Literal['brief', 'full'])" in text
     ast.parse(text)
 
 
@@ -713,34 +713,34 @@ def test_a_stub_says_what_its_tool_does_and_whether_a_retry_may_call_it() -> Non
     # A stub opens with the tool's title and description, as its server lists them, and says it
     # is read-only, which the preamble's retry reads; a backslash stays as it is, three quotes
     # are written as their escape, which the raw docstring holds, and the stub still compiles.
-    words = 'Return a run\'s Elo.\nA path like C:\\x and """quotes""" stay.'
+    words = 'Return an order\'s total.\nA path like C:\\x and """quotes""" stay.'
     shown = words.replace('"""', '\\"\\"\\"')
     spec = {
-        "name": "get_elo",
-        "title": "Elo of a run",
+        "name": "get_total",
+        "title": "Total of an order",
         "description": words,
         "annotations": {"readOnlyHint": True},
         "inputSchema": {
             "type": "object",
-            "properties": {"run_id": {"type": "string"}},
-            "required": ["run_id"],
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
         },
-        "outputSchema": {"type": "object", "properties": {"elo": {"type": "number"}}},
+        "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}},
     }
     written = stub(read_contract(spec))
     namespace: dict[str, Any] = {}
     exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
     # From 3.13 the compiler strips a docstring's indentation, and below it `__doc__` keeps it:
     # `cleandoc` reads the two alike.
-    doc = inspect.cleandoc(namespace["get_elo"].__doc__)
-    assert doc.startswith(f"Elo of a run\n\n{shown}\n\nRead-only.\n\n")
+    doc = inspect.cleandoc(namespace["get_total"].__doc__)
+    assert doc.startswith(f"Total of an order\n\n{shown}\n\nRead-only.\n\n")
     # An idempotent tool says so, and one neither read-only nor idempotent says neither.
     for hinted, kind in (({"idempotentHint": True}, "Idempotent.\n\n"), ({}, "")):
         written = stub(read_contract({**spec, "annotations": hinted}))
         namespace = {}
         exec(f"from typing import Any\n{written}", namespace)  # noqa: S102 - the stub's own text
-        said = f"Elo of a run\n\n{shown}\n\n{kind}Arguments, as JSON Schema:"
-        assert inspect.cleandoc(namespace["get_elo"].__doc__).startswith(said)
+        said = f"Total of an order\n\n{shown}\n\n{kind}Arguments, as JSON Schema:"
+        assert inspect.cleandoc(namespace["get_total"].__doc__).startswith(said)
 
 
 def _schema_line(prefix: str, schema: dict[str, Any]) -> str:

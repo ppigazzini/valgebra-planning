@@ -1376,15 +1376,19 @@ def _spec(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> dict[str
 
 
 def test_a_remedy_tests_the_first_key_a_record_may_lack() -> None:
-    # `llr` is required inside `sprt`, which the run may lack: the key to test is `sprt`, and a
-    # test of `llr` inside it is refuted again.
-    sprt = {"type": "object", "properties": {"llr": {"type": "number"}}, "required": ["llr"]}
-    run = {"type": "object", "properties": {"sprt": sprt}}
-    tools = {"get_run": read_contract(_spec("get_run", {}, run))}
-    found = critique(
-        "r = get_run()\nreturn r.sprt.llr\n", tools, read_task("llr", {}, {"type": "number"})
-    )
-    assert any('test `if "sprt" in r:` and read `r.sprt.llr`' in note for note in found.notes)
+    # `amount` is required inside `refund`, which the order may lack: the key to test is `refund`,
+    # and a test of `amount` inside it is refuted again.
+    refund = {
+        "type": "object",
+        "properties": {"amount": {"type": "number"}},
+        "required": ["amount"],
+    }
+    order = {"type": "object", "properties": {"refund": refund}}
+    tools = {"get_order": read_contract(_spec("get_order", {}, order))}
+    task = read_task("amount", {}, {"type": "number"})
+    found = critique("r = get_order()\nreturn r.refund.amount\n", tools, task)
+    remedy = 'test `if "refund" in r:` and read `r.refund.amount`'
+    assert any(remedy in note for note in found.notes)
 
 
 def test_a_remedy_offers_no_test_no_value_can_pass() -> None:
@@ -1409,13 +1413,13 @@ def test_a_remedy_offers_no_test_no_value_can_pass() -> None:
 
 def test_a_retry_of_a_tool_refusing_what_it_admits_is_told_to_handle_the_error() -> None:
     # A read-only tool refusing some arguments its contract admits refuses a retry again.
-    spec = {**_spec("get_elo", {"id": {"type": "string"}}, {"type": "number"})}
+    spec = {**_spec("get_total", {"id": {"type": "string"}}, {"type": "number"})}
     spec["annotations"] = {"readOnlyHint": True}
-    tools = {"get_elo": read_contract(spec, refuses=True)}
-    task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"})
-    found = critique("e = retry(get_elo(id=id))\nreturn e\n", tools, task)
+    tools = {"get_total": read_contract(spec, refuses=True)}
+    task = read_task("total", {"id": {"type": "string"}}, {"type": "number"})
+    found = critique("e = retry(get_total(id=id))\nreturn e\n", tools, task)
     told = (
-        "get_elo refuses some arguments its contract admits, and refuses a retry of one again: "
+        "get_total refuses some arguments its contract admits, and refuses a retry of one again: "
         "give this call a `try:`/`except ToolError:` block for the error the attempts leave"
     )
     assert any(note.endswith(told) for note in found.notes), found.notes
@@ -1423,11 +1427,11 @@ def test_a_retry_of_a_tool_refusing_what_it_admits_is_told_to_handle_the_error()
 
 
 def test_a_retry_of_a_refusing_tool_following_its_remedy_is_accepted_weak() -> None:
-    spec = _spec("get_elo", {"id": {"type": "string"}}, {"type": "number"})
+    spec = _spec("get_total", {"id": {"type": "string"}}, {"type": "number"})
     spec["annotations"] = {"readOnlyHint": True}
-    tools = {"get_elo": read_contract(spec, refuses=True)}
-    task = read_task("elo", {"id": {"type": "string"}}, {"type": "number"}, stops={"id": {}})
-    tried = "try:\n    e = retry(get_elo(id=id))\nexcept ToolError:\n    stop(id)\nreturn e\n"
+    tools = {"get_total": read_contract(spec, refuses=True)}
+    task = read_task("total", {"id": {"type": "string"}}, {"type": "number"}, stops={"id": {}})
+    tried = "try:\n    e = retry(get_total(id=id))\nexcept ToolError:\n    stop(id)\nreturn e\n"
     found = critique(tried, tools, task)
     # Every link is proven, and the one stop is on the error, which the task tolerates.
     assert found.verified, found.notes

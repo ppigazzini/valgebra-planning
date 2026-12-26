@@ -51,14 +51,13 @@ contact check and a notice. Each task is planned, then verified by valgebra alon
 uv run python tools/case.py examples/robot-skills --check docs/studies/robot-skills.json
 ```
 
-`examples/robot-skills` holds nine skills of a humanoid robot as an adopter's report on this
-package describes them: a detection, a pose estimate, a walk, a grasp, a scan listing nearby
-objects, speech, a joint move whose speed is bounded by `additionalProperties`, a speed reading
-and a user's confirmation. Two flow rules hold the grasp's distance: `measured`, read from
-`estimate_pose` for the object grasped and after the last call that may act, and `scanned`, from a
-scan's item for that object, and a policy, `a grasp needs its own yes`, holds each object's
-grasp to a confirmation for it, one instance per `object_id`. Each task is planned and verified as
-the parcels' are.
+`examples/robot-skills` holds nine skills of a humanoid robot: a detection, a pose estimate, a walk,
+a grasp, a scan listing nearby objects, speech, a joint move whose speed is bounded by
+`additionalProperties`, a speed reading and a user's confirmation. Two flow rules hold the grasp's
+distance: `measured`, read from `estimate_pose` for the object grasped and after the last call that
+may act, and `scanned`, from a scan's item for that object, and a policy, `a grasp needs its own
+yes`, holds each object's grasp to a confirmation for it, one instance per `object_id`. Each task is
+planned and verified as the parcels' are.
 
 | task | program | links proven | stops | cells (undecided) |
 |---|---|---|---:|---|
