@@ -33,6 +33,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   found it undecided, as one asking a weight from 20001 to 30000 for a multiple of 0.9 that is none
   of 0.3, and then finds a policy with no other way to a bad state inert. A plan's cells hold fewer
   valgebra leaves open.
+- valgebra-jsonschema's floor is 0.0.19, which reads a schema in the draft it declares, wherever it
+  stands. A result of draft 2019-09 that holds a `contains` beside an `unevaluatedItems`, or a schema of
+  another draft, is checked as its draft reads it, where on 0.0.18 some it refuses are taken.
 
 ### Fixed
 

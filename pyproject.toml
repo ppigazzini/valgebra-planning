@@ -26,7 +26,7 @@ dependencies = [
     "valgebra>=0.0.44",
     # JSON Schema and MCP tool listings read into valgebra's sets, from the release the studies
     # were read on, and with no ceiling for the same reason.
-    "valgebra-jsonschema>=0.0.18",
+    "valgebra-jsonschema>=0.0.19",
     # The bounds valgebra reads off an annotation, as `contracts.FINITE` writes a float's, from
     # the release valgebra-jsonschema reads its own JSON values with.
     "annotated-types>=0.8.0",
