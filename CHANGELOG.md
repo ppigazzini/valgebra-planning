@@ -6,21 +6,36 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-26
+
+A release that lets a library name sets of its own, which a program tests a value against and a
+policy's guard is met by, and that reads each schema in the draft it declares, tested on valgebra
+0.0.44 and valgebra-jsonschema 0.0.20. A run holds copies of the values it checks, a policy's
+refusal names the call that leads on and the policy's reason, and `check` notes a misspelled or
+ignored keyword in each schema a library writes. No task of the regression corpus reads worse than
+on 0.0.19, and the studies read the counts they read there. Counted by `tools/perf.py` against
+0.0.19 beside the same dependencies, over repeated calls `findings`, which `check` prints, takes
+0.60 of the instructions on the parcels, 0.55 on the bookings and 1.04 on the robot's library, whose
+keywords it reads in each schema; a run 1.15 on the parcels and 1.06 on the robot's library, for the
+copies it holds; and every other case 0.98 to 1.01. On a first call `findings` takes 0.93, 1.22 and
+1.08: beside those keywords it asks whether each task's input meets its goal, an answer the plan of
+the task then reads kept.
+
 ### Added
 
 - A library names sets of its own in `sets.json`, `{"sets": {name: schema}}`, and a program tests a
   value against one: `if c1 in sets.within_reach:`. A policy may allow a call only past a result
-  inside some set, as a pose at most 5 m away and inside a fence. A program could test a value
-  only against a tool's argument, listed constants or a key, so where no tool's argument was that
-  set, no program could be proven. `plan` tests a result, or a field of it, against the set whose
-  test decides a guard listing no members, the widest first, and goes on from the side the policy
-  allows; its reason names a guard no set decides. `plan`, `critique`, `verify`, `run`, `arun`,
-  `run_on_server` and `codemode.repair` take `sets=library.sets`, `stubs` writes the sets before the tools, each with
-  its test and schema, and `contracts.read_sets` reads them. A test of a named set reads as one of
-  an argument of the same schema: a set wider than the policy's guard leaves the policy refuted, and
-  a name the library does not give is refuted. `check` notes a named set no value or every value
-  meets and a keyword its schema misspells. A library naming a set and listing a tool named `sets`
-  is refused naming both; one naming none keeps such a tool.
+  inside some set, as a pose at most 5 m away and inside a fence. A program could test a value only
+  against a tool's argument, listed constants or a key, so where no tool's argument was that set, no
+  program could be proven. `plan` tests a result, or a field of it, against the set whose test decides
+  a guard listing no members, the widest first, and goes on from the side the policy allows; its
+  reason names a guard no set decides. `plan`, `critique`, `verify`, `run`, `arun`, `run_on_server`
+  and `codemode.repair` take `sets=library.sets`, `stubs` writes the sets before the tools, each with
+  its test and schema, and `contracts.read_sets` reads them. A test of a named set reads as one of an
+  argument of the same schema: a set wider than the policy's guard leaves the policy refuted, and a
+  name the library does not give is refuted. `check` notes a named set no value or every value meets
+  and a keyword its schema misspells. A library naming a set and listing a tool named `sets` is
+  refused naming both; one naming none keeps such a tool.
 - A policy takes a `reason`, a text saying why it holds, as a flow rule does, and each refusal under
   it, by a run or a proxy, of a call or a result, gives the reason, ahead of the calls that admit
   the refused one.
@@ -122,8 +137,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `check` notes a keyword the schema's draft ignores where it stands: for that `maximum` it says
   `the input schema's `maximum` at /properties/speed asserts nothing: its draft ignores it there`,
   and so of `prefixItems` in draft 7, of `additionalItems` in draft 2020-12, of a `then` beside no
-  `if`, and of a `format` a `$ref` hides up to draft 7 where the library asserts `format`. 0.0.19 read the schema as rewritten to draft 2020-12, which holds no keyword an older draft
-  ignores, and said nothing of it, nor of a misspelled one beside a `$ref`.
+  `if`, and of a `format` a `$ref` hides up to draft 7 where the library asserts `format`. 0.0.19
+  read the schema as rewritten to draft 2020-12, which holds no keyword an older draft ignores, and
+  said nothing of it, nor of a misspelled one beside a `$ref`.
 - `check` notes an argument that takes every string though its schema types it by a `format`, where
   the `format` is behind a `$ref` or in a branch: `{"$ref": "#/$defs/Email"}` and the `anyOf` of an
   address and `null`, as pydantic writes an optional one. 0.0.19 noted only a `format` the argument
@@ -136,9 +152,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   file, `policy walking: its `enun` at /transitions/0/result/properties/status asserts nothing`.
 - A tool whose schema holds a resource of an older draft is read, the resource in the draft it
   declares: a pose of draft 7 under `$defs`, with its `$id` and `$schema`, lists its two numbers under
-  `items`, as `prefixItems` does in draft 2020-12. 0.0.19 raised `Unsupported`, so a library listing such a tool was not
-  read, and a server's listing was read without it. A task's inputs and goals, a policy's guards and a
-  named set are read so too.
+  `items`, as `prefixItems` does in draft 2020-12. 0.0.19 raised `Unsupported`, so a library listing
+  such a tool was not read, and a server's listing was read without it. A task's inputs and goals and
+  a named set are read so too.
 - `plan` reads a goal that lists its values in an older draft, as
   `{"$schema": "http://json-schema.org/draft-07/schema#", "const": "spoken"}`, as the same goal in
   draft 2020-12. 0.0.19 raised `Unsupported`, so the command planned none of the library's tasks,
@@ -3013,7 +3029,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.20...HEAD
+[0.0.20]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...v0.0.18
 [0.0.17]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.16...v0.0.17
