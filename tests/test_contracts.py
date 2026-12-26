@@ -1566,7 +1566,7 @@ def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() ->
 
 
 #: A document as written in an older draft, which the companion's sampler refuses: it reads a
-#: document upgraded, as `read_contract` and `read_task` upgrade every root they read.
+#: document upgraded, as `read_contract`, `read_task` and `read_sets` upgrade each they read.
 OLDER = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "string",

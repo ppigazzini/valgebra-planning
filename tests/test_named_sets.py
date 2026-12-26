@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import itertools
 import json
+import random
 from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning._search import _named_tests, _Search
+from valgebra_planning._valgebra import Sampler
 from valgebra_planning.cells import Abstraction, abstract
 from valgebra_planning.cli import main
 from valgebra_planning.codemode import stubs
@@ -969,3 +971,40 @@ def test_the_command_line_holds_a_program_to_the_sets_its_library_names(
     assert "weak; 5 of 5 links proven" in planned
     assert main(["stubs", str(folder)]) == 0
     assert "if value in sets.within_reach" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("older", "current"),
+    [
+        (
+            {"type": "integer", "minimum": 0, "exclusiveMinimum": True, "maximum": 2},
+            {"type": "integer", "exclusiveMinimum": 0, "maximum": 2},
+        ),
+        (
+            {"items": [{"enum": [1]}, {"$ref": "#/definitions/n"}], "additionalItems": False}
+            | {"type": "array", "minItems": 2, "definitions": {"n": {"enum": [2, 3]}}},
+            {"prefixItems": [{"enum": [1]}, {"$ref": "#/$defs/n"}], "items": False}
+            | {"type": "array", "minItems": 2, "$defs": {"n": {"enum": [2, 3]}}},
+        ),
+        (
+            {"$ref": "#/definitions/n", "definitions": {"n": {"enum": ["a", "b"]}}, "enum": ["b"]},
+            {"$ref": "#/$defs/n", "$defs": {"n": {"enum": ["a", "b"]}}},
+        ),
+    ],
+    ids=["bound", "tuple", "members"],
+)
+def test_a_set_an_older_draft_writes_is_read_as_that_draft(
+    older: dict[str, Any], current: dict[str, Any]
+) -> None:
+    """Draft 4 excludes a bound by a flag beside it and lists a tuple's items under `items`, and
+    reads no keyword beside a `$ref`, so what a slot lists, draws and opens is read from the schema
+    upgraded, against that schema as its document."""
+    dated = {"$schema": "http://json-schema.org/draft-04/schema#", **older}
+    one, other = (read_sets({"n": schema})["n"] for schema in (dated, current))
+    assert one.values.relation_to(other.values) == other.values.relation_to(one.values) == "subset"
+    assert one.members() == other.members()
+    assert one.listed() == other.listed()
+    assert one.alternatives() == other.alternatives()
+    drawn = [Sampler(slot.root, random.Random(0)).draw(slot.schema, 8) for slot in (one, other)]
+    assert drawn[0] == drawn[1]
+    assert all(map(one.values.is_valid, drawn[0]))

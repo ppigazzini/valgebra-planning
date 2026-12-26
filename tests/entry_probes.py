@@ -294,6 +294,14 @@ def _planned_for_any_note(typed: str) -> str:
     return "none" if program is None else render(program)
 
 
+def _planned_for(goal: dict[str, Any]) -> str:
+    """Return the plan for ``goal`` with one tool, which says whether it spoke."""
+    said = {"type": "object", "properties": {"said": {"enum": ["spoken"]}}, "required": ["said"]}
+    say = {"name": "say", "inputSchema": {"type": "object"}, "outputSchema": said}
+    program = plan({"say": read_contract(say)}, read_task("t", {}, goal)).program
+    return "none" if program is None else render(program)
+
+
 #: What a tool filing a note returns.
 _FILED = {
     "properties": {"id": {"type": "string", "pattern": "^filed_[0-9]+$"}},
@@ -402,6 +410,15 @@ PROBES: tuple[Probe, ...] = (
         now=["walk.speed has no lower bound", "walk.speed has no upper bound"],
         control="in place",
         alike=["walk.speed has no lower bound"],
+    ),
+    Probe(
+        "`plan` reads a goal that lists its values in an older draft",
+        _planned_for,
+        case={"$schema": "http://json-schema.org/draft-07/schema#", "const": "spoken"},
+        then="raises Unsupported",
+        now="c1 = say()\nreturn c1.said",
+        control={"const": "spoken"},
+        alike="c1 = say()\nreturn c1.said",
     ),
     Probe(
         "A policy's transition reading a result is not taken by a call the earlier ones take",

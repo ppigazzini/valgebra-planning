@@ -106,6 +106,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   said nothing of any other. A bound beside the reference closes its side, but up to draft 7, which
   hides it: there `{"$ref": "#/definitions/speed", "maximum": 0.5}` admits 5, a plan passes it, and
   `check` says that `walk.speed has no upper bound`. A `$dynamicRef` is not read.
+- `plan` reads a goal that lists its values in an older draft, as
+  `{"$schema": "http://json-schema.org/draft-07/schema#", "const": "spoken"}`, as the same goal in
+  draft 2020-12. 0.0.19 raised `Unsupported`, so the command planned none of the library's tasks,
+  though `critique` and `check` read such a goal, and `plan` read one listing no values.
 - A policy's transition reading a result is not taken by a call the earlier ones take between them.
   Where `ask(mode='a')` and `ask(mode='b')` each lead on once `ok` is true, no such answer is left to
   a later transition on `ask(mode in ('a', 'b'))`. 0.0.19 took it as one that may be: `critique` left

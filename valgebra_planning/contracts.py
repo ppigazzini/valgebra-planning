@@ -775,6 +775,11 @@ def _copied(kept: tuple[Any, ...] | str) -> list[Any]:
 
 
 def _root(schema: object) -> object:
+    """Return ``schema`` as draft 2020-12 writes it, the one the companion's readers of a part take.
+
+    `compile_schema` upgrades a whole document itself; `Compiler`, `finite` and `Sampler`, which
+    read one a part at a time, refuse an older draft.
+    """
     draft = older(schema)
     return upgrade(schema, draft) if draft is not None else schema
 
@@ -1572,17 +1577,18 @@ def read_sets(named: Mapping[str, object], *, assert_format: bool = False) -> di
     read = {}
     for name, schema in named.items():
         try:
-            values = compile_schema(schema, assert_format=assert_format)
+            root = _root(schema)
+            values = compile_schema(root, assert_format=assert_format)
         except Unsupported as error:
             message = f"{place(SETS, (name,))}: {error}"
             raise Unsupported(message) from error
         read[name] = Slot(
             SETS,
             (name,),
-            schema,
+            root,
             values,
             required=False,
-            root=schema,
+            root=root,
             asserted=assert_format,
         )
     return read
@@ -1770,7 +1776,7 @@ def read_task(
                 raise Unsupported(msg) from error
     goals = tuple(
         (compile_schema(schema, assert_format=assert_format), schema)
-        for schema in (goal, *fallbacks)
+        for schema in map(_root, (goal, *fallbacks))
     )
     tolerated = tuple(
         (origin, compile_schema(schema, assert_format=assert_format))
@@ -1810,7 +1816,7 @@ def read_task(
         name=name,
         held=held,
         goal=goals[0][0] if len(goals) == 1 else union(*(values for values, _ in goals)),
-        goal_schema=goal,
+        goal_schema=goals[0][1],
         stops=tolerated,
         preferred=goals if len(goals) > 1 else (),
         constants=tuple(fixed),

@@ -13,7 +13,7 @@ from valgebra_planning import vacuity
 from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import Contract, read_contract, read_postcondition, read_task
 from valgebra_planning.flows import read_flow
-from valgebra_planning.library import read_library
+from valgebra_planning.library import Library, read_library
 from valgebra_planning.policy import read_policy
 from valgebra_planning.vacuity import Finding, vacuities
 
@@ -299,9 +299,8 @@ def test_a_tool_whose_root_no_object_meets_lists_no_argument_and_its_record_is_f
     }
 
 
-def test_a_goal_in_an_older_draft_is_asked_of_valgebra_alone(tmp_path: Path) -> None:
-    # A goal is kept as written, and the companion's sampler reads a document upgraded: an older
-    # draft's goal yields no value drawn, and whether it is empty is valgebra's to say.
+def test_a_goal_in_an_older_draft_no_value_meets_is_found(tmp_path: Path) -> None:
+    # A goal is read upgraded, as a tool's schemas are: a tuple of draft 7 is drawn from as one.
     draft = "http://json-schema.org/draft-07/schema#"
     pairs = {"$schema": draft, "type": "array", "items": [{"type": "integer"}]}
     tasks = [
@@ -310,6 +309,35 @@ def test_a_goal_in_an_older_draft_is_asked_of_valgebra_alone(tmp_path: Path) -> 
     ]
     library = _written(tmp_path, tools={"tools": []}, tasks={"tasks": tasks})
     assert _found(library) == {("task never", "no value meets the goal", "proven")}
+
+
+def test_a_sink_the_sampler_cannot_draw_from_is_asked_of_valgebra_alone() -> None:
+    """An argument's schema that one object holds in two resources is read in the document alone.
+
+    Drawn from by itself, its reference has no one base to be resolved against, so no value is
+    drawn, and whether the endorsed set meets the sink is valgebra's to say.
+    """
+    shared = {"$ref": "#/$defs/to"}
+    one, two = (
+        {
+            "$id": f"https://example.com/{name}",
+            "$defs": {"to": {"type": kind}},
+            "type": "object",
+            "properties": {"to": shared},
+            "required": ["to"],
+        }
+        for name, kind in (("one", "string"), ("two", "integer"))
+    )
+    root = {"$id": "https://example.com/root", "type": "object", "allOf": [one]}
+    send = read_contract({"name": "send", "inputSchema": root | {"$defs": {"two": two}}})
+    [to] = send.arguments
+    assert to.values.is_valid("ada")
+    assert vacuity._drawn(to.schema, to.root) == []
+    rule = {"name": "f", "sources": ["send"], "sink": {"tool": "send", "argument": "to"}}
+    for kind, said in (("string", "holds everything"), ("integer", "meets nothing")):
+        flow = read_flow(rule | {"endorsed": {"type": kind}})
+        found = vacuities(Library({"send": send}, (), flows={"f": flow}))
+        assert Finding("flow f", f"the endorsed set {said} send.to takes", "proven") in found
 
 
 def test_a_transition_on_a_result_the_ones_before_it_take_never_fires(tmp_path: Path) -> None:

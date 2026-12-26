@@ -22,12 +22,17 @@ from valgebra import ValidationError
 from valgebra_planning import library
 from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import read_contract
+from valgebra_planning.critic import critique
 from valgebra_planning.library import (
+    Library,
     asserts_format,
     non_text_blocks,
     read_library,
     reads_closed,
 )
+from valgebra_planning.meaning import findings
+from valgebra_planning.planner import plan
+from valgebra_planning.program import render
 
 PARCELS = Path(__file__).parent.parent / "examples" / "parcels"
 TRACKING = {"tracking": {"type": "string", "pattern": "^[A-Z]{2}[0-9]{9}[A-Z]{2}$"}}
@@ -671,3 +676,118 @@ def test_a_task_lacking_its_name_or_its_inputs_is_refused_naming_the_key(
     with pytest.raises(ValueError, match="names no") as raised:
         read_library(_library(tmp_path, tasks=_tasks(task)))
     assert str(raised.value) == said
+
+
+def _doors(
+    at: str, spell: Callable[[Any], Any], listed: dict[str, Any], *, named: bool
+) -> dict[str, Any]:
+    """Return the files of a library whose schemas at ``at`` are written by ``spell``.
+
+    Each names the set it holds by a `$ref` where ``named``, and writes it out otherwise.
+    `go` may be called once `look` found the door in ``listed``, and it returns the room reached.
+    """
+
+    def said(place: str, held: dict[str, Any], *keys: str) -> Any:
+        it = {"$ref": "#/$defs/it"} if named else held
+        record = {"type": "object", "properties": dict.fromkeys(keys, it), "required": [*keys]}
+        schema = (record if keys else it) | ({"$defs": {"it": held}} if named else {})
+        return spell(schema) if place == at else schema
+
+    side, room, seen = {"enum": ["left", "right"]}, {"enum": ["hall", "yard"]}, {"type": "string"}
+    asked = said("goal", room)
+    looked = {"from": "shut", "tool": "look", "result": said("result", listed, "door")}
+    went = {"from": "shut", "tool": "go", "arguments": said("arguments", side, "to")}
+    return {
+        "tools": {
+            "tools": [
+                {
+                    "name": "look",
+                    "inputSchema": said("input", side, "to"),
+                    "outputSchema": said("output", seen, "door"),
+                },
+                {
+                    "name": "go",
+                    "inputSchema": said("input", side, "to"),
+                    "outputSchema": said("output", room, "room"),
+                },
+            ],
+            "postconditions": [
+                {
+                    "after": "go",
+                    "when": said("when", room, "room"),
+                    "read": "look",
+                    "with": {"to": "to"},
+                    "shows": said("shows", listed, "door"),
+                }
+            ],
+        },
+        "sets": {"sets": {"passable": said("set", {"enum": ["open", "ajar"]})}},
+        "policies": {
+            "policies": [
+                {
+                    "name": "doors",
+                    "initial": "shut",
+                    "bad": ["hit"],
+                    "transitions": [looked | {"to": "open"}, went | {"to": "hit"}],
+                }
+            ]
+        },
+        "tasks": {
+            "tasks": [
+                {"name": "one", "inputs": {"to": said("held", side)}, "goal": asked},
+                {
+                    "name": "two",
+                    "inputs": {"to": said("held", side)},
+                    "goals": [said("goals", {"const": True}), asked],
+                },
+            ]
+        },
+    }
+
+
+def _answers(library: Library) -> list[object]:
+    """Return what the commands say of a library: its notes, and each task's plan and verdict."""
+    policies, posts, sets = [*library.policies.values()], library.postconditions, library.sets
+    said: list[object] = [str(finding) for finding in findings(library)]
+    for problem in library.problems:
+        task = problem.task
+        found = plan(
+            library.tools, task, policies=policies, postconditions=posts, sets=sets, depth=3
+        )
+        assert found.program is not None, found.reason
+        text = render(found.program)
+        read = critique(
+            text, library.tools, task, policies=policies, postconditions=posts, sets=sets
+        )
+        said += [text, found.reason, found.strong, read]
+    return said
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["named", "written-out"])
+@pytest.mark.parametrize("listed", [{"enum": ["open", "ajar"]}, {"pattern": "^(open|ajar)"}])
+@pytest.mark.parametrize("draft", ["draft-04", "draft-06", "draft-07"])
+@pytest.mark.parametrize(
+    "at",
+    ["input", "output", "held", "goal", "goals", "set", "arguments", "result", "when", "shows"],
+)
+def test_a_library_answers_alike_whichever_draft_a_schema_is_written_in(
+    tmp_path: Path, at: str, draft: str, listed: dict[str, Any], *, named: bool
+) -> None:
+    """A schema's draft is how it is written: upgraded, it holds the same values, so each command
+    answers as it does of the same schema in draft 2020-12, wherever a library writes one."""
+
+    def older(schema: dict[str, Any]) -> dict[str, Any]:
+        text = json.dumps(schema).replace("$defs", "definitions")
+        if draft == "draft-04":
+            text = re.sub(r'"const": (\w+)', r'"enum": [\1]', text)
+        return {"$schema": f"http://json-schema.org/{draft}/schema#", **json.loads(text)}
+
+    written: list[Library] = []
+    for name, spell in (("older", older), ("current", lambda schema: schema)):
+        folder = tmp_path / name
+        folder.mkdir()
+        for file, document in _doors(at, spell, {"type": "string"} | listed, named=named).items():
+            (folder / f"{file}.json").write_text(json.dumps(document), encoding="utf-8")
+        written.append(read_library(folder))
+    old, current = map(_answers, written)
+    assert old == current
