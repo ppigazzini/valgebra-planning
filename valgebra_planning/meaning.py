@@ -171,7 +171,7 @@ def _said(contract: Contract) -> tuple[_Texts, _Words]:
     words = [
         word
         for which in ("input", "output")
-        for word in _words(f"the {which} schema's", "", contract.listing.get(f"{which}Schema"))
+        for word in _words(f"the {which} schema's", contract.listing.get(f"{which}Schema"))
     ]
     if len(_SAID) >= _KEPT_CONTRACTS:
         _SAID.clear()
@@ -179,8 +179,8 @@ def _said(contract: Contract) -> tuple[_Texts, _Words]:
     return _SAID[id(contract)][1]
 
 
-def _words(whose: str, at: str, schema: object) -> _Words:
-    """Return each keyword the draft of ``schema``, itself at ``at``, ignores, and its location.
+def _words(whose: str, schema: object) -> _Words:
+    """Return each keyword the draft of ``schema`` ignores, and its location there.
 
     A note names the keyword as ``whose``: a tool's input schema's, or a rule's by "its".
 
@@ -196,7 +196,7 @@ def _words(whose: str, at: str, schema: object) -> _Words:
                 holder = holder[int(name)] if isinstance(holder, list) else holder[name]
             if "items" in holder:
                 continue
-        found.append((whose, keyword, at + location))
+        found.append((whose, keyword, location))
     return found
 
 
@@ -544,7 +544,7 @@ def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
     return (said if reading.low is None else _SHUT), (said if reading.high is None else _SHUT)
 
 
-def _ignored(where: str, ignored: _Words, *, asserted: bool) -> Iterator[Finding]:
+def _ignored(where: str, ignored: _Words, *, asserted: bool, under: str = "") -> Iterator[Finding]:
     """Yield a note on each keyword a schema's draft ignores that its author likely means to assert.
 
     One of the companion's own is ignored where the draft does not define it, as `prefixItems`
@@ -556,13 +556,14 @@ def _ignored(where: str, ignored: _Words, *, asserted: bool) -> Iterator[Finding
     that one, which the note names. One naming its schema (`_NAMES`) asserts nothing where it is
     read, and one spelled ``x-`` is an extension's, as MCP spells `x-mcp-header` in an input
     schema (MCP 2026-07-28, Tools): neither is noted. ``ignored`` holds whose keyword the note
-    says each is, the keyword and its location, and the note gives the object holding it.
+    says each is, the keyword and its location, and the note gives the object holding it, in the
+    entry that holds the schema at ``under``.
     """
     asserting = (SUPPORTED | {"format"}) if asserted else SUPPORTED
     for whose, keyword, location in ignored:
         if keyword.startswith("x-") or keyword in _NAMES:
             continue
-        at = location.rpartition("/")[0] or "/"
+        at = under + location.rpartition("/")[0] or "/"
         said = f"{whose} `{keyword}` at {at} asserts nothing: its draft"
         # The best match is first.
         near = get_close_matches(keyword, asserting, cutoff=_SLIP)
@@ -715,10 +716,10 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
-    for held in library.written:
+    for held in library.written():
         # A misspelled bound leaves a goal, a guard or a set holding what its author refuses.
-        words = _words("its", held.at, held.schema)
-        found += _ignored(held.where, words, asserted=library.asserted)
+        if words := _words("its", held.schema):
+            found += _ignored(held.where, words, asserted=library.asserted, under=held.at)
     return (
         found
         + _unlisted(library)

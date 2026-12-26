@@ -33,7 +33,8 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, TypeVar
+from types import MappingProxyType
+from typing import Any, NamedTuple, TypeVar
 
 from valgebra_planning._valgebra import ValidationError, Validator, closed, compile_schema
 from valgebra_planning.contracts import (
@@ -94,8 +95,7 @@ class Problem:
     postconditions: tuple[Postcondition, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class Written:
+class Written(NamedTuple):
     """A schema a library's author writes beside its tools', as written.
 
     A contract keeps its tool's entry (`valgebra_planning.contracts.Contract.listing`), and what
@@ -104,9 +104,29 @@ class Written:
 
     #: The set, the task or the rule holding it, as a finding names one.
     where: str
-    #: The JSON pointer to it in that entry of its file (RFC 6901, §3).
-    at: str
+    #: The keys and the places in lists that lead to it in that entry of its file.
+    path: tuple[str | int, ...]
     schema: object
+
+    @property
+    def at(self) -> str:
+        """Return the JSON pointer to it in that entry (RFC 6901, §3)."""
+        steps = (str(step).replace("~", "~0").replace("/", "~1") for step in self.path)
+        return "".join(f"/{step}" for step in steps)
+
+
+#: The keys of a transition that hold a schema.
+_GUARDS = ("arguments", "result")
+
+
+class _Entries(NamedTuple):
+    """What a library's files list beside its tools, as their readers read them."""
+
+    sets: Mapping[str, object] = MappingProxyType({})
+    postconditions: tuple[Mapping[str, Any], ...] = ()
+    policies: tuple[Mapping[str, Any], ...] = ()
+    flows: tuple[Mapping[str, Any], ...] = ()
+    tasks: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,9 +143,35 @@ class Library:
     #: The sets ``sets.json`` names, each a program may test a value against. No tool takes one,
     #: so what reads the library's tools reads none of them.
     sets: Mapping[str, Slot] = field(default_factory=dict)
-    #: Each schema its files write beside the tools', and whether each asserts ``format``.
-    written: tuple[Written, ...] = ()
+    #: Whether each schema its files write beside the tools' (`written`) asserts ``format``.
     asserted: bool = False
+    #: The entries of those files, which `written` reads.
+    _entries: _Entries = field(default=_Entries(), repr=False)
+
+    def written(self) -> Iterator[Written]:
+        """Yield each schema the library's files write beside the tools', as written."""
+        sets, postconditions, policies, flows, tasks = self._entries
+        for name, schema in sets.items():
+            yield Written(f"set {name}", (), schema)
+        for spec in postconditions:
+            where = f"postcondition of {spec['after']} on {spec['read']}"
+            yield from _under(where, (), spec, ("when", "shows"))
+        for spec in policies:
+            where = f"policy {spec['name']}"
+            for index, transition in enumerate(spec["transitions"]):
+                yield from _under(where, ("transitions", index), transition, _GUARDS)
+        for spec in flows:
+            yield from _under(f"flow {spec['name']}", (), spec, ("endorsed",))
+        for spec in tasks:
+            where, inputs, stops = f"task {spec['name']}", spec["inputs"], spec.get("stops") or {}
+            if by_name(inputs):
+                yield from _under(where, ("inputs",), inputs, inputs)
+            else:
+                yield Written(where, ("inputs",), inputs)
+            yield from _under(where, (), spec, ("goal",))
+            for index, schema in enumerate(spec.get("goals", ())):
+                yield Written(where, ("goals", index), schema)
+            yield from _under(where, ("stops",), stops, stops)
 
     def problem(self, name: str) -> Problem:
         """Return the problem whose task is ``name``; raise `KeyError` naming it otherwise."""
@@ -739,44 +785,14 @@ def read_library(
                 postconditions=postconditions,
             )
         )
-    written = tuple(_written(named, declared, held, guarded, specs))
-    return Library(tools, tuple(problems), policies, flows, postconditions, sets, written, asserted)
+    entries = _Entries(named, tuple(declared), tuple(held), tuple(guarded), tuple(specs))
+    return Library(tools, tuple(problems), policies, flows, postconditions, sets, asserted, entries)
 
 
-def _written(
-    sets: Mapping[str, object],
-    postconditions: Iterable[Mapping[str, Any]],
-    policies: Iterable[Mapping[str, Any]],
-    flows: Iterable[Mapping[str, Any]],
-    tasks: Iterable[Mapping[str, Any]],
+def _under(
+    where: str, path: tuple[str | int, ...], entry: Mapping[str, Any], keys: Iterable[str]
 ) -> Iterator[Written]:
-    """Yield each schema the files' entries, which their readers have read, hold as written."""
-    for name, schema in sets.items():
-        yield Written(f"set {name}", "", schema)
-    for spec in postconditions:
-        where = f"postcondition of {spec['after']} on {spec['read']}"
-        yield from _at(where, "", spec, ("when", "shows"))
-    for spec in policies:
-        for index, transition in enumerate(spec["transitions"]):
-            at = f"/transitions/{index}"
-            yield from _at(f"policy {spec['name']}", at, transition, ("arguments", "result"))
-    for spec in flows:
-        yield from _at(f"flow {spec['name']}", "", spec, ("endorsed",))
-    for spec in tasks:
-        where, inputs, stops = f"task {spec['name']}", spec["inputs"], spec.get("stops") or {}
-        if by_name(inputs):
-            yield from _at(where, "/inputs", inputs, inputs)
-        else:
-            yield Written(where, "/inputs", inputs)
-        yield from _at(where, "", spec, ("goal",))
-        for index, schema in enumerate(spec.get("goals", ())):
-            yield Written(where, f"/goals/{index}", schema)
-        yield from _at(where, "/stops", stops, stops)
-
-
-def _at(where: str, at: str, entry: Mapping[str, Any], keys: Iterable[str]) -> Iterator[Written]:
-    """Yield the schema ``entry``, itself at ``at``, holds under each of ``keys`` it has."""
+    """Yield the schema ``entry``, itself at ``path``, holds under each of ``keys`` it has."""
     for key in keys:
         if key in entry:
-            step = key.replace("~", "~0").replace("/", "~1")
-            yield Written(where, f"{at}/{step}", entry[key])
+            yield Written(where, (*path, key), entry[key])

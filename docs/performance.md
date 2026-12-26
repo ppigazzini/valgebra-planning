@@ -163,6 +163,13 @@ unasked, and is named with the code that owns it.
   12 pairs left on the robot's library, and a first `findings` call takes 0.96 of the instructions
   of one that asks both sides of each
   (`test_a_test_of_an_input_is_noted_where_a_side_it_leaves_lies_in_the_goal`).
+- **What only `check` reads is listed when it asks.** A library keeps the entries of its files, and
+  `Library.written` in `valgebra_planning/library.py` lists the schemas they write beside the tools'
+  as `findings` reads them, each with the steps to it; `Written.at` writes those as a JSON Pointer
+  (RFC 6901, §3) for a schema a note is on. Reading a library, which every command does, takes 0.95
+  of the instructions on the robot's library and 0.98 on the other two of one that lists them, and
+  a first `findings` call 0.96 to 0.99 of one that writes each pointer
+  (`test_a_misspelled_keyword_is_noted_wherever_a_library_writes_a_schema`).
 - **A schema that holds no place is not walked.** Most schemas in a result are a `type` and a bound,
   and hold no field and no item, so `_places` in `valgebra_planning/meaning.py` passes over one that
   writes none of the keywords a place is read through: a first `findings` call takes 0.98 of the
