@@ -98,6 +98,10 @@ directions.
 
 ## Records and their fields
 
+- **Frisch et al. 2008.** A. Frisch, G. Castagna, V. Benzaken. Semantic subtyping: dealing
+  set-theoretically with function, union, intersection, and negation types. Journal of the ACM
+  55(4), 2008, article 19. [doi:10.1145/1391289.1391293](https://doi.org/10.1145/1391289.1391293).
+  A type lies below another exactly where the first less the second is empty (§4.1).
 - **Castagna and Frisch 2005.** G. Castagna, A. Frisch. A gentle introduction to semantic
   subtyping. PPDP 2005, a joint ICALP/PPDP keynote, read in the authors' copy. A type is a set of
   values and one type is a subtype of another exactly where its set lies inside the other's.

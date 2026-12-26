@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
@@ -10,7 +11,7 @@ from hypothesis import strategies as st
 from open_sets import UNMET, UNMET_ARRAY
 
 from valgebra_planning import cells
-from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection, nothing
+from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
@@ -266,19 +267,20 @@ def test_a_schema_the_sampler_refuses_adds_no_draw_and_the_next_is_drawn() -> No
 def test_a_part_valgebra_leaves_undecided_is_asked_once_as_the_set_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No candidate lies in the array's set. Cut first, the part spelled whole is the set already
-    # asked, so it is asked once, and kept undecided.
+    # No candidate lies in the array's set. Cut first, the part lies outside no predicate, so
+    # its pair is the part below `nothing`, already asked: it is asked once, and kept undecided.
     values = compile_schema(UNMET_ARRAY)
-    asked: list[Validator[Any]] = []
-    emptiness = cells._emptiness
+    asked: list[tuple[Validator[Any], ...]] = []
+    for name in ("emptiness", "inside"):
+        ask = getattr(cells, name)
 
-    def counted(part: Validator[Any]) -> str:
-        asked.append(part)
-        return emptiness(part)
+        def counted(*sets: Validator[Any], ask: Callable[..., str] = ask) -> str:
+            asked.append(sets)
+            return ask(*sets)
 
-    monkeypatch.setattr(cells, "_emptiness", counted)
+        monkeypatch.setattr(cells, name, counted)
     cut = abstract(gather([("unmet", values, UNMET_ARRAY, UNMET_ARRAY)]))
-    assert asked == [intersection(KINDS["array"], values)]
+    assert asked == [(intersection(KINDS["array"], values),)]
     (inside,) = [cell for cell in cut.cells if cell.inside]
     assert (inside.kind, inside.status, inside.witness) == ("array", "undecided", ())
 
@@ -334,50 +336,74 @@ _FLAG_A = {
 
 
 @pytest.mark.left_open
-def test_a_part_valgebra_decides_only_spelled_whole_is_proven_inhabited() -> None:
+@pytest.mark.parametrize(
+    ("first", "second", "inside", "member"),
+    [
+        # An object outside both lacks the title and holds one that is no text: none does.
+        ({"required": ["title"]}, {"properties": {"title": {"type": "string"}}}, False, None),
+        ({"propertyNames": {"pattern": "^[ab]$"}}, {"maxProperties": 1}, True, {"a": 0, "b": 0}),
+    ],
+    ids=["empty", "inhabited"],
+)
+def test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair(
+    *, first: dict[str, Any], second: dict[str, Any], inside: bool, member: object
+) -> None:
+    """The objects of a part are those inside the first predicate, or outside it, less the second:
+    valgebra leaves open whether they are none, and decides whether the first set lies inside the
+    second."""
+    read = _read(first, second)
+    held, left = (predicate.values for predicate in read.predicates)
+    part = intersection(KINDS["object"], held if inside else complement(held), complement(left))
+    assert emptiness(part) == "undecided"
+    within = frozenset({0} if inside else ())
+    found = [
+        (cell.status, cell.witness)
+        for cell in read.cells
+        if (cell.kind, cell.inside) == ("object", within)
+    ]
+    assert found == ([] if member is None else [("inhabited", ())])
+    assert part.is_valid(member) == (member is not None)
+
+
+@pytest.mark.left_open
+def test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside() -> None:
     """Cut by cut, the records holding a string as `a` and a `b` are asked with the complement of
-    the flagged ones, which valgebra leaves undecided, and no candidate lies there. Spelled
-    whole, the complement of a predicate sharing no value with one the part lies inside is left
-    out, and valgebra proves the part inhabited."""
+    the flagged ones, which valgebra leaves undecided, and no candidate lies there. The flagged
+    ones share no value with those holding a string, so the part's pair leaves them out."""
     read = _read(_TEXT_A_ALONE, _FLAG_A, _TEXT_A)
     (part,) = [cell for cell in read.cells if cell.inside == {2}]
     assert (part.kind, part.status, part.witness) == ("object", "inhabited", ())
     assert part.values.is_valid({"a": "", "b": 0})
-    assert cells._emptiness(part.values) == "undecided"
+    assert emptiness(part.values) == "undecided"
+    relations = _Relations(read.predicates, [])
+    alone, text = (compile_schema(schema) for schema in (_TEXT_A_ALONE, _TEXT_A))
+    assert cells._pair("object", {2}, {0, 1}, relations) == (
+        intersection(KINDS["object"], text),
+        alone,
+    )
 
 
-@pytest.mark.left_open
 def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:
     """The records outside the first predicate lie outside the second by a relation, so cut by
     cut, the part outside all three holds no complement of the second, and valgebra proves it
-    inhabited where no candidate lies. Spelled whole, with that complement, it is left
-    undecided."""
+    inhabited where no candidate lies. With that complement, it is left undecided."""
     schemas = ({"not": _TEXT_A}, _FLAG_A, _TEXT_A_ALONE)
     read = _read(*schemas)
     (part,) = [cell for cell in read.cells if cell.kind == "object" and not cell.inside]
     assert (part.status, part.witness) == ("inhabited", ())
-    assert cells._emptiness(part.values) == "inhabited"
+    assert emptiness(part.values) == "not_subset"
     whole = intersection(KINDS["object"], *(complement(compile_schema(s)) for s in schemas))
-    assert cells._emptiness(whole) == "undecided"
+    assert emptiness(whole) == "undecided"
 
 
 @pytest.mark.left_open
 def test_a_part_no_value_lies_in_is_not_read_inhabited_off_a_wider_set() -> None:
-    """The arrays outside the predicate hold no value, which valgebra leaves undecided cut by cut
-    and spelled whole. The part is kept undecided: the arrays it lies in, which are inhabited,
-    are not asked in its place."""
+    """The arrays outside the predicate hold no value, which valgebra leaves undecided as a
+    difference and as a pair. The part is kept undecided: the arrays it lies in, which are
+    inhabited, are not asked in its place."""
     read = _read({"not": UNMET_ARRAY})
     arrays = [(sorted(cell.inside), cell.status) for cell in read.cells if cell.kind == "array"]
     assert arrays == [([0], "inhabited"), ([], "undecided")]
-
-
-@pytest.mark.left_open
-def test_a_part_s_emptiness_is_valgebra_s_answer_about_the_part_itself() -> None:
-    """Empty where valgebra proves the part inside nothing, inhabited where it refutes that, and
-    undecided where it does neither: the null kind holds `None`, and is inhabited."""
-    assert cells._emptiness(nothing) == "empty"
-    assert cells._emptiness(KINDS["null"]) == "inhabited"
-    assert cells._emptiness(compile_schema(UNMET_ARRAY)) == "undecided"
 
 
 @pytest.mark.left_open
@@ -430,13 +456,12 @@ def test_every_way_of_lying_in_open_records_has_a_member_built_and_asks_nothing(
     of the 256 cells holds a member, a record of each merged, or an array of one, and valgebra is
     asked whether none is empty."""
     asked: list[object] = []
-    emptiness = cells._emptiness
 
     def asking(values: Validator[Any]) -> str:
         asked.append(values)
         return emptiness(values)
 
-    monkeypatch.setattr(cells, "_emptiness", asking)
+    monkeypatch.setattr(cells, "emptiness", asking)
     records = [_open(key) for key in "abcdefgh"]
     schemas = (
         records

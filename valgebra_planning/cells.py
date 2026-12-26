@@ -41,8 +41,10 @@ from valgebra_planning._valgebra import (
     finite,
     intersection,
     length,
+    nothing,
+    union,
 )
-from valgebra_planning.contracts import EDGES, Stream, apart, emptiness, listed
+from valgebra_planning.contracts import EDGES, Stream, apart, emptiness, inside, listed
 
 __all__ = ["Abstraction", "Cell", "Predicate", "Status", "abstract", "gather"]
 
@@ -286,13 +288,6 @@ def _first(witnesses: int, pool: Sequence[Any]) -> tuple[Any, ...]:
     return (pool[(witnesses & -witnesses).bit_length() - 1],) if witnesses else ()
 
 
-def _emptiness(values: Validator[Any]) -> Literal["empty", "inhabited", "undecided"]:
-    answer = emptiness(values)
-    if answer == "subset":
-        return "empty"
-    return "inhabited" if answer == "not_subset" else "undecided"
-
-
 def _cut(split: _Split, i: int, predicate: Predicate, relations: _Relations) -> list[_Split]:
     """Cut one cell by one predicate, keeping each part that may hold a value."""
     if any(relations.are_apart(i, j) for j in split.inside) or any(
@@ -304,51 +299,47 @@ def _cut(split: _Split, i: int, predicate: Predicate, relations: _Relations) -> 
         split.inside.add(i)
         return [split]
     parts = []
-    for inside in (True, False):
-        held = split.inside | {i} if inside else set(split.inside)
-        out = set(split.outside) if inside else split.outside | {i}
+    for taken in (True, False):
+        held = split.inside | {i} if taken else set(split.inside)
+        out = set(split.outside) if taken else split.outside | {i}
         values = intersection(
-            split.values, predicate.values if inside else complement(predicate.values)
+            split.values, predicate.values if taken else complement(predicate.values)
         )
         members = relations.members(i)
-        witnesses = split.witnesses & (members if inside else ~members)
+        witnesses = split.witnesses & (members if taken else ~members)
         if not witnesses:
             witnesses = relations.built(split.kind, held, values)
-        proven = bool(witnesses)
-        if not witnesses:
-            emptiness = _emptiness(values)
-            if emptiness == "undecided":
-                whole = _meet(split.kind, held, out, relations)
-                # An equal validator is the question already asked: one set, one answer.
-                if whole != values:
-                    emptiness = _emptiness(whole)
-            if emptiness == "empty":
-                continue
-            proven = emptiness == "inhabited"
-        parts.append(_Split(split.kind, held, out, values, witnesses, proven))
+        answer = "not_subset" if witnesses else emptiness(values)
+        if answer == "undecided":
+            pair = _pair(split.kind, held, out, relations)
+            # The part below `nothing` is the question already asked.
+            if pair != (values, nothing):
+                answer = inside(*pair)
+        if answer != "subset":
+            proven = answer == "not_subset"
+            parts.append(_Split(split.kind, held, out, values, witnesses, proven))
     return parts
 
 
-def _meet(kind: str, inside: set[int], outside: set[int], relations: _Relations) -> Validator[Any]:
-    """Return a part's set spelled whole: its kind, and each predicate it lies inside or outside.
+def _pair(
+    kind: str, held: set[int], out: set[int], relations: _Relations
+) -> tuple[Validator[Any], Validator[Any]]:
+    """Return two sets, the first inside the second exactly where a part holds no value.
 
-    A part is asked first as the meet its cell holds with the new predicate or its complement,
-    and in this spelling where valgebra leaves that one undecided. The two are one set, and
-    valgebra decides some meets of records only in this one, which leaves out the complements
-    below, and some only in the meet built cut by cut, which holds the
-    predicates it was cut by alone, never the complement of one the cell lies outside by a
-    relation.
+    They are the values of the kind each predicate the part lies inside holds, and those one it
+    lies outside holds: a set lies in another where the first less the second is empty (Frisch
+    et al. 2008, §4.1). A part is asked first as the meet its cell holds with the new predicate
+    or its complement, and as this pair where valgebra leaves that open: valgebra reads a pair
+    in ways it does not read the emptiness of a difference.
 
-    The complement of a predicate sharing no value with one the cell lies inside is left out:
-    that one lies inside the complement already, so the set is the same and the question
-    smaller.
+    A predicate sharing no value with one the part lies inside takes none of the first set, so
+    it is left out, and the question is smaller.
     """
     predicates = relations.predicates
-    kept = [q for q in sorted(outside) if not any(relations.are_apart(q, p) for p in inside)]
-    return intersection(
-        KINDS[kind],
-        *(predicates[p].values for p in sorted(inside)),
-        *(complement(predicates[q].values) for q in kept),
+    kept = [q for q in sorted(out) if not any(relations.are_apart(q, p) for p in held)]
+    return (
+        intersection(KINDS[kind], *(predicates[p].values for p in sorted(held))),
+        union(*(predicates[q].values for q in kept)),
     )
 
 

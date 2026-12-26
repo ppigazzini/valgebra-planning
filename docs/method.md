@@ -180,24 +180,25 @@ implies the inclusion between predicates.
 
 A part of a cell is dropped only where valgebra proves it empty, inhabited where a concrete value
 lies in it or valgebra refutes its emptiness, and kept as undecided otherwise: an undecided cell
-can cost a program, never admit a wrong one. A part is asked as the meet its cell holds with the
-new predicate or its complement, and where valgebra leaves that undecided, as its kind, each
-predicate it lies inside and the complement of each it lies outside but for one a predicate
-inside it already excludes. The two spell one set, and valgebra decides some meets of arrays
-holding records only in the second, which leaves those complements out, and some only in the
-first, which holds only the predicates it was cut by, never the complement of one the cell lies
-outside by a relation. Schemas valgebra compiles to one validator, a description or a default
-apart, are one predicate, since equal validators denote one set. Relations between two
-predicates settle most cuts, each read once: a candidate value refutes one, and valgebra is
-asked where none does. The concrete values are the edges of common bounds, every listed value, a
-string one character past each bound a schema sets on a string's length, and draws from each
-schema. The long string lies where no draw goes: a name of any length meets a subject of at most
-200 characters, and the names longer than every subject and no email are a cell valgebra leaves
-undecided where no value shows it inhabited. An open record meets another where a value carries
-both their keys, which no draw from one schema does, so a part that holds none of these values is
-given one: a record drawn from each predicate it lies inside, all merged, or an array of one such
-record, where the part holds it. The predicates are cut in the order
-of their names: which meets valgebra leaves undecided depends on the order the cut splits by and
+can cost a program, never admit a wrong one. A part is asked first as the meet its cell holds
+with the new predicate or its complement. Where valgebra leaves that open, the part is asked as
+an inclusion: the values of its kind that every predicate it is inside holds lie in the union of
+the predicates it is outside exactly where the part is empty (Frisch et al. 2008). A predicate
+that shares no value with one the part is inside is left out of the union. No object lies outside
+both `{"required": ["title"]}` and `{"properties": {"title": {"type": "string"}}}`, which
+valgebra proves as an inclusion and leaves open as a meet. Some parts it decides only as the
+meet, which holds no predicate but those the cell was cut by. Schemas valgebra compiles to one
+validator, a description or a default apart, are one predicate, since equal validators denote one
+set. Relations between two predicates settle most cuts, each read once: a candidate value refutes
+one, and valgebra is asked where none does. The concrete values are the edges of common bounds,
+every listed value, a string one character past each bound a schema sets on a string's length,
+and draws from each schema. The long string lies where no draw goes: a name of any length meets a
+subject of at most 200 characters, and the names longer than every subject and no email are a
+cell valgebra leaves undecided where no value shows it inhabited. An open record meets another
+where a value carries both their keys, which no draw from one schema does, so a part that holds
+none of these values is given one: a record drawn from each predicate it lies inside, all merged,
+or an array of one such record, where the part holds it. The predicates are cut in the order of
+their names: which meets valgebra leaves undecided depends on the order the cut splits by and
 draws in, so a fixed order makes a library's cells the same however it lists its tools.
 
 Before any cell is cut, the planner keeps only the tools a program can reach the goal through:

@@ -1409,6 +1409,36 @@ def _tool(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> Contract
     )
 
 
+@pytest.mark.left_open
+def test_a_result_every_value_of_which_some_tool_takes_is_planned_for_whole() -> None:
+    """Every object holds a title, or none that is no text, so one of two tools takes any note:
+    past the test of the first, the plan calls the second and has no stop. Neither schema writes
+    `type`, and valgebra leaves the notes neither takes open as a difference."""
+    ended = {"type": "string", "pattern": "^filed_[0-9]+$"}
+    takes = {
+        "file": {"required": ["title"]},
+        "name": {"properties": {"title": {"type": "string"}}},
+    }
+    tools = {"read": _tool("read", {}, {"type": "object"})} | {
+        name: _tool(
+            name, {"properties": {"note": note}, "required": ["note"]}, _shut({"id": ended}, "id")
+        )
+        for name, note in takes.items()
+    }
+    found = plan(tools, read_task("t", {}, ended))
+    assert found.program is not None
+    assert found.strong
+    assert render(found.program).splitlines() == [
+        "c1 = read()",
+        "if c1 in file.note:",
+        "    c2 = file(note=c1)",
+        "    return c2.id",
+        "else:",
+        "    c2 = name(note=c1)",
+        "    return c2.id",
+    ]
+
+
 def _shut(properties: dict[str, Any], *required: str) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": list(required)} | {
         "additionalProperties": False

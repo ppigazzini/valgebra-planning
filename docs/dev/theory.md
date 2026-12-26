@@ -32,19 +32,23 @@ written.
 **A predicate is exactly a union of cells.** The cells are the abstract states of predicate
 abstraction: the canonical monomials over the predicates a plan reads, each taken inside or
 outside (Graf and Saidi 1997, §2.2), which are the minterms of the predicates in an effective
-Boolean algebra (D'Antoni and Veanes 2017, §2.1). They are cut within each of the seven kinds
-of JSON value, which partition the values, so every value lies in exactly one cell of its kind,
-and an inclusion between two predicates' cells is an inclusion between the predicates. A part
-of a cell is dropped only where valgebra proves it empty; one it neither proves empty nor finds
-a member of is kept as undecided, which can cost a plan and never admits a wrong one. Each
-abstract variable stands for one concrete predicate, so the planner names each set it reads by
-its kind, its tool or input and its path, apart: a name joined into one text would spell the
-argument `c` of a tool `a.b` and the argument `b.c` of `a` alike, which MCP allows, and read the
-second under the first's predicate. **[LOAD-BEARING: cells-are-minterms]**
+Boolean algebra (D'Antoni and Veanes 2017, §2.1). They are cut within each of the seven kinds of
+JSON value, which partition the values, so every value lies in exactly one cell of its kind, and
+an inclusion between two predicates' cells is an inclusion between the predicates. A part of a
+cell is dropped only where valgebra proves it empty; one it neither proves empty nor finds a
+member of is kept as undecided, which can cost a plan and never admits a wrong one. A part is
+the predicates it lies inside, met, less those it lies outside, joined, and one set less another
+is empty exactly where the first lies inside the second (Frisch et al. 2008, §4.1). So a part
+whose emptiness valgebra leaves open is asked as that inclusion, which valgebra reads in ways it
+does not read a difference. Each abstract variable stands for one concrete predicate, so the
+planner names each set it reads by its kind, its tool or input and its path, apart: a name
+joined into one text would spell the argument `c` of a tool `a.b` and the argument `b.c` of `a`
+alike, which MCP allows, and read the second under the first's predicate.
+**[LOAD-BEARING: cells-are-minterms]**
 
-IMPLEMENTED-BY: cells.py, planner.py::predicates
+IMPLEMENTED-BY: cells.py, cells.py::_pair, planner.py::predicates
 
-HELD-BY: test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart, test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each, test_a_string_past_every_length_bound_is_a_candidate
+HELD-BY: test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart, test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each, test_a_string_past_every_length_bound_is_a_candidate, test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair, test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside
 
 ## Strong programs
 

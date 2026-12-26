@@ -58,6 +58,7 @@ def _probe(entry: str, then: Any = 1, now: Any = 2) -> Probe:
     return Probe(entry, _doubled, 1, then, now, 0, 0)
 
 
+@pytest.mark.left_open
 def test_each_unreleased_entry_has_a_probe_the_tree_answers() -> None:
     sections = entries.recorded((entries.ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     unreleased, newest = list(sections.values())[:2]
@@ -163,6 +164,7 @@ def test_a_problem_is_printed_and_exits_1(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an environment's interpreter lies elsewhere")
+@pytest.mark.left_open
 def test_a_release_is_asked_in_its_own_environment(capsys: pytest.CaptureFixture[str]) -> None:
     held = entries.answers()
     assert entries.of(Path(sys.prefix)) == held

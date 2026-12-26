@@ -268,6 +268,43 @@ def _asked_again(modes: list[str]) -> list[str]:
     return [way.rpartition(" leads to ")[2] for way in ways]
 
 
+def _planned_for_any_note(typed: str) -> str:
+    """Return the plan for a note one of two tools takes, their schemas ``typed`` or not."""
+    kind = {"type": "object"} if typed == "typed" else {}
+    ended = {"type": "string", "pattern": "^filed_[0-9]+$"}
+    contracts = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": dict.fromkeys(given, kind | note),
+                    "required": given,
+                },
+                "outputSchema": {"type": "object"} | result,
+            }
+        )
+        for name, given, note, result in (
+            ("read", [], {}, {}),
+            ("file", ["note"], {"required": ["title"]}, _FILED),
+            ("name", ["note"], {"properties": {"title": {"type": "string"}}}, _FILED),
+        )
+    }
+    program = plan(contracts, read_task("t", {}, ended)).program
+    return "none" if program is None else render(program)
+
+
+#: What a tool filing a note returns.
+_FILED = {
+    "properties": {"id": {"type": "string", "pattern": "^filed_[0-9]+$"}},
+    "required": ["id"],
+}
+
+
+#: How a plan for a note begins: `file` takes one with a title.
+_FILING = "c1 = read()\nif c1 in file.note:\n    c2 = file(note=c1)\n    return c2.id\nelse:\n"
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         "A policy's refusal names a call by the arguments that lead on",
@@ -337,6 +374,16 @@ PROBES: tuple[Probe, ...] = (
             "c1 = ask()\nif c1.answer in ('yes',):\n    c2 = act()\n    return c2.done\n"
             "else:\n    stop(c1.answer)"
         ),
+    ),
+    Probe(
+        "`plan` has no stop for a value no tool takes where valgebra decides that there is none",
+        _planned_for_any_note,
+        case="untyped",
+        then=_FILING + "    if c1 in name.note:\n        c2 = name(note=c1)\n        return c2.id\n"
+        "    else:\n        stop(c1)",
+        now=_FILING + "    c2 = name(note=c1)\n    return c2.id",
+        control="typed",
+        alike=_FILING + "    c2 = name(note=c1)\n    return c2.id",
     ),
     Probe(
         "`critique` and `read_program` refuse a test of an argument written as a subscript",

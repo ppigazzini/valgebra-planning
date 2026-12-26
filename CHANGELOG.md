@@ -87,6 +87,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   after a result the guard lists, as `act` once `ask` answered `no`, 0.0.19 went on only from the side
   the guard holds on, found no program, and its reason claimed none the search writes. The plan
   stops there and goes on from the other side, `if c1.answer in ('no',): stop(c1.answer)`.
+- `plan` has no stop for a value no tool takes where valgebra decides that there is none. One of
+  `{"required": ["title"]}` and `{"properties": {"title": {"type": "string"}}}` holds every object,
+  so of two tools taking a note in each, one takes any note. 0.0.19 kept a cell for the notes
+  neither takes where the schemas write no `type`, and gave a program that stops on it. A cell
+  valgebra leaves open is asked as whether one set lies inside another, and of the 48,031 cells of
+  4,774 published schemas and their edits 45 stay open, where 131 do without that question.
 - `critique` and `read_program` refuse a test of an argument written as a subscript where the
   program binds the tool's name, or the task gives an input of that name. In
   `send = look(x=x)` then `if x in send["from"]:` Python tests the value `send` holds, and 0.0.19
