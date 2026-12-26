@@ -666,6 +666,31 @@ def test_a_result_meeting_an_argument_through_undeclared_keys_alone_is_found(
     assert (finding in noted) is found
 
 
+def test_a_result_meeting_no_target_is_not_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing one compiles a schema, and only a result that meets a target has a note to give."""
+    read: list[object] = []
+    close = meaning.closed
+
+    def closing(schema: object) -> object:
+        read.append(schema)
+        return close(schema)
+
+    monkeypatch.setattr(meaning, "closed", closing)
+    taken = {"far": {"type": "object", "required": ["value"]}}
+    for listing, met in (([DETECT], False), ([DETECT, _tool("grasp", taken, {}, None)], True)):
+        findings(Library({tool["name"]: read_contract(tool) for tool in listing}, ()))
+        assert bool(read) is met
+
+
+def test_a_result_not_proven_to_meet_an_argument_is_not_said_to_through_undeclared_keys() -> None:
+    """No value fills the argument, and valgebra leaves that open: nothing says the result does."""
+    value = {"type": "object", "required": ["value"]}
+    for part, found in (({"type": "number"}, True), (UNMET, False)):
+        taken = {"far": value | {"properties": {"value": part}}}
+        noted = _found([DETECT, _tool("grasp", taken, {"grasp_id": GRASP_ID}, None)])
+        assert any("detect: its result meets grasp.far only" in f for f in noted) is found
+
+
 def test_a_result_any_string_fills_is_found() -> None:
     noted = _tool("note", {"object_id": OBJECT_ID}, {"text": {"type": "string"}}, READ_ONLY)
     finding = "tool note: note.text may return any string: an agent reads it unbounded"

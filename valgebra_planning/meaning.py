@@ -626,18 +626,20 @@ def _undeclared_only(
     nested record stays as written: `unevaluatedProperties: false` refuses a key exactly where no
     keyword evaluated it (Attouche et al. 2024, §2.2), so a target the first meets and the second
     misses is met through undeclared keys alone. A result the library reads closed meets no such
-    target, and one the companion cannot close is not asked.
+    target, and one the companion cannot close is not asked. Most results meet no target, and
+    theirs is not closed.
     """
     if contract.returns is None or contract.declared is not None or not contract.results:
+        return
+    met = [one for one in targets if meet(contract.returns, one[1]) == "not_subset"]
+    if not met:
         return
     whole = contract.result()
     try:
         shut = compile_schema(closed(whole.schema), assert_format=whole.asserted)
     except Unsupported:
         return
-    for name, target in targets:
-        if meet(contract.returns, target) != "not_subset":
-            continue
+    for name, target in met:
         certainty = _certainty(meet(shut, target))
         if certainty is not None:
             yield name, certainty

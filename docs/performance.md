@@ -139,12 +139,23 @@ unasked, and is named with the code that owns it.
   bounds, and each keyword a schema's draft ignores, which `check` notes, are kept with the
   contract by its identity, the contract held, up to a bound (`_said` in
   `valgebra_planning/meaning.py`), so a `findings` call past the first draws no string and asks no
-  set again: it takes 0.48 of the instructions on the parcels and 0.33 on the bookings of one
+  set again: it takes 0.20 of the instructions on the parcels and 0.10 on the bookings of one
   reading both schemas
   (`test_a_contract_s_result_is_read_once_and_kept_with_the_contract`). A side of a place one
   probe string lies outside of is settled by membership, with no pattern compiled and no
   question asked (`test_a_side_a_probe_lies_outside_of_is_settled_without_asking`).
 
+- **A pair of sets is asked once in a reading.** The tasks of a library hold inputs of a few sets and
+  return a few goals, and the arguments that name one object take one set, so what a test of an
+  input for an argument leaves inside the goal is kept by those sets while `findings` reads the
+  library (`_given_back` and `_tested_inside` in `valgebra_planning/meaning.py`): 31 pairs on the
+  robot's library are 5, and a `findings` call takes 0.30 of the instructions of one that asks each
+  (`test_a_test_of_an_input_is_asked_once_for_each_set_arguments_and_tasks_share`).
+- **A result is closed only where it meets a target.** A note that a result meets a target through
+  undeclared keys alone needs the result read closed, which is a schema to compile, and most results
+  meet no target, so `_undeclared_only` asks that first: a `findings` call takes 0.51 of the
+  instructions on the parcels, 0.41 on the bookings and 0.68 on the robot's library of one that
+  closes each open result (`test_a_result_meeting_no_target_is_not_closed`).
 - **A refusal reads three failures.** A refusal's text writes the first three, so `failures` in
   `valgebra_planning/contracts.py` asks valgebra for no more, and a value that fails everywhere
   is not walked to its end to count the rest
