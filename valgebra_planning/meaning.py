@@ -790,14 +790,17 @@ def _given_back(library: Library) -> list[Finding]:
     """
     found = []
     arguments = [slot for _, tool in sorted(library.tools.items()) for slot in tool.arguments]
+    # Tasks hold inputs of a few sets and return a few goals: each pair is asked once.
+    asked: dict[tuple[Validator[Any], Validator[Any]], dict[Certainty, list[str]]] = {}
     for problem in library.problems:
         task = problem.task
         inputs = [(Ref(name, slot.path), slot) for name in task.held for slot in task.held[name]]
-        noted = [
-            (ref, certainty, places)
-            for ref, slot in sorted(inputs)
-            for certainty, places in _tested_inside(slot.values, task.goal, arguments).items()
-        ]
+        noted = []
+        for ref, slot in sorted(inputs):
+            pair = slot.values, task.goal
+            if pair not in asked:
+                asked[pair] = _tested_inside(*pair, arguments)
+            noted += [(ref, certainty, places) for certainty, places in asked[pair].items()]
         if not noted:
             continue
         sources = sorted(
@@ -825,18 +828,24 @@ def _tested_inside(
     """Return the arguments a test for which leaves ``values`` inside the goal on some side.
 
     None does for a value inside it already, nor for one that meets it nowhere, as most inputs
-    do. One whose side valgebra does not prove to hold a value is undecided.
+    do. One whose side valgebra does not prove to hold a value is undecided. Arguments taking one
+    set, as each that names an object does, are asked as one.
     """
     found: dict[Certainty, list[str]] = {}
-    if inside(values, goal) == "subset" or meet(values, goal) == "subset":
+    if meet(values, goal) == "subset" or inside(values, goal) == "subset":
         return found
+    sides: dict[Validator[Any], list[Certainty]] = {}
     for slot in arguments:
-        for side in (slot.values, complement(slot.values)):
-            left = intersection(values, side)
-            holds = left.relation_to(nothing)
-            if holds != "subset" and left.relation_to(goal) == "subset":
-                certainty: Certainty = "proven" if holds == "not_subset" else "undecided"
-                found.setdefault(certainty, []).append(place(slot.tool, slot.path))
+        if slot.values not in sides:
+            sides[slot.values] = [
+                "proven" if holds == "not_subset" else "undecided"
+                for side in (slot.values, complement(slot.values))
+                for left in (intersection(values, side),)
+                if left.relation_to(goal) == "subset"
+                and (holds := left.relation_to(nothing)) != "subset"
+            ]
+        for certainty in sides[slot.values]:
+            found.setdefault(certainty, []).append(place(slot.tool, slot.path))
     return found
 
 

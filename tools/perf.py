@@ -77,6 +77,7 @@ CASES = (
     "verify:robot-skills:9",
     "findings:parcels:0",
     "findings:bookings:0",
+    "findings:robot-skills:0",
     "gate:robot-skills:9",
     "refused:parcels:0",
     "refused:robot-skills:9",

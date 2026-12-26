@@ -810,6 +810,36 @@ def test_each_task_an_input_may_answer_is_noted_past_one_with_none() -> None:
     assert [f.where for f in found if "may answer with" in f.finding] == ["task named"]
 
 
+def test_a_test_of_an_input_is_asked_once_for_each_set_arguments_and_tasks_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Equal validators denote one set (`contracts.meet`), so three tasks of one input and one
+    goal, over four arguments of two sets, ask of each set's two sides once, and each task names
+    every argument in the tools' order."""
+    asked: list[object] = []
+    real = meaning.intersection
+
+    def counted(*sets: Any) -> Any:
+        asked.append(sets)
+        return real(*sets)
+
+    monkeypatch.setattr(meaning, "intersection", counted)
+    said = {"type": "string"}
+    tools = [
+        _one("drop", GRASP_ID, {"type": "null"}),
+        _one("hand", said, {"type": "null"}),
+        _one("place", GRASP_ID, {"type": "null"}),
+        _one("say", said, {"type": "null"}),
+    ]
+    tasks = (Problem(read_task(name, {"label": said}, GRASP_ID)) for name in ("a", "b", "c"))
+    found = meaning._given_back(Library({tool.name: tool for tool in tools}, tuple(tasks)))
+    assert len(asked) == 4
+    noted = "a program may answer with label, which no tool returned, past a test of it for "
+    assert [(one.where, one.finding) for one in found] == [
+        (f"task {name}", f"{noted}drop.x, place.x") for name in ("a", "b", "c")
+    ]
+
+
 def test_an_input_a_test_leaves_null_is_noted_where_the_goal_is_null() -> None:
     """A name that may be missing is none on the side the test for `say` refuses."""
     found = _answering(
