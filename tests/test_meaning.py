@@ -1522,7 +1522,7 @@ def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A contract read again is answered from what was kept for it, a contract taking a kept
-    one's identity is read anew, and past the most kept the kept are dropped."""
+    one's identity is read anew, and at the most kept, and no sooner, the kept are dropped."""
     tool = {
         "name": "d",
         "inputSchema": {"type": "object"},
@@ -1536,6 +1536,8 @@ def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
     meaning._SAID[id(other)] = (one, ({}, []))
     assert meaning._open_strings(other) == found
     assert list(meaning._SAID) == [id(other)]
+    assert meaning._open_strings(one) == found
+    assert list(meaning._SAID) == [id(other), id(one)]
 
 
 def test_a_place_the_companion_refuses_apart_leaves_the_places_after_it_read() -> None:
