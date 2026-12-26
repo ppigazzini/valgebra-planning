@@ -1298,6 +1298,11 @@ RUNS = {
             {"runs": [{"limit": 1}, {"limit": 0}]},
             "runs[1].limit: minimum",
         ),
+        (
+            {"type": "object", "properties": {"kind": {"const": {"limit": 1}}}},
+            {"kind": {"limit": 0}},
+            "kind.*: const",
+        ),
     ],
 )
 def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
@@ -2871,11 +2876,11 @@ def test_a_task_s_input_object_is_read_whole_with_its_formats_asserted() -> None
     # refused where formats are asserted: the object is compiled whole first.
     inputs = {
         "type": "object",
-        "properties": {"a": {"type": "string"}, "b": {"type": "string", "format": "uri"}},
+        "properties": {"a": {"type": "string"}, "b": {"type": "string", "format": "made-up"}},
         "required": ["a"],
     }
     assert set(read_task("t", inputs, {}).held) == {"a"}
-    with pytest.raises(Unsupported, match="'uri'"):
+    with pytest.raises(Unsupported, match="'made-up'"):
         read_task("t", inputs, {}, assert_format=True)
 
 
@@ -3309,7 +3314,8 @@ def test_a_slot_lists_what_its_root_s_definitions_leave_and_a_true_one_declares_
 
 def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_alone() -> None:
     """A set reading formats as annotations is refused by the `not` alone, and its failure is
-    named so where no format flag is given; with no schema, only valgebra's code names it."""
+    named so where no format flag is given; with no schema, only valgebra's code names it. That
+    code alone names a value a `format` refuses, unless the flag says the set asserts formats."""
     schema = {
         "type": "object",
         "properties": {"to": {"type": "string", "format": "email", "not": {"const": "plain"}}},
@@ -3321,6 +3327,15 @@ def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_
     ]
     assert failures(values, plain, names, schema) == "to: not"
     assert list(failed(values, plain, names)) == [Failure(("to",), None, None, "unexpected_match")]
+    mail = {"type": "object", "properties": {"to": {"type": "string", "format": "email"}}}
+    addressed = compile_schema(mail, assert_format=True)
+    code = "predicate_failed"
+    assert list(failed(addressed, plain, names, mail)) == [Failure(("to",), None, None, code)]
+    assert list(failed(addressed, plain, names, mail, asserted=True)) == [
+        Failure(("to",), "format", "/properties/to/format", code)
+    ]
+    assert failures(addressed, plain, names, mail) == f"to: {code}"
+    assert failures(addressed, plain, names, mail, asserted=True) == "to: format"
 
 
 def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:

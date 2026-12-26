@@ -1568,8 +1568,9 @@ def test_a_canceled_run_raises_the_cancel_its_interpreter_s_timeouts_read(
         ({"enum": ["abc"]}, False, "enum"),
         ({"type": "string", "pattern": "^a", "minLength": 5}, False, "minLength; pattern"),
         ({"type": "string", "format": "email"}, True, "format"),
+        ({"type": "string", "format": "uri"}, True, "format"),
     ],
-    ids=["enum", "length-and-pattern", "format-asserted"],
+    ids=["enum", "length-and-pattern", "format-asserted", "uri-asserted"],
 )
 def test_a_value_returned_outside_the_goal_is_refused_by_each_keyword_it_fails(
     goal: dict[str, Any], *, asserted: bool, keywords: str

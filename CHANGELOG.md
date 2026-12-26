@@ -33,9 +33,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   found it undecided, as one asking a weight from 20001 to 30000 for a multiple of 0.9 that is none
   of 0.3, and then finds a policy with no other way to a bad state inert. A plan's cells hold fewer
   valgebra leaves open.
-- valgebra-jsonschema's floor is 0.0.19, which reads a schema in the draft it declares, wherever it
+- valgebra-jsonschema's floor is 0.0.20, which reads a schema in the draft it declares, wherever it
   stands. A result of draft 2019-09 that holds a `contains` beside an `unevaluatedItems`, or a schema of
-  another draft, is checked as its draft reads it, where on 0.0.18 some it refuses are taken.
+  another draft, is checked as its draft reads it, where on 0.0.18 some it refuses are taken. Under
+  `"assertFormat": true` seven more formats are asserted, `uri`, `uri-reference`, `iri`,
+  `iri-reference`, `uri-template`, `json-pointer` and `relative-json-pointer`, where on 0.0.19 a
+  library writing one is refused. A refusal inside an object that a `const`, an `enum` or an
+  `unevaluatedProperties` holds names that keyword, `to.*: const`, where on 0.0.19 it gives
+  valgebra's code, `to.*: union_error`.
 - `Contract.unread` is removed, and `Contract.listing` holds the entry of the server's tool list a
   contract is read from. `valgebra_jsonschema.ignored_keywords(contract.listing["inputSchema"])`
   gives what `unread` gave of the input schema, each keyword with its location, a JSON Pointer to

@@ -1890,10 +1890,10 @@ def test_the_proxy_serves_no_call_over_a_library_naming_a_format_valgebra_does_n
         served.append(rules)
 
     monkeypatch.setattr(proxy, "serve", serving)
-    anywhere = {"open_claim": {"url": {"type": "string", "format": "uri"}}}
+    anywhere = {"open_claim": {"url": {"type": "string", "format": "made-up"}}}
     library = _library(tmp_path, forwardsElicitation=anywhere)
     assert main(["proxy", "--server", SERVER, "--library", library]) == 2
     assert capsys.readouterr().err == (
-        f"{library}: keyword 'format' holds 'uri', which is not asserted here\n"
+        f"{library}: keyword 'format' holds 'made-up', which is not asserted here\n"
     )
     assert served == []

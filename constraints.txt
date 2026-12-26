@@ -104,5 +104,5 @@ valgebra==0.0.44
     # via
     #   valgebra-jsonschema
     #   valgebra-planning
-valgebra-jsonschema==0.0.19
+valgebra-jsonschema==0.0.20
     # via valgebra-planning
