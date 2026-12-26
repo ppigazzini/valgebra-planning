@@ -3322,6 +3322,15 @@ def test_a_slot_whose_schema_names_no_member_holds_the_first_value_seed_zero_dra
     assert _argument({"type": "string", "pattern": "^q[a-z]{5}$"}).members() == ("qsgqej",)
 
 
+def test_a_slot_whose_schema_is_a_reference_draws_its_member_from_the_document() -> None:
+    """A `$ref` names a definition of the slot's root, so its member is the one the definition
+    draws, and the reference read with no document names nothing."""
+    pattern = {"type": "string", "pattern": "^q[a-z]{5}$"}
+    named, root = {"$ref": "#/$defs/id"}, {"$defs": {"id": pattern}}
+    slot = Slot("look", ("id",), named, compile_schema(pattern), required=True, root=root)
+    assert slot.members() == _argument(pattern).members() == ("qsgqej",)
+
+
 def test_a_slot_read_with_formats_asserted_holds_them_in_its_members_and_items() -> None:
     """No value the slot's schema names is an email, and the one drawn from it, read with
     formats as annotations, is none either: the slot shows no member. An item of an array of
