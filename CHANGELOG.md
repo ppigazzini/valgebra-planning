@@ -69,8 +69,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   instance of a subclass is bound as the builtin value it stores, so a `dict` storing 0.4 and
   answering 4.9 sends 0.4, and an `IntEnum` member is the number it is under `enum` and `const` too.
   A tool behind MCP never holds an object of the run: what it is sent and what it answers cross as
-  text. The copies take a run on tools that answer at once to 1.25 of the instructions on the
-  parcels and 1.11 on the robot's library (`run:parcels:2`, `run:robot-skills:9`).
+  text. The copies take a run on tools that answer at once to 1.15 of the instructions on the
+  parcels and 1.06 on the robot's library (`run:parcels:2`, `run:robot-skills:9`).
 - A proxy's call declares the elicitation the agent's client can answer, so a server that follows MCP
   2026-07-28 asks a person through it. Such a server asks only a client whose call declares it takes
   the request, and 0.0.19 declared nothing: the server was told that no one can be asked, and

@@ -948,6 +948,11 @@ def _compiled(texts: Mapping[str, object]) -> dict[str, Validator[Any]]:
 
 #: The types whose instances hold no other value and are never written.
 _SCALARS = frozenset({str, int, float, bool, type(None)})
+#: The levels of a value copied by a call each: a record of a tool seldom nests deeper.
+_LEVELS = 4
+#: Each object copied, by its `id`, beside its copy. The object is kept: a tool's thread may drop
+#: it, and the next one made could then take its `id`.
+_Copies = dict[int, tuple[Any, Any]]
 #: How the text or the number an instance of a subclass holds is read, as valgebra reads it: by
 #: the builtin's own method, never the subclass's.
 _READ: tuple[tuple[type, Callable[[Any], Any]], ...] = (
@@ -975,11 +980,39 @@ def _owned(value: Any) -> Any:
     holds itself, no JSON value, comes back holding itself, and the check after the copy refuses
     it, as it does one nested past what valgebra walks.
     """
-    if type(value) in _SCALARS:
-        return value
-    # Each object copied is kept beside its copy: a tool's thread may drop it, and the next one
-    # made could then take its `id`.
-    copies: dict[int, tuple[Any, Any]] = {}
+    return value if type(value) in _SCALARS else _copy(value, {}, _LEVELS)
+
+
+def _copy(value: Any, copies: _Copies, levels: int) -> Any:
+    """Return a copy of ``value``, no scalar, with a call for each it holds in ``levels`` levels.
+
+    A schema naming itself admits values nested past Python's stack, so what lies deeper is copied
+    off a list of what is left (`_below`). So is an instance of a subclass, whose own `copy` may
+    answer other values than it stores, and an object holding a key that is no builtin text.
+    """
+    kind = type(value)
+    if not levels or (kind is not dict and kind is not list):
+        return _below(value, copies)
+    mine: Any = value.copy()
+    copies[id(value)] = (value, mine)
+    if kind is list:
+        for at, one in enumerate(mine):
+            if type(one) not in _SCALARS:
+                copied = copies.get(id(one))
+                mine[at] = copied[1] if copied else _copy(one, copies, levels - 1)
+        return mine
+    for key, one in mine.items():
+        if type(key) is not str:
+            del copies[id(value)]
+            return _below(value, copies)
+        if type(one) not in _SCALARS:
+            copied = copies.get(id(one))
+            mine[key] = copied[1] if copied else _copy(one, copies, levels - 1)
+    return mine
+
+
+def _below(value: Any, copies: _Copies) -> Any:
+    """Return a copy of ``value``, made with no call for a level it nests."""
     left: list[tuple[Any, Any]] = []
 
     def reached(one: Any) -> Any:

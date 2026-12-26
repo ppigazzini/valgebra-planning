@@ -2235,6 +2235,7 @@ def test_a_run_binds_the_values_a_subclass_s_instance_stores_as_the_builtins(
     name = {"enum": ["cup"]}
     given = {
         "at": POSE,
+        "to": POSE,
         "way": {"type": "array", "items": REACH},
         "name": name,
         "far": REACH,
@@ -2244,17 +2245,19 @@ def test_a_run_binds_the_values_a_subclass_s_instance_stores_as_the_builtins(
     task = read_task("t", {}, {})
     program = read_program(
         "c1 = look()\n"
-        "c2 = reach(at=c1.at, way=c1.way, name=c1.name, far=c1.far, arm=c1.arm)\nreturn c1\n"
+        "c2 = reach(at=c1.at, to=c1.to, way=c1.way, name=c1.name, far=c1.far, arm=c1.arm)\n"
+        "return c1\n"
     )
     assert verify(program, contracts, task).verified
     stored = {
         "at": _Answering({_Named("x"): 0.4}),
+        "to": {_Named("x"): 0.4},
         "way": _Listing([0.3]),
         "name": _Named("cup"),
         "far": _Scaled(0.2),
         "arm": _Arm.LEFT,
     }
-    plain = {"at": {"x": 0.4}, "way": [0.3], "name": "cup", "far": 0.2, "arm": 1}
+    plain = {"at": {"x": 0.4}, "to": {"x": 0.4}, "way": [0.3], "name": "cup", "far": 0.2, "arm": 1}
     sent: list[dict[str, Any]] = []
 
     def reach(**arguments: Any) -> dict[str, bool]:
@@ -2265,8 +2268,8 @@ def test_a_run_binds_the_values_a_subclass_s_instance_stores_as_the_builtins(
     assert ran.ok
     for held in (ran.value, *sent):
         assert held == plain
-        assert [type(value) for value in held.values()] == [dict, list, str, float, int]
-        assert [type(key) for key in held["at"]] == [str]
+        assert [type(value) for value in held.values()] == [dict, dict, list, str, float, int]
+        assert [type(key) for at in ("at", "to") for key in held[at]] == [str, str]
 
 
 ANY_VALUE = st.recursive(
@@ -2306,10 +2309,74 @@ def test_what_a_run_returns_is_no_function_of_what_a_tool_writes_after_its_call(
     assert json.dumps(ran.value) == before
 
 
+@pytest.mark.parametrize("depth", [0, 1, 2, 3, 4, 5, 9])
+def test_an_object_at_many_places_is_copied_once(depth: int, runs: Callable[..., Run]) -> None:
+    """Copied at each place, a value holding itself twice a level doubles a level: a tool keeping
+    its state in one object would answer more than a run can hold."""
+    contracts = _calls(look=({}, {"seen": {}, "beside": {}}))
+    held: Any = {"x": 0.4}
+    for _ in range(depth):
+        held = {"seen": [held, held], "beside": held}
+    live = {"seen": [held, held], "beside": held}
+    program = read_program("c1 = look()\nreturn c1\n")
+    here = runs(program, contracts, read_task("t", {}, {}), {}, {"look": lambda: live}).value
+    assert here == live
+    for _ in range(depth + 1):
+        first, second = here["seen"]
+        assert first is second is here["beside"]
+        here = first
+    assert here is not held
+
+
+@pytest.mark.parametrize("deep", [{"x": 0.4}, [0.4]])
+@pytest.mark.parametrize(
+    "holding",
+    [lambda deep: [{"in": [deep]}, "a"], lambda deep: {"a": "b", "in": [{"in": deep}]}],
+    ids=["array", "object"],
+)
+def test_the_levels_a_record_opens_with_are_copied_with_no_list_of_what_is_left(
+    holding: Callable[[Any], Any], deep: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list is for a value nested past Python's stack, and it starts four levels down."""
+    left: list[Any] = []
+
+    def below(value: Any, copies: Any, copy: Callable[..., Any] = run_module._below) -> Any:
+        left.append(value)
+        return copy(value, copies)
+
+    monkeypatch.setattr(run_module, "_below", below)
+    contracts = _calls(look=({}, {"seen": {}}))
+    live = {"seen": holding(deep)}
+    program = read_program("c1 = look()\nreturn c1\n")
+    ran = run(program, contracts, read_task("t", {}, {}), {}, {"look": lambda: live})
+    assert (ran.value, left) == (live, [deep])
+
+
 def _nested(depth: int, inside: Any) -> Any:
     for _ in range(depth):
         inside = {"in": inside}
     return inside
+
+
+@pytest.mark.parametrize("depth", range(7))
+def test_a_scalar_keeps_its_type_however_deep_a_result_holds_it(
+    depth: int, runs: Callable[..., Run]
+) -> None:
+    """Python holds `True` equal to 1 and JSON does not, so the texts are compared."""
+    scalars = [True, False, None, "a", 1, 0.5]
+    each = {str(at): one for at, one in enumerate(scalars)}
+    live = {"seen": _nested(depth, {"in": scalars, "each": each}), "far": True}
+    contracts = _calls(look=({}, {"seen": {}, "far": {}}), use=({"far": {}}, DONE))
+    program = read_program("c1 = look()\nc2 = use(far=c1.far)\nreturn c1\n")
+    sent: list[Any] = []
+
+    def use(far: Any) -> dict[str, bool]:
+        sent.append(far)
+        return {"done": True}
+
+    tools = {"look": lambda: live, "use": use}
+    ran = runs(program, contracts, read_task("t", {}, {}), {}, tools)
+    assert (json.dumps(ran.value), json.dumps(sent)) == (json.dumps(live), "[true]")
 
 
 def test_a_result_as_deep_as_its_set_admits_is_the_run_s_own(runs: Callable[..., Run]) -> None:

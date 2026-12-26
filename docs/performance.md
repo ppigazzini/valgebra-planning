@@ -651,6 +651,14 @@ unasked, and is named with the code that owns it.
 
 ### Holding a call
 
+- **A record a run copies is copied by calls to its fourth level.** A run copies each value a tool
+  returns and each argument it gives one, most of them records of a few fields. An array or an
+  object is copied whole and only what is no scalar in it is copied in turn, with no list of what is
+  left and no walk of the rest: a record of two texts takes 0.47 of the instructions of the walk
+  that reads a value of any depth, and one holding an object of two numbers 0.56. Each object is
+  still copied once, however many places hold it (`_copy` in `valgebra_planning/run.py`,
+  `test_the_levels_a_record_opens_with_are_copied_with_no_list_of_what_is_left`,
+  `test_an_object_at_many_places_is_copied_once`).
 - **A call copies the one instance it moves.** A policy with `per` holds an instance for each value
   a session named, and a call carrying one steps that value's alone, so what a refusal takes back is
   that instance, where no lapse moves the others with the time and no preempting call may step them.
@@ -694,10 +702,11 @@ unasked, and is named with the code that owns it.
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,
 and stays out.
 
-- **A run's copy of a value made by recursion.** It takes half the instructions of the copy
-  `_owned` in `valgebra_planning/run.py` makes off a list of what is left, and it goes as deep as
-  the value does. A schema naming itself admits values nested 300 levels deep, so a caller that has
-  spent most of Python's stack would see a value its set admits end the run in a `RecursionError`
+- **A run's copy of a value made by recursion alone.** `_copy` in `valgebra_planning/run.py` makes a
+  call for each array and object of the first four levels, and `_below` copies what is deeper off a
+  list of what is left. Calls at every level go as deep as the value does. A schema naming itself
+  admits values nested 300 levels deep, so a caller that has spent most of Python's stack would see
+  a value its set admits end the run in a `RecursionError`
   (`test_a_result_as_deep_as_its_set_admits_is_the_run_s_own`).
 - **The tools that only read tried first at each step of the search.** Where no strong program
   exists, that order moves which weak one is found first, and one may open with a read a rule names
