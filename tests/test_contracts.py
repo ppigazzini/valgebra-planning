@@ -3174,6 +3174,48 @@ def test_a_schema_naming_no_older_draft_is_kept_as_it_is_given() -> None:
     assert contract.arguments[0].schema is schema["properties"]["at"]
 
 
+def test_a_document_is_walked_once_for_a_draft_named_inside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`upgrade` walks a document for each schema inside it that names an older draft, so what
+    compiles the document it returns is told the walk is made, a goal's and a named set's too."""
+    told: list[object] = []
+    real = contracts_module.compile_with_fallbacks
+
+    def heard(*documents: object, **asked: Any) -> Any:
+        told.append(asked.get("nesting_read"))
+        return real(*documents, **asked)
+
+    monkeypatch.setattr(contracts_module, "compile_with_fallbacks", heard)
+    text = {"type": "string"}
+    assert contracts_module._reader(text, asserted=False).nesting_read is True
+    read_task("t", {}, text)
+    read_sets({"text": text})
+    assert told == [True, True]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda schema: read_task("t", {"a": schema}, True),
+        lambda schema: read_task("t", {}, schema),
+        lambda schema: read_sets({"a": schema}),
+        lambda schema: read_contract(
+            {"name": "t", "inputSchema": {"type": "object", "properties": {"a": schema}}}
+        ),
+    ],
+    ids=["input", "goal", "set", "argument"],
+)
+def test_a_document_nested_past_the_companion_s_limit_is_refused_wherever_it_stands(
+    read: Callable[[object], object],
+) -> None:
+    deep: object = "x"
+    for _ in range(2000):
+        deep = [deep]
+    with pytest.raises(Unsupported, match="nests past"):
+        read({"const": deep})
+
+
 def test_an_input_schema_of_an_older_draft_is_read_as_that_draft() -> None:
     older = {
         "$schema": "http://json-schema.org/draft-04/schema#",

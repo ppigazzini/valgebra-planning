@@ -145,6 +145,12 @@ unasked, and is named with the code that owns it.
   probe string lies outside of is settled by membership, with no pattern compiled and no
   question asked (`test_a_side_a_probe_lies_outside_of_is_settled_without_asking`).
 
+- **A document is walked once for its draft.** `upgrade` walks a document for each schema inside it
+  that declares an older draft, and a `Compiler` walks it again unless it is told that walk is made.
+  `_reader` and `_document` in `valgebra_planning/contracts.py` tell it (its `nesting_read`),
+  for a tool's schemas, a task's inputs and goals and a named set: reading a library takes 0.97 of
+  the instructions of one walking each document twice, on the parcels, the bookings and the robot's
+  alike (`test_a_document_is_walked_once_for_a_draft_named_inside_it`).
 - **A pair of sets is asked once in a reading.** The tasks of a library hold inputs of a few sets and
   return a few goals, and the arguments that name one object take one set, so what a test of an
   input for an argument leaves inside the goal is kept by those sets while `findings` reads the

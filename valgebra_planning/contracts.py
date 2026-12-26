@@ -413,7 +413,7 @@ class Contract:
         try:
             compiler = free.pop()
         except IndexError:
-            compiler = _locator(schema, asserted=self.asserted)
+            compiler = _reader(schema, asserted=self.asserted)
         written = _written(_failed(values, value, self.names(), compiler))
         free.append(compiler)
         return written
@@ -734,13 +734,30 @@ def _copied(kept: tuple[Any, ...] | str) -> list[Any]:
 def _root(schema: object) -> object:
     """Return ``schema`` as draft 2020-12 writes it, the one the companion's readers of a part take.
 
-    `compile_schema` upgrades a whole document itself; `Compiler`, `finite` and `Sampler`, which
-    read one a part at a time, refuse an older draft, the one a resource inside a draft 2020-12
-    document declares among them. A document naming none is returned itself, as its parts are
-    known by their objects.
+    `Compiler`, `finite` and `Sampler`, which read a document a part at a time, refuse an older
+    draft, the one a resource inside a draft 2020-12 document declares among them (JSON Schema
+    2020-12 Core, §9.3.2). A document naming none is returned itself, as its parts are known by
+    their objects.
     """
-    read = upgrade(schema, older(schema))
-    return schema if read == schema else read
+    return upgrade(schema, older(schema))
+
+
+def _reader(schema: object, *, asserted: bool) -> Compiler:
+    """Return a compiler of ``schema`` as `_root` reads it, the document it reads its ``root``."""
+    compiler = Compiler(_root(schema), assert_format=asserted)
+    # Told that `upgrade` walked the document, a compiler does not walk it for a draft again.
+    compiler.nesting_read = True
+    return compiler
+
+
+def _document(schema: object, *, asserted: bool) -> tuple[Validator[Any], object]:
+    """Return the set a whole document admits, and the document as `_root` reads it.
+
+    The set is `compile_schema`'s, which upgrades the document itself: here one walk serves both.
+    """
+    root = _root(schema)
+    _, values = compile_with_fallbacks(root, root, assert_format=asserted, nesting_read=True)
+    return values, root
 
 
 def compiled(compiler: Compiler, schema: object) -> Validator[Any]:
@@ -1466,8 +1483,8 @@ def read_contract(
     """
     tool = read_tool(spec, assert_format=assert_format)
     annotations = _annotations(spec, tool.name)
-    root = _root(spec["inputSchema"])
-    compiler = Compiler(root, assert_format=assert_format)
+    compiler = _reader(spec["inputSchema"], asserted=assert_format)
+    root = compiler.root
     schemas, sets, required = _names(compiler, root, tool.arguments)
     arguments = tuple(
         Slot(
@@ -1487,11 +1504,9 @@ def read_contract(
     # valgebra-jsonschema's `read_tool` reads a result exactly where the tool lists an output
     # schema, so the result read stands for the schema listed.
     if tool.result is not None:
-        out_root = _root(output)
-        whole = tool.result
-        results = _guaranteed(
-            tool.name, Compiler(out_root, assert_format=assert_format), out_root, whole
-        )
+        reader, whole = _reader(output, asserted=assert_format), tool.result
+        out_root = reader.root
+        results = _guaranteed(tool.name, reader, out_root, whole)
         if closed_results:
             shut = closed(output)
             try:
@@ -1537,8 +1552,7 @@ def read_sets(named: Mapping[str, object], *, assert_format: bool = False) -> di
     read = {}
     for name, schema in named.items():
         try:
-            root = _root(schema)
-            values = compile_schema(root, assert_format=assert_format)
+            values, root = _document(schema, asserted=assert_format)
         except Unsupported as error:
             message = f"{place(SETS, (name,))}: {error}"
             raise Unsupported(message) from error
@@ -1721,9 +1735,8 @@ def read_task(
         except Unsupported as error:
             msg = f"task {name!r} reads its inputs as one schema: {error}"
             raise Unsupported(msg) from error
-        root = _root(inputs)
-        compiler = Compiler(root, assert_format=assert_format)
-        schemas, sets, required = _names(compiler, root, whole)
+        compiler = _reader(inputs, asserted=assert_format)
+        schemas, sets, required = _names(compiler, compiler.root, whole)
         for var in sorted(required):
             _spelled(name, var)
             values = None if sets is None else sets[var]
@@ -1734,15 +1747,12 @@ def read_task(
         for var, schema in inputs.items():
             _spelled(name, var)
             try:
-                root = _root(schema)
-                held[var] = _guaranteed(var, Compiler(root, assert_format=assert_format), root)
+                reader = _reader(schema, asserted=assert_format)
+                held[var] = _guaranteed(var, reader, reader.root)
             except Unsupported as error:
                 msg = f"task {name!r} reads its input {var!r} by its own schema: {error}"
                 raise Unsupported(msg) from error
-    goals = tuple(
-        (compile_schema(schema, assert_format=assert_format), schema)
-        for schema in map(_root, (goal, *fallbacks))
-    )
+    goals = tuple(_document(schema, asserted=assert_format) for schema in (goal, *fallbacks))
     tolerated = tuple(
         (origin, compile_schema(schema, assert_format=assert_format))
         for origin, schema in (stops or {}).items()
@@ -2258,13 +2268,8 @@ def failed(
     refusal reaches whoever made the call, and a value outside its contract, or a key it chose,
     would reach them through it.
     """
-    compiler = None if schema is None else _locator(schema, asserted=asserted)
+    compiler = None if schema is None else _reader(schema, asserted=asserted)
     return _failed(values, value, names, compiler)
-
-
-def _locator(schema: object, *, asserted: bool) -> Compiler:
-    """Return a compiler naming the keyword of ``schema`` a failure breaks (`Compiler.located`)."""
-    return Compiler(_root(schema), assert_format=asserted)
 
 
 def _failed(
