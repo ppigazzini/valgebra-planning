@@ -59,6 +59,7 @@ from valgebra_planning.contracts import (
     parting,
     read_contract,
     read_postcondition,
+    read_sets,
     read_task,
     record_of,
     sides,
@@ -3133,6 +3134,39 @@ EVERY_PLAIN = {
 def test_an_input_schema_holding_every_plain_keyword_is_plain() -> None:
     assert read_contract({"name": "t", "inputSchema": EVERY_PLAIN}).plain
     assert not read_contract({"name": "t", "inputSchema": EVERY_PLAIN | {"minProperties": 1}}).plain
+
+
+def test_a_schema_inside_a_tool_s_is_read_in_the_draft_it_declares() -> None:
+    """Each embedded resource may declare its dialect (JSON Schema 2020-12 Core, §9.3.2): a pose
+    of draft 7 lists its items under `items`, in a tool's schemas, a task's and a named set."""
+    pair = {"type": "array", "items": [{"type": "number"}] * 2, "additionalItems": False}
+    pose = {"$id": "https://example.com/pose", "minItems": 2} | pair
+    pose["$schema"] = "http://json-schema.org/draft-07/schema#"
+    held = {"$ref": "https://example.com/pose", "$defs": {"pose": pose}}
+    record = {"type": "object", "properties": {"at": {"$ref": pose["$id"]}}, "required": ["at"]}
+    record["$defs"] = held["$defs"]
+    look: dict[str, Any] = {"name": "look", "inputSchema": {"type": "object"}}
+    look["outputSchema"] = record
+    done = {"type": "object", "properties": {"ok": {"const": True}}, "required": ["ok"]}
+    walk = {"name": "walk", "inputSchema": record, "outputSchema": done}
+    tools = {"look": read_contract(look), "walk": read_contract(walk)}
+    [at] = tools["walk"].arguments
+    task = read_task("t", {"from_": held}, held)
+    sets = [at.values, tools["look"].result("at").values, task.goal, task.held["from_"][0].values]
+    sets.append(read_sets({"pose": held})["pose"].values)
+    for values in sets:
+        assert [values.is_valid(one) for one in ([1, 2], [1], [1, 2, 3])] == [True, False, False]
+    program = plan(tools, read_task("t", {}, {"const": True})).program
+    assert program is not None
+    assert render(program) == "c1 = look()\nc2 = walk(at=c1.at)\nreturn c2.ok"
+
+
+def test_a_schema_naming_no_older_draft_is_kept_as_it_is_given() -> None:
+    """The parts of a document are known by their objects, so one read as it stands is no copy."""
+    schema = {"type": "object", "properties": {"at": {"type": "string"}}}
+    contract = read_contract({"name": "t", "inputSchema": schema})
+    assert contract.arguments[0].root is schema
+    assert contract.arguments[0].schema is schema["properties"]["at"]
 
 
 def test_an_input_schema_of_an_older_draft_is_read_as_that_draft() -> None:

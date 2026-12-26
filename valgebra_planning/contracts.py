@@ -735,10 +735,12 @@ def _root(schema: object) -> object:
     """Return ``schema`` as draft 2020-12 writes it, the one the companion's readers of a part take.
 
     `compile_schema` upgrades a whole document itself; `Compiler`, `finite` and `Sampler`, which
-    read one a part at a time, refuse an older draft.
+    read one a part at a time, refuse an older draft, the one a resource inside a draft 2020-12
+    document declares among them. A document naming none is returned itself, as its parts are
+    known by their objects.
     """
-    draft = older(schema)
-    return upgrade(schema, draft) if draft is not None else schema
+    read = upgrade(schema, older(schema))
+    return schema if read == schema else read
 
 
 def compiled(compiler: Compiler, schema: object) -> Validator[Any]:

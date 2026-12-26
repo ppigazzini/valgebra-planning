@@ -129,6 +129,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the tools' alone. A guard on a result whose `enum` is written `enun` admits every result, so a
   policy asking for `ready` let the call past any status; the note names the place in the entry of the
   file, `policy walking: its `enun` at /transitions/0/result/properties/status asserts nothing`.
+- A tool whose schema holds a resource of an older draft is read, the resource in the draft it
+  declares: a pose of draft 7 under `$defs`, with its `$id` and `$schema`, lists its two numbers under
+  `items`, as `prefixItems` does in draft 2020-12. 0.0.19 raised `Unsupported`, so a library listing such a tool was not
+  read, and a server's listing was read without it. A task's inputs and goals, a policy's guards and a
+  named set are read so too.
 - `plan` reads a goal that lists its values in an older draft, as
   `{"$schema": "http://json-schema.org/draft-07/schema#", "const": "spoken"}`, as the same goal in
   draft 2020-12. 0.0.19 raised `Unsupported`, so the command planned none of the library's tasks,

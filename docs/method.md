@@ -25,7 +25,8 @@ where every record the root admits holds it, as each branch of a `oneOf` may req
 root leaves optional. A root that does not state `type: "object"` itself, a bare `$ref` or
 `type: ["object"]`, is refused, as the MCP SDK client refuses a listing holding one (MCP
 2026-07-28, `Tool.inputSchema`). valgebra-jsonschema compiles each slot against the tool's own
-schema as root, and an older draft reads as it means. A slot past valgebra's limit on a set's
+schema as root, and an older draft reads as it means, the one a resource inside the schema declares among them (JSON
+Schema 2020-12 Core, §9.3.2). A slot past valgebra's limit on a set's
 nodes, as a definition used at thousands of places is when each use is a copy, is read as the
 companion reads a whole document past it (`compile_with_fallbacks`): the same set, held as a
 predicate, so a link into it reads refuted where the value is of another kind and undecided

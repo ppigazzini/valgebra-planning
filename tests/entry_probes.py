@@ -346,6 +346,19 @@ def _planned_for_any_note(typed: str) -> str:
     return "none" if program is None else render(program)
 
 
+def _embedded(dialect: str) -> str:
+    """Return whether a tool's pose, a resource of its own ``dialect``, takes two numbers."""
+    key = "items" if "draft-07" in dialect else "prefixItems"
+    pose = {"$id": "https://example.com/pose", "$schema": dialect, "type": "array"}
+    root = {
+        "type": "object",
+        "properties": {"at": {"$ref": "https://example.com/pose"}},
+        "$defs": {"pose": pose | {key: [{"type": "number"}, {"type": "number"}]}},
+    }
+    [at] = read_contract({"name": "walk", "inputSchema": root}).arguments
+    return f"[1, 2] {at.values.is_valid([1, 2])}, ['a'] {at.values.is_valid(['a'])}"
+
+
 def _planned_for(goal: dict[str, Any]) -> str:
     """Return the plan for ``goal`` with one tool, which says whether it spoke."""
     said = {"type": "object", "properties": {"said": {"enum": ["spoken"]}}, "required": ["said"]}
@@ -489,6 +502,15 @@ PROBES: tuple[Probe, ...] = (
         now=["policy walking: its `enun` at /transitions/0/result/properties/status"],
         control="schema",
         alike=["tool look: the output schema's `enun` at /properties/status"],
+    ),
+    Probe(
+        "A tool whose schema holds a resource of an older draft is read",
+        _embedded,
+        case="http://json-schema.org/draft-07/schema#",
+        then="raises Unsupported",
+        now="[1, 2] True, ['a'] False",
+        control="https://json-schema.org/draft/2020-12/schema",
+        alike="[1, 2] True, ['a'] False",
     ),
     Probe(
         "`plan` reads a goal that lists its values in an older draft",
