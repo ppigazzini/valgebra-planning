@@ -34,6 +34,10 @@ The rules, and what each costs a reader when it breaks:
 * **A reference into the untracked working area,** its directory or the names of the
   notes it holds, in every tracked file but `.gitignore`, and in a commit message: it
   dangles for every reader but its author.
+* **A package built on this one,** or the word for whoever wrote one, in every tracked file,
+  and in the message of every commit past the last release tag: a claim rests on the sets, a
+  specification or a published result, which a reader can check. An older message is
+  published, and rewriting it is no repair.
 * **A citation the references page does not list,** or a work it lists that no tracked
   text cites. A key of one surname is read where a place, a semicolon or a parenthesis
   follows it.
@@ -149,6 +153,12 @@ HISTORY = re.compile(
 #: The untracked working area, and the notes it holds: the plan, the paper shelf's list,
 #: and the plan's milestones, `P` and a number.
 INTERNAL = re.compile(r"__DEV|\bPLAN\.md\b|\bREFERENCES\.md\b|\bP[0-9]+\b")
+#: A package built on this one or beside it on valgebra, and the word for whoever wrote one.
+BUILT_ON = re.compile(r"\bvalgebra[-_]vtjson\b|\badopters?\b", re.IGNORECASE)
+RESTS = (
+    "names a package built on this one; state the contracts, and the inclusion or the result that "
+    "settles it"
+)
 #: A commit message that describes itself rather than the system.
 META = re.compile(r"\bthis (?:commit|change|patch)\b", re.IGNORECASE)
 #: An attribution line, wherever it stands in a message.
@@ -484,6 +494,8 @@ def check_file(relative: str, text: str) -> list[str]:
         problems += check_words(
             text, INTERNAL, "names the untracked working area; state the fact itself"
         )
+    if relative not in SPELLERS:
+        problems += check_words(text, BUILT_ON, RESTS)
     if relative.endswith(".md"):
         problems += check_markdown(ROOT / relative, text)
     return [f"{relative}:{problem}" for problem in problems]
@@ -906,8 +918,11 @@ def trailers(message: str) -> list[str]:
     ]
 
 
-def check_message(message: str) -> list[str]:
-    """Return what a commit message breaks of the form and of the rules every text keeps."""
+def check_message(message: str, *, published: bool = False) -> list[str]:
+    """Return what a commit message breaks of the form and of the rules every text keeps.
+
+    One a release tag reaches is ``published``, and is read for no name in `BUILT_ON`.
+    """
     subject, _, body = message.strip("\n").partition("\n")
     problems = check_subject(subject)
     if body and not body.startswith("\n"):
@@ -922,6 +937,7 @@ def check_message(message: str) -> list[str]:
         (HISTORY, "states what the tree was; state the property instead"),
         (INTERNAL, "names the untracked working area"),
         (META, "describes the change; state the system instead"),
+        *(() if published else ((BUILT_ON, RESTS),)),
     )
     problems += [f"line {p}" for p in check_spelling(message)]
     problems += [f"line {p}" for pattern, why in words for p in check_words(message, pattern, why)]
@@ -939,13 +955,19 @@ def message_file(path: Path) -> str:
     return "\n".join(lines).strip("\n") + "\n"
 
 
+def released() -> set[str]:
+    """Return the full hash of every commit a release tag reaches."""
+    return set(git("rev-list", "--tags=v*").split())
+
+
 def check_commits(rev: str) -> list[str]:
     """Check the message of every commit ``rev`` reaches."""
-    fields = git("log", "--format=%h%x00%B%x00", rev).split("\0")
+    fields = git("log", "--format=%H%x00%B%x00", rev).split("\0")
+    published = released()
     return [
-        f"{commit.strip()}: {problem}"
+        f"{commit.strip()[:9]}: {problem}"
         for commit, message in zip(fields[0::2], fields[1::2], strict=False)
-        for problem in check_message(message)
+        for problem in check_message(message, published=commit.strip() in published)
     ]
 
 

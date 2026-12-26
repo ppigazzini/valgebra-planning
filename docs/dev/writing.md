@@ -110,6 +110,32 @@ A claim needs evidence in the same sentence or the next one.
 Never write a comparative result from one seed without the words "seed N, one sample" in the
 same sentence as the number.
 
+## What a claim rests on
+
+**The theory and the specifications, never a package built on this one.** What a program means is
+the inclusions it rests on, decided by valgebra. What a schema admits is valgebra-jsonschema's
+reading of its draft. How a program is searched for, proven and run is the published result
+[the theory page](theory.md) states and cites, and what a server may do is the Model Context
+Protocol's revision. A count is read on a library this tree holds, under `examples/` or in a
+study's driver.
+
+No page, comment, docstring, test, changelog entry or commit message names a package built on this
+one, a program using it or whoever wrote one, or takes its tools, its needs or its figures as
+evidence. A gap or a defect found through one is written as what it is here: the contracts, the
+program, the answer given, and the inclusion or the result that states the right one. An example
+states its own tools, and says what their shapes exercise rather than who has them. A reader can
+check a contract in the tree, and cannot check what another program asked for.
+
+The packages this one reads through, valgebra, valgebra-jsonschema and the MCP SDK, are named. So
+are a published system whose result is cited, a test oracle and a tool compared with this one.
+valplan is named, and cited by its DOI,
+[doi:10.5281/zenodo.23686600](https://doi.org/10.5281/zenodo.23686600): it is the prior work, whose
+method grew into this package, though it reads its contracts through this one.
+
+`BUILT_ON` in `tools/docs_lint.py` refuses the words it can hold, in every tracked file and every
+unreleased message. No list there names each program using this package, and none sees a claim that
+rests on one and leaves its name out: both are a reviewer's to refuse.
+
 ## Numbers
 
 Every published number needs a committed command. If a number cannot be grepped out of a
@@ -279,6 +305,8 @@ measurement. What remains open.
 - **Body**: wrapped at 88 columns, in authoritative present tense. Give the numbers.
 - One logical change per commit. A subject needing "and" is usually two commits.
 - No provenance: not who found it, not how, not what was tried first, not how long it stood.
+- No package built on this one, as [what a claim rests on](#what-a-claim-rests-on) says: the
+  message argues from the sets, the specification and the result.
 - No references to untracked files, external trackers, or the tooling that produced the
   change.
 
@@ -301,10 +329,11 @@ uv run --no-sync python tools/docs_lint.py
 uv run --no-sync python tools/docs_lint.py --commits
 ```
 
-It fails on the mechanical half of documentation rot: a page GitHub renders wrongly, a dead
-link, a British spelling, a history word, a reference into the untracked notes, a citation
-and the references page disagreeing, and a commit message off its form or carrying a
-trailer. The script's docstring holds every rule; a second copy here would drift.
+It fails on the mechanical half of documentation rot: a page GitHub renders wrongly, a
+dead link, a British spelling, a history word, a reference into the untracked notes, a
+package built on this one, a citation and the references page disagreeing, and a commit
+message off its form or carrying a trailer. The script's docstring holds every rule; a
+second copy here would drift.
 
 **Three classes stay out of its reach, and they are the common ones:**
 

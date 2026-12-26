@@ -135,6 +135,12 @@ instead.
   `docs/studies/` that a command's `--check` reproduces, and the command stands beside it. A
   number no study holds is deleted, not footnoted.
 
+- **A claim rests on the theory and the specifications, never on a package built on this one.**
+  No page, comment, test, changelog entry or commit message names such a package or a program
+  using this one, or takes its tools, needs or figures as evidence, a gap found through one
+  included. [What a claim rests on](docs/dev/writing.md#what-a-claim-rests-on) states it whole. The
+  prior work, a test oracle and a tool compared with this one are named freely.
+
 - **valplan's code does not enter this tree.** valplan
   ([doi:10.5281/zenodo.23686600](https://doi.org/10.5281/zenodo.23686600)) is the prior work,
   licensed Apache-2.0 alone; this package is MIT OR Apache-2.0 and written anew. Read it and

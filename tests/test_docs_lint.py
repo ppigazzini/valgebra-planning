@@ -44,6 +44,39 @@ def test_the_untracked_area_is_named_nowhere_but_the_ignore_file() -> None:
     assert docs_lint.check_file(".gitignore", "__DEV/\n") == []
 
 
+@pytest.mark.parametrize("named", ["an adopter's report", "Two adopters ask", "valgebra-vtjson"])
+def test_a_package_built_on_this_one_is_refused_in_a_file_and_a_message(named: str) -> None:
+    for relative in ("docs/results.md", "tests/test_example.py", "CHANGELOG.md"):
+        (problem,) = docs_lint.check_file(relative, f"X = 1\n# {named}\n")
+        assert problem.startswith(f"{relative}:2: ")
+        assert problem.endswith(docs_lint.RESTS)
+    assert docs_lint.check_file("tests/test_docs_lint.py", f"# {named}\n") == []
+    message = f"{GOOD}\nIt holds for {named}.\n"
+    assert [p.endswith(docs_lint.RESTS) for p in docs_lint.check_message(message)] == [True]
+    assert docs_lint.check_message(message, published=True) == []
+
+
+def test_a_package_this_one_reads_through_and_an_oracle_are_named() -> None:
+    free = "valgebra, valgebra-jsonschema and valgebra-planning; the jsonschema package; pydantic"
+    assert docs_lint.check_file("docs/example.py", f"# {free}, adopted by a draft\n") == []
+
+
+def test_only_a_message_no_release_tag_reaches_is_read_for_such_a_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    message = f"{GOOD}\nAn adopter asks for it.\n"
+    old, new = "a" * 40, "b" * 40
+
+    def git(*arguments: str, **_: str | None) -> str:
+        if arguments[0] == "log":
+            return "".join(f"{commit}\0{message}\0\n" for commit in (new, old))
+        return f"{old}\n" if arguments[0] == "rev-list" else ""
+
+    monkeypatch.setattr(docs_lint, "git", git)
+    (problem,) = docs_lint.check_commits("HEAD")
+    assert problem.startswith(f"{new[:9]}: ")
+
+
 def test_a_citation_reads_across_a_line_break_and_a_comment_marker() -> None:
     text = "# planning (Cimatti et\n# al. 2003) and D'Antoni\n# and Veanes 2017"
     assert docs_lint.citations(text) == {"Cimatti et al. 2003", "D'Antoni and Veanes 2017"}
