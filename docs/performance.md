@@ -139,7 +139,7 @@ unasked, and is named with the code that owns it.
   bounds, and each keyword a schema's draft ignores, which `check` notes, are kept with the
   contract by its identity, the contract held, up to a bound (`_said` in
   `valgebra_planning/meaning.py`), so a `findings` call past the first draws no string and asks no
-  set again: it takes 0.20 of the instructions on the parcels and 0.10 on the bookings of one
+  set again: it takes 0.35 of the instructions on the parcels and 0.20 on the bookings of one
   reading both schemas
   (`test_a_contract_s_result_is_read_once_and_kept_with_the_contract`). A side of a place one
   probe string lies outside of is settled by membership, with no pattern compiled and no
@@ -155,12 +155,23 @@ unasked, and is named with the code that owns it.
   return a few goals, and the arguments that name one object take one set, so what a test of an
   input for an argument leaves inside the goal is kept by those sets while `findings` reads the
   library (`_given_back` and `_tested_inside` in `valgebra_planning/meaning.py`): 31 pairs on the
-  robot's library are 5, and a `findings` call takes 0.30 of the instructions of one that asks each
+  robot's library are 5, and a `findings` call takes 0.27 of the instructions of one that asks each
   (`test_a_test_of_an_input_is_asked_once_for_each_set_arguments_and_tasks_share`).
+- **A test is asked its sides only where it has two.** A set that shares no value with another, or
+  lies inside it, is whole on one side of a test for the other, and the side is the set itself. So
+  `_tested_inside` asks the two sides of an input only for an argument whose set parts it, 3 of the
+  12 pairs left on the robot's library, and a first `findings` call takes 0.96 of the instructions
+  of one that asks both sides of each
+  (`test_a_test_of_an_input_is_noted_where_a_side_it_leaves_lies_in_the_goal`).
+- **A schema that holds no place is not walked.** Most schemas in a result are a `type` and a bound,
+  and hold no field and no item, so `_places` in `valgebra_planning/meaning.py` passes over one that
+  writes none of the keywords a place is read through: a first `findings` call takes 0.98 of the
+  instructions on the robot's library and 0.99 on the other two of one that reads each of the nine
+  (`test_the_note_reads_each_keyword_that_places_a_value`).
 - **A result is closed only where it meets a target.** A note that a result meets a target through
   undeclared keys alone needs the result read closed, which is a schema to compile, and most results
-  meet no target, so `_undeclared_only` asks that first: a `findings` call takes 0.51 of the
-  instructions on the parcels, 0.41 on the bookings and 0.68 on the robot's library of one that
+  meet no target, so `_undeclared_only` asks that first: a `findings` call takes 0.52 of the
+  instructions on the parcels, 0.43 on the bookings and 0.67 on the robot's library of one that
   closes each open result (`test_a_result_meeting_no_target_is_not_closed`).
 - **A refusal reads three failures.** A refusal's text writes the first three, so `failures` in
   `valgebra_planning/contracts.py` asks valgebra for no more, and a value that fails everywhere
@@ -722,6 +733,11 @@ and stays out.
   and no test can read it.
 - **`Verification.returns` built when it is read.** It would hold validators until then, and a
   validator does not pickle, so a verification would not.
+- **A string with a line break asked of a set, in place of one drawn from it.** A set that holds no
+  such string holds no text on the lines beside any of its strings, so one question would spare
+  `_around` in `valgebra_planning/meaning.py` its draw. On a first call, the one `check` makes, the
+  question builds the automaton of each `pattern`, and the notes on the results' texts take 1.8 to
+  2.0 times the instructions; asked again, 0.3 to 0.6.
 - **Python's own compiler asked whether a program is well formed.** Compiling a program costs
   half a reading again, and 12% to 19% of a small critique, so the reader refuses what the
   compiler refuses where it reads each node, and a test compiles every text it draws to hold the

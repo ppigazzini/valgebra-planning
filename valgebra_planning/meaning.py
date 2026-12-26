@@ -66,7 +66,6 @@ from valgebra_planning._valgebra import (
     Validator,
     closed,
     compile_schema,
-    complement,
     ignored_keywords,
     intersection,
     interval,
@@ -82,6 +81,7 @@ from valgebra_planning.contracts import (
     inside,
     meet,
     placed,
+    sides,
 )
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
@@ -378,16 +378,25 @@ class _Read:
             return None
 
 
+#: The keywords a place below a schema is read through, one of which each schema holding a place
+#: writes.
+_PLACING = frozenset(
+    {
+        *("$ref", "allOf", "anyOf", "oneOf"),
+        *("properties", "patternProperties", "additionalProperties", "items", "prefixItems"),
+    }
+)
+
+
 def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
     """Return each place below ``schema`` a value may sit, its set and the schemas putting it there.
 
     A reference is followed once to each target: one string names two targets under two bases,
     so the target, not the string, is what the walk has followed.
     """
-    if not isinstance(schema, dict):
+    if not isinstance(schema, dict) or _PLACING.isdisjoint(schema):
         return {}
-    found: _Places = {}
-    _meet(found, _own(read, schema, followed))
+    found = _own(read, schema, followed)
     reference = schema.get("$ref")
     if isinstance(reference, str):
         target = read.target(reference, schema)
@@ -396,8 +405,8 @@ def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
     for branch in schema.get("allOf") or []:
         _meet(found, _places(read, branch, followed))
     for key in ("anyOf", "oneOf"):
-        branches = [_places(read, b, followed) for b in schema.get(key) or []]
-        _meet(found, _either(branches))
+        if key in schema:
+            _meet(found, _either([_places(read, branch, followed) for branch in schema[key]]))
     return found
 
 
@@ -894,22 +903,24 @@ def _tested_inside(
 
     None does for a value inside it already, nor for one that meets it nowhere, as most inputs
     do. One whose side valgebra does not prove to hold a value is undecided. Arguments taking one
-    set, as each that names an object does, are asked as one.
+    set, as each that names an object does, are asked as one. A test leaves on its sides the values
+    of its set and the rest (Castagna et al. 2022, §1), so an argument whose set ``values`` share no
+    value with, or lie inside, leaves all of them on one side, and is asked no side.
     """
     found: dict[Certainty, list[str]] = {}
     if meet(values, goal) == "subset" or inside(values, goal) == "subset":
         return found
-    sides: dict[Validator[Any], list[Certainty]] = {}
+    read: dict[Validator[Any], list[Certainty]] = {}
     for slot in arguments:
-        if slot.values not in sides:
-            sides[slot.values] = [
-                "proven" if holds == "not_subset" else "undecided"
-                for side in (slot.values, complement(slot.values))
-                for left in (intersection(values, side),)
+        taken = slot.values
+        if taken not in read:
+            parted = meet(values, taken) != "subset" and values.relation_to(taken) != "subset"
+            read[taken] = [
+                "proven" if left.relation_to(nothing) == "not_subset" else "undecided"
+                for left in (sides(values, taken) if parted else ())
                 if left.relation_to(goal) == "subset"
-                and (holds := left.relation_to(nothing)) != "subset"
             ]
-        for certainty in sides[slot.values]:
+        for certainty in read[taken]:
             found.setdefault(certainty, []).append(place(slot.tool, slot.path))
     return found
 

@@ -956,6 +956,18 @@ IMPLEMENTED-BY: contracts.py::read_sets, verify.py::_Walk.named
 
 HELD-BY: test_a_set_the_library_names_tests_as_an_argument_of_its_schema_does, test_a_program_testing_a_set_the_library_names_is_held_to_the_policy_past_it, test_a_name_the_library_gives_no_set_is_refuted_naming_it, test_a_tool_named_sets_is_refused_where_the_library_names_a_set
 
+**A test puts an input in the goal only where it parts the input.** A type-case types one branch
+with the value's type met with the tested type and the other with its type met with the negation
+(Castagna et al. 2022, §1). An input inside the tested set, or sharing no value with it, is so whole
+on one side, where it lies in the goal only if it did before. `check` notes each argument a test for
+which leaves a side of the input that holds a value inside the goal, as a program returning the
+input there meets the goal by the test alone, and it asks whether the test parts the input before it
+asks either side. **[LOAD-BEARING: parted-inputs]**
+
+IMPLEMENTED-BY: meaning.py::_tested_inside
+
+HELD-BY: test_a_test_of_an_input_is_noted_where_a_side_it_leaves_lies_in_the_goal, test_an_input_a_test_alone_puts_inside_the_goal_is_noted
+
 **A plan tests a result against a named set that decides a guard, the widest first.** A synthesizer
 given the conditions a user names takes for a branch the weakest one that suffices and none that is a
 contradiction, and a condition its predicates cannot state is one the user names (Polikarpova et al.

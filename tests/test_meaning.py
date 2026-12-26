@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import random
 from collections.abc import Callable, Mapping
@@ -1032,16 +1033,17 @@ def test_a_test_of_an_input_is_asked_once_for_each_set_arguments_and_tasks_share
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Equal validators denote one set (`contracts.meet`), so three tasks of one input and one
-    goal, over four arguments of two sets, ask of each set's two sides once, and each task names
-    every argument in the tools' order."""
+    goal, over four arguments of two sets, ask of a set's two sides once, and each task names
+    every argument in the tools' order. An argument taking every input parts none, so its sides
+    are not asked."""
     asked: list[object] = []
-    real = meaning.intersection
+    real = meaning.sides
 
     def counted(*sets: Any) -> Any:
         asked.append(sets)
         return real(*sets)
 
-    monkeypatch.setattr(meaning, "intersection", counted)
+    monkeypatch.setattr(meaning, "sides", counted)
     said = {"type": "string"}
     tools = [
         _one("drop", GRASP_ID, {"type": "null"}),
@@ -1051,11 +1053,25 @@ def test_a_test_of_an_input_is_asked_once_for_each_set_arguments_and_tasks_share
     ]
     tasks = (Problem(read_task(name, {"label": said}, GRASP_ID)) for name in ("a", "b", "c"))
     found = meaning._given_back(Library({tool.name: tool for tool in tools}, tuple(tasks)))
-    assert len(asked) == 4
+    assert asked == [(compile_schema(said), compile_schema(GRASP_ID))]
     noted = "a program may answer with label, which no tool returned, past a test of it for "
     assert [(one.where, one.finding) for one in found] == [
         (f"task {name}", f"{noted}drop.x, place.x") for name in ("a", "b", "c")
     ]
+
+
+def test_a_test_of_an_input_is_noted_where_a_side_it_leaves_lies_in_the_goal() -> None:
+    """Over every input, goal and argument of three words, an argument is noted for each side of
+    its test that holds a word, all of them the goal's, where the input lies in part in it."""
+    subsets = [
+        frozenset(words) for size in range(1, 4) for words in itertools.combinations("abc", size)
+    ]
+    named = {words: compile_schema({"enum": sorted(words)}) for words in subsets}
+    slots = {words: _one("t", {"enum": sorted(words)}, {}).arguments[0] for words in subsets}
+    for held, goal, taken in itertools.product(subsets, repeat=3):
+        left = [side for side in (held & taken, held - taken) if side and side <= goal]
+        noted = {"proven": ["t.x"] * len(left)} if left and not held <= goal else {}
+        assert meaning._tested_inside(named[held], named[goal], [slots[taken]]) == noted
 
 
 def test_an_input_a_test_leaves_null_is_noted_where_the_goal_is_null() -> None:
