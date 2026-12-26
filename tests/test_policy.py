@@ -2107,7 +2107,7 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
             ],
             [("", "proven", (HINTED, WITHIN))],
         ),
-        pytest.param(
+        (
             [
                 {"from": "yes", "after_s": 120, "to": "stale"},
                 {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
@@ -2118,11 +2118,9 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
             [
                 ("case:c2:0", "proven", (HINTED, RESULT_WITHIN, WITHIN)),
                 ("case:c2:1", "refuted", (HINTED,)),
-                ("case:c2:2", "proven", (HINTED, RESULT_WITHIN, WITHIN)),
             ],
-            marks=pytest.mark.left_open,
         ),
-        pytest.param(
+        (
             [
                 {"from": "yes", "after_s": 120, "to": "stale"},
                 {"from": "yes", "tool": "walk", "result": NO_ITEMS, "to": "stale"},
@@ -2133,9 +2131,7 @@ SOME_ITEMS = {"properties": {"items": {"minItems": 1}}}
             [
                 ("case:c2:0", "proven", (RESULT_WITHIN, WITHIN)),
                 ("case:c2:1", "refuted", ()),
-                ("case:c2:2", "proven", (RESULT_WITHIN, WITHIN)),
             ],
-            marks=pytest.mark.left_open,
         ),
     ],
     ids=[

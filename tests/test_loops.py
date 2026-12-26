@@ -1465,7 +1465,6 @@ return c2
     assert ran.outcome == outcome
 
 
-@pytest.mark.left_open
 def test_a_run_reads_each_iteration_and_what_follows_in_the_case_the_loop_began_in() -> None:
     """The policy reads `web` again in each iteration, a cell of its own the walk reads inside the
     body alone: the nested loop and the loop after are read in the case of the first `web`, in

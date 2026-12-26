@@ -4968,7 +4968,6 @@ TOKEN = {"type": "string", "pattern": "^tk_[0-9]+$"}
 FINISHED = {"type": "string", "pattern": "^done_[0-9]+$"}
 
 
-@pytest.mark.left_open
 def test_past_the_values_a_policy_tells_apart_a_split_reads_the_result_on_each_side() -> None:
     # Six hops tell six values apart, so the clear steps every instance as one set of states.
     # Read without its result, a refused clear may block the object and the finish is refused;

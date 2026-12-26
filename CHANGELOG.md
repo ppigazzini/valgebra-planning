@@ -29,6 +29,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 - `proxy.Gate.forwarded` takes `modes`, the modes of elicitation the agent's client declares, ahead
   of `resumed`.
+- valgebra's floor is 0.0.44, which decides more. `check` finds a guard no call meets proven where it
+  found it undecided, as one asking a weight from 20001 to 30000 for a multiple of 0.9 that is none
+  of 0.3, and then finds a policy with no other way to a bad state inert. A plan's cells hold fewer
+  valgebra leaves open.
 
 ### Fixed
 

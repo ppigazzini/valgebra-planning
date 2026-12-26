@@ -122,8 +122,8 @@ def test_an_endorsed_set_that_admits_nothing_or_everything_is_found(tmp_path: Pa
 def test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live(
     tmp_path: Path,
 ) -> None:
-    # Every integer multiple of 0.9 is one of 0.3, so no weight meets the guard, which valgebra
-    # leaves open within the record.
+    # Every multiple of 0.9 is one of 0.3, so no weight meets the guard, which valgebra leaves open
+    # where a weight is any number.
     def bounded(policies: Any) -> Any:
         for transition in policies["policies"][0]["transitions"]:
             if transition["to"] == "violated":
@@ -133,8 +133,13 @@ def test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live(
                 }
         return policies
 
-    found = _found(_planted(tmp_path, "policies.json", bounded))
-    assert found == {
+    folder = _planted(tmp_path, "policies.json", bounded)
+    listed = json.loads((folder / "tools.json").read_text(encoding="utf-8"))
+    for tool in listed["tools"]:
+        if tool["name"] == "book_freight_return":
+            tool["inputSchema"]["properties"]["weight_g"] = {"type": "number"}
+    (folder / "tools.json").write_text(json.dumps(listed), encoding="utf-8")
+    assert _found(folder) == {
         (
             "policy freight approved first, transition 1 (start -> violated)",
             "no argument record of book_freight_return meets its guard",

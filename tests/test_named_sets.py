@@ -335,13 +335,10 @@ def _taking(**fields: Any) -> dict[str, Any]:
             },
             WALK_OUT.format(test="c1 in sets.past", left="c1", given="{}"),
         ),
-        # valgebra leaves open whether the poses outside `near` all lie in `far`, and the test's
-        # other side settles the guard.
-        pytest.param(
+        (
             REFUSED_FAR,
             {"near": NEAR},
             WALK_IN.format(test="c1 in sets.near", left="c1", given="{}"),
-            marks=pytest.mark.left_open,
         ),
     ],
     ids=[
@@ -729,7 +726,6 @@ def test_a_guard_a_named_set_tests_is_planned_as_the_one_listing_its_members(
     assert found[0] == found[1] == found[2]
 
 
-@pytest.mark.left_open
 def test_a_reason_names_a_guard_no_named_set_settles_the_side_a_call_waits_on(
     tmp_path: Path,
 ) -> None:
