@@ -121,8 +121,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `check` says that `walk.speed has no upper bound`. A `$dynamicRef` is not read.
 - `check` notes a keyword the schema's draft ignores where it stands: for that `maximum` it says
   `the input schema's `maximum` at /properties/speed asserts nothing: its draft ignores it there`,
-  and so of `prefixItems` in draft 7, of `additionalItems` in draft 2020-12 and of a `then` beside no
-  `if`. 0.0.19 read the schema as rewritten to draft 2020-12, which holds no keyword an older draft
+  and so of `prefixItems` in draft 7, of `additionalItems` in draft 2020-12, of a `then` beside no
+  `if`, and of a `format` a `$ref` hides up to draft 7 where the library asserts `format`. 0.0.19 read the schema as rewritten to draft 2020-12, which holds no keyword an older draft
   ignores, and said nothing of it, nor of a misspelled one beside a `$ref`.
 - `check` notes an argument that takes every string though its schema types it by a `format`, where
   the `format` is behind a `$ref` or in a branch: `{"$ref": "#/$defs/Email"}` and the `anyOf` of an

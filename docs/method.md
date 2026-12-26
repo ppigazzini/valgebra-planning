@@ -644,8 +644,8 @@ stops, a guard's, a postcondition's, an endorsed set's and a named set's, as the
 `ignored_keywords` lists it from the schema as written: a guard whose `enum` is written `enun`
 admits every result, and `check` names the place, `/transitions/0/result/properties/status`. One
 its draft ignores there is noted so: `prefixItems` in draft 7, `additionalItems` in draft 2020-12 where no `items` stands
-beside it, each keyword beside a `$ref` in drafts 4 to 7, where a schema is its `$ref` alone, and a
-`then` beside no `if`. One no draft names is an annotation (JSON Schema 2020-12 Core,
+beside it, each keyword beside a `$ref` in drafts 4 to 7, where a schema is its `$ref` alone, a
+`format` among them where the library asserts it, and a `then` beside no `if`. One no draft names is an annotation (JSON Schema 2020-12 Core,
 §4.3.1), and is noted where it comes near one that asserts, named beside it: `"maximun": 0.5` caps
 nothing, and `check` says `maximun ... (maximum?)`, where a keyword far from every one, as
 pydantic's `discriminator`, or spelled `x-`, as MCP's `x-mcp-header`, is an annotation its author

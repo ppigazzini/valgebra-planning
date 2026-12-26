@@ -182,13 +182,17 @@ def _said(contract: Contract) -> tuple[_Texts, _Words]:
 def _words(whose: str, schema: object) -> _Words:
     """Return each keyword the draft of ``schema`` ignores, and its location there.
 
-    A note names the keyword as ``whose``: a tool's input schema's, or a rule's by "its".
+    A note names the keyword as ``whose``: a tool's input schema's, or a rule's by "its". A
+    ``format`` is an annotation where a library asserts none, and is listed only where a ``$ref``
+    beside it hides it from one that does: up to draft 7 the target stands for the whole object,
+    and the keywords beside the ``$ref`` are ignored (Baazizi et al. 2027, §4.2).
 
-    An `additionalItems` beside an `items` is left out: `items` holds every item an array there
-    has, so none is left that the keyword would hold.
+    An `additionalItems` beside no `items`, or beside one that is no array, is ignored as well
+    (Baazizi et al. 2027, §4.2.1). The second is left out: `items` holds every item an array
+    there has, so none is left that the keyword would hold.
     """
     found = []
-    for keyword, location in ignored_keywords(schema):
+    for keyword, location in ignored_keywords(schema, ("format",)):
         if keyword == "additionalItems":
             holder: Any = schema
             for step in location.split("/")[1:-1]:
@@ -549,7 +553,8 @@ def _ignored(where: str, ignored: _Words, *, asserted: bool, under: str = "") ->
 
     One of the companion's own is ignored where the draft does not define it, as `prefixItems`
     in draft 7 and `additionalItems` in draft 2020-12; beside a ``$ref`` in drafts 4 to 7, where a
-    schema is its ``$ref`` alone, so a `maximum` there caps nothing, and valgebra reads it so; and
+    schema is its ``$ref`` alone (Baazizi et al. 2027, §4.2), so a `maximum` there caps nothing, nor
+    does a `format` type the value where the library asserts it, and valgebra reads it so; and
     beside none of the keyword it adds to, as a `then` beside no `if`. Any other is an
     annotation, so `"maximun": 0.5` caps nothing either, and where it comes within `_SLIP` of a
     keyword that asserts, `format` among them where the library asserts it, it likely misspells

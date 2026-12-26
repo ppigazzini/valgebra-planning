@@ -685,6 +685,24 @@ IMPLEMENTED-BY: contracts.py::read_contract, meaning.py, meaning.py::_undeclared
 
 HELD-BY: test_an_inherited_result_read_closed_admits_the_server_s_result, test_a_whole_result_read_closed_fills_no_argument_its_declared_keys_miss, test_an_argument_record_over_a_result_read_closed_names_the_assumption, test_a_result_with_a_key_its_schema_does_not_declare_is_the_closed_reading_s, test_a_result_the_closed_reading_empties_is_found, test_a_result_the_companion_cannot_close_is_refused_naming_its_tool, test_a_result_meeting_an_argument_through_undeclared_keys_alone_is_found, test_a_guard_only_a_key_its_open_record_does_not_declare_parts_is_noted, test_a_guard_a_declared_key_parts_or_one_check_finds_vacuous_is_not_noted, test_a_guard_on_a_result_the_companion_cannot_close_is_not_noted, test_a_guard_read_closed_keeps_the_record_s_formats
 
+## What a draft ignores
+
+**A keyword a schema's draft ignores holds nothing, and is noted where it stands.** Up to draft 7 a
+`$ref` stands for the whole object holding it, and every keyword beside it is ignored; a later draft
+joins the two by conjunction (Baazizi et al. 2027, §4.2). An `additionalItems` beside no `items`, or
+beside one schema for every item, is ignored in each draft that has it (Baazizi et al. 2027,
+§4.2.1). valgebra-jsonschema reads a schema in the draft it declares, and so a resource inside another
+(JSON Schema 2020-12 Core, §9.3.2), so a proof over one rests on none of them, and an author who
+wrote one meant it: `check` names each at its place, a `maximum` that caps nothing, and, where the
+library asserts `format`, one that types nothing. An argument of draft
+7 written `{"$ref": "#/definitions/to", "format": "email"}` takes every text its target takes. An
+`additionalItems` beside one schema for every item is not named, as no item is left for it.
+**[LOAD-BEARING: ignored-keywords]**
+
+IMPLEMENTED-BY: meaning.py::_words, meaning.py::_ignored
+
+HELD-BY: test_a_format_a_reference_hides_is_noted_where_the_library_asserts_it, test_a_keyword_with_no_effect_where_it_stands_is_noted
+
 ## Flows and privileges
 
 **A value from an untrusted source reaches a sink only inside its endorsed set.** A value's

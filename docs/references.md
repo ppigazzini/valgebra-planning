@@ -122,6 +122,10 @@ directions.
   Program. Lang. 8 (POPL), 2024, article 49.
   [doi:10.1145/3632891](https://doi.org/10.1145/3632891). Which keys
   `additionalProperties` and `unevaluatedProperties` read: a result read closed.
+- **Baazizi et al. 2027.** M.-A. Baazizi, D. Colazzo, G. Ghelli, C. Sartiani, S. Scherzinger.
+  Classical and modern JSON Schema: a tutorial. ACM Comput. Surv. 59, 2, 2027, article 48.
+  [doi:10.1145/3859866](https://doi.org/10.1145/3859866). What a draft up to 7 ignores and a later
+  one asserts: the keywords beside a `$ref`, and an `additionalItems` beside no array of `items`.
 
 ## Synthesis from typed components
 

@@ -508,6 +508,48 @@ def test_a_recursive_reference_a_draft_does_not_define_is_noted() -> None:
 
 
 _EMAIL = {"type": "string", "format": "email"}
+_SEVEN = "http://json-schema.org/draft-07/schema#"
+_CURRENT = "https://json-schema.org/draft/2020-12/schema"
+
+
+@pytest.mark.parametrize(
+    ("whole", "part", "asserted", "noted"),
+    [
+        (_SEVEN, None, True, True),
+        ("http://json-schema.org/draft-04/schema#", None, True, True),
+        (_SEVEN, None, False, False),
+        (_CURRENT, None, True, False),
+        # The part is read in the draft it declares, as a resource of its own.
+        (_CURRENT, _SEVEN, True, True),
+        (_SEVEN, _CURRENT, True, False),
+    ],
+    ids=["draft-7", "draft-4", "annotated", "current", "an-older-part", "a-current-part"],
+)
+def test_a_format_a_reference_hides_is_noted_where_the_library_asserts_it(
+    whole: str, part: str | None, *, asserted: bool, noted: bool
+) -> None:
+    """Up to draft 7 an address is its `$ref` alone, so it takes `nobody` with `format` asserted."""
+    to: dict[str, Any] = {"$ref": "https://example.com/text", "format": "email"}
+    text = {"$id": "https://example.com/text", "type": "string"}
+    if whole.endswith("draft-04/schema#"):
+        text["id"] = text.pop("$id")
+    if part is not None:
+        to = {"allOf": [{"$schema": part, "$id": "https://example.com/to", **to}]}
+    at = "/properties/to" if part is None else "/properties/to/allOf/0"
+    root = {
+        "$schema": whole,
+        "type": "object",
+        "properties": {"to": to},
+        "definitions": {"t": text},
+    }
+    mail = read_contract({"name": "mail", "inputSchema": root}, assert_format=asserted)
+    [slot] = mail.arguments
+    assert slot.values.is_valid("nobody") is (noted or not asserted)
+    said = f"tool mail: the input schema's `format` at {at} asserts nothing: its draft ignores it"
+    found = findings(Library({"mail": mail}, (), asserted=asserted))
+    assert [f"{one.where}: {one.finding}" for one in found if "asserts nothing" in one.finding] == [
+        f"{said} there"
+    ] * noted
 
 
 @pytest.mark.parametrize(
