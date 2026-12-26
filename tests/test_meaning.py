@@ -1097,6 +1097,19 @@ def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPa
     assert [findings(read_library(EXAMPLES / name)) for name in names] == kept
 
 
+def test_a_place_a_slot_holds_is_not_compiled_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every place of the result is one of its slots, so reading them makes no compiler."""
+    contract = read_contract(
+        _tool("read", {}, {"object_id": OBJECT_ID, "note": {"type": "string"}}, None)
+    )
+
+    def refused(_: meaning._Read) -> object:
+        pytest.fail("a place its slot holds is compiled again")
+
+    monkeypatch.setattr(meaning._Read, "compiling", refused)
+    assert meaning._texts(contract) == {(".note",): ("any string", "proven")}
+
+
 def test_a_tool_returning_no_output_schema_is_read_for_its_arguments_alone() -> None:
     # No result is declared, so no place of one may hold a string; its arguments are read.
     beep = {
