@@ -54,7 +54,7 @@ and no task's input, each of which reads no call, as a proxy refuses one naming 
 lists, and two policies or two flow rules of one name, since a task and a proxy know a rule by its
 name; `errors`, `trusted`, `assertFormat`, `closedResults`, `only` and
 `implicit` are `true` or `false`, a `depth`
-is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it at run time, and `null` states that it has one for them all, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
+is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it, and `null` states that it has one for them all, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
 each task, state, rule, tool and source, and a sink's tool and argument, named by a string: a list
 where an object is read, a
 string where a list is, which would read as its letters, or a key lacking that a tool, a policy, a

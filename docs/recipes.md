@@ -240,22 +240,21 @@ contracts = {
     ),
 }
 task = read_task("refund an order", {"order_id": ORDER_ID}, REFUND_ID)
-approved_first = read_policy(
-    {
-        "name": "a refund over 100.00 is approved first",
-        "initial": "start",
-        "bad": ["violated"],
-        "transitions": [
-            {"from": "start", "tool": "approve_refund", "to": "approved"},
-            {
-                "from": "start",
-                "tool": "refund",
-                "arguments": {"properties": {"amount_cents": {"minimum": 10001}}},
-                "to": "violated",
-            },
-        ],
-    }
-)
+RULE = {
+    "name": "a refund over 100.00 is approved first",
+    "initial": "start",
+    "bad": ["violated"],
+    "transitions": [
+        {"from": "start", "tool": "approve_refund", "to": "approved"},
+        {
+            "from": "start",
+            "tool": "refund",
+            "arguments": {"properties": {"amount_cents": {"minimum": 10001}}},
+            "to": "violated",
+        },
+    ],
+}
+approved_first = read_policy(RULE)
 
 PROGRAM = """
 c1 = find_order(order_id=order_id)
@@ -277,12 +276,22 @@ ran = run(
     unapproved.program, contracts, task, {"order_id": "ord_7"}, server, policies=[approved_first]
 )
 print(ran.refused)
+
+ANOTHER = APPROVED.replace("approve_refund(order_id=order_id)", "approve_refund(order_id=other_id)")
+two = read_task("refund an order", {"order_id": ORDER_ID, "other_id": ORDER_ID}, REFUND_ID)
+its_own = read_policy({**RULE, "per": "order_id"})
+for policy in (approved_first, its_own):
+    print(critique(ANOTHER, contracts, two, policies=[policy]).accepted)
+print(critique(APPROVED, contracts, two, policies=[its_own]).accepted)
 ```
 
 ```text
 undecided: policy a refund over 100.00 is approved first holds; this path may reach a bad state of the policy or end in a pending one: make the call it requires where it requires it, or leave out the call it forbids
 True
 a refund over 100.00 is approved first: refund reached violated
+True
+False
+True
 ```
 
 The refund takes whatever total the order holds, which may or may not exceed the bound, so the
@@ -292,11 +301,13 @@ for every total. Run with the policy, the runner steps it on each call before th
 so the unapproved refund of 250.00 never reaches the server. `plan(..., policies=[...])` makes
 no call that breaks a policy, and finds the approved program itself.
 
-**A policy carries no value from one call to another before the run.** It reads that some approval came first,
-not that it approved this order: a program approving one order and refunding another passes it.
-That one call takes the value another returned is a flow rule's, below. At run time a policy
-naming `"per": "order_id"` holds an instance for each order, so the runner refuses a refund of an
-order no approval was for; before the run it proves none of its links.
+**A policy is read once for the whole program, and once for each order with `per`.** Without it the
+rule reads that some approval came first, not that it approved this order: the program approving
+`other_id` and refunding `order_id` passes it. Naming `"per": "order_id"`, it holds each order's
+refund to that order's approval, and the critic, the planner, a run and a proxy all read it so.
+The program approving its own order is proven. The one approving another is undecided, as the two
+inputs may be one order, and the critic's note names them. That one call takes the value another
+returned is a flow rule's, below.
 
 ## A notice to the address on file
 

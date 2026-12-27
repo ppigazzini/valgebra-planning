@@ -23,8 +23,8 @@ monitor reading a run's prefix cannot decide it (Bauer et al. 2011, Def. 3.4). A
 same automaton is a monitor stepping on concrete records, and reading the pending states when
 the run ends.
 
-A policy reads one program's calls in order. It carries no value from one call to another,
-so a rule about the same parcel across two calls is read as a rule about any two calls: a
+A policy reads one program's calls in order. With no ``per`` it carries no value from one call to
+another, so a rule about the same parcel across two calls is read as a rule about any two calls: a
 program approving one parcel and booking another passes a rule that a booking follows its own
 parcel's approval. A rule that a call takes a value another returned is a flow rule with
 ``only`` (`valgebra_planning.flows`).

@@ -440,10 +440,9 @@ verifier, which adds a link for it.
   there, or its result where a transition reads it, and a plan names the same. A wait on a result
   is named only where the proof rests on it: one whose lapse leads where the result would lead
   anyway, with no lapse of its own and nothing bad or pending past it, is held vacuously and not
-  named. A policy reads one program's calls in order
-  and, before the
-  run, carries no value from one call to another; with `per`, the runner holds one instance per
-  value, and drops one holding the states a new one starts in as the next call is read, so an
+  named. A policy reads one program's calls in order, whatever values they carry; with `per`, it is
+  read for each value of the argument, by the verifier and the planner as by a run. The runner holds
+  one instance per value, and drops one holding the states a new one starts in as the next call is read, so an
   object asked of and answered no holds none; under a lapse it keeps each. A call breaking the
   policy for several values moves each, and its refusal names the first by its JSON text. Two values
   a program passes may be one, and no test of a program compares two. Where a policy with `per`
@@ -987,13 +986,13 @@ difference.
   undecided. From every stop of the parcel library, its values held as constants, no plan exists
   at depth 8. A resumed segment would also have to start from the run's policy states and keep
   each held value's origin, or a flow rule would no longer see it.
-- **A policy carries no value between calls before the run.** A rule about one parcel across two
-  calls is read as one about any two, so a program approving one parcel and booking another
-  passes a rule that a booking follows its own parcel's approval. That one call takes the value
-  another returned is a flow rule with `only`. A policy naming an argument in `per` holds an
-  instance for each value of it at run time, the parametric monitoring of Roşu and Chen 2012, so
-  the runner and the proxy refuse a booking of a parcel no approval was for. The walk holds an
-  instance of each value too, told apart by the names holding it: a grasp of the object a yes
+- **A policy carries a value from one call to another by `per` alone.** With none, a rule about one
+  parcel across two calls is read as one about any two, so a program approving one parcel and
+  booking another passes a rule that a booking follows its own parcel's approval. That one call
+  takes the value another returned is a flow rule with `only`. A policy naming an argument in `per`
+  holds an instance for each value of it, the parametric monitoring of Roşu and Chen 2012, so
+  the runner and the proxy refuse a booking of a parcel no approval was for. The walk holds the
+  instances too, told apart by the names holding each value: a grasp of the object a yes
   was for is proven, one no yes came before refuted, and one of an object read after the yes,
   which may be another, undecided, as two names of one set may hold one value. Past six names, and
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds

@@ -592,7 +592,7 @@ IMPLEMENTED-BY: policy.py, verify.py::_Walk.obeyed
 
 HELD-BY: test_a_path_ending_with_an_obligation_open_is_refuted, test_an_error_no_block_handles_ends_a_path_as_a_stop_there_does, test_a_policy_is_asked_at_an_error_where_an_obligation_may_be_open, test_a_policy_is_proven_at_every_end_where_no_run_leaves_an_obligation_open, test_the_planner_settles_every_obligation_and_pads_no_path, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_run_ending_with_an_obligation_open_breaks, test_a_policy_holds_over_any_number_of_iterations
 
-**A policy carries no value from one call to another, but at run time with `per`.** A
+**A policy carries a value from one call to another by `per` alone.** A
 parametric property is a base property read once for each binding of its parameters, one trace
 slice an instance (Roşu and Chen 2012, Def. 12). A policy without `per` is one instance for the
 whole program, so a rule about the same parcel across two calls is read as a rule about any two
@@ -600,7 +600,7 @@ calls, and a program approving one parcel and booking another passes it, which `
 where two tools the policy names take an argument of one name, unless a `per` of `null` states it:
 a property of no parameter reads the whole trace; a rule that a call takes a value
 another returned is a flow rule with `only`. A policy naming an argument in `per`
-is the parametric property at run time: the monitor holds an instance for each value the
+is the parametric property: the monitor holds an instance for each value the
 argument takes, a call carrying it an event of its value's instance alone and a call carrying
 none an event of every instance (Roşu and Chen 2012, Def. 11), as Agent-C binds a file read to
 the file opened before it (Kamath et al. 2025, §5.1). A value with no instance reads the states
