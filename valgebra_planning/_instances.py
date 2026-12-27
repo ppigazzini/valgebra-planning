@@ -40,6 +40,18 @@ class Mint:
     path: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class Past:
+    """The values a loop's item held in the iterations over, where its array holds none twice.
+
+    ``item`` is the key of the item under way. The two are the block an allocation made last and
+    the summary of those made before it (Balakrishnan and Reps 2006, §3), told apart by the array's
+    `uniqueItems` (JSON Schema 2020-12 Validation, §6.4.3): no value is held by both.
+    """
+
+    item: Hashable
+
+
 #: A policy's step on one set of states.
 Step = Callable[[frozenset[str]], frozenset[str]]
 
@@ -84,6 +96,7 @@ class Instances(NamedTuple):
         self,
         gone: Callable[[Hashable], bool],
         claims: Claims | None = None,
+        item: Hashable = None,
     ) -> Instances:
         """Return the instances with each key ``gone`` names forgotten: its values a past one's.
 
@@ -91,17 +104,22 @@ class Instances(NamedTuple):
         the block an allocation made last is one and those made before it a summary
         (Balakrishnan and Reps 2006, §3): the keys an iteration read hold no value past it. A
         value ``claims`` names a mint for keeps that key, which tells it from those given there
-        later.
+        later, and a value of ``item``, the key of an item its array holds once, is a `Past` one.
         """
         if self.weak:
             return self
-        if claims is None or self.rests is None:
-            held = [(frozenset([k for k in keys if not gone(k)]), s) for keys, s in self.held]
-        else:
-            held = [
-                (frozenset({claims.mint(k) if gone(k) else k for k in keys} - {None}), s)
-                for keys, s in self.held
-            ]
+        if self.rests is None:
+            claims = None
+
+        def left(key: Hashable) -> Hashable:
+            """Return what still names the value of a key: itself, what tells it apart, or None."""
+            if not gone(key):
+                return key
+            if key in (item, Past(item)):
+                return Past(item)
+            return None if claims is None else claims.mint(key)
+
+        held = [(frozenset({left(key) for key in keys} - {None}), s) for keys, s in self.held]
         return self._replace(
             held=merged(held),
             resolved=frozenset(key for key in self.resolved if not gone(key)),
@@ -138,7 +156,8 @@ def resolved(ones: Instances, key: Hashable, apart: Apart) -> Instances:
     holds and the one it does not, as a focus splits a summary by the access path an operation
     reads (Fink et al. 2008, §5.2); and ``key`` may hold a value no call carried, whose instance
     starts from the base (Roşu and Chen 2012, Fig. 3). An instance no key holds may be any
-    value's, so ``key`` may hold its value too.
+    value's, so ``key`` may hold its value too, and one of ``key``'s own past values is not
+    (`Past`).
     """
     if ones.weak or key in ones.resolved:
         return ones
@@ -147,7 +166,7 @@ def resolved(ones: Instances, key: Hashable, apart: Apart) -> Instances:
     held = [(frozenset({key}), ones.base)]
     for keys, states in ones.held:
         held.append((keys, states))
-        if not any(apart(key, other) for other in keys):
+        if Past(key) not in keys and not any(apart(key, other) for other in keys):
             held.append((keys | {key}, states))
     return Instances(
         ones.base, merged(held), ones.resolved | {key}, ones.called, ones.weak, ones.rests

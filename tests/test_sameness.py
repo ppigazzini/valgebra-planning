@@ -383,6 +383,7 @@ AT_AN_ITEM = (
 )
 
 
+@pytest.mark.left_open
 @pytest.mark.parametrize(
     ("before", "others"),
     [
@@ -518,6 +519,7 @@ def test_a_note_names_the_edit_the_policy_turns_on(
     assert note.split("; ", 1)[1] == remedy
 
 
+@pytest.mark.left_open
 def test_a_note_past_the_values_read_apart_offers_a_loop_over_them() -> None:
     doors = [f"d{at}" for at in range(7)]
     steps = [(tool, door) for door in doors for tool in ("allow", "open_door")]

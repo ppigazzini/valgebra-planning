@@ -125,6 +125,8 @@ def test_two_inputs_valgebra_proves_apart_are_two_objects() -> None:
     assert set(_verdicts(source, task=task).values()) == {"refuted"}
 
 
+# valgebra leaves open whether an array of such ids holds one twice.
+@pytest.mark.left_open
 @pytest.mark.parametrize(
     "after",
     ["", "c3 = confirm(object_id=second)\nc4 = grasp(object_id=second)\n"],
@@ -140,6 +142,7 @@ def test_each_item_confirmed_and_grasped_is_proven(after: str) -> None:
     assert set(_verdicts(source).values()) == {"proven"}
 
 
+@pytest.mark.left_open
 def test_a_past_item_is_held_by_no_key_once_its_iteration_ends() -> None:
     # A mark of one item, then a stop at the next: the past item is owed, which a strong update
     # on the next item's key would have read as cleared.

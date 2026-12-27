@@ -1000,7 +1000,9 @@ difference.
   instances too, told apart by the names holding each value: a grasp of the object a yes
   was for is proven, one no yes came before refuted, and one of an object read after the yes,
   which may be another, undecided, as two names of one set may hold one value. A test tells two
-  names apart on its own side alone. Past six names, and
+  names apart on its own side alone. A loop's items are told from one another where its array's schema
+  says `"uniqueItems": true`, so opening each of them once is proven under a rule that each opens
+  once; a field of the items is not, as two of them may share it. Past six names, and
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds
   the instances alike, so it asks for the yes on the object it then grasps. `per` reads the
   arguments of a call alone, so a call returning the value, as a grasp returns the `grasp_id` a

@@ -22,6 +22,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A loop over an array of items that all differ, `"uniqueItems": true`, passes no item twice under a
+  policy with `per`. `for r in requests: open_door(request=r)` was undecided under the rule that a
+  request opens one door, and is proven. A field of the items may be one value of two of them, and a
+  second loop on the array passes each again, so both stay undecided. Under any policy, the body of a
+  loop over an array of one item at most is read as run once.
 - A link names the `format` its proof leaves unread. By default `format` is an annotation, so a
   program passing the word `open` where the schema asks a `uuid` was accepted with no note, and a
   server that asserts formats refuses it. A critique now notes "assumed: no validator asserts the

@@ -30,7 +30,7 @@ from functools import lru_cache, partial
 from typing import Any, Literal, NamedTuple
 
 from valgebra_planning import _instances as instances
-from valgebra_planning._instances import Instances, Mint
+from valgebra_planning._instances import Instances, Mint, Past
 from valgebra_planning._valgebra import (
     ARRAY,
     OBJECT,
@@ -971,15 +971,16 @@ class _Walk:
         )
         path = path._replace(withdrawn=listed)
         states, entry, read = path.states, path.instances, len(self.awaits)
-        holding, kept = states, entry
+        holding, kept = reach, reaching = states, entry
         if self.policies:
             holding, kept = self.settled(
-                end.body, inner, body_at, path._replace(tested=tested), born
+                end, inner, body_at, path._replace(tested=tested), born, held.values
             )
-        reach = tuple(before | then for before, then in zip(states, holding, strict=True))
-        reaching = tuple(
-            self.joined(env, one, other) for one, other in zip(entry, kept, strict=True)
-        )
+            if not apart(held.values, _TWICE):
+                reach = tuple(before | then for before, then in zip(states, holding, strict=True))
+                reaching = tuple(
+                    self.joined(env, one, other) for one, other in zip(entry, kept, strict=True)
+                )
         made, carried = self.carried(
             end, looped, inner, body_at, path._replace(tested=tested), held
         )
@@ -1074,32 +1075,50 @@ class _Walk:
         return inner
 
     def settled(
-        self, body: Block, inner: dict[Ref, _Held], where: str, path: _Path, born: int
+        self,
+        end: For,
+        inner: dict[Ref, _Held],
+        where: str,
+        path: _Path,
+        born: int,
+        array: Validator[Any],
     ) -> tuple[_States, _Instanced]:
         """Return each policy's states and instances once a loop's body ran at least once.
 
-        They are taken to a fixpoint from the first iteration's. The values an iteration read, whose
-        versions are newer than ``born``, are a past item's once it is over: no key holds them.
+        They are taken to a fixpoint from the first iteration's, which is the last where ``array``,
+        the set of the loop's, holds one item at most. The values an iteration read, whose versions
+        are newer than ``born``, are a past item's once it is over: no key holds them. Where
+        valgebra proves the array holds no item twice, the past items are none the next one is
+        (`Past`).
         """
 
         def gone(key: Hashable) -> bool:
+            if isinstance(key, Past):
+                key = key.item
             return isinstance(key, tuple) and key[0] > born
 
+        once, item = apart(array, _TWICE), (inner[_ref(end.item)].version, ())
         holding: _States = tuple(frozenset() for _ in path.states)
         kept: _Instanced = tuple(None for _ in path.instances)
         while True:
-            ends, _ = self.iterate(body, inner, where, path, silent=True)
+            ends, _ = self.iterate(end.body, inner, where, path, silent=True)
             grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
             widened = kept
+            # A call has passed the item by the end of the first iteration, or none passes it.
+            single = item in self.first and inside(array, _UNIQUE) == "subset"
             for _, ended, _, _ in ends:
                 widened = tuple(
                     self.joined(
-                        inner, one, None if other is None else other.dropped(gone, self.claims)
+                        inner,
+                        one,
+                        None
+                        if other is None
+                        else other.dropped(gone, self.claims, item if single else None),
                     )
                     for one, other in zip(widened, ended, strict=True)
                 )
-            if grown == holding and widened == kept:
-                return holding, kept
+            if once or (grown == holding and widened == kept):
+                return grown, widened
             holding, kept = grown, widened
             path = path._replace(states=grown, instances=widened)
 
