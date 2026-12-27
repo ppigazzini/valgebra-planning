@@ -677,16 +677,19 @@ def test_a_read_only_call_after_the_read_leaves_what_it_shows() -> None:
 
 
 def test_a_read_that_may_act_shows_nothing_of_the_call_before_it() -> None:
-    noting = read_postcondition(
-        BOOKED | {"read": "note", "shows": {"required": ["noted"]}}, BOOKING
-    )
+    # A note may hold no `noted`, so a run may take the side past the test, where the retry is.
+    spec = _spec("note", {"parcel_id": PARCEL}, {"noted": {"type": "boolean"}}, None)
+    spec["outputSchema"]["required"] = []
+    tools = {**BOOKING, "note": read_contract(spec)}
+    noting = read_postcondition(BOOKED | {"read": "note", "shows": {"required": ["noted"]}}, tools)
     source = CHECKED.replace(
         "c2 = find_booking(parcel_id=parcel_id)", "c2 = note(parcel_id=parcel_id)"
     ).replace(
         'if "label_id" in c2:\n        return c2.label_id',
         'if "noted" in c2:\n        stop(parcel_id)',
     )
-    assert _retries(source, noting) == [(REPEATED, "refuted")]
+    links = verify(read_program(source), tools, SEND, errors=True, postconditions=[noting]).links
+    assert [link.verdict for link in links if link.claim == REPEATED] == ["refuted"]
 
 
 def test_a_postcondition_on_a_call_that_returned_licenses_no_retry() -> None:

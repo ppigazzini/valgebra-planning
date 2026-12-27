@@ -645,7 +645,10 @@ whose `when` meets no result of its call, or whose `shows` meets no result of it
 every one; a policy or rule no task is held to. A program's own test is one more: a return under
 tests valgebra proves no value meets holds its link of no value, as a property of every request
 holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
-verdict, which it leaves as it is (`Verification.unreached`). So is a return past a call of a tool
+verdict, which it leaves as it is (`Verification.unreached`). Every link on the values held there
+holds so too, a call's, a policy's and a flow rule's, since an action is applicable in a belief where
+it is in each of its states (Bertoli et al. 2006, Def. 3.1) and that one holds none; a name the
+library or the program lacks is refuted there as anywhere. So is a return past a call of a tool
 whose result no value meets: the call is followed by no state but its error (Cimatti et al. 2003,
 Def. 2.1), and where the program reads no error there, its link `h returns a value` is refuted.
 The planner calls such a tool on no path, as its error reaches nothing a program does not reach

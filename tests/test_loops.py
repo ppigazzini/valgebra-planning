@@ -1969,25 +1969,22 @@ return p
 
 def test_letters_looped_over_are_refuted_where_a_run_breaks_and_proven_where_none_does() -> None:
     """Drawn programs of calls, of loops and of tests returning where they fail, over two arrays of
-    letters and a letter: the verdict beside every run on arrays of up to two items. Every
-    test on one value, or on the items of one array, asks one letter, so no two leave it none, and
-    a loop inside another tests its own item and calls on no outer one, so no test ties one array
-    to the other and none is read off an item's place."""
-    drawn, names, asked = random.Random(0), itertools.count(), dict[str, str]()
+    letters and a letter: the verdict beside every run on arrays of up to two items. A loop
+    inside another reads the other array, tests its own item and calls on no outer one, so no test
+    ties one array to the other and none is read off an item's place."""
+    drawn, names = random.Random(0), itertools.count()
 
-    def body(indent: str, held: list[str], deep: int) -> list[str]:
+    def body(indent: str, held: list[str], deep: int, outer: str = "") -> list[str]:
         lines: list[str] = []
         for _ in range(drawn.randint(1, 2)):
             at, value = next(names), drawn.choice(held)
-            tool = drawn.choice(["take", "give"])
+            tool, letter = drawn.choice([("take", "a"), ("give", "b")])
             if deep and drawn.random() < 0.6:
-                array = drawn.choice(["xs", "xs", "ys"])
-                asked[f"d{at}"] = asked[array]
-                inner = body(f"{indent}    ", ["p", f"d{at}", f"d{at}"], deep - 1)
+                array = {"xs": "ys", "ys": "xs"}.get(outer) or drawn.choice(["xs", "xs", "ys"])
+                inner = body(f"{indent}    ", ["p", f"d{at}", f"d{at}"], deep - 1, array)
                 lines += [f"{indent}for d{at} in {array}:", *inner]
             elif (deep or value == held[-1]) and drawn.random() < 0.8:
-                tool = {"a": "take", "b": "give"}[asked[value]]
-                lines += [f"{indent}if {value} == '{asked[value]}':"]
+                lines += [f"{indent}if {value} == '{letter}':"]
                 lines += [f"{indent}    c{at} = {tool}(x={value})"]
                 lines += [f"{indent}else:", f"{indent}    return p"]
             else:
@@ -1999,7 +1996,6 @@ def test_letters_looped_over_are_refuted_where_a_run_breaks_and_proven_where_non
     arrays = [[*held] for size in range(3) for held in itertools.product("ab", repeat=size)]
     seen: Counter[str] = Counter()
     for _ in range(300):
-        asked |= {value: drawn.choice("ab") for value in ("p", "xs", "ys")}
         source = "\n".join([*body("", ["p"], 2), *body("", ["p"], 2), "return p\n"])
         program = read_program(source, task.held)
         verdicts = {link.verdict for link in verify(program, SORTED, task).links}
@@ -2017,6 +2013,142 @@ def test_letters_looped_over_are_refuted_where_a_run_breaks_and_proven_where_non
         assert verdicts == ({"proven", "refuted"} if broken else {"proven"}), source
         seen["broken" if broken else "kept"] += 1
     assert min(seen.values()) > 50
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "broken"),
+    [
+        ("p == 'a'", "p == 'b'", []),
+        ("p in take.x", "p in give.x", []),
+        ("p == 'a'", "p == 'a'", [("q <= take.x", "b")]),
+        ("p == 'a'", "q == 'b'", [("q <= take.x", "b")]),
+        ("r.k == 'a'", "r.k == 'b'", []),
+        ("r.k == 'a'", "r in given.x", []),
+        ("r.k == 'a'", "p == 'b'", [("q <= take.x", "b")]),
+    ],
+    ids=[
+        "letters",
+        "sets",
+        "one-letter",
+        "two-values",
+        "a-field",
+        "a-field-and-its-record",
+        "apart",
+    ],
+)
+def test_a_link_where_the_tests_leave_a_value_no_member_holds(
+    first: str, second: str, broken: list[tuple[str, str]]
+) -> None:
+    """A side two tests of one value leave no member is on no run: a call there is made of no
+    value, so its link on another value is proven, and the return there is unreached."""
+    record = {"type": "object", "properties": {"k": LETTER}, "required": ["k"]}
+    given = {"type": "object", "properties": {"k": {"const": "b"}}, "required": ["k"]}
+    slots = {"type": "object", "properties": {"x": given}, "required": ["x"]}
+    tools = {**SORTED, "given": read_contract({"name": "given", "inputSchema": slots})}
+    task = read_task("letters", {"p": LETTER, "q": LETTER, "r": record}, LETTER)
+    source = f"if {first}:\n    if {second}:\n        c1 = take(x=q)\n        return p\nreturn q\n"
+    checked = verify(read_program(source, task.held), tools, task)
+    links = [
+        (link.claim, *link.counterexample) for link in checked.links if link.verdict != "proven"
+    ]
+    assert links == broken
+    assert not any(link.counterexample for link in checked.links if link.verdict == "proven")
+    assert [left.where for left in checked.unreached] == ([] if broken else ["then.then"])
+
+
+def test_a_name_a_side_no_run_takes_misspells_is_refuted_there() -> None:
+    """What the text alone refutes holds of no value on any side: a tool, an argument and a set the
+    library lacks, an argument left out and a name bound to nothing."""
+    task = read_task("letters", {"p": LETTER}, LETTER)
+    dead = "if p == 'a':\n    if p == 'b':\n        {}\n        return p\nreturn p\n"
+    for line, claim in (
+        ("c1 = lend(x=p)", "lend is a tool"),
+        ("c1 = take()", "take.x is bound"),
+        ("c1 = take(x=z)", "z is a value the program holds"),
+        ("if p in lend.x:\n            stop(p)", "lend is a tool"),
+        ("if p in take.y:\n            stop(p)", "take.y is an argument"),
+        ("if p in sets.y:\n            stop(p)", "sets.y is a set the library names"),
+    ):
+        sets = {"x": SORTED["take"].argument("x")} if "sets" in line else None
+        links = verify(read_program(dead.format(line)), SORTED, task, sets=sets).links
+        broken = [(link.claim, link.line) for link in links if link.verdict != "proven"]
+        assert broken == [(claim, 3)], line
+
+
+def test_a_policy_a_rule_and_a_retry_on_a_side_no_run_takes_are_kept() -> None:
+    source = """\
+if door == 'a':
+    if door == 'b':
+        c1 = open()
+        return door
+return door
+"""
+    task = read_task("doors", {"door": LETTER}, LETTER)
+    checked = verify(read_program(source, task.held), GATE, task, policies=[APPROVED])
+    assert [link.verdict for link in checked.links] == ["proven"] * len(checked.links)
+    reached = source.replace("== 'b'", "== 'a'")
+    checked = verify(read_program(reached, task.held), GATE, task, policies=[APPROVED])
+    assert [link.claim for link in checked.links if link.verdict != "proven"] == [
+        f"policy {APPROVED.name} holds"
+    ]
+
+
+def test_a_name_bound_again_leaves_the_tests_on_the_way_as_they_were() -> None:
+    """The side is on no run by the value `p` held when it was tested, whatever `p` holds since."""
+    draws = {"name": "draw", "inputSchema": {"type": "object"}, "outputSchema": LETTER}
+    tools = {**SORTED, "draw": read_contract(draws)}
+    task = read_task("letters", {"p": LETTER, "q": LETTER}, LETTER)
+    source = """\
+if p == 'a':
+    if p == 'b':
+        p = draw()
+        if p == 'a':
+            c1 = take(x=q)
+        return p
+return q
+"""
+    links = verify(read_program(source, task.held), tools, task).links
+    assert {link.verdict for link in links} == {"proven"}
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "        if q == '{}':\n            c1 = take(x=r)\n            return r\n",
+        (
+            "        if q == '{}':\n            q = draw()\n            if s == 'a':\n"
+            "                c1 = take(x=r)\n            return r\n"
+        ),
+    ],
+    ids=["beside-one-a-value-meets", "bound-again-since"],
+)
+def test_each_value_tested_on_the_way_is_asked_whether_a_run_holds_it(way: str) -> None:
+    """`d` meets its test and `q` does not meet both of its own, so the call is on no run."""
+    draws = {"name": "draw", "inputSchema": {"type": "object"}, "outputSchema": LETTER}
+    tools = {**SORTED, "draw": read_contract(draws)}
+    task = read_task("letters", dict.fromkeys("qrs", LETTER), LETTER)
+    source = f"d = draw()\nif d == 'a':\n    if q == 'a':\n{way}return r\n"
+    for letter, verdicts in (("b", {"proven"}), ("a", {"proven", "refuted"})):
+        links = verify(read_program(source.format(letter), task.held), tools, task).links
+        assert {link.verdict for link in links} == verdicts
+
+
+def test_what_follows_a_loop_that_returns_at_any_item_it_surely_holds_is_on_no_run() -> None:
+    source = "for d in xs:\n    return p\nc1 = take(x=p)\nreturn p\n"
+    assert _sorted(source, _SOME) == []
+    assert _sorted(source, {}) == [("p <= take.x", "b")]
+    # The side beside the one the loop is on is one a run takes.
+    beside = """\
+if p == 'a':
+    for d in xs:
+        return p
+    for e in recs:
+        c1 = take(x=p)
+    return p
+c2 = take(x=p)
+return p
+"""
+    assert _sorted(beside, _SOME) == [("p <= take.x", "b")]
 
 
 def test_an_item_s_field_is_read_past_the_loop_that_tested_it() -> None:

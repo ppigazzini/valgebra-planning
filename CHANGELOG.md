@@ -22,6 +22,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A link on a side no run takes is no longer refuted. Past `if p == "a":`, the side asking `p == "b"`
+  is reached by no value of `p`, and a call there on another value was still refuted by a value of
+  that one. A link valgebra does not prove of the values held is proven where it proves the tests on
+  the way leave one of them no member, a policy's and a flow rule's among them. A tool, an argument
+  or a set the library lacks, an argument left out and a name bound to nothing are refuted on any side.
 - A link past a loop that returns at the first item failing a test reads the items that passed. The
   walk forgot the loop's tests once past it, so `for d in xs:` returning at the first item outside
   `take.x`, then `for e in xs:` calling `take(x=e)`, was refuted by an item no run hands the call.

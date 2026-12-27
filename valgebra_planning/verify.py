@@ -443,6 +443,8 @@ class _Walk:
     returns: list[str] = field(default_factory=list)
     #: The line of the statement being read, which each link added carries (`Link.line`).
     line: int = 0
+    #: What the program holds on each side of a test or a loop the walk is on, the innermost last.
+    within: list[dict[Ref, _Held]] = field(default_factory=list)
     #: Each return some execution reaches, by its node's id, and each a walk left unreached or
     #: unproven, at the first place it was: those no walk reaches are `Verification.unreached`,
     #: or `Verification.unproven` where a walk left them unproven.
@@ -719,8 +721,13 @@ class _Walk:
     ) -> None:
         """Add a link, carrying the line of the statement the walk reads.
 
-        The link is built here, once: a frozen `Link` costs as much to copy as to build.
+        A link not proven of the values held is proven where a test on the way left one of them no
+        member: an action is applicable in a belief where it is in each of its states (Bertoli et
+        al. 2006, Def. 3.1), and the belief there holds none. The link is built here, once: a
+        frozen `Link` costs as much to copy as to build.
         """
+        if verdict != "proven" and self.unentered():
+            verdict, counterexample = "proven", ()
         self.links.append(Link(where, claim, verdict, counterexample, assumed, self.line))
 
     def block(self, block: Block, env: dict[Ref, _Held], where: str, path: _Path) -> None:
@@ -789,7 +796,7 @@ class _Walk:
                 self.ends.append((path.states, path.instances, path.acted, env))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
-                self.add(where, "next ends an iteration of a loop", "refuted")
+                self.misread(where, "next ends an iteration of a loop")
         elif isinstance(end, For):
             self.loop(end, env, where, path)
         else:
@@ -930,7 +937,9 @@ class _Walk:
             # The side where the array held no item runs after no attempt the body made.
             left = path.acted if label == "empty" and len(sides) > 1 else path.acted | made
             side = path._replace(states=at, instances=instanced, acted=left)
+            self.within.append(values)
             self.block(end.after, values, here, side)
+            self.within.pop()
 
     def passed(
         self,
@@ -1263,7 +1272,9 @@ class _Walk:
             if not self.reached(branched, test.ref.variable):
                 self.unwalked(side, _join(where, name), test.ref)
                 continue
+            self.within.append(branched)
             self.block(side, branched, _join(where, name), tested)
+            self.within.pop()
 
     def unwalked(self, block: Block, where: str, tested: Ref) -> None:
         """Record each return of a block no execution enters, ``tested`` holding no value there."""
@@ -1284,6 +1295,34 @@ class _Walk:
         return any(
             held.values is not held.origin.values and _proven_empty(held) for held in env.values()
         )
+
+    def unentered(self) -> bool:
+        """Return whether valgebra proves a test on the way left a value held no member.
+
+        No execution holds such a value, so none is on the path (Bertoli et al. 2006, Def. 3.4).
+        Each value is asked under every test on it, where the walk is innermost: a name bound again
+        since holds another one. A value found that meets them all is a member, and spares asking
+        the whole belief.
+        """
+        asked = set()
+        for env in reversed(self.within):
+            tested = {
+                ref.variable for ref, held in env.items() if held.values is not held.origin.values
+            }
+            for variable in sorted(tested):
+                root = env.get(_ref(variable))
+                if root is None or root.version in asked:
+                    continue
+                asked.add(root.version)
+                if self.holds(env, variable):
+                    continue
+                if emptiness(self.belief(env, variable)) == "subset":
+                    return True
+        return False
+
+    def misread(self, where: str, claim: str) -> None:
+        """Add a link the program's text refutes, whatever the values held: a name it misspells."""
+        self.links.append(Link(where, claim, "refuted", (), (), self.line))
 
     def reach(self, env: dict[Ref, _Held]) -> tuple[str | None, str | None]:
         """Return a value a test narrowed valgebra proves none meets, else one it proves nothing of.
@@ -1410,7 +1449,7 @@ class _Walk:
         """
         contract = self.contracts.get(call.tool)
         if contract is None:
-            self.add(where, f"{call.tool} is a tool", "refuted")
+            self.misread(where, f"{call.tool} is a tool")
             return [(env, path)]
         self.flowing(call, env, where, path)
         version = self.version(contract)
@@ -1803,7 +1842,7 @@ class _Walk:
         given = dict(call.bindings)
         for slot in contract.arguments:
             if slot.required and slot.path[0] not in given:
-                self.add(where, f"{place(slot.tool, slot.path)} is bound", "refuted")
+                self.misread(where, f"{place(slot.tool, slot.path)} is bound")
         return bound
 
     def flowing(self, call: Call, env: dict[Ref, _Held], where: str, path: _Path) -> None:
@@ -2190,7 +2229,7 @@ class _Walk:
                 slot = self.field(held, key)
                 held = _Held(slot.values, slot)
             return _Read(held)
-        return _Read(None, "unbound")
+        return _Read(None)
 
     def field(self, held: _Held, key: str) -> Slot:
         """Return the slot of field ``key`` of the record ``held``, as far as valgebra proves it.
@@ -2329,29 +2368,27 @@ class _Walk:
             if item not in skipped
         ]
 
-    def lacking(self, env: dict[Ref, _Held], ref: Ref, read: _Read) -> tuple[Any, ...]:
-        """Return a value of the record ``read`` stopped at, lacking the next key of ``ref``.
+    def lacking(self, env: dict[Ref, _Held], ref: Ref, record: _Held, at: int) -> tuple[Any, ...]:
+        """Return a value of the ``record`` a read stopped at, lacking the key ``at`` in ``ref``.
 
         A value drawn for the record is a witness only where valgebra proves a value of the
         root's belief carries it there: the record's declared set holds every value the record
         takes, as a belief holds every state possible (Bertoli et al. 2006, §3), and, unlike a
         belief, may admit one no member carries.
         """
-        if read.record is None:
-            return ()
-        key, path = ref.path[read.at], ref.path[: read.at]
+        key, path = ref.path[at], ref.path[:at]
         root = env.get(_ref(ref.variable))
         building = root is not None and root.loop is not None
         seen: list[str] = []
-        for value in self.candidates(_ref(ref.variable, path), read.record):
+        for value in self.candidates(_ref(ref.variable, path), record):
             if not isinstance(value, dict):
                 continue
             bare = {name: item for name, item in value.items() if name != key}
-            if not read.record.values.is_valid(bare) or (text := _text(bare)) in seen:
+            if not record.values.is_valid(bare) or (text := _text(bare)) in seen:
                 continue
             seen.append(text)
             if self.member(env, ref.variable, [(path, bare)]):
-                return (self.lacking_shrunk(env, ref.variable, path, read.record.values, bare),)
+                return (self.lacking_shrunk(env, ref.variable, path, record.values, bare),)
             if building and len(seen) == _BUILT:
                 break
         return ()
@@ -2688,13 +2725,15 @@ class _Walk:
         if read.held is not None:
             return read.held
         claim = f"{ref} is a value the program holds"
-        lacking = self.lacking(env, ref, read)
-        refuted = bool(lacking) or read.answer in ("unbound", "not_subset")
+        if read.record is None:
+            self.misread(where, claim)
+            return None
+        lacking = self.lacking(env, ref, read.record, read.at)
+        refuted = bool(lacking) or read.answer == "not_subset"
         verdict: Verdict = "refuted" if refuted else "undecided"
-        if read.record is not None:
-            if self.missing is None:
-                self.missing = {}
-            self.missing[len(self.links)] = ref.path[: read.at + 1]
+        if self.missing is None:
+            self.missing = {}
+        self.missing[len(self.links)] = ref.path[: read.at + 1]
         self.add(where, claim, verdict, _own(lacking))
         return None
 
@@ -2730,7 +2769,7 @@ class _Walk:
             return self.argument(test.tool, test.argument, where)
         slot = self.sets.get(test.argument)
         if slot is None:
-            self.add(where, f"{test.against} is a set the library names", "refuted")
+            self.misread(where, f"{test.against} is a set the library names")
         return slot
 
     def argument(self, tool: str, name: str, where: str) -> Slot | None:
@@ -2741,12 +2780,12 @@ class _Walk:
         """
         contract = self.contracts.get(tool)
         if contract is None:
-            self.add(where, f"{tool} is a tool", "refuted")
+            self.misread(where, f"{tool} is a tool")
             return None
         try:
             return contract.argument(name)
         except KeyError:
-            self.add(where, f"{place(tool, (name,))} is an argument", "refuted")
+            self.misread(where, f"{place(tool, (name,))} is an argument")
             return None
 
 

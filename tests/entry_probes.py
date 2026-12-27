@@ -111,6 +111,17 @@ def _opened(second: str) -> list[str]:
     return sorted({link.verdict for link in checked.links if link.claim.startswith("policy ")})
 
 
+def _contradicted(second: str) -> list[str]:
+    """Return each verdict on a call past a test of `p` for `a`, then one asking ``second``."""
+    taken = {"type": "object", "properties": {"x": {"const": "a"}}, "required": ["x"]}
+    contracts = {"take": read_contract({"name": "take", "inputSchema": taken})}
+    letter = {"enum": ["a", "b"]}
+    task = read_task("letters", {"p": letter, "q": letter}, letter)
+    source = f"if p == 'a':\n    if {second}:\n        c = take(x=q)\n        return p\nreturn p\n"
+    checked = verify(read_program(source, task.held), contracts, task)
+    return sorted({link.verdict for link in checked.links if link.claim.startswith("q ")})
+
+
 def _passed(second: str) -> list[str]:
     """Return each verdict on the items of ``second`` past a loop returning at one not an `a`."""
     taken = {"type": "object", "properties": {"x": {"const": "a"}}, "required": ["x"]}
@@ -129,6 +140,15 @@ def _passed(second: str) -> list[str]:
 _USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        entry="A link on a side no run takes is no longer refuted",
+        question=_contradicted,
+        case="p == 'b'",
+        then=["refuted"],
+        now=["proven"],
+        control="p == 'a'",
+        alike=["refuted"],
+    ),
     Probe(
         entry="A link past a loop that returns at the first item failing a test reads the items",
         question=_passed,
