@@ -67,6 +67,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   where the two may be one value answered a state where valgebra proves them two, and `plan` said no
   program was found at any bound. The memo holds the cells of each such value.
 
+### Security
+
+- `verify` and `critique` read what a test shows of two values on the test's own side alone. Under a
+  policy with `per`, as one that a door opens once, the walk kept that two names hold two values for
+  the whole program, so past `if x in ("a",):` a program opening `x` and then `y` on the other side,
+  where both may be `b`, was accepted, and a run of it refused the second open. The same held of a
+  test in a loop's body or an error's handler, read past it. Each path now reads the set it leaves
+  each name in, and such a program is undecided. A program testing a value after a call on it, and
+  passing on that side a value it is then apart from, was undecided and is proven.
+
 ## [0.0.20] - 2026-12-26
 
 A release that lets a library name sets of its own, which a program tests a value against and a

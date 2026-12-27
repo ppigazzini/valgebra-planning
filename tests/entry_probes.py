@@ -137,6 +137,32 @@ def _passed(second: str) -> list[str]:
     return sorted({link.verdict for link in checked.links if link.claim.startswith("e ")})
 
 
+def _opened_twice(tested: str) -> list[str]:
+    """Return each verdict on opening `x` and then a `b`, where a test of ``tested`` ends a side."""
+    letter = {"enum": ["a", "b"]}
+    taken = {"type": "object", "properties": {"door": letter}, "required": ["door"]}
+    contracts = {"open": read_contract({"name": "open", "inputSchema": taken})}
+    policy = read_policy(
+        {
+            "name": "a door opens once",
+            "initial": "shut",
+            "bad": ["violated"],
+            "per": "door",
+            "transitions": [
+                {"from": "shut", "tool": "open", "to": "opened"},
+                {"from": "opened", "tool": "open", "to": "violated"},
+            ],
+        }
+    )
+    task = read_task("doors", {"x": letter, "y": {"const": "b"}, "z": letter}, letter)
+    source = (
+        f"if {tested} == 'a':\n    a = open(door={tested})\n    return x\n"
+        "b = open(door=x)\nc = open(door=y)\nreturn x\n"
+    )
+    checked = verify(read_program(source, task.held), contracts, task, policies=[policy])
+    return [link.verdict for link in checked.links if link.claim.startswith("policy ")]
+
+
 _USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
 
 PROBES: tuple[Probe, ...] = (
@@ -176,5 +202,14 @@ PROBES: tuple[Probe, ...] = (
         + "".join(f"    {line}\n" for line in _USED.splitlines()).rstrip("\n"),
         control=False,
         alike=_USED,
+    ),
+    Probe(
+        entry="`verify` and `critique` read what a test shows of two values on the test's own side",
+        question=_opened_twice,
+        case="x",
+        then=["proven", "proven"],
+        now=["proven", "undecided"],
+        control="z",
+        alike=["proven", "undecided"],
     ),
 )

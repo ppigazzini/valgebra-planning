@@ -218,9 +218,9 @@ def test_a_name_is_held_at_its_root_wherever_a_field_of_it_is(data: st.DataObjec
     seen: list[bool] = []
     original = verifier._unbound
 
-    def checked(env: dict[Ref, Any], name: str) -> dict[Ref, Any]:
+    def checked(env: dict[Ref, Any], name: str, past: dict[int, Any]) -> dict[Ref, Any]:
         seen.append(any(ref.variable == name for ref in env) == (verifier._ref(name) in env))
-        return original(env, name)
+        return original(env, name, past)
 
     program = _drawn(source)
     if program is None:

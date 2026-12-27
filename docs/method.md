@@ -999,7 +999,8 @@ difference.
   the runner and the proxy refuse a booking of a parcel no approval was for. The walk holds the
   instances too, told apart by the names holding each value: a grasp of the object a yes
   was for is proven, one no yes came before refuted, and one of an object read after the yes,
-  which may be another, undecided, as two names of one set may hold one value. Past six names, and
+  which may be another, undecided, as two names of one set may hold one value. A test tells two
+  names apart on its own side alone. Past six names, and
   in the copy whose lapses come due, it holds the policy as one set of states. The planner holds
   the instances alike, so it asks for the yes on the object it then grasps. `per` reads the
   arguments of a call alone, so a call returning the value, as a grasp returns the `grasp_id` a

@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 from open_sets import SPARSE
 
 from valgebra_planning import verify as verifier
+from valgebra_planning._instances import Mint
 from valgebra_planning._valgebra import (
     Sampler,
     Unsupported,
@@ -2958,11 +2959,31 @@ def test_a_key_is_never_apart_from_itself() -> None:
     # which is apart from every other.
     walk = _walk()
     empty, held = (1, ("id",)), (2, ("id",))
+    slot, env = _reading({"type": "object"})["g"].result(), {}
+    for key, name, values in ((empty, "c1", nothing), (held, "c2", anything)):
+        ref = Ref(name, ("id",))
+        env[Ref(name)] = verifier._Held(anything, slot, version=key[0])
+        env[ref] = verifier._Held(values, slot)
+        walk.first[key] = env[ref], ref, 1
+    assert walk.apart(env, empty, held)
+    assert not walk.apart(env, empty, empty)
+
+
+def test_a_key_the_path_shows_no_value_of_is_apart_from_none() -> None:
+    # The mint of a loop's past values is a key no call passed. A value whose name the path never
+    # bound, or binds to another version it kept nothing of, lies in no set the walk can name: no
+    # program reaches it, as a key is asked of a path that passed it or of what came before.
+    walk = _walk()
     slot, ref = _reading({"type": "object"})["g"].result(), Ref("c1", ("id",))
-    for key, values in ((empty, nothing), (held, anything)):
-        walk.first[key] = verifier._Held(values, slot), ref, 1
-    assert walk.apart(empty, held)
-    assert not walk.apart(empty, empty)
+    walk.first[(1, ("id",))] = verifier._Held(nothing, slot), ref, 1
+    walk.first[(2, ("id",))] = verifier._Held(nothing, slot), ref, 2
+    env = {Ref("c1"): verifier._Held(anything, slot, version=2), ref: verifier._Held(nothing, slot)}
+    assert walk.lying(env, (2, ("id",))) is nothing
+    assert walk.lying(env, (1, ("id",))) is None
+    assert walk.lying({}, (2, ("id",))) is None
+    assert walk.lying(env, Mint("g", ("id",))) is None
+    assert not walk.apart(env, (2, ("id",)), (1, ("id",)))
+    assert not walk.apart(env, (1, ("id",)), (2, ("id",)))
 
 
 def test_a_variable_whose_root_the_walk_does_not_hold_is_undecided_and_holds_no_value() -> None:

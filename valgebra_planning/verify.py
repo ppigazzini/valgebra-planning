@@ -26,7 +26,7 @@ import math
 import random
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any, Literal, NamedTuple
 
 from valgebra_planning import _instances as instances
@@ -489,11 +489,13 @@ class _Walk:
     parted: dict[Parted, None] = field(default_factory=dict)
     #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
     awaits: list[_Awaited] = field(default_factory=list)
-    #: What each key a `per` argument held was first passed as, in the order of the calls: the set
-    #: it was bound in, read when two keys are asked apart, the binding, and the line of the call.
+    #: What each key a `per` argument held was first passed as, in the order of the calls: what it
+    #: was bound in, the binding, and the line of the call. A test of another path may have narrowed
+    #: that set, so two keys are asked apart by what the path holds, `_Walk.lying`.
     first: dict[Hashable, tuple[_Held, Ref | Const, int]] = field(default_factory=dict)
-    #: What each pair of keys asked apart answered.
-    asked_apart: dict[tuple[Hashable, Hashable], bool] = field(default_factory=dict)
+    #: What the program held where a name was last bound again, by the version it held before. The
+    #: walk is depth first, so on a path where the name is bound again it is that path's.
+    past: dict[int, Mapping[Ref, _Held]] = field(default_factory=dict)
     #: What the walk reads of the fields a library says its tools mint, None where it says none.
     claims: _Claims | None = None
 
@@ -526,6 +528,7 @@ class _Walk:
 
     def stepped(
         self,
+        env: Mapping[Ref, _Held],
         path: _Path,
         contract: Contract,
         record: Validator[Any],
@@ -535,7 +538,8 @@ class _Walk:
         """Return the states a call leaves, each policy's and each lapsing one's whatever time.
 
         A policy with ``per`` steps its instances (`_Walk.instance_step`), ``keys`` holding what
-        the call's argument holds for each, and its states are every state of them.
+        the call's argument holds for each, told apart by what ``env`` holds, and its states are
+        every state of them.
         """
         every = len(self.policies)
         if not path.instances:
@@ -558,19 +562,22 @@ class _Walk:
             if ones is None:
                 states.append(policy.step(held, contract.name, record, contract.hints, result))
             else:
-                ones = self.instance_step(policy, ones, keys[at], contract, record, result)
+                ones = self.instance_step(env, policy, ones, keys[at], contract, record, result)
                 states.append(ones.every())
             instances.append(ones)
         if self.claims is not None:
             instances += [
                 twin
-                and self.instance_step(self.policies[at], twin, keys[at], contract, record, result)
+                and self.instance_step(
+                    env, self.policies[at], twin, keys[at], contract, record, result
+                )
                 for at, twin in zip(self.claims.twins, path.instances[every:], strict=True)
             ]
         return tuple(states), tuple(instances)
 
     def instance_step(
         self,
+        env: Mapping[Ref, _Held],
         policy: Policy,
         ones: Instances,
         key: Any,
@@ -587,43 +594,64 @@ class _Walk:
             return policy.step(states, contract.name, record, contract.hints, result)
 
         if self.claims is None or ones.rests is None:
-            return instances.stepped(ones, key, step, loose, self.apart)
-        return self.claims.leaning(instances.stepped(ones, key, step, loose, self.told_apart))
+            return instances.stepped(ones, key, step, loose, partial(self.apart, env))
+        told = partial(self.told_apart, env)
+        return self.claims.leaning(instances.stepped(ones, key, step, loose, told))
 
-    def told_apart(self, one: Hashable, other: Hashable) -> bool:
+    def told_apart(self, env: Mapping[Ref, _Held], one: Hashable, other: Hashable) -> bool:
         """Return whether two keys hold two values, by their sets or where one mint gave both.
 
         Two calls returned them at a field their tool mints, as two blocks a program allocates are
         two (Balakrishnan and Reps 2006, §3): an assumption the instances then rest on
         (`_Claims.leaning`).
         """
-        if self.apart(one, other):
+        if self.apart(env, one, other):
             return True
         return one != other and self.claims is not None and self.claims.told(one, other)
 
-    def apart(self, one: Hashable, other: Hashable) -> bool:
-        """Return whether two keys hold two values on every run, their sets proven apart."""
+    def apart(self, env: Mapping[Ref, _Held], one: Hashable, other: Hashable) -> bool:
+        """Return whether two keys hold two values on every run reaching a point that holds ``env``.
+
+        Their sets there are proven apart. A test narrows the belief of its own side and of no
+        other (Bertoli et al. 2006, Def. 3.4), so what one path proves apart may be one value on
+        another, and where two paths meet a key is read in what both hold (`_Walk.joined`).
+        """
         if one == other:
             return False
         if isinstance(one, Const) and isinstance(other, Const):
             return json_key(one.value) != json_key(other.value)
-        pair = (one, other) if repr(one) <= repr(other) else (other, one)
-        found = self.asked_apart.get(pair)
-        if found is None:
-            first, second = self.first.get(one), self.first.get(other)
-            found = (
-                first is not None
-                and second is not None
-                and inside(intersection(first[0].values, second[0].values), nothing) == "subset"
-            )
-            self.asked_apart[pair] = found
-        return found
+        first, second = self.lying(env, one), self.lying(env, other)
+        return first is not None and second is not None and apart(first, second)
 
-    def joined(self, one: Instances | None, other: Instances | None) -> Instances | None:
-        """Return the instances either of two paths may hold (`instances.joined`)."""
+    def lying(self, env: Mapping[Ref, _Held], key: Any) -> Validator[Any] | None:
+        """Return the set the value ``key`` names lies in on the path holding ``env``.
+
+        A name bound again on the way holds another value, so its key is read in what the path held
+        before that. None where the path shows no such value, as for the mint of a loop's past ones.
+        """
+        if key not in self.first:
+            return None
+        held, ref, _ = self.first[key]
+        if isinstance(ref, Const):
+            return held.values
+        # The key of a reference is the version of the value its name held there, and its path.
+        root = env.get(_ref(ref.variable))
+        if root is None or root.version != key[0]:
+            env = self.past.get(key[0], {})
+        read = self.resolve(env, ref).held
+        return None if read is None else read.values
+
+    def joined(
+        self, env: Mapping[Ref, _Held], one: Instances | None, other: Instances | None
+    ) -> Instances | None:
+        """Return the instances either of two paths may hold (`instances.joined`).
+
+        ``env`` is what the program held before they parted: a key one path alone met is told
+        apart on the other by a set holding its value on both.
+        """
         if self.claims is None or one is None or other is None or one.rests is None:
-            return instances.joined(one, other, self.apart)
-        both = instances.joined(one, other, self.told_apart)
+            return instances.joined(one, other, partial(self.apart, env))
+        both = instances.joined(one, other, partial(self.told_apart, env))
         return both and self.claims.leaning(both)
 
     def instance_keys(
@@ -631,8 +659,7 @@ class _Walk:
     ) -> tuple[Any, ...]:
         """Return what a call's ``per`` argument holds for each policy: a key, or none at all.
 
-        A key is what a binding reads, one version at one path or one literal (`_Walk.keyed`),
-        its set the one the argument was bound in, which two keys are asked apart by.
+        A key is what a binding reads, one version at one path or one literal (`_Walk.keyed`).
         """
         bindings = dict(call.bindings)
         keys: list[Any] = []
@@ -950,7 +977,9 @@ class _Walk:
                 end.body, inner, body_at, path._replace(tested=tested), born
             )
         reach = tuple(before | then for before, then in zip(states, holding, strict=True))
-        reaching = tuple(self.joined(one, other) for one, other in zip(entry, kept, strict=True))
+        reaching = tuple(
+            self.joined(env, one, other) for one, other in zip(entry, kept, strict=True)
+        )
         made, carried = self.carried(
             end, looped, inner, body_at, path._replace(tested=tested), held
         )
@@ -1032,7 +1061,7 @@ class _Walk:
     ) -> dict[Ref, _Held]:
         """Return what the program holds in a loop's body, its item beside what it held before."""
         item = self.element(held)
-        inner = _unbound(env, end.item)
+        inner = _unbound(env, end.item, self.past)
         if end.ref in inner and _reads_again(end.body, end.ref):
             # An iteration runs only where the array holds an item, which narrows it for a loop
             # reading it again (Bertoli et al. 2006, Def. 3.4).
@@ -1064,7 +1093,9 @@ class _Walk:
             widened = kept
             for _, ended, _, _ in ends:
                 widened = tuple(
-                    self.joined(one, None if other is None else other.dropped(gone, self.claims))
+                    self.joined(
+                        inner, one, None if other is None else other.dropped(gone, self.claims)
+                    )
                     for one, other in zip(widened, ended, strict=True)
                 )
             if grown == holding and widened == kept:
@@ -1561,7 +1592,7 @@ class _Walk:
         if not contract.plain and len(bound) == len(call.bindings):
             self.record(call, contract, bound, where, env)
         keys = self.instance_keys(call, env, bound) if path.instances else ()
-        record, after, after_instances, awaited = self.sent(contract, bound, path, keys)
+        record, after, after_instances, awaited = self.sent(contract, bound, env, path, keys)
         # The result is a new version, so no value held under its name before is made fresh, as
         # the error's block, which reads that value, reads it.
         stale = path.stale
@@ -1584,7 +1615,7 @@ class _Walk:
             # of the run where it has none, reads both.
             either = tuple(before | then for before, then in zip(states, after, strict=True))
             joined = path.instances and tuple(
-                self.joined(before, then)
+                self.joined(env, before, then)
                 for before, then in zip(path.instances, after_instances, strict=True)
             )
             erred = path._replace(
@@ -1600,7 +1631,7 @@ class _Walk:
         self.failure(call, contract, env, where, erred, ends=ends)
         observed = self.observing(call, env, path, observed, acts=acts)
         shown = self.shown(call, env, path)
-        defined = _unbound(env, call.result)
+        defined = _unbound(env, call.result, self.past)
         for slot in contract.results:
             defined[_ref(call.result, slot.path)] = _Held(
                 slot.values, slot, version=version, returned=version
@@ -1640,7 +1671,7 @@ class _Walk:
                 returned=whole.returned,
             )
             narrowed = {**defined, _ref(call.result): held}
-            stepped, instanced = self.stepped(path, contract, record, keys, cell)
+            stepped, instanced = self.stepped(env, path, contract, record, keys, cell)
             cased = (*path.cased, (id(call), lying))
             cases.append(
                 (narrowed, made._replace(states=stepped, instances=instanced, cased=cased))
@@ -1651,6 +1682,7 @@ class _Walk:
         self,
         contract: Contract,
         bound: Mapping[str, _Held],
+        env: Mapping[Ref, _Held],
         path: _Path,
         keys: tuple[Any, ...] = (),
     ) -> tuple[Validator[Any], _States, _Instanced, frozenset[_Awaited]]:
@@ -1661,7 +1693,7 @@ class _Walk:
         if not self.policies:
             return nothing, path.states, path.instances, path.awaited
         record = record_of({name: held.values for name, held in bound.items()}, closed=True)
-        after, instances = self.stepped(path, contract, record, keys)
+        after, instances = self.stepped(env, path, contract, record, keys)
         return record, after, instances, path.awaited | self.awaiting(path.states, contract, record)
 
     def repeated(
@@ -2333,7 +2365,7 @@ class _Walk:
                         reached.append((below, read.held))
         return tuple(found)
 
-    def resolve(self, env: dict[Ref, _Held], ref: Ref) -> _Read:
+    def resolve(self, env: Mapping[Ref, _Held], ref: Ref) -> _Read:
         """Read ``ref`` from the nearest value the program holds above it, a field at a time.
 
         Selection requires the selected field to be defined (Castagna 2023, §3.2.2): a field is
@@ -2379,7 +2411,7 @@ class _Walk:
         return slot
 
     def present(
-        self, env: dict[Ref, _Held], variable: str, path: tuple[str, ...], answer: str | None
+        self, env: Mapping[Ref, _Held], variable: str, path: tuple[str, ...], answer: str | None
     ) -> str:
         """Return valgebra's answer on every value of the root carrying ``path``.
 
@@ -3333,15 +3365,19 @@ def _meeting(
     return _NONE if member is _NONE else placed(value, path, member)
 
 
-def _unbound(env: dict[Ref, _Held], name: str) -> dict[Ref, _Held]:
-    """Return what the program holds under any name but ``name``.
+def _unbound(
+    env: dict[Ref, _Held], name: str, past: dict[int, Mapping[Ref, _Held]]
+) -> dict[Ref, _Held]:
+    """Return what the program holds under any name but ``name``, ``env`` kept in ``past``.
 
     A name is bound at its root before a field of it is held, so its root says whether it is
     bound at all: asked at every call, a scan of every reference held made a straight line of
-    calls quadratic in its length.
+    calls quadratic in its length. The value it held is read in ``env`` still (`_Walk.past`).
     """
-    if _ref(name) not in env:
+    before = env.get(_ref(name))
+    if before is None:
         return env.copy()
+    past[before.version] = env
     return {ref: held for ref, held in env.items() if ref.variable != name}
 
 
