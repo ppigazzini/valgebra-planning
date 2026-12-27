@@ -12,13 +12,15 @@ from unittest import mock
 import pytest
 from reached_part import reached_part
 
+from valgebra_planning._instances import Instances
 from valgebra_planning._search import _Search, _State
+from valgebra_planning.cells import abstract
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.mining import mine
-from valgebra_planning.planner import plan
+from valgebra_planning.planner import plan, predicates
 from valgebra_planning.policy import Policy, read_policy
-from valgebra_planning.program import render
+from valgebra_planning.program import Ref, render
 
 STARTS_A = {"type": "string", "pattern": "^a"}
 STARTS_B = {"type": "string", "pattern": "^b"}
@@ -347,8 +349,8 @@ def _bindings_left(search: Any, state: Any, depth: int, leading: Any) -> dict[An
             tuple(zip(args, picked, strict=True)) for picked in itertools.product(*choices)
         )
         for given, many in bindings.items():
-            if many > made[name, given]:
-                left[name, given] = min(many - made[name, given], depth)
+            if many > (before := made.get((name, given), 0)):
+                left[name, given] = min(many - before, depth)
     return left
 
 
@@ -553,6 +555,57 @@ def test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less
         assert seen
         assert [found for found, _ in seen] == [enumerated for _, enumerated in seen]
         assert any(many > 1 for found, _ in seen for many in found.values())
+
+
+def test_the_calls_left_are_counted_once_for_states_alike_in_what_they_are_counted_of() -> None:
+    """A state holding other names is read off the count kept for one holding as many values of
+    each kind. One that holds a value more, made a call, tells its constant apart, has fewer steps
+    left or may call fewer tools is counted on its own, as a search that kept no count does."""
+    tools = {name: _making(name, {"u": STARTS_A, "v": STARTS_A}, GOAL) for name in ("one", "two")}
+    steps = [{"from": "s", "tool": "one", "to": "t"}, {"from": "t", "tool": "two", "to": "s"}]
+    rule = read_policy({"name": "in turn", "initial": "s", "bad": [], "transitions": steps})
+    task = read_task("n", {"p": STARTS_A}, GOAL)
+    abstraction = abstract(predicates(tools, task, [rule]))
+    fixed = Ref("constant:0")
+
+    def searching() -> _Search:
+        return _Search(
+            tools,
+            abstraction,
+            frozenset(),
+            policies=(rule,),
+            fixed={("one", "u"): fixed},
+            literals={fixed: "a_1"},
+        )
+
+    kept = searching()
+    cells = kept.taken(tools["one"], tools["one"].arguments[0])
+
+    def holding(*names: str, **more: Any) -> _State:
+        refs = tuple((ref, cells) for ref in (fixed, *map(Ref, names)))
+        return _State(refs, more.pop("made", frozenset()), 1, **more)
+
+    call, other = (("one", (("u", fixed), ("v", Ref(name)))) for name in ("p", "q"))
+    told = (Instances(frozenset({"s"}), resolved=frozenset({fixed})),)
+    asked: list[tuple[_State, int, set[str]]] = [
+        (holding("p", "q"), 3, {"one", "two"}),
+        (holding("x", "y"), 3, {"one", "two"}),
+        (holding("p", "q", "r"), 3, {"one", "two"}),
+        (holding("p", "q", made=frozenset({call})), 3, {"one", "two"}),
+        (holding("p", "q", instances=told), 3, {"one", "two"}),
+        (holding("p", "q"), 1, {"one", "two"}),
+        (holding("p", "q"), 3, {"one"}),
+        (holding("p", "q", made=frozenset({call, other})), 3, {"one", "two"}),
+    ]
+    with mock.patch.object(_Search, "counting", autospec=True, side_effect=_Search.counting) as run:
+        found = [kept.available(*one) for one in asked]
+    assert run.call_count == len(asked) - 1
+    assert found[0] is found[1]
+    assert found == [searching().available(*one) for one in asked]
+    assert len({frozenset(left.items()) for left in found}) == len(asked) - 1
+    # `one` was called on each of the two values already, and the constant fills its `u` alone.
+    assert {tool for tool, _ in found[0]} == {"one", "two"}
+    assert {tool for tool, _ in found[-1]} == {"two"}
 
 
 def test_a_mining_typing_no_value_keys_each_failure_as_no_mining_does() -> None:

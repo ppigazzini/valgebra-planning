@@ -581,6 +581,10 @@ unasked, and is named with the code that owns it.
   cells meets is read once a search, and the counts are plain maps a lookup reads with its default
   (`_Search.available`,
   `test_the_calls_a_state_may_still_make_are_the_bindings_its_values_allow_less_those_made`).
+  States alike in how many values of each kind they hold and how many calls of each they made share
+  one count, kept by those (`_Search.counting`,
+  `test_the_calls_left_are_counted_once_for_states_alike_in_what_they_are_counted_of`): the search of
+  `plan:robot-skills:9` asks 3,609 times and counts 1,274, in 0.93 of the instructions.
 - **A strong search tests no key whose absence shows nothing.** The side of a test lacking a key
   holds what the path held before it, unless the schema relates the key to another, so a program
   strong past the test is strong without it, and a strong search makes none

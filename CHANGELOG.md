@@ -45,8 +45,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   them into sets with no value in common, and where one tool returned both at one field, what
   `"mints"` would say. `Verification.sameness` holds the same as `Sameness`, by the link's place. The
   note on any other undecided policy says the path may reach a bad state, where it said it does.
-- The plan of the robot's confirmed grasp takes 0.93 of the instructions, counted by
-  `tools/perf.py plan:robot-skills:9`: a policy's step on each side of a test of a result is kept.
+- The plan of the robot's confirmed grasp takes 0.87 of the instructions, counted by
+  `tools/perf.py plan:robot-skills:9`: a policy's step on each side of a test of a result is kept,
+  and so are the calls a state may still make, for each state alike in what they are counted of.
   Its scanned pick, `plan:robot-skills:2`, takes 0.78: a value a flow rule refuses by where it came
   from is left out of a call before the call is tried, and what the rules read of a result is read
   once.

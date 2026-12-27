@@ -447,18 +447,19 @@ class _State(NamedTuple):
 
     def calls_made(
         self, tools: frozenset[str], kinds: Mapping[Ref, _Kind]
-    ) -> Counter[tuple[str, tuple[tuple[str, _Kind], ...]]]:
+    ) -> dict[tuple[str, tuple[tuple[str, _Kind], ...]], int]:
         """Return each call made to one of ``tools``, by its tool and each value's kind (`kinds`).
 
         A call made is not made again (`_Search.direct`), so the calls a state may still make
         (`_Search.available`) are the bindings its values allow less those made, each by its
         tool and its values' kinds, as many times as each was made.
         """
-        return Counter(
-            (tool, tuple((name, kinds[ref]) for name, ref in given))
-            for tool, given in self.made
-            if tool in tools
-        )
+        made: dict[tuple[str, tuple[tuple[str, _Kind], ...]], int] = {}
+        for tool, given in self.made:
+            if tool in tools:
+                call = tool, tuple([(name, kinds[ref]) for name, ref in given])
+                made[call] = made.get(call, 0) + 1
+        return made
 
     def fed(self, variable: str) -> bool:
         """Return whether the value ``variable`` holds was read from every input required."""
@@ -605,6 +606,8 @@ class _Search:
     #: meets, read once a search (`fitting`).
     flat_slots: list[frozenset[int]] = field(default_factory=list)
     fits: dict[frozenset[int], tuple[int, ...]] = field(default_factory=dict)
+    #: The calls left, by what `available` counts them of.
+    counted: dict[tuple[object, ...], dict[Any, int]] = field(default_factory=dict)
     #: The cells of each field of a tool's result inside the members a test of it names, by the
     #: tool and the test's place among its guards, or the field's path (`inside_of`).
     insides: dict[tuple[str, tuple[int, int] | tuple[str, ...]], frozenset[int]] = field(
@@ -1032,12 +1035,33 @@ class _Search:
         Each tool is one of ``leading``, the tools a program from here may call, and each count is
         one of calls on at most ``depth`` steps. Beside them, under no tool, is the kind of each
         value told apart, by an instance held for it or by its mint: the cells it lies in say which
-        values are another.
+        values are another. The counts are those of how many values of each kind are held, how many
+        calls of each were made and the kinds of the constants the task fixes, so they are counted
+        once for the states alike in these.
         """
         kinds = state.kinds(self.mints)
         made = state.calls_made(self.reads_calls(), kinds)
+        many: dict[_Kind, int] = {}
+        for ref, _ in self.held(state):
+            kind = kinds[ref]
+            many[kind] = many.get(kind, 0) + 1
+        fixed = tuple([kinds[constant] for constant in self.literals])
+        key = frozenset(many.items()), frozenset(made.items()), fixed, depth, frozenset(leading)
+        if key not in self.counted:
+            self.counted[key] = self.counting(kinds, many, made, depth, leading)
+        return self.counted[key]
+
+    def counting(
+        self,
+        kinds: Mapping[Ref, _Kind],
+        many: Mapping[_Kind, int],
+        made: Mapping[tuple[str, tuple[tuple[str, _Kind], ...]], int],
+        depth: int,
+        leading: Collection[str],
+    ) -> dict[Any, int]:
+        """Return what `available` does, of a state holding ``many`` values that made ``made``."""
         recalled = self.recalled_slots()
-        counts = self.fitting(state, kinds)
+        counts = self.fitting(many)
         left: dict[Any, int] = {(None, kind): 1 for kind in kinds.values() if kind[1] is not None}
         for name, first, slots in recalled:
             if name not in leading:
@@ -1055,10 +1079,10 @@ class _Search:
                     left[name, given] = min(count, depth)
         return left
 
-    def fitting(self, state: _State, kinds: Mapping[Ref, _Kind]) -> list[dict[_Kind, int]]:
+    def fitting(self, held: Mapping[_Kind, int]) -> list[dict[_Kind, int]]:
         """Return how many values of each kind meet each argument of `recalled_slots`, in turn."""
         counts: list[dict[_Kind, int]] = [{} for _ in self.flat_slots]
-        for kind, many in Counter([kinds[ref] for ref, _ in self.held(state)]).items():
+        for kind, many in held.items():
             cells = kind[0]
             # Which slots a value's cells meet is read once a search for each set of cells.
             if cells not in self.fits:
