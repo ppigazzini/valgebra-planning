@@ -47,6 +47,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   note on any other undecided policy says the path may reach a bad state, where it said it does.
 - The plan of the robot's confirmed grasp takes 0.93 of the instructions, counted by
   `tools/perf.py plan:robot-skills:9`: a policy's step on each side of a test of a result is kept.
+  Its scanned pick, `plan:robot-skills:2`, takes 0.91: a value a flow rule refuses by where it came
+  from is left out of a call before the call is tried.
 - A plan over a tool whose result gives several values of one set no longer takes longer with each. A
   request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
   the search tried each and searched past it, though a program with one is a program with another. It

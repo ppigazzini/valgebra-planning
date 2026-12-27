@@ -497,6 +497,14 @@ unasked, and is named with the code that owns it.
   search (`_Search.ruled` in `valgebra_planning/_search.py`,
   `test_a_flow_rule_reads_each_origin_once_a_search`). Read again for each field of each state, they
   take `plan:robot-skills:2` 1.20 times the instructions, over tools returning two fields at most.
+- **A binding a flow rule refuses by its origin is left out before it is built.** A rule with no
+  endorsed set refuses at its sink every value whose origin it holds, whatever the call's other
+  arguments take, so a search reads those values once for the bindings of a call and tries none
+  that takes one, where the rule asked of each binding in turn finds the call built, looked up
+  among those made and its policies stepped (`_Search.refused` in `valgebra_planning/_search.py`,
+  `test_a_binding_a_flow_rule_refuses_by_its_origin_is_left_out_before_its_step`).
+  `plan:robot-skills:2` tries 5,363 bindings where a search leaving none out tries 20,715, in
+  0.91 of the instructions.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block

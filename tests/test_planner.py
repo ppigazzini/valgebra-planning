@@ -973,6 +973,10 @@ TWIN_RESULT = {
 ACTED = read_task("act", {}, {"type": "string", "pattern": "^id_"})
 
 
+#: The argument a rule on `_twins`' values holds.
+SINK = {"tool": "act", "argument": "x"}
+
+
 def _twins(order: tuple[str, ...]) -> dict[str, Contract]:
     specs = {name: {**TWINS[name]} for name in order}
     for name in ("other", "ask"):
@@ -996,6 +1000,50 @@ def test_a_strong_program_a_flow_admits_is_found_at_its_depth_whatever_the_order
     assert found.strong
     assert found.program is not None
     assert render(found.program) == "c1 = ask()\nc2 = act(x=c1.v)\nreturn c2.id"
+
+
+@pytest.mark.parametrize(
+    ("rule", "refused"),
+    [
+        ({"sources": ["ask"], "only": True}, True),
+        ({"sources": ["other"]}, True),
+        ({"sources": ["other"], "endorsed": {"type": "string"}}, False),
+        ({"sources": ["ask"], "only": True, "sink": {"tool": "ask", "argument": "x"}}, False),
+        (None, False),
+    ],
+    ids=["only", "sources", "endorsed", "another-sink", "no-rule"],
+)
+def test_a_binding_a_flow_rule_refuses_by_its_origin_is_left_out_before_its_step(
+    monkeypatch: pytest.MonkeyPatch, rule: dict[str, Any] | None, *, refused: bool
+) -> None:
+    # `other` is called first, and a rule holding its value refuses it at `act.x` in every call
+    # that takes it there, so the search steps no policy for one. A value the rule may endorse,
+    # and one at the sink of another tool, is asked of the rule with the call's other values.
+    order = ("other", "ask", "act")
+    rules = () if rule is None else (read_flow({"name": "r", "sink": SINK} | rule),)
+    left_out, policed = _Search.refused, _Search.policed
+    read: list[object] = []
+    stepped: list[tuple[str, str]] = []
+
+    def reading(*args: Any) -> Any:
+        read.append(left_out(*args))
+        return read[-1]
+
+    def stepping(self: Any, state: Any, contract: Contract, bindings: Any, *args: Any) -> Any:
+        stepped.extend((contract.name, state.origin(ref)) for _, ref in bindings)
+        return policed(self, state, contract, bindings, *args)
+
+    monkeypatch.setattr(_Search, "refused", reading)
+    monkeypatch.setattr(_Search, "policed", stepping)
+    found = plan(_twins(order), ACTED, depth=3, flows=rules)
+    assert found.program is not None
+    assert (("act", "other") not in stepped) is refused
+    assert any(read) is refused
+    assert bool(read) is bool(rules)
+    monkeypatch.setattr(_Search, "refused", lambda *_: frozenset())
+    every = plan(_twins(order), ACTED, depth=3, flows=rules)
+    assert ("act", "other") in stepped
+    assert (every.program, every.expanded, every.cut) == (found.program, found.expanded, found.cut)
 
 
 @pytest.mark.parametrize("order", list(itertools.permutations(TWINS)))

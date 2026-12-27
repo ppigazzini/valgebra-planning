@@ -1269,8 +1269,11 @@ class _Search:
         picks: Iterator[tuple[Ref, ...]] = itertools.product(*choices.values())
         if state.paired:
             picks = self.distinct(state, [*choices.values()])
+        refused = self.refused(state, contract, choices) if self.flows else frozenset()
         for picked in itertools.islice(picks, MAX_BINDINGS):
             bindings = tuple(zip(names, picked, strict=True))
+            if refused and not refused.isdisjoint(bindings):
+                continue
             if (contract.name, bindings) in state.made:
                 continue
             if self.repeats(state, contract, bindings) or not self.record(
@@ -1289,6 +1292,24 @@ class _Search:
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
         return None
+
+    def refused(
+        self, state: _State, contract: Contract, choices: Mapping[str, Sequence[Ref]]
+    ) -> frozenset[tuple[str, Ref]]:
+        """Return each binding of ``choices`` a flow rule refuses whatever the call's others are.
+
+        A rule with no endorsed set refuses at its sink every value whose origin it holds, so a
+        call taking one is on no path, and is left out before it is built (`flowing`).
+        """
+        return frozenset(
+            [
+                (flow.argument, ref)
+                for flow in self.flows
+                if flow.tool == contract.name and flow.endorsed is None
+                for ref in choices.get(flow.argument, ())
+                if flow.holds(self.origin(state, ref))
+            ]
+        )
 
     def rest(
         self,
@@ -2584,6 +2605,14 @@ class _Search:
         source = dict(dict(state.given).get(ref.variable, ())).get(flow.key)
         return not flow.key or (source is not None and source == dict(bindings).get(flow.key))
 
+    def origin(self, state: _State, ref: Ref) -> str | None:
+        """Return where a value came from: the tool it is a result of, its input, or None.
+
+        A constant the task fixes comes from no tool and no input, whatever a source is named: its
+        reference, `constant:N`, is no origin.
+        """
+        return None if ref in self.literals else state.origin(ref)
+
     def flowing(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
     ) -> bool:
@@ -2596,9 +2625,7 @@ class _Search:
             for name, ref in bindings:
                 if name != flow.argument:
                     continue
-                # A constant the task fixes comes from no tool and no input, whatever a source is
-                # named: its reference, `constant:N`, is no origin.
-                origin = None if ref in self.literals else state.origin(ref)
+                origin = self.origin(state, ref)
                 if not flow.holds(origin) and self.current(state, flow, bindings, ref, origin):
                     continue
                 if flow.endorsed is None:
