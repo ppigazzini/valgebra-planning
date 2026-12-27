@@ -276,7 +276,8 @@ policy reads, it may still make no more than the failure's state could, up to th
 once the bound cut a path, of those some path returns past. A class is the tool and what it reads of
 each value, the value's cells, and which value it is where a policy with `per` holds an instance for
 it, since a call on that value steps that instance and a call on another value of its cells steps
-another. The cells of each value an instance is held for are remembered too, as another value is
+another, or the tool and field that minted it, which tell it from each value minted there before. A
+call to a tool that mints is never made already, since made again it returns another value. The cells of each value an instance is held for are remembered too, as another value is
 told from it where the cells of the two meet in none. A state that has tagged one value is not taken for one that tagged another and may still
 make the call the policy needs, nor one holding two values of a set, one tagged, for one holding
 one, tagged. Once the bound cut a path, the search makes no call past which no path returns within
@@ -448,6 +449,23 @@ verifier, which adds a link for it.
   return, at a stop and at an error no block handles: the verifier names that error as a gap, and
   adds the policy's link there where an obligation may be open, the failed call read as made and
   as not made. A bad state is never left.
+- **Minted values** (`Contract.mints`, the result fields a library's `tools.json` lists for a tool
+  under `"mints"`, or `read_contract(..., mints=...)` and `read_server(..., mints=...)` name). A tool
+  that keeps something across calls returns a handle for it, an ordinary string whose newness no
+  schema and no part of the protocol states (MCP 2026-07-28, server/tools, Stateful Tools). So two
+  requests' ids may be one value, and under a policy with `per`, that a request opens one door, a
+  program opening a door on each of the two is undecided. The library says it instead: `"mints":
+  {"request_access": ["request_id"]}` reads no two calls of `request_access` returning one
+  `request_id`. The verifier and the planner then tell the two values apart, an iteration's from
+  those of the iterations before it too, and the planner makes such a call again where a policy
+  needs a second value. The claim tells a field's values from each other alone, not from an input's
+  or another tool's. It is an assumption: a link the verifier would read otherwise without it names
+  it, "a new request_access.request_id at each call", a link that needs none does not, and
+  `Plan.assumed` lists those the plan's links name. A run, and a proxy over every call any agent
+  makes through it, refuse a result holding a value the tool returned there before, and `blame` lays
+  it on the declaration. A field some result may lack is refused, as is one of a tool whose
+  annotations say it is read-only or idempotent, since calling that again may return the same
+  handle.
 - **Flows** (`valgebra_planning/flows.py`). A value from an untrusted source reaches a sink
   argument only inside the rule's endorsed set, and with `implicit` no sink call runs under a
   test on such a value, in a loop over an array from such a source, or after a path of a loop's

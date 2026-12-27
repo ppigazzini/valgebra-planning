@@ -27,6 +27,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
@@ -153,26 +154,28 @@ async def read_server(
     closed_results: bool = False,
     listing: Sequence[types.Tool] | None = None,
     refuses: Collection[str] = (),
+    mints: Mapping[str, Collection[str]] = MappingProxyType({}),
 ) -> dict[str, Contract]:
     """Return the contract of every tool the server lists that valgebra reads, by name.
 
     The tools are `read_listing`'s, or ``listing`` where a caller has read it, so a proxy holds
     the contracts of the tools it lists. With ``assert_format``, ``format`` is read as an
     assertion, with ``closed_results`` each whole result is read closed, and each tool
-    ``refuses`` names is read refusing some arguments its schemas admit, as `read_contract`
-    reads them. Each tool is read apart: one `read_contract` refuses as `Unsupported` is left
-    out, with a `UserWarning` naming it and the reason, and the others are read. A name the
-    listing gives two tools is left out the same way, both its tools unread: a call names a tool
-    by its name alone, the tool's unique identifier (MCP 2026-07-28, Tools), so which of the two
-    contracts the server holds it to is not known. A
-    program cannot call a tool it holds no contract of, and a proxy neither lists nor sends one,
-    so leaving it out admits nothing. Raises `ValueError` where ``refuses`` names a tool the
-    server does not list.
+    ``refuses`` names is read refusing some arguments its schemas admit and each ``mints`` names
+    minting the fields given there, as `read_contract` reads them. Each tool is read apart: one
+    `read_contract` refuses as `Unsupported` is left out, with a `UserWarning` naming it and the
+    reason, and the others are read. A name the listing gives two tools is left out the same way,
+    both its tools unread: a call names a tool by its name alone, the tool's unique identifier (MCP
+    2026-07-28, Tools), so which of the two contracts the server holds it to is not known. A program
+    cannot call a tool it holds no contract of, and a proxy neither lists nor sends one, so leaving
+    it out admits nothing. Raises `ValueError` where ``refuses`` or ``mints`` names a tool the
+    server does not list, and for a field `read_contract` refuses.
     """
     tools = await read_listing(client) if listing is None else listing
-    if unknown := sorted(set(refuses) - {tool.name for tool in tools}):
-        message = f"refuses names no tool the server lists: {', '.join(map(repr, unknown))}"
-        raise ValueError(message)
+    for key, names in (("refuses", refuses), ("mints", mints)):
+        if unknown := sorted(set(names) - {tool.name for tool in tools}):
+            message = f"{key} names no tool the server lists: {', '.join(map(repr, unknown))}"
+            raise ValueError(message)
     listed = Counter(tool.name for tool in tools)
     for name in dict.fromkeys(tool.name for tool in tools if listed[tool.name] > 1):
         message = f"{name} is left out: the server lists {listed[name]} tools of that name"
@@ -187,6 +190,7 @@ async def read_server(
                 assert_format=assert_format,
                 closed_results=closed_results,
                 refuses=tool.name in refuses,
+                mints=mints.get(tool.name, ()),
             )
         except Unsupported as error:
             # The frame awaiting this coroutine is on the stack: the warning names that reader.

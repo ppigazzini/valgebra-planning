@@ -12,7 +12,9 @@ server may ask a person through a proxy, a form's answers or a URL (`forwards_el
 ``"refuses"``, the
 tools that refuse some arguments their contract admits, each read with its contract's
 `refuses` set, and ``"refusalTexts"``, the set each of those tools' refusal text lies in, at
-which a run ends a retry's attempts (`refusal_texts`). ``tasks.json``
+which a run ends a retry's attempts (`refusal_texts`), and ``"mints"``, the fields of each tool's
+result where no two calls return one value, as a handle's a tool creates
+(`valgebra_planning.contracts.minting`). ``tasks.json``
 holds ``{"tasks": [...]}``, each task its ``name``, the JSON Schema of each input in ``inputs``
 and of the ``goal``, the rules it names, ``errors`` (any tool may fail), ``policies`` and
 ``flows`` by name, and ``types``, the file of observed calls its types are mined from, and
@@ -46,6 +48,7 @@ from valgebra_planning.contracts import (
     fixes,
     flag,
     keys_read,
+    minting,
     read_contract,
     read_postcondition,
     read_sets,
@@ -229,6 +232,7 @@ _SHAPES: dict[str, dict[str, Any]] = {
             },
         },
         postconditions={"items": _OBJECT},
+        mints={"type": "object", "additionalProperties": _TEXTS},
     ),
     "tasks": _file(
         "tasks",
@@ -386,6 +390,7 @@ _TOOLS_KEYS = frozenset(
         "forwardsElicitation",
         "refuses",
         "refusalTexts",
+        "mints",
     }
 )
 
@@ -680,8 +685,9 @@ def read_library(
     `valgebra_planning.contracts.read_task` reads the task's inputs, in either form.
     ``tools.json``'s ``postconditions`` are read by
     `valgebra_planning.contracts.read_postcondition` over the tools read; a tool its
-    ``refuses`` lists is read with its contract's `refuses` set, and a name there that is no
-    tool is a `ValueError`.
+    ``refuses`` lists is read with its contract's `refuses` set, and one its ``mints`` names with
+    the fields it mints; a name in either that is no tool is a `ValueError`, and so is a field no
+    result is shown to hold and one of a tool its annotations say is idempotent.
     """
     document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     specs = _held_tasks(_listed(directory / "tasks.json", "tasks", optional=True))
@@ -721,14 +727,9 @@ def read_library(
             f"tools.json reads results closed, and these tools were read open: {', '.join(opened)}"
         )
         raise ValueError(msg)
-    refuses = _named(directory, "refuses")
-    if unknown := sorted(refuses - set(tools)):
-        message = f"tools.json: 'refuses' names no tool: {', '.join(map(repr, unknown))}"
-        raise ValueError(message)
-    tools = {
-        name: replace(contract, trusted=trusted, refuses=name in refuses)
-        for name, contract in tools.items()
-    }
+    tools = _claimed(
+        tools, _named(directory, "refuses"), document.get("mints", {}), trusted=trusted
+    )
     # A program calls a tool Python does not spell by its alias; two tools one alias spells
     # would read as one, so the library is refused naming both.
     aliases(tools)
@@ -787,6 +788,29 @@ def read_library(
         )
     entries = _Entries(named, tuple(declared), tuple(held), tuple(guarded), tuple(specs))
     return Library(tools, tuple(problems), policies, flows, postconditions, sets, asserted, entries)
+
+
+def _claimed(
+    tools: Mapping[str, Contract],
+    refuses: frozenset[str],
+    mints: Mapping[str, Iterable[str]],
+    *,
+    trusted: bool,
+) -> dict[str, Contract]:
+    """Return ``tools`` holding what ``tools.json`` says of them that no schema states."""
+    for key, names in (("refuses", refuses), ("mints", mints.keys())):
+        if unknown := sorted(names - tools.keys()):
+            message = f"tools.json: {key!r} names no tool: {', '.join(map(repr, unknown))}"
+            raise ValueError(message)
+    found = {}
+    for name, contract in tools.items():
+        try:
+            fields = minting(contract, mints[name]) if name in mints else ()
+        except ValueError as error:
+            message = f"tools.json: 'mints': {error}"
+            raise ValueError(message) from error
+        found[name] = replace(contract, trusted=trusted, refuses=name in refuses, mints=fields)
+    return found
 
 
 def _under(

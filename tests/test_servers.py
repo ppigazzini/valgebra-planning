@@ -567,6 +567,26 @@ def test_a_tool_the_caller_names_is_read_refusing_and_a_name_no_tool_holds_is_re
     assert twice == "refuses names no tool the server lists: 'book_returns', 'find_parcels'"
 
 
+def test_a_field_the_caller_names_is_read_minted_and_a_name_the_listing_lacks_is_refused() -> None:
+    async def listed(minting: dict[str, tuple[str, ...]]) -> dict[str, Any] | str:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            try:
+                return await read_server(client, mints=minting)
+            except ValueError as error:
+                return str(error)
+
+    live = asyncio.run(listed({"book_return": ("label_id",)}))
+    assert isinstance(live, dict)
+    minted = {name: contract.mints for name, contract in live.items() if contract.mints}
+    assert minted == {"book_return": (("label_id",),)}
+    assert asyncio.run(listed({"book_returns": ("label_id",)})) == (
+        "mints names no tool the server lists: 'book_returns'"
+    )
+    assert asyncio.run(listed({"book_return": ("returned",)})) == (
+        "no result of book_return is shown to hold 'returned'"
+    )
+
+
 def test_a_listing_running_past_its_page_bound_is_refused_once_that_many_pages_are_read() -> None:
     asked: list[str | None] = []
 

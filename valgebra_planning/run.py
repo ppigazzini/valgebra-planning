@@ -126,11 +126,11 @@ class Refusal:
     """Which check ended a run.
 
     One of `inputs`, `arguments`, `flow`, `task`, `policy`, `given`, `result`, `closed`,
-    `postcondition`, `goal`, `error`, `raised`, `read`, `ended` or `canceled`: `task` is a rule
-    the task names, a constant, a fresh reading or an input the return is read from; `closed` is a
-    result inside the
-    output schema its server declares and outside its closed reading, and `postcondition` a
-    read outside what a postcondition of the library says it shows.
+    `postcondition`, `minted`, `goal`, `error`, `raised`, `read`, `ended` or `canceled`: `task` is
+    a rule the task names, a constant, a fresh reading or an input the return is read from;
+    `closed` is a result inside the output schema its server declares and outside its closed
+    reading, `postcondition` a read outside what a postcondition of the library says it shows, and
+    `minted` a value a tool returned twice at a field the library says it mints.
 
     ``tool`` is the tool the check was on, where it was on one. ``lapsed`` says a policy broke by
     the time that passed alone: without its lapses the same calls keep it. ``refused`` says an
@@ -277,6 +277,8 @@ class _Runner:
     #: each result on the path lies in: the case of the run.
     guards: Mapping[str, tuple[Validator[Any], ...]] = field(default_factory=dict)
     cells: Cells = ()
+    #: What each call returned at a field its tool mints (`Contract.returned_again`).
+    minted: set[tuple[str, tuple[str, ...], object]] = field(default_factory=set)
 
     def breaks(
         self, message: str, check: str, tool: str | None = None, *, lapsed: bool = False
@@ -471,7 +473,7 @@ class _Runner:
     def returned(
         self, call: Call, contract: Contract, arguments: dict[str, Any], result: Any
     ) -> Run | None:
-        """Check a call's result: its set, then each policy's step on it."""
+        """Check a call's result: its set, what its tool mints, then each policy's step on it."""
         # Where the contract declares no output set the result is still a JSON value: the cells
         # partition the JSON values, so a proof says nothing of any other.
         values = ANY_JSON if contract.returns is None else contract.returns
@@ -491,6 +493,11 @@ class _Runner:
             detail = contract.refused(result, result=True)
             message = f"{call.tool} returned a value outside {outside} ({detail})"
             refused = self.breaks(message, check, call.tool)
+            if refused is not None:
+                return refused
+        if contract.mints:
+            again = contract.returned_again(result, self.minted)
+            refused = None if again is None else self.breaks(again, "minted", call.tool)
             if refused is not None:
                 return refused
         return self.policed(
@@ -1165,7 +1172,8 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
     outside the output schema its server declared is the server's, one outside a schema shaped
     from observed calls is that assumption's, as one with a key its output schema does not
     declare is the closed reading's, a read outside what a postcondition says it shows is
-    that declaration's, and an error a retry could not outlast is the fairness a retry
+    that declaration's, as a value returned twice where one says each call mints a new one, and
+    an error a retry could not outlast is the fairness a retry
     assumes, unless it was a refusal, which the program's own retry met. A policy broken by a
     lapse alone is the caller's timing, which the walk reads none of. An argument record, a
     flow rule, a policy, a rule of the task, a value the program reads or a returned value
@@ -1194,6 +1202,7 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
         "raised": f"{tool} raised an exception, which no contract admits: the tool's",
         "postcondition": f"{tool} read a value a postcondition of the library excludes: its"
         " declaration",
+        "minted": f"{tool} returned twice a value the library says it mints: its declaration",
         "error": refused
         if result.why.refused
         else retried

@@ -30,7 +30,7 @@ from functools import lru_cache
 from typing import Any, Literal, NamedTuple
 
 from valgebra_planning import _instances as instances
-from valgebra_planning._instances import Instances
+from valgebra_planning._instances import Instances, Mint
 from valgebra_planning._valgebra import (
     ARRAY,
     OBJECT,
@@ -58,6 +58,7 @@ from valgebra_planning.contracts import (
     inside,
     item_slots,
     listed,
+    minted,
     parting,
     placed,
     record_of,
@@ -344,6 +345,54 @@ class _Loop:
 
 
 @dataclass(slots=True)
+class _Claims:
+    """What a walk reads of the fields a library says its tools mint (`Contract.mints`).
+
+    ``twins`` is the place of each policy whose instances have a twin reading no claim, kept past
+    the policies' own in `_Path.instances`. Two values one tool minted at one field are two, as two
+    blocks one site allocates are (Balakrishnan and Reps 2006, §3).
+    """
+
+    twins: tuple[int, ...]
+    #: The tool that returned each version of a result it mints a field of.
+    minters: dict[int, Contract] = field(default_factory=dict)
+    #: Each claim two keys were told apart by in the step under way.
+    telling: set[str] = field(default_factory=set)
+
+    def twin(self, at: int, held: _Instanced) -> Instances | None:
+        """Return the twin of the instances of policy ``at``, None where it has none."""
+        if at not in self.twins:
+            return None
+        return held[len(held) - len(self.twins) + self.twins.index(at)]
+
+    def mint(self, key: Hashable) -> Mint | None:
+        """Return the field of a tool that minted what ``key`` holds, or None where none did."""
+        if isinstance(key, Mint):
+            return key
+        if not isinstance(key, tuple):
+            return None
+        version, path = key
+        contract = self.minters.get(version)
+        return None if contract is None or path not in contract.mints else Mint(contract.name, path)
+
+    def told(self, one: Hashable, other: Hashable) -> bool:
+        """Return whether one mint gave the values of two keys, noting the claim they are two by."""
+        source = self.mint(one)
+        if source is None or source != self.mint(other):
+            return False
+        self.telling.add(minted(source.tool, source.path))
+        return True
+
+    def leaning(self, ones: Instances) -> Instances:
+        """Return ``ones`` naming each claim its keys were told apart by since the last asked."""
+        if not self.telling or ones.rests is None:
+            return ones
+        ones = ones._replace(rests=ones.rests | self.telling)
+        self.telling.clear()
+        return ones
+
+
+@dataclass(slots=True)
 class _Walk:
     contracts: Mapping[str, Contract]
     task: Task
@@ -408,6 +457,8 @@ class _Walk:
     #: and what each pair asked answered.
     key_sets: dict[Hashable, Validator[Any]] = field(default_factory=dict)
     asked_apart: dict[tuple[Hashable, Hashable], bool] = field(default_factory=dict)
+    #: What the walk reads of the fields a library says its tools mint, None where it says none.
+    claims: _Claims | None = None
 
     @property
     def lapsing(self) -> tuple[Policy, ...]:
@@ -419,8 +470,22 @@ class _Walk:
         return tuple(frozenset({p.initial}) for p in (*self.policies, *self.lapsing))
 
     def initial_instances(self) -> _Instanced:
-        """Return the instances a program starts with (`instances.initial`)."""
-        return instances.initial(self.policies)
+        """Return the instances a program starts with (`instances.initial`), then each one's twin.
+
+        Where a tool mints a field, each policy's instances have a twin reading no such claim, its
+        ``rests`` None: a link rests on the claim where the two part (`_Walk.obeyed`).
+        """
+        first = instances.initial(self.policies)
+        if not first:
+            return first
+        for contract in self.contracts.values():
+            if contract.mints:
+                break
+        else:
+            return first
+        twins = {at: ones._replace(rests=None) for at, ones in enumerate(first) if ones is not None}
+        self.claims = _Claims(tuple(twins))
+        return (*first, *twins.values())
 
     def stepped(
         self,
@@ -448,17 +513,23 @@ class _Walk:
         for at, (policy, held) in enumerate(
             zip((*self.policies, *self.lapsing), path.states, strict=True)
         ):
-            ones = path.instances[at] if at < every and path.instances else None
-            if ones is not None:
+            if at >= every:
+                step = policy.step(held, contract.name, record, contract.hints, result, late=True)
+                states.append(step)
+                continue
+            ones = path.instances[at]
+            if ones is None:
+                states.append(policy.step(held, contract.name, record, contract.hints, result))
+            else:
                 ones = self.instance_step(policy, ones, keys[at], contract, record, result)
                 states.append(ones.every())
-            else:
-                step = policy.step(
-                    held, contract.name, record, contract.hints, result, late=at >= every
-                )
-                states.append(step)
-            if at < every:
-                instances.append(ones)
+            instances.append(ones)
+        if self.claims is not None:
+            instances += [
+                twin
+                and self.instance_step(self.policies[at], twin, keys[at], contract, record, result)
+                for at, twin in zip(self.claims.twins, path.instances[every:], strict=True)
+            ]
         return tuple(states), tuple(instances)
 
     def instance_step(
@@ -478,7 +549,20 @@ class _Walk:
         def loose(states: frozenset[str]) -> frozenset[str]:
             return policy.step(states, contract.name, record, contract.hints, result)
 
-        return instances.stepped(ones, key, step, loose, self.apart)
+        if self.claims is None or ones.rests is None:
+            return instances.stepped(ones, key, step, loose, self.apart)
+        return self.claims.leaning(instances.stepped(ones, key, step, loose, self.told_apart))
+
+    def told_apart(self, one: Hashable, other: Hashable) -> bool:
+        """Return whether two keys hold two values, by their sets or where one mint gave both.
+
+        Two calls returned them at a field their tool mints, as two blocks a program allocates are
+        two (Balakrishnan and Reps 2006, §3): an assumption the instances then rest on
+        (`_Claims.leaning`).
+        """
+        if self.apart(one, other):
+            return True
+        return one != other and self.claims is not None and self.claims.told(one, other)
 
     def apart(self, one: Hashable, other: Hashable) -> bool:
         """Return whether two keys hold two values on every run, their sets proven apart."""
@@ -496,7 +580,10 @@ class _Walk:
 
     def joined(self, one: Instances | None, other: Instances | None) -> Instances | None:
         """Return the instances either of two paths may hold (`instances.joined`)."""
-        return instances.joined(one, other, self.apart)
+        if self.claims is None or one is None or other is None or one.rests is None:
+            return instances.joined(one, other, self.apart)
+        both = instances.joined(one, other, self.told_apart)
+        return both and self.claims.leaning(both)
 
     def instance_keys(
         self, call: Call, env: Mapping[Ref, _Held], bound: Mapping[str, _Held]
@@ -571,8 +658,8 @@ class _Walk:
             return True
         return not late <= policy.answered(frozenset({state}), name, record, hints)
 
-    def version(self) -> int:
-        """Return a version no value has yet.
+    def version(self, contract: Contract | None = None) -> int:
+        """Return a version no value has yet, a result's of ``contract`` where a call returns it.
 
         A rule reading when and for what a value was returned reads facts of the value, as CaMeL
         tags each value with its provenance (Debenedetti et al. 2025, §5.3), and a name may hold
@@ -582,6 +669,8 @@ class _Walk:
         loop's body's bindings stay on their path.
         """
         self.versions += 1
+        if contract is not None and self.claims is not None and contract.mints:
+            self.claims.minters[self.versions] = contract
         return self.versions
 
     def lineage(self, returned: int) -> set[str]:
@@ -828,7 +917,10 @@ class _Walk:
                 widened = kept
                 for _, ended, _ in ends:
                     widened = tuple(
-                        self.joined(one, None if other is None else other.dropped(gone))
+                        self.joined(
+                            one,
+                            None if other is None else other.dropped(gone, self.claims),
+                        )
                         for one, other in zip(widened, ended, strict=True)
                     )
                 if grown == holding and widened == kept:
@@ -1023,17 +1115,28 @@ class _Walk:
         continuations' times decide the property (Bauer et al. 2011, Def. 4.14): it is proven
         under the assumption it names, that the run reaches each call the policy reads before the
         state it holds there lapses.
+
+        A link names what a library says its tools mint only where it reads otherwise without it,
+        as the policy's twin does (`_Claims`): what a verdict stands without does not affect it
+        (Kupferman and Vardi 1999, Def. 2).
         """
         for at, policy in enumerate(self.policies):
-            if owing and self.lapsed(at, policy, path).isdisjoint(policy.pending):
+            twin = None if self.claims is None else self.claims.twin(at, path.instances)
+            # Where the twin alone may owe one, that none is open rests on a claim.
+            if (
+                owing
+                and self.lapsed(at, policy, path).isdisjoint(policy.pending)
+                and (twin is None or twin.every().isdisjoint(policy.pending))
+            ):
                 continue
             held = path.states[at]
-            verdict = _OBEYED[policy.reach(held, ended=True)]
             ones = path.instances[at] if path.instances else None
-            if verdict == "undecided" and ones is not None and instances.surely(policy, ones):
-                verdict = "refuted"
+            verdict = _held_to(policy, held, ones)
             hinted = policy.hints() and not all(c.trusted for c in self.contracts.values())
             assumed = [f"the annotation hints policy {policy.name} reads"] if hinted else []
+            # The twin holds each instance the other does and more, so it decides no more.
+            if twin and ones and verdict != _held_to(policy, twin.every(), twin):
+                assumed += sorted(ones.rests or ())
             if policy.lapses and verdict == "proven":
                 late = self.lapsed(at, policy, path)
                 if policy.reach(late, ended=True) != "never":
@@ -1235,7 +1338,7 @@ class _Walk:
             self.add(where, f"{call.tool} is a tool", "refuted")
             return [(env, path)]
         self.flowing(call, env, where, path)
-        version = self.version()
+        version = self.version(contract)
         if self.flows or self.task.reads:
             # A flow rule and a task's required inputs alone read what a call was given.
             keys = ((name, self.keyed(env, ref)) for name, ref in call.bindings)
@@ -3351,6 +3454,14 @@ def verify(
         tuple(sorted(walk.parted)),
         tuple(left for end, left in walk.unproven.items() if end not in walk.reaching),
     )
+
+
+def _held_to(policy: Policy, held: frozenset[str], ones: Instances | None) -> Verdict:
+    """Return whether a path ending in the states ``held``, of the instances ``ones``, keeps it."""
+    verdict = _OBEYED[policy.reach(held, ended=True)]
+    if verdict == "undecided" and ones is not None and instances.surely(policy, ones):
+        return "refuted"
+    return verdict
 
 
 def exit_tests(

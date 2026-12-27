@@ -73,6 +73,7 @@ from valgebra_planning.contracts import (
     fixes,
     is_record,
     listed,
+    minted,
     retry_assumptions,
     unshadowed,
 )
@@ -290,6 +291,19 @@ def _timing(
     links = checked(program).links
     found = (named for link in links for named in link.assumed if named.startswith("the run "))
     return tuple(dict.fromkeys(found))
+
+
+def _minted(
+    program: Block,
+    mints: Mapping[str, Sequence[tuple[str, ...]]],
+    checked: Callable[[Block], Verification],
+) -> tuple[str, ...]:
+    """Return each field a tool mints that a link of the program rests on, as the link names it."""
+    claims = {minted(tool, path) for tool, paths in mints.items() for path in paths}
+    if not claims:
+        return ()
+    links = checked(program).links
+    return tuple(dict.fromkeys(a for link in links for a in link.assumed if a in claims))
 
 
 def _assumed(
@@ -673,11 +687,14 @@ def plan(
         for index, (tool, argument, _) in enumerate(task.constants)
     }
     literals = {fixed[tool, argument]: value for tool, argument, value in task.constants}
+    parametric = any(policy.per for policy in policies)
+    mints = {name: c.mints for name, c in contracts.items() if c.mints and parametric}
     goals = [values for values, _ in task.preferred] or [task.goal]
     for one, goal in zip(searches, goals, strict=True):
         one.fixed, one.literals, one.guards = fixed, literals, guards
         one.named, one.sets = named, sets or {}
         one.fresh, one.postconditions = frozenset(task.fresh), tuple(postconditions)
+        one.mints = mints
         one.goal_values = goal
         one.given_input = min(map(Ref, task.held), key=str, default=None)
     for one, after in itertools.pairwise(searches):
@@ -745,7 +762,11 @@ def plan(
             uncovered=gaps,
             abstraction=abstraction,
             expanded=sum(each.expanded for each in searches),
-            assumed=(*_assumed(program, types, contracts), *_alike(program, one.alike)),
+            assumed=(
+                *_assumed(program, types, contracts),
+                *_alike(program, one.alike),
+                *_minted(program, mints, checked),
+            ),
             preferred=_preferred(program, contracts, task, sets),
             timing=_timing(program, policies, checked),
         )

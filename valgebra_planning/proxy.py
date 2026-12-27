@@ -321,6 +321,9 @@ class Gate:
     #: The tools a call is made to at once, past the order a policy's calls hold, as a robot's
     #: stop; every tool of ``after_violation`` is one too.
     preempts: frozenset[str] = frozenset()
+    #: What each call returned at a field its tool mints (`Contract.returned_again`): one the
+    #: server returns again, to any principal, breaks the library's claim.
+    minted: set[tuple[str, tuple[str, ...], object]] = field(default_factory=set)
     #: The call held in order that is in flight, where a policy reads it: the gate's own.
     _window: _Window | None = field(default=None, init=False, repr=False)
     #: How many calls that may act were made, and how many preempting ones are in flight: a
@@ -908,6 +911,20 @@ class Gate:
         for monitor in self.watching():
             monitor.unread(tool, arguments, hints)
 
+    def outside(self, contract: Contract, value: Any) -> str | None:
+        """Return why ``value`` is no result ``contract`` lets a tool return, or None."""
+        tool = contract.name
+        if contract.returns is not None and not contract.returns.is_valid(value):
+            if contract.declared is not None and contract.declared.is_valid(value):
+                return f"{tool} returned a key its output schema does not declare, read closed"
+            detail = contract.refused(value, result=True)
+            return f"{tool} returned a value outside its contract ({detail})"
+        if not FINITE.is_valid(value):
+            where = unwritable(value, contract.names())
+            read = f"{where}a number read as null"
+            return f"{tool} returned a value its client reads as another ({read})"
+        return contract.returned_again(value, self.minted) if contract.mints else None
+
     def after(
         self,
         tool: str,
@@ -920,20 +937,14 @@ class Gate:
         Each policy steps on the result with the call's ``arguments``. A result refused is not
         read: each policy then holds every state a result of the call may reach (`unread`). A
         fresh rule keeps no value its source returned while a preempting call may have acted
-        (`Gate.current`, from the call's ``ticket``).
+        (`Gate.current`, from the call's ``ticket``). A value a tool returns again at a field it
+        mints is refused: every proof over the library reads the two as two values.
         """
         contract = self.contracts[tool]
-        if contract.returns is not None and not contract.returns.is_valid(value):
+        refused = self.outside(contract, value)
+        if refused is not None:
             self.unread(tool, arguments or {})
-            if contract.declared is not None and contract.declared.is_valid(value):
-                return f"{tool} returned a key its output schema does not declare, read closed"
-            detail = contract.refused(value, result=True)
-            return f"{tool} returned a value outside its contract ({detail})"
-        if not FINITE.is_valid(value):
-            self.unread(tool, arguments or {})
-            where = unwritable(value, contract.names())
-            read = f"{where}a number read as null"
-            return f"{tool} returned a value its client reads as another ({read})"
+            return refused
         refused = self.stepped_on(tool, dict(arguments or {}), value, contract.hints)
         if refused is not None:
             return refused

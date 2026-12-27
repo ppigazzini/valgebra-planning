@@ -357,8 +357,8 @@ class Policy:
         for transition in self.transitions:
             if (
                 transition.source != state
-                or not transition.reads(tool, hints)
                 or (transition.result is not None) != returned
+                or not transition.reads(tool, hints)
             ):
                 continue
             if transition.result is None:

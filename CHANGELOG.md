@@ -6,6 +6,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A library says at which result fields a tool returns a new value at each call: `"mints":
+  {"request_access": ["request_id"]}` in `tools.json`, and `mints=` of `read_contract` and
+  `read_server`. No schema states that a handle is new, so under a policy with `per`, as one that a
+  request opens one door, a program opening a door on each of two requests was undecided, and `plan`
+  found no program needing two. `verify` and `critique` read two values one tool minted at one field as two, those of a
+  loop's iterations among them, and a link that rests on the claim names it, "a new
+  request_access.request_id at each call". `plan` calls such a tool again for a second value and lists
+  the claim in `Plan.assumed`. `run` and the proxy refuse a value the tool returned there before,
+  `Run.why`'s check `minted`, and `blame` lays it on the declaration. A field some result may lack, and
+  one of a tool whose annotations say it is read-only or idempotent, are a `ValueError`. A library
+  naming none reads as before.
+
 ### Fixed
 
 - `plan` finds a program where a test tells a value a policy with `per` read from the next one. The

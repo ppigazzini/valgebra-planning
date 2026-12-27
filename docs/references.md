@@ -96,6 +96,12 @@ directions.
   [doi:10.1007/11823230_15](https://doi.org/10.1007/11823230_15), read in the authors' copy. The
   object made last is one, and those made before it a summary.
 
+- **Uppar et al. 2026.** A. Uppar, O. Muhammad, S. Prabhu S, D. D'Souza, P. Madhusudan,
+  A. Murali. Verification modulo tested library contracts.
+  [arXiv:2604.15533v2](https://arxiv.org/abs/2604.15533v2), 2026. A client is proven correct
+  assuming its library's contracts, and the library passes testing against them in place of a
+  proof (§1).
+
 ## Records and their fields
 
 - **Frisch et al. 2008.** A. Frisch, G. Castagna, V. Benzaken. Semantic subtyping: dealing

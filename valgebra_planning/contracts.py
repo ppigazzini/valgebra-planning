@@ -21,7 +21,7 @@ import random
 import sys
 import unicodedata
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, NamedTuple
 
@@ -46,6 +46,7 @@ from valgebra_planning._valgebra import (
     finite,
     intersection,
     interval,
+    json_key,
     nothing,
     older,
     read_tool,
@@ -53,7 +54,7 @@ from valgebra_planning._valgebra import (
     union,
     upgrade,
 )
-from valgebra_planning.program import LANGUAGE, SETS, member, place, spelled
+from valgebra_planning.program import LANGUAGE, SETS, alias, member, place, spelled
 
 __all__ = [
     "Contract",
@@ -351,6 +352,10 @@ class Contract:
     #: The entry of a server's tool list the contract is read from, its schemas as their author
     #: wrote them: an older draft's holds each keyword that draft ignores, which ``schemas`` lost.
     listing: Mapping[str, Any] = field(default_factory=dict)
+    #: The fields of the result the tool mints, as a library names them under ``"mints"``: no two
+    #: calls return one value there, a handle's identity no schema states. An assumption each
+    #: link resting on it names (`minting`), and a run refuses a value returned twice.
+    mints: tuple[tuple[str, ...], ...] = ()
     #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
     #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -389,6 +394,31 @@ class Contract:
             if slot.path == path:
                 return slot
         raise KeyError(".".join(path))
+
+    def returned_again(
+        self, value: object, met: set[tuple[str, tuple[str, ...], object]]
+    ) -> str | None:
+        """Return where the tool mints a field and ``value`` holds one it returned before, or None.
+
+        ``met`` holds the JSON text of each value a call returned at such a field, by its tool and
+        path, and takes what ``value`` holds there: two calls minting one value show the library's
+        claim false (`minting`), as a test does a contract its client is proven on (Uppar et al.
+        2026, §1).
+        """
+        again = None
+        for path in self.mints:
+            held: Any = value
+            for key in path:
+                held = held.get(key, _UNKNOWN) if isinstance(held, dict) else _UNKNOWN
+            if held is _UNKNOWN:
+                continue
+            one = (self.name, path, json_key(held))
+            if one in met and again is None:
+                again = (
+                    f"{self.name} returned again a value it returned at {place(self.name, path)}"
+                )
+            met.add(one)
+        return again
 
     def names(self) -> frozenset[str]:
         """Return the property names the input and output schemas declare."""
@@ -566,6 +596,40 @@ def retry_assumptions(contract: Contract) -> tuple[str, ...]:
         *annotated(contract),
         f"an error of {contract.name} is transient within {ATTEMPTS} attempts",
     )
+
+
+def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...], ...]:
+    """Return the paths of the result fields ``fields`` names, each one the tool mints.
+
+    A tool creating a state across calls returns a handle for it, an ordinary string whose
+    identity the protocol does not state (MCP 2026-07-28, server/tools, Stateful Tools), so that
+    each is new is its library's to say. A field is named as a program reads it off a result. Raises
+    `ValueError` for a field the output schema does not guarantee, which some result lacks, and
+    for a tool whose annotations say calling it again acts as calling it once: it creates nothing
+    then, and may return the handle of what it created before.
+    """
+    own = alias(contract.name)
+    paths = {
+        place(contract.name, slot.path).removeprefix(own).removeprefix("."): slot.path
+        for slot in contract.results
+        if slot.path
+    }
+    named = tuple(dict.fromkeys(fields))
+    if unknown := [name for name in named if name not in paths]:
+        msg = f"no result of {contract.name} is shown to hold {', '.join(map(repr, unknown))}"
+        raise ValueError(msg)
+    if named and contract.idempotent:
+        msg = (
+            f"the annotations of {contract.name} say calling it again acts as calling it once, so "
+            "it may return one value twice"
+        )
+        raise ValueError(msg)
+    return tuple(paths[name] for name in named)
+
+
+def minted(tool: str, path: tuple[str, ...]) -> str:
+    """Return the assumption that a tool mints the field of its result at ``path``."""
+    return f"a new {place(tool, path)} at each call"
 
 
 def annotated(contract: Contract) -> tuple[str, ...]:
@@ -1454,6 +1518,7 @@ def read_contract(
     assert_format: bool = False,
     closed_results: bool = False,
     refuses: bool = False,
+    mints: Collection[str] = (),
 ) -> Contract:
     """Read one entry of a server's tool list into its contract.
 
@@ -1469,7 +1534,8 @@ def read_contract(
     does not declare, and `Contract.declared` keeps the published one. A field keeps the set its
     record declares, which a closing at the root leaves as written. With ``refuses``, the
     contract's `Contract.refuses` is set: the tool refuses some arguments its schemas admit, an
-    outcome no listing states.
+    outcome no listing states. ``mints`` names the result's fields where no two calls return one
+    value, as `minting` reads them into `Contract.mints`, which no listing states either.
 
     An argument is each name the input schema's root lists, as `_names` reads it: a plain root
     names each itself, and any other is read through valgebra-jsonschema's `Compiler.properties`,
@@ -1478,8 +1544,9 @@ def read_contract(
     no object lists none, its tool called with no record it accepts. Raises `Unsupported` for
     what valgebra-jsonschema refuses to read: an input schema whose root does not state
     ``type: "object"`` itself, as the MCP SDK client refuses it (MCP 2026-07-28,
-    `Tool.inputSchema`), and a closed result among them; and `TypeError` for annotations that
-    are no object or a hint that is no boolean.
+    `Tool.inputSchema`), and a closed result among them; `TypeError` for annotations that
+    are no object or a hint that is no boolean; and `ValueError` for a name of ``mints`` that
+    `minting` refuses.
     """
     tool = read_tool(spec, assert_format=assert_format)
     annotations = _annotations(spec, tool.name)
@@ -1516,7 +1583,7 @@ def read_contract(
                 raise Unsupported(msg) from error
             declared, out_root = whole, shut
             results = (replace(results[0], schema=shut, values=returns, root=shut), *results[1:])
-    return Contract(
+    contract = Contract(
         name=tool.name,
         arguments=arguments,
         results=results,
@@ -1533,6 +1600,7 @@ def read_contract(
         title=_text(spec.get("title")) or _text(annotations.get("title")),
         listing=spec,
     )
+    return replace(contract, mints=minting(contract, mints)) if mints else contract
 
 
 def _text(value: object) -> str:

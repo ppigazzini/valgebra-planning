@@ -17,11 +17,12 @@ from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
 from valgebra_planning._distance import Distances, Tool
-from valgebra_planning._instances import Instances
+from valgebra_planning._instances import Instances, Mint
 from valgebra_planning._tidying import _refs
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -303,8 +304,13 @@ _Beside = Callable[["_Search"], "Block | None"]
 _Policed = tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]]
 
 
-#: What a call reads of a value (`_State.kinds`).
-_Kind = tuple[frozenset[int], Ref | None]
+#: The fields each tool mints, by the tool (`valgebra_planning.contracts.Contract.mints`).
+_Mints = Mapping[str, tuple[tuple[str, ...], ...]]
+_NO_MINTS: _Mints = MappingProxyType({})
+
+#: What a call reads of a value (`_State.kinds`): its cells, and the reference an instance is held
+#: for or the mint that tells it apart.
+_Kind = tuple[frozenset[int], Ref | Mint | None]
 
 
 #: A tool a policy reads, the place of its first argument in `_Search.flat_slots`, and each argument
@@ -410,15 +416,20 @@ class _State(NamedTuple):
         ones = tuple([None if i is None else (i.base, i.held, i.weak) for i in self.instances])
         return every, self.policed, ones, self.tested, new, listed, self.read
 
-    def kinds(self) -> dict[Ref, _Kind]:
+    def kinds(self, mints: _Mints = _NO_MINTS) -> dict[Ref, _Kind]:
         """Return what a call reads of each value held: its cells, and which it is where that tells.
 
         A call carrying the argument a policy names in ``per`` steps the instance of that value,
         so a value an instance is told apart by is a kind of its own, and any two others of one
-        set of cells are one kind, a call on either stepping alike.
+        set of cells are one kind, a call on either stepping alike, but for one a tool of ``mints``
+        returned where it mints, which is told from every value it minted before.
         """
         told = {key for ones in self.instances if ones is not None for key in ones.resolved}
-        return {ref: (cells, ref if ref in told else None) for ref, cells in self.refs}
+        origins = dict(self.origins) if mints else {}
+        return {
+            ref: (cells, ref if ref in told else _mint(mints, origins, ref))
+            for ref, cells in self.refs
+        }
 
     def calls_made(
         self, tools: frozenset[str], kinds: Mapping[Ref, _Kind]
@@ -514,6 +525,9 @@ class _Search:
     fresh: frozenset[tuple[str, str]] = frozenset()
     #: The library's postconditions: an acted one gets the block verifying before a retry.
     postconditions: tuple[Postcondition, ...] = ()
+    #: The fields each tool mints, for those that mint one, where a policy names a ``per``: two
+    #: of a tool's results are told apart there (`_apart`).
+    mints: _Mints = field(default_factory=dict)
     #: The goal's set, which a member a result field lists is read against (`observed`).
     goal_values: Validator[Any] = anything
     #: The cells each argument takes, and the references each tool's result is read by with
@@ -848,7 +862,7 @@ class _Search:
         from each, so each value's required inputs it was read from tell two states apart too. A
         search with none of these reads nothing more, and its key is the signature alone.
         """
-        if not self.flows and self.types is None and not state.reading:
+        if not self.flows and self.types is None and not state.reading and not self.mints:
             return None
         # Every value of one result has one origin, read once for them all.
         origins, given, mined = dict(state.origins), dict(state.given), self.types
@@ -860,12 +874,33 @@ class _Search:
             )
             for variable in {ref.variable for ref, _ in held}
         }
-        return frozenset(
+        values = frozenset(
             [
                 (cells, read[ref.variable], None if mined is None else _mined(mined, state, ref))
                 for ref, cells in held
             ]
         )
+        if not self.mints:
+            return values
+        told = [ref for ones in state.instances if ones is not None for ref in ones.resolved]
+        # What a new value is told apart from is what one its tool minted before holds.
+        return values, frozenset((ref, _mint(self.mints, origins, ref)) for ref in told)
+
+    def apart(self, state: _State) -> instances.Apart:
+        """Return whether two references hold two values, by their cells or by what mints them."""
+        by_cells = _apart(state)
+        if not self.mints:
+            return by_cells
+        origins = dict(state.origins)
+
+        def apart(one: Hashable, other: Hashable) -> bool:
+            if by_cells(one, other):
+                return True
+            # Two references of one field are two calls' where no two are one, as no two asked are.
+            found = _mint(self.mints, origins, one)
+            return found is not None and found == _mint(self.mints, origins, other)
+
+        return apart
 
     def ruled(self, origin: str) -> tuple[bool, ...]:
         """Return whether each flow rule holds a value from ``origin`` to it, kept by the origin."""
@@ -969,9 +1004,10 @@ class _Search:
 
         Each tool is one of ``leading``, the tools a program from here may call, and each count is
         one of calls on at most ``depth`` steps. Beside them, under no tool, is the kind of each
-        value a policy holds an instance for: the cells it lies in say which values are another.
+        value told apart, by an instance held for it or by its mint: the cells it lies in say which
+        values are another.
         """
-        kinds = state.kinds()
+        kinds = state.kinds(self.mints)
         made = state.calls_made(self.reads_calls(), kinds)
         recalled = self.recalled_slots()
         counts = self.fitting(state, kinds)
@@ -2276,12 +2312,18 @@ class _Search:
         )
         # The steps read the state through the policies' states and instances, the call and the
         # cells of each key an instance is told apart by, so a step asked again is read back.
-        kept = call and (state.policed, state.instances, call, bindings, self.keyed(state))
+        kept = call and (
+            state.policed,
+            state.instances,
+            call,
+            bindings,
+            self.told_apart(state, bindings) if self.mints else self.keyed(state),
+        )
         if kept and kept in self.steps:
             return self.steps[kept]
         argued = self.argued(state, bindings)
         result = contract.returns if result is None else result
-        apart = _apart(state)
+        apart = self.apart(state)
         given = dict(bindings)
         after, moved = [], []
         for at, (policy, held) in enumerate(zip(self.policies, state.policed, strict=True)):
@@ -2355,6 +2397,18 @@ class _Search:
             self.last_keyed = (state, _keyed(state))
         return self.last_keyed[1]
 
+    def told_apart(
+        self, state: _State, bindings: tuple[tuple[str, Ref], ...]
+    ) -> frozenset[tuple[Any, Any]]:
+        """Return `keyed` of ``state``, with what mints each key and each value bound.
+
+        A name is one tool's result on one path and another's on another, so a step kept is read
+        back only where the same tools mint the same names (`_Search.apart`).
+        """
+        keyed, origins = self.keyed(state), dict(state.origins)
+        refs = {ref for ref, _ in keyed}.union(ref for _, ref in bindings)
+        return keyed | {(ref, _mint(self.mints, origins, ref)) for ref in refs}
+
     def either(
         self,
         state: _State,
@@ -2365,7 +2419,7 @@ class _Search:
         either = tuple(a | b for a, b in zip(state.policed, states, strict=True))
         if not state.instances:
             return state._replace(policed=either)
-        apart = _apart(state)
+        apart = self.apart(state)
         joined = tuple(
             instances.joined(a, b, apart) for a, b in zip(state.instances, ones, strict=True)
         )
@@ -2391,7 +2445,9 @@ class _Search:
             results = self.results[contract.name, result] = tuple(
                 (Ref(result, path), cells) for path, cells in self.given(contract)
             )
-        made = state.made | {(contract.name, bindings)}
+        # A call that mints a value returns another when made again.
+        again = contract.name in self.mints
+        made = state.made if again else state.made | {(contract.name, bindings)}
         stale = state.stale
         if "readOnlyHint" not in contract.hints:
             # A call that may act may change what every value held so far read, so a read-only
@@ -2484,6 +2540,19 @@ def _keyed(state: _State) -> frozenset[Any]:
         return frozenset()
     held = dict(state.refs)
     return frozenset((key, held.get(key)) for key in keys)
+
+
+def _mint(mints: _Mints, origins: Mapping[str, str], ref: Hashable) -> Mint | None:
+    """Return the field of a tool that minted the value ``ref`` holds, or None where none did.
+
+    ``origins`` is the tool each variable's result came from.
+    """
+    if not mints or not isinstance(ref, Ref):
+        return None
+    tool = origins.get(ref.variable)
+    if tool is None or ref.path not in mints.get(tool, ()):
+        return None
+    return Mint(tool, ref.path)
 
 
 def _apart(state: _State) -> instances.Apart:

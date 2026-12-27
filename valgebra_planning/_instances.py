@@ -10,7 +10,8 @@ Both read what two keys hold through ``apart``, which says where no run gives th
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable
-from typing import Any, NamedTuple
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Protocol
 
 from valgebra_planning.policy import Policy
 
@@ -24,8 +25,30 @@ UNNAMED: Any = object()
 
 #: Whether two keys hold two values on every run.
 Apart = Callable[[Hashable, Hashable], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class Mint:
+    """A field of a tool's result where no two calls return one value, as a library says.
+
+    Two keys one mint gave hold two values. A mint is itself the key of every value given there in
+    the iterations over: one allocation site is two blocks, the one made last and a summary of
+    those made before it (Balakrishnan and Reps 2006, §3).
+    """
+
+    tool: str
+    path: tuple[str, ...]
+
+
 #: A policy's step on one set of states.
 Step = Callable[[frozenset[str]], frozenset[str]]
+
+
+class Claims(Protocol):
+    """What names the mint of the value a key holds, None where none gave it."""
+
+    def mint(self, key: Hashable) -> Mint | None:
+        """Return the mint that gave the value ``key`` holds."""
 
 
 class Instances(NamedTuple):
@@ -37,6 +60,7 @@ class Instances(NamedTuple):
     among ``resolved``, each object read by the set of names holding it, which tells may and must
     alias apart at once (Naeem and Lhoták 2008, §3.1); the empty set is every instance no key
     holds, a past item of a loop among them. ``called`` are the keys a call on the path carried.
+    ``rests`` names each assumption two of its keys were told apart by, None where it reads none.
     ``weak`` holds past `KEYS`: the states are then ``base`` alone, every transition taken
     possibly, which discards what the keys told apart soundly (Fink et al. 2008, §5.4).
     """
@@ -46,6 +70,7 @@ class Instances(NamedTuple):
     resolved: frozenset[Hashable] = frozenset()
     called: frozenset[Hashable] = frozenset()
     weak: bool = False
+    rests: frozenset[str] | None = frozenset()
 
     def every(self) -> frozenset[str]:
         """Return every state some instance may be in."""
@@ -53,18 +78,30 @@ class Instances(NamedTuple):
 
     def collapsed(self) -> Instances:
         """Return the instances as one set of states, as a walk read them with no key."""
-        return Instances(self.every(), weak=True)
+        return Instances(self.every(), weak=True, rests=self.rests)
 
-    def dropped(self, gone: Callable[[Hashable], bool]) -> Instances:
+    def dropped(
+        self,
+        gone: Callable[[Hashable], bool],
+        claims: Claims | None = None,
+    ) -> Instances:
         """Return the instances with each key ``gone`` names forgotten: its values a past one's.
 
         A loop's item is one object within its iteration and one of the past ones after it, as
         the block an allocation made last is one and those made before it a summary
-        (Balakrishnan and Reps 2006, §3): the keys an iteration read hold no value past it.
+        (Balakrishnan and Reps 2006, §3): the keys an iteration read hold no value past it. A
+        value ``claims`` names a mint for keeps that key, which tells it from those given there
+        later.
         """
         if self.weak:
             return self
-        held = [(frozenset(k for k in keys if not gone(k)), states) for keys, states in self.held]
+        if claims is None or self.rests is None:
+            held = [(frozenset([k for k in keys if not gone(k)]), s) for keys, s in self.held]
+        else:
+            held = [
+                (frozenset({claims.mint(k) if gone(k) else k for k in keys} - {None}), s)
+                for keys, s in self.held
+            ]
         return self._replace(
             held=merged(held),
             resolved=frozenset(key for key in self.resolved if not gone(key)),
@@ -112,7 +149,9 @@ def resolved(ones: Instances, key: Hashable, apart: Apart) -> Instances:
         held.append((keys, states))
         if not any(apart(key, other) for other in keys):
             held.append((keys | {key}, states))
-    return Instances(ones.base, merged(held), ones.resolved | {key}, ones.called)
+    return Instances(
+        ones.base, merged(held), ones.resolved | {key}, ones.called, ones.weak, ones.rests
+    )
 
 
 def stepped(ones: Instances, key: Any, step: Step, loose: Step, apart: Apart) -> Instances:
@@ -153,9 +192,9 @@ def stepped(ones: Instances, key: Any, step: Step, loose: Step, apart: Apart) ->
     # A step moves the states of each set of keys and none of the keys, which are apart already.
     if key is NO_VALUE:
         held = frozenset((keys, once(states)) for keys, states in ones.held)
-        return Instances(once(ones.base), held, ones.resolved, ones.called)
+        return Instances(once(ones.base), held, ones.resolved, ones.called, ones.weak, ones.rests)
     held = frozenset((keys, once(states) if key in keys else states) for keys, states in ones.held)
-    return Instances(ones.base, held, ones.resolved, ones.called | {key})
+    return Instances(ones.base, held, ones.resolved, ones.called | {key}, ones.weak, ones.rests)
 
 
 def joined(one: Instances | None, other: Instances | None, apart: Apart) -> Instances | None:
@@ -166,18 +205,20 @@ def joined(one: Instances | None, other: Instances | None, apart: Apart) -> Inst
     """
     if one is None or other is None:
         return other if one is None else one
+    rests = None if one.rests is None or other.rests is None else one.rests | other.rests
     if one.weak or other.weak:
-        return Instances(one.every() | other.every(), weak=True)
+        return Instances(one.every() | other.every(), weak=True, rests=rests)
     # A key both sides told apart is told apart on each already, so only the others are read.
     for key in sorted(one.resolved ^ other.resolved, key=repr):
         one, other = resolved(one, key, apart), resolved(other, key, apart)
     if one.weak or other.weak:
-        return Instances(one.every() | other.every(), weak=True)
+        return Instances(one.every() | other.every(), weak=True, rests=rests)
     return Instances(
         one.base | other.base,
         merged([*one.held, *other.held]),
         one.resolved | other.resolved,
         one.called & other.called,
+        rests=rests,
     )
 
 

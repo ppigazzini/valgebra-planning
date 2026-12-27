@@ -819,6 +819,59 @@ def test_each_lapsing_policy_names_the_timing_its_own_proof_rests_on(
     assert [(link.where, link.assumed) for link in links] == assumed
 
 
+def test_each_lapsing_policy_beside_one_with_per_names_its_own_timing() -> None:
+    source = "c1 = confirm(object_id=first)\nc2 = grasp(object_id=first)\nreturn first\n"
+    checked = verify(read_program(source), TOOLS, TASK, policies=[ASKED, SOON, FAST])
+    links = [link for link in checked.links if link.claim.startswith("policy")]
+    assert [(link.verdict, link.assumed) for link in links] == [
+        ("proven", ()),
+        ("proven", SOON_WITHIN),
+        ("proven", FAST_WITHIN),
+    ]
+
+
+def test_a_lapse_beside_a_policy_with_per_reads_the_hints_and_the_case_of_each_call() -> None:
+    """A done yes is spent by a call whose hint says it may be made again, a minute at most past
+    it, and one not done rests into nothing bad: only the proof of the first names the timing."""
+    timed = read_policy(
+        {
+            "name": "a safe call soon after a done yes",
+            "initial": "idle",
+            "bad": ["violated"],
+            "transitions": [
+                {
+                    "from": "idle",
+                    "tool": "confirm",
+                    "result": {"properties": {"done": {"const": True}}},
+                    "to": "waiting",
+                },
+                {
+                    "from": "idle",
+                    "tool": "confirm",
+                    "result": {"properties": {"done": {"const": False}}},
+                    "to": "resting",
+                },
+                {"from": "resting", "after_s": 9, "to": "idle"},
+                {"from": "resting", "hint": "idempotentHint", "to": "idle"},
+                {"from": "waiting", "after_s": 60, "to": "stale"},
+                {"from": "waiting", "hint": "idempotentHint", "to": "done"},
+                {"from": "stale", "hint": "idempotentHint", "to": "violated"},
+            ],
+        }
+    )
+    safe = {**TOOLS["grasp"].listing, "annotations": {"idempotentHint": True}}
+    source = "c1 = confirm(object_id=first)\nc2 = grasp(object_id=first)\nreturn first\n"
+    tools = {**TOOLS, "grasp": read_contract(safe)}
+    checked = verify(read_program(source), tools, TASK, policies=[ASKED, timed])
+    hints = f"the annotation hints policy {timed.name} reads"
+    claim = f"policy {timed.name} holds"
+    links = {link.where: link for link in checked.links if link.claim == claim}
+    assert {where: (link.verdict, link.assumed) for where, link in links.items()} == {
+        "case:c1:0": ("proven", (hints, *SOON_WITHIN)),
+        "case:c1:1": ("proven", (hints,)),
+    }
+
+
 def test_a_lapse_a_loop_s_body_waits_on_is_named_after_the_waits_before_it() -> None:
     source = (
         "c1 = confirm(object_id=first)\nc2 = confirm(object_id=second)\n"
