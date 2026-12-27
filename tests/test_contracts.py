@@ -2208,7 +2208,7 @@ def test_a_key_s_absence_shows_each_field_valgebra_proves_a_value_lacking_it_car
     assert plain._absence == {}
 
 
-_EMAIL = {"type": "string", "format": "email"}
+_UUID = {"type": "string", "format": "uuid"}
 
 
 def _opened_paths(contract: Contract) -> list[list[tuple[str, ...]]]:
@@ -2224,13 +2224,12 @@ def test_a_key_test_opens_a_field_the_record_s_own_keywords_make_its_value_carry
     ]
 
 
-@pytest.mark.left_open
 def test_each_field_a_test_opens_reads_a_format_as_its_contract_does() -> None:
     """A key test, a test of a value's listed members and a key a branch alone names each read the
     field the contract does, a format asserted where the contract asserts it."""
-    member = {"type": "object", "properties": {"e": _EMAIL}, "required": ["e"]}
+    member = {"type": "object", "properties": {"e": _UUID}, "required": ["e"]}
     tagged = [
-        {"properties": {"k": _EMAIL, "t": {"const": tag}}, "required": ["t"]} for tag in (1, 2)
+        {"properties": {"k": _UUID, "t": {"const": tag}}, "required": ["t"]} for tag in (1, 2)
     ]
     schemas = [
         {"type": "object", "properties": {"a": member}},
@@ -3381,15 +3380,15 @@ def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_
     ]
     assert failures(values, plain, names, schema) == "to: not"
     assert list(failed(values, plain, names)) == [Failure(("to",), None, None, "unexpected_match")]
-    mail = {"type": "object", "properties": {"to": {"type": "string", "format": "email"}}}
-    addressed = compile_schema(mail, assert_format=True)
-    code = "predicate_failed"
-    assert list(failed(addressed, plain, names, mail)) == [Failure(("to",), None, None, code)]
-    assert list(failed(addressed, plain, names, mail, asserted=True)) == [
+    keyed = {"type": "object", "properties": {"to": _UUID}}
+    addressed = compile_schema(keyed, assert_format=True)
+    code = "string_pattern_mismatch"
+    assert list(failed(addressed, plain, names, keyed)) == [Failure(("to",), None, None, code)]
+    assert list(failed(addressed, plain, names, keyed, asserted=True)) == [
         Failure(("to",), "format", "/properties/to/format", code)
     ]
-    assert failures(addressed, plain, names, mail) == f"to: {code}"
-    assert failures(addressed, plain, names, mail, asserted=True) == "to: format"
+    assert failures(addressed, plain, names, keyed) == f"to: {code}"
+    assert failures(addressed, plain, names, keyed, asserted=True) == "to: format"
 
 
 def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:

@@ -1495,15 +1495,16 @@ def _tool(name: str, inputs: dict[str, Any], output: dict[str, Any]) -> Contract
 
 @pytest.mark.left_open
 def test_a_result_every_value_of_which_some_tool_takes_is_planned_for_whole() -> None:
-    """Every object holds a title, or none that is no text, so one of two tools takes any note:
-    past the test of the first, the plan calls the second and has no stop. Neither schema writes
-    `type`, and valgebra leaves the notes neither takes open as a difference."""
+    """An array of 0s and 1s holds two integers or repeats no item, so one of two tools takes any:
+    past the test of the first, the plan calls the second and has no stop. valgebra leaves the
+    arrays neither takes open as a difference."""
     ended = {"type": "string", "pattern": "^filed_[0-9]+$"}
     takes = {
-        "file": {"required": ["title"]},
-        "name": {"properties": {"title": {"type": "string"}}},
+        "file": {"type": "array", "contains": {"type": "integer"}, "minContains": 2},
+        "name": {"type": "array", "uniqueItems": True},
     }
-    tools = {"read": _tool("read", {}, {"type": "object"})} | {
+    bits = _shut({"bits": {"type": "array", "items": {"enum": [0, 1]}}}, "bits")
+    tools = {"read": _tool("read", {}, bits)} | {
         name: _tool(
             name, {"properties": {"note": note}, "required": ["note"]}, _shut({"id": ended}, "id")
         )
@@ -1514,11 +1515,11 @@ def test_a_result_every_value_of_which_some_tool_takes_is_planned_for_whole() ->
     assert found.strong
     assert render(found.program).splitlines() == [
         "c1 = read()",
-        "if c1 in file.note:",
-        "    c2 = file(note=c1)",
+        "if c1.bits in file.note:",
+        "    c2 = file(note=c1.bits)",
         "    return c2.id",
         "else:",
-        "    c2 = name(note=c1)",
+        "    c2 = name(note=c1.bits)",
         "    return c2.id",
     ]
 

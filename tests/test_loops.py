@@ -2182,7 +2182,6 @@ return p
     assert _sorted(source, {}) == []
 
 
-@pytest.mark.left_open
 def test_an_item_of_an_item_is_read_past_the_loops_that_tested_it() -> None:
     source = """\
 for row in rows:

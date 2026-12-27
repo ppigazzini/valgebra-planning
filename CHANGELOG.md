@@ -61,6 +61,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tries the first of the values that nothing but their names tells apart, and finds the same program.
   Such values are one of the 16 bindings of a call the search tries, so a call that needs a value past
   many alike is found where it was not.
+- valgebra's floor is 0.0.45, the release the studies are read on. It decides more, and every study
+  reads the counts it read on 0.0.44.
 
 ### Fixed
 

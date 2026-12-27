@@ -218,8 +218,10 @@ def test_a_value_a_test_narrowed_is_read_in_what_the_test_leaves() -> None:
 
 @pytest.mark.left_open
 def test_a_format_valgebra_leaves_open_is_named() -> None:
-    contracts = {**_library(), "grant": _tool("grant", {"at": {"format": "uri"}}, {"ok": BOOLEAN})}
-    assert _assumed("c1 = grant(at=word)\nreturn c1.ok\n", contracts) == [
+    at = {"at": {"format": "uri-template"}}
+    contracts = {**_library(), "grant": _tool("grant", at, {"ok": BOOLEAN})}
+    task = read_task("a loan", {"word": {"type": "string", "format": "iri-reference"}}, BOOLEAN)
+    assert _assumed("c1 = grant(at=word)\nreturn c1.ok\n", contracts, task) == [
         "assumed: no validator asserts the `format` of grant.at, which word may not hold"
     ]
 

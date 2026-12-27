@@ -11,7 +11,13 @@ from hypothesis import strategies as st
 from open_sets import UNMET, UNMET_ARRAY
 
 from valgebra_planning import cells
-from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection
+from valgebra_planning._valgebra import (
+    Validator,
+    compile_schema,
+    complement,
+    intersection,
+    union,
+)
 from valgebra_planning.cells import (
     EDGES,
     KINDS,
@@ -312,54 +318,55 @@ def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None
     assert read.asked == 3
 
 
-#: Records holding a string as `a`, their keys among `a` and `b`.
-_TEXT_A = {
+#: Records of two keys or more, each `a`, `b` or `c`.
+_AMONG_ABC = {
     "type": "object",
-    "properties": {"a": {"type": "string"}},
-    "required": ["a"],
-    "propertyNames": {"pattern": "^[ab]$"},
-}
-#: Records of a string as `a` and no other key: each lies in the set above.
-_TEXT_A_ALONE = {
-    "type": "object",
-    "properties": {"a": {"type": "string"}},
-    "required": ["a"],
-    "additionalProperties": False,
-}
-#: Records of two keys or more, a boolean as `a` among them: none lies in either.
-_FLAG_A = {
-    "type": "object",
-    "properties": {"a": {"type": "boolean"}},
-    "required": ["a"],
+    "propertyNames": {"pattern": "^[abc]$"},
     "minProperties": 2,
 }
+#: Records holding a multiple of 0.3 as `a`.
+_THIRDS_A = {
+    "type": "object",
+    "properties": {"a": {"type": "number", "multipleOf": 0.3}},
+    "required": ["a"],
+}
+#: Records holding a `d`: none is among the first.
+_HOLDS_D = {"type": "object", "required": ["d"]}
 
 
 @pytest.mark.left_open
 @pytest.mark.parametrize(
-    ("first", "second", "inside", "member"),
+    ("schemas", "member"),
     [
-        # An object outside both lacks the title and holds one that is no text: none does.
-        ({"required": ["title"]}, {"properties": {"title": {"type": "string"}}}, False, None),
-        ({"propertyNames": {"pattern": "^[ab]$"}}, {"maxProperties": 1}, True, {"a": 0, "b": 0}),
+        # An array of 0s and 1s outside the second holds one item at most, and repeats none.
+        (
+            [
+                {"type": "array", "items": {"enum": [0, 1]}},
+                {"type": "array", "contains": {"type": "integer"}, "minContains": 2},
+                {"type": "array", "uniqueItems": True},
+            ],
+            None,
+        ),
+        ([_AMONG_ABC, _THIRDS_A], {"b": 0, "c": 0}),
     ],
     ids=["empty", "inhabited"],
 )
 def test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair(
-    *, first: dict[str, Any], second: dict[str, Any], inside: bool, member: object
+    schemas: list[dict[str, Any]], member: object
 ) -> None:
-    """The objects of a part are those inside the first predicate, or outside it, less the second:
-    valgebra leaves open whether they are none, and decides whether the first set lies inside the
-    second."""
-    read = _read(first, second)
-    held, left = (predicate.values for predicate in read.predicates)
-    part = intersection(KINDS["object"], held if inside else complement(held), complement(left))
+    """The values of a part are those inside the first predicate and outside the others: valgebra
+    leaves open whether they are none, and decides whether the first set lies inside the others'
+    union. Of the others, no one holds the first."""
+    read = _read(*schemas)
+    first, *others = (predicate.values for predicate in read.predicates)
+    assert [other for other in others if first.relation_to(other) == "subset"] == []
+    kind = str(schemas[0]["type"])
+    part = intersection(KINDS[kind], first, *map(complement, others))
     assert emptiness(part) == "undecided"
-    within = frozenset({0} if inside else ())
     found = [
         (cell.status, cell.witness)
         for cell in read.cells
-        if (cell.kind, cell.inside) == ("object", within)
+        if (cell.kind, cell.inside) == (kind, frozenset({0}))
     ]
     assert found == ([] if member is None else [("inhabited", ())])
     assert part.is_valid(member) == (member is not None)
@@ -367,32 +374,36 @@ def test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair(
 
 @pytest.mark.left_open
 def test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside() -> None:
-    """Cut by cut, the records holding a string as `a` and a `b` are asked with the complement of
-    the flagged ones, which valgebra leaves undecided, and no candidate lies there. The flagged
-    ones share no value with those holding a string, so the part's pair leaves them out."""
-    read = _read(_TEXT_A_ALONE, _FLAG_A, _TEXT_A)
-    (part,) = [cell for cell in read.cells if cell.inside == {2}]
+    """The records among `a`, `b` and `c` hold no `d`, so the part's pair leaves out the ones that
+    hold one. Beside them valgebra leaves the pair undecided, as it does the part, and no candidate
+    lies there."""
+    read = _read(_AMONG_ABC, _THIRDS_A, _HOLDS_D)
+    (part,) = [cell for cell in read.cells if cell.inside == {0}]
     assert (part.kind, part.status, part.witness) == ("object", "inhabited", ())
-    assert part.values.is_valid({"a": "", "b": 0})
+    assert part.values.is_valid({"b": 0, "c": 0})
     assert emptiness(part.values) == "undecided"
     relations = _Relations(read.predicates, [])
-    alone, text = (compile_schema(schema) for schema in (_TEXT_A_ALONE, _TEXT_A))
-    assert cells._pair("object", {2}, {0, 1}, relations) == (
-        intersection(KINDS["object"], text),
-        alone,
-    )
+    among, thirds, others = (predicate.values for predicate in read.predicates)
+    held = intersection(KINDS["object"], among)
+    assert held.relation_to(union(thirds, others)) == "undecided"
+    assert cells._pair("object", {0}, {1, 2}, relations) == (held, thirds)
 
 
 def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:
     """The records outside the first predicate lie outside the second by a relation, so cut by
-    cut, the part outside all three holds no complement of the second, and valgebra proves it
+    cut, the part of one key at most holds no complement of the second, and valgebra proves it
     inhabited where no candidate lies. With that complement, it is left undecided."""
-    schemas = ({"not": _TEXT_A}, _FLAG_A, _TEXT_A_ALONE)
+    schemas = (
+        {"type": "object", "patternProperties": {"^a": {"type": "integer"}}},
+        {"type": "object", "additionalProperties": {"type": "integer"}},
+        {"type": "object", "maxProperties": 1},
+    )
     read = _read(*schemas)
-    (part,) = [cell for cell in read.cells if cell.kind == "object" and not cell.inside]
+    (part,) = [cell for cell in read.cells if cell.inside == {2}]
     assert (part.status, part.witness) == ("inhabited", ())
     assert emptiness(part.values) == "not_subset"
-    whole = intersection(KINDS["object"], *(complement(compile_schema(s)) for s in schemas))
+    some, every, single = (predicate.values for predicate in read.predicates)
+    whole = intersection(KINDS["object"], single, complement(some), complement(every))
     assert emptiness(whole) == "undecided"
 
 
