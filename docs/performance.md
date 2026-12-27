@@ -388,7 +388,11 @@ unasked, and is named with the code that owns it.
   are read off the abstraction at the first call tried, and the arguments a task fixes are set
   aside once (`taken`, `given` in `valgebra_planning/_search.py`,
   `test_a_constant_the_task_fixes_fills_no_other_argument`). A search under no withdrawing rule,
-  or with no failed call, reads neither.
+  or with no failed call, reads neither. Which arguments a call fills, with the cells each takes
+  and whether it asks a fresh value, are read once for a tool too, and a call no value held fills an
+  argument of is left at that argument (`_Search.required`,
+  `test_the_arguments_a_call_fills_are_read_once_a_search`): `plan:parcels:3` takes 0.92 of the
+  instructions of a search reading them in each state, and `plan:robot-skills:6` 0.97.
 
 - **A search leaves out a call past which no return fits the bound.** Once a path was cut, a state
   asks how few steps any path from it takes to a return, read over the sets its values lie in and

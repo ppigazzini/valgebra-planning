@@ -50,7 +50,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   and so are the calls a state may still make, for each state alike in what they are counted of.
   Its scanned pick, `plan:robot-skills:2`, takes 0.78: a value a flow rule refuses by where it came
   from is left out of a call before the call is tried, and what the rules read of a result is read
-  once.
+  once. The plan `plan:parcels:3` of the parcels takes 0.92, as what a call's arguments
+  take is read once a search, not in each state.
 - A command that asks no server starts in 0.80 of the instructions: `plan`, `critique`, `check`,
   `privileges` and `stubs` over a library's own tools import neither asyncio nor the run of a
   program.

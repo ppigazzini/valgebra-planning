@@ -34,6 +34,7 @@ from valgebra_planning._ranking import (
 from valgebra_planning._reasons import _literal, _needed
 from valgebra_planning._search import (
     MAX_BINDINGS,
+    _Argument,
     _branch,
     _guards,
     _keyed,
@@ -1000,6 +1001,39 @@ def test_a_strong_program_a_flow_admits_is_found_at_its_depth_whatever_the_order
     assert found.strong
     assert found.program is not None
     assert render(found.program) == "c1 = ask()\nc2 = act(x=c1.v)\nreturn c2.id"
+
+
+def test_the_arguments_a_call_fills_are_read_once_a_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each tool, of one argument, is called from many states, and what it takes is its own alone.
+    made: list[str] = []
+    asked: list[str] = []
+    required = _Search.required
+
+    def filled(name: str, *given: Any, **named: Any) -> _Argument:
+        made.append(name)
+        return _Argument(name, *given, **named)
+
+    def requiring(self: Any, contract: Contract, reading: frozenset[str]) -> Any:
+        asked.append(contract.name)
+        return required(self, contract, reading)
+
+    monkeypatch.setattr("valgebra_planning._search._Argument", filled)
+    monkeypatch.setattr(_Search, "required", requiring)
+    tools = _twins(("other", "ask", "act"))
+    assert plan(tools, ACTED, depth=3).program is not None
+    assert set(asked) == set(tools)
+    assert made == [slot.path[0] for name in dict.fromkeys(asked) for slot in tools[name].arguments]
+    assert len(asked) > len(made) > 0
+
+
+def test_an_argument_the_task_fixes_has_no_cell_read_of_it() -> None:
+    tools = _twins(("other", "ask", "act"))
+    fixed = Ref("constant:0")
+    abstraction = abstract(predicates(tools, ACTED))
+    search = _Search(tools, abstraction, frozenset(), fixed={("act", "x"): fixed})
+    [slot] = tools["act"].arguments
+    assert search.required(tools["act"], frozenset()) == (("x", slot, fixed, frozenset(), False),)
+    assert search.takes == {}
 
 
 @pytest.mark.parametrize(

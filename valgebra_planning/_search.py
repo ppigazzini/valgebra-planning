@@ -324,6 +324,19 @@ _Came = tuple[str, tuple[tuple[str, Ref], ...], frozenset[str] | None]
 _Twin = tuple[object, int]
 
 
+class _Argument(NamedTuple):
+    """An argument a call fills: its name and slot, and what may fill it (`_Search.required`)."""
+
+    name: str
+    slot: Slot
+    #: The reference holding the constant the task fixes it to, which alone fills it, or None.
+    constant: Ref | None
+    #: The cells it takes, unread where a constant fills it.
+    cells: frozenset[int]
+    #: Whether a flow rule holds it to a value read after the last call that may act.
+    fresh: bool
+
+
 #: A tool a policy reads, the place of its first argument in `_Search.flat_slots`, and each argument
 #: a call of it fills: its name, the constant the task fixes it at, and the cells it takes.
 _Slots = tuple[str, int, list[tuple[str, Ref | None, frozenset[int]]]]
@@ -548,6 +561,8 @@ class _Search:
     #: The cells each argument takes, and the references each tool's result is read by with
     #: theirs, by the tool: read off the abstraction once a search.
     takes: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
+    #: The arguments a call of each tool fills, by the tool and the optional ones it writes.
+    needed: dict[tuple[str, frozenset[str]], tuple[_Argument, ...]] = field(default_factory=dict)
     #: The states a `per` policy's instance steps to from one state on a call, by the policy's
     #: index, the tool, each binding's cells or constant, the side of a split its result lies in
     #: and the state: the call's record and result are theirs alone, so the search asks valgebra
@@ -1121,34 +1136,47 @@ class _Search:
         # the tool reads its own default, which no task fixed.
         unread = state.reading - state.read
         reading = self.reading(state, contract, unread) if unread else frozenset()
-        required = [
-            slot
-            for slot in contract.arguments
-            if slot.required
-            or (contract.name, slot.path[0]) in self.fixed
-            or slot.path[0] in reading
-        ]
         held = self.held(state)
         full: dict[str, list[Ref]] = {}
         partial: dict[str, list[Ref]] = {}
-        for slot in required:
-            constant = self.fixed.get((contract.name, slot.path[0]))
+        for name, slot, constant, arg, fresh in self.required(contract, frozenset(reading)):
             if constant is not None:
                 # The task fixes this argument: its constant fills it, and nothing else does.
-                full[slot.path[0]], partial[slot.path[0]] = [constant], []
+                full[name], partial[name] = [constant], []
                 continue
-            arg = self.taken(contract, slot)
-            fresh = (contract.name, slot.path[0]) in self.fresh
-            refs = self.filling(state, slot, held, fresh=fresh)
-            full[slot.path[0]] = [r for r, c in refs if c and c <= arg]
-            partial[slot.path[0]] = [r for r, c in refs if c & arg and not c <= arg]
-        if any(not full[name] and not partial[name] for name in full):
-            return None
+            inside: list[Ref] = []
+            meeting: list[Ref] = []
+            for ref, cells in self.filling(state, slot, held, fresh=fresh):
+                if not cells.isdisjoint(arg):
+                    (inside if cells <= arg else meeting).append(ref)
+            if not inside and not meeting:
+                return None
+            full[name], partial[name] = inside, meeting
         if all(full.values()) and not contract.empty():
             block = self.direct(state, contract, full, depth, weak=weak)
             if block is not None:
                 return block
         return self.tested(state, contract, partial, depth, weak=weak)
+
+    def required(self, contract: Contract, reading: frozenset[str]) -> tuple[_Argument, ...]:
+        """Return each argument a call of a tool fills, those of ``reading`` among them.
+
+        They are the tool's and the task's alone, and a search calls each tool from most states it
+        reaches, so they are read once for each set of optional arguments written.
+        """
+        key = contract.name, reading
+        if key not in self.needed:
+            needed = []
+            for slot in contract.arguments:
+                name = slot.path[0]
+                constant = self.fixed.get((contract.name, name))
+                if constant is not None:
+                    needed.append(_Argument(name, slot, constant, frozenset(), fresh=False))
+                elif slot.required or name in reading:
+                    cells, fresh = self.taken(contract, slot), (contract.name, name) in self.fresh
+                    needed.append(_Argument(name, slot, None, cells, fresh=fresh))
+            self.needed[key] = tuple(needed)
+        return self.needed[key]
 
     def fields(self, contract: Contract) -> Iterator[tuple[Slot, frozenset[int]]]:
         """Yield each field a search reads of a tool's result, those a key test opens after."""
