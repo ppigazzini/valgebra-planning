@@ -129,6 +129,10 @@ directions.
   typing: a type system for Elixir. [arXiv:2408.14345v6](https://arxiv.org/abs/2408.14345v6),
   2024. A guard compiled to a type test, a negated guard to the test of its negation (Fig.
   23, Fig. 24), and the narrowing a test gives each side of a branch.
+- **Attouche et al. 2022.** L. Attouche, M.-A. Baazizi, D. Colazzo, G. Ghelli, C. Sartiani,
+  S. Scherzinger. Witness generation for JSON Schema. PVLDB 15(13), 2022.
+  [doi:10.14778/3565838.3565852](https://doi.org/10.14778/3565838.3565852). Inclusion decided by a
+  witness (§1): the value a refuted link shows.
 - **Attouche et al. 2024.** L. Attouche, M.-A. Baazizi, D. Colazzo, G. Ghelli, C. Sartiani,
   S. Scherzinger. Validation of modern JSON Schema: formalization and complexity. Proc. ACM
   Program. Lang. 8 (POPL), 2024, article 49.

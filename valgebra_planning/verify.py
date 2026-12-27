@@ -2290,19 +2290,30 @@ class _Walk:
         the way included (Bertoli et al. 2006, Def. 3.4), so valgebra's answer is exact, and a
         value drawn for the reference refutes only where valgebra proves a value of that
         belief carries it there.
+
+        A draw seldom repeats an item, so where neither finds the link holding nor a value outside
+        it, the values drawn are tried again with an item of an array held twice (`_repeated`).
         """
         answer = inside(held.values, target)
         found: tuple[Any, ...] = ()
         if answer != "subset":
             # Realize a witness first: a wrong program is refuted on one question of valgebra,
             # and the root is asked only where none is, the case where it may prove the link.
-            outside = [v for v in self.candidates(ref, held) if not target.is_valid(v)][:8]
-            found = self.realized(env, ref, outside)
-            if found:
-                found = (self.shrunk(env, ref, target, found[0]),)
+            tried = list(self.candidates(ref, held))
+            found = self.realized(env, ref, [v for v in tried if not target.is_valid(v)][:_ASKED])
             if not found:
                 whole = None if ref.path else answer
                 answer = self.asked(env, ref.variable, within(ref.path, target), whole)
+                if answer != "subset":
+                    repeating = itertools.chain.from_iterable(map(_repeated, tried))
+                    outside = [
+                        v
+                        for v in itertools.islice(repeating, _REPEATS)
+                        if held.values.is_valid(v) and not target.is_valid(v)
+                    ]
+                    found = self.realized(env, ref, outside[:_ASKED])
+            if found:
+                found = (self.shrunk(env, ref, target, found[0]),)
         verdict = "refuted" if found else _VERDICTS[answer]
         found = _own(found)
         assumed = self.assumption(held)
@@ -3524,6 +3535,10 @@ _Side = tuple[dict[Ref, _Held], _States, _Instanced]
 
 #: How many smaller witnesses a refutation's is shrunk through at most, and the mark of none.
 _SHRINKS = 64
+#: How many values outside a link's set valgebra is asked of at most, whether the program holds one.
+_ASKED = 8
+#: How many values repeating an item a link left with no witness is tried on at most.
+_REPEATS = 256
 _UNSHRUNK: Any = object()
 
 
@@ -3598,6 +3613,30 @@ _TWICE = compile_schema({"type": "array", "minItems": 2})
 _UNIQUE = compile_schema({"type": "array", "uniqueItems": True})
 #: How many of an item's values an array witnessing two iterations is built of at most.
 _PAIRED = 4
+
+
+def _repeated(value: Any) -> Iterator[Any]:
+    """Yield ``value`` with an item of one of its arrays, at any depth, held at two of its places.
+
+    A list of items that differ needs a value for each, and an array holding one twice, which
+    `uniqueItems` refuses (JSON Schema 2020-12 Validation, §6.4.3), needs one value alone: a
+    witness of the item's set is a witness of the repeated array's where the array takes it, and
+    one outside the target refutes the inclusion (Attouche et al. 2022, §1).
+    An array of one item grows by it, and any other keeps its length.
+    """
+    if isinstance(value, dict):
+        for key, item in value.items():
+            for repeated in _repeated(item):
+                yield {**value, key: repeated}
+    if not isinstance(value, list):
+        return
+    if len(value) == 1:
+        yield value * 2
+    for one, other in itertools.permutations(range(len(value)), 2):
+        yield [*value[:other], value[one], *value[other + 1 :]]
+    for at, item in enumerate(value):
+        for repeated in _repeated(item):
+            yield [*value[:at], repeated, *value[at + 1 :]]
 
 
 def _tried(given: Iterable[Any], slot: Slot, seed: int) -> Iterator[Any]:

@@ -22,6 +22,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A program passing an array that may repeat an item where `"uniqueItems": true` is asked is refuted
+  by one that does, `["obj_41", "obj_41"]`. Of ids by a pattern, integers from 1 or records, no
+  array drawn held one twice, and the link was undecided with no value.
 - A loop over an array of items that all differ, `"uniqueItems": true`, passes no item twice under a
   policy with `per`. `for r in requests: open_door(request=r)` was undecided under the rule that a
   request opens one door, and is proven. A field of the items may be one value of two of them, and a

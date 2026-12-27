@@ -673,7 +673,9 @@ optional names no record but the empty one, and keeps what its field below took.
 is reached on no execution, read as one value. A return proven neither way is noted unproven, counts toward no
 weak program, and leaves every link's verdict as it is (`Verification.unproven`). Values drawn from a schema are tried first, a member found proving a set
 inhabited; valgebra is asked only where none is, and a question it leaves undecided is reported
-as undecided.
+as undecided. A list of ids passed where `"uniqueItems": true` is asked is refuted by one holding an
+id twice, `["obj_41", "obj_41"]`: no draw repeats an item but by chance, so where valgebra leaves the
+link open each value drawn is tried with one repeated.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
 notes eleven such readings: an argument a `format` alone types, which takes every string where the
