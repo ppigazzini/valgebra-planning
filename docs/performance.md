@@ -391,7 +391,7 @@ unasked, and is named with the code that owns it.
   or with no failed call, reads neither. Which arguments a call fills, with the cells each takes
   and whether it asks a fresh value, are read once for a tool too, and a call no value held fills an
   argument of is left at that argument (`_Search.required`,
-  `test_the_arguments_a_call_fills_are_read_once_a_search`): `plan:parcels:3` takes 0.92 of the
+  `test_the_arguments_a_call_fills_are_read_once_a_search`): `plan:parcels:3` takes 0.91 of the
   instructions of a search reading them in each state, and `plan:robot-skills:6` 0.97.
 
 - **A search leaves out a call past which no return fits the bound.** Once a path was cut, a state
@@ -742,9 +742,9 @@ unasked, and is named with the code that owns it.
   run of a program, which imports it; planning, critiquing and checking a library's own tools need
   neither. `_ended` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
   a session, as they do the `mcp` extra
-  (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 under
-  cachegrind, importing `valgebra_planning.cli` takes 485 M instructions, 0.80 of the 609 M it takes
-  with asyncio.
+  (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 with
+  valgebra 0.0.45, under cachegrind, importing `valgebra_planning.cli` takes 492 M instructions,
+  0.80 of the 612 M it takes with asyncio and the run.
 
 ## Measured and not taken
 
