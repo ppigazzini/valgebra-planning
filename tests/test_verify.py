@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from open_sets import SPARSE
+from open_sets import SPARSE, UNMET
 
 from valgebra_planning import verify as verifier
 from valgebra_planning._instances import Mint
@@ -1016,6 +1016,27 @@ def test_a_return_s_value_is_drawn_only_where_valgebra_leaves_its_belief_open(
     assert drawn == []
     assert verify(program, _looked({**_LOOKED, "oneOf": _UNLESS_LOST}), task).unproven == ()
     assert set(drawn) == {"c1"}
+
+
+@pytest.mark.left_open
+def test_a_value_refutes_only_where_a_result_is_proven_to_hold_it() -> None:
+    """`b` lies outside `take.k`, and refutes where some result of `look` holds it. No result meets
+    `w` where it is a multiple of 0.9 and none of 0.3, which valgebra leaves open, and the link is
+    undecided there: an open answer proves no result holds `b`."""
+    taking = {"type": "object", "properties": {"k": {"const": "a"}}, "required": ["k"]}
+    take = {"name": "take", "inputSchema": taking, "outputSchema": {"type": "object"}}
+    program = read_program("c1 = look()\nc2 = take(k=c1.k)\nreturn c2\n")
+
+    def link(**beside: dict[str, Any]) -> tuple[str, tuple[Any, ...]]:
+        held = {"k": {"enum": ["a", "b"]}, **beside}
+        tools = _looked({"type": "object", "properties": held, "required": [*held]})
+        tools["take"] = read_contract(take)
+        links = verify(program, tools, read_task("look", {}, True)).links
+        (found,) = [one for one in links if one.claim == "c1.k <= take.k"]
+        return found.verdict, found.counterexample
+
+    assert link() == ("refuted", ("b",))
+    assert link(w=UNMET) == ("undecided", ())
 
 
 def _beside(v: dict[str, Any], w: dict[str, Any]) -> dict[str, Any]:

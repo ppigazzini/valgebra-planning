@@ -25,7 +25,7 @@ from valgebra_planning import policy as policy_module
 from valgebra_planning import proxy as proxy_module
 from valgebra_planning import run as run_module
 from valgebra_planning._valgebra import Sampler, compile_schema, json_key
-from valgebra_planning.contracts import inside, meet, read_contract, read_task
+from valgebra_planning.contracts import Contract, inside, meet, read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, Policy, check_policy, read_policy
@@ -2980,6 +2980,50 @@ def test_a_result_two_guards_split_alike_is_walked_in_two_cases() -> None:
     program = read_program("c1 = measure()\nreturn c1\n")
     checked = verify(program, {"measure": measure}, read_task("t", {}, True), policies=policies)
     assert sorted({link.where for link in checked.links}) == ["case:c1:0", "case:c1:1"]
+
+
+@pytest.mark.left_open
+def test_a_case_a_test_may_leave_a_value_is_walked_where_valgebra_leaves_it_open() -> None:
+    """A result that is a multiple of 0.3 bars `start`, which takes no multiple of 0.6. Whether
+    the case holds a value past the test for `start` is left open, and 0.3 is one: the branch is
+    walked in that case, and the policy is refuted there."""
+
+    def tool(name: str, takes: dict[str, Any], gives: dict[str, Any]) -> Contract:
+        return read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
+                "outputSchema": {"type": "object", "properties": gives, "required": [*gives]},
+            }
+        )
+
+    thirds = {"type": "number", "multipleOf": 0.3}
+    tools = {
+        "measure": tool("measure", {}, {"x": {"type": "number"}}),
+        "start": tool("start", {"x": {"type": "number", "not": {"multipleOf": 0.6}}}, {}),
+    }
+    policy = read_policy(
+        {
+            "name": "no start past a third",
+            "initial": "s",
+            "bad": ["started"],
+            "transitions": [
+                {
+                    "from": "s",
+                    "tool": "measure",
+                    "result": {"properties": {"x": thirds}},
+                    "to": "third",
+                },
+                {"from": "third", "tool": "start", "to": "started"},
+            ],
+        }
+    )
+    source = (
+        "c1 = measure()\nif c1.x in start.x:\n    c2 = start(x=c1.x)\n    return c1\nreturn c1\n"
+    )
+    checked = verify(read_program(source), tools, read_task("t", {}, True), policies=[policy])
+    held = {link.where: link.verdict for link in checked.links if link.claim.startswith("policy ")}
+    assert held["case:c1:0.then"] == "refuted"
 
 
 def test_a_monitor_built_at_a_snapshot_reads_no_clock() -> None:
