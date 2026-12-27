@@ -174,6 +174,20 @@ a test's side narrows the value tested, so a second loop on the array, after the
 body, takes the side the first one took: a program approving each door in one loop and opening each
 in the next opens none on an empty array, and no path holds a door opened and none approved.
 
+What each iteration tested holds after the loop too. The block after it runs only where every
+iteration took a path of the body that ends no run, so every item of the array lies in what one of
+those paths leaves the item in: past a loop returning at the first item outside a set, a second loop
+on the array reads items of the set alone. A value held before the loop lies in what one of those
+paths leaves it in where the array holds an item, and is read so on that side; on the empty side no
+iteration tested it. A path whose tests leave a value no member ends no iteration. Past a loop none
+of whose iterations goes on, the array holds no item, so the body of a second loop on it is on no
+path: it has no link, and a return in it is unreached.
+
+Each value's set is read apart, so what ties two arrays is read of neither: an outer item tested in
+a loop on a second array was tested only where that array held an item, and a link past both may be
+refuted on arrays no run reaches it with. Nor is an item's place read: two loops on one array both
+start at its first item, and the walk reads an item of each.
+
 ## The cells
 
 Every slot, input and goal is a predicate on JSON values, and the cells are their minterms

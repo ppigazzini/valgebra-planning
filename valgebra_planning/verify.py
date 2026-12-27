@@ -406,7 +406,7 @@ class _Walk:
     missing: dict[int, tuple[str, ...]] | None = None
     disjoint: set[int] | None = None
     #: The policy states, instances and attempts each iteration of the loop being walked ends in.
-    ends: list[tuple[_States, _Instanced, _Acted]] | None = None
+    ends: list[_End] | None = None
     #: The origins tested on each path that ends the run inside the loop being walked.
     exits: list[frozenset[str]] | None = None
     #: The origins what follows each loop, and its body from the second item on, is walked under
@@ -786,7 +786,7 @@ class _Walk:
             self.ended(path, env)
         elif isinstance(end, Next):
             if self.ends is not None:
-                self.ends.append((path.states, path.instances, path.acted))
+                self.ends.append((path.states, path.instances, path.acted, env))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
                 self.add(where, "next ends an iteration of a loop", "refuted")
@@ -873,25 +873,16 @@ class _Walk:
             # array's items alone: the two agree on an array.
             claim = f"{end.ref} is an array, whose items `for` reads"
             self.inclusion(where, claim, end.ref, held, ARRAY, env)
-        item = self.element(held)
-        inner = _unbound(env, end.item)
+        elif apart(held.values, _HOLDING):
+            # No iteration runs, so the body is on no path, as a side no value of a case reaches:
+            # its belief is empty (Bertoli et al. 2006, Def. 3.4).
+            self.unwalked(end.body, _join(where, f"for:{end.item}"), end.ref)
+            self.followed(end, path, [])
+            self.block(end.after, env, where, path)
+            return
         # A key read in the body is one value in one iteration: its version is newer than this.
-        born = self.versions
-        # The item is a value of its own, returned by the call that returned its array.
-        array = env.get(_ref(end.ref.variable))
-        looped = _Loop(end.ref, end.item, env)
-        if end.ref in inner and _reads_again(end.body, end.ref):
-            # An iteration runs only where the array holds an item, which narrows it for a loop
-            # reading it again (Bertoli et al. 2006, Def. 3.4).
-            inner[end.ref] = held._replace(values=intersection(held.values, _HOLDING))
-        inner[_ref(end.item)] = _Held(
-            item.values,
-            item,
-            looped,
-            version=self.version(),
-            returned=held.returned if array is None else array.returned,
-        )
-        self.items[inner[_ref(end.item)].version] = inner[_ref(end.item)].returned
+        born, looped = self.versions, _Loop(end.ref, end.item, env)
+        inner = self.entered(end, held, env, looped)
         body_at, tested = _join(where, f"for:{end.item}"), path.tested | {held.origin.tool}
         if _acts(end.body, self.contracts):
             stale = path.stale | {held.returned for ref, held in inner.items() if not ref.path}
@@ -922,19 +913,84 @@ class _Walk:
             ),
             held,
         )
-        _, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
+        ends, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
         after = self.followed(end, path, exits)
-        path = path._replace(awaited=path.awaited.union(self.awaits[read:]))
-        sides = self.sides(held, (states, entry), (holding, kept))
-        for label, holds, (at, held_instances) in sides:
+        passed = env
+        if exits:
+            lefts = [left for *_, left in ends if not self.emptied(left)]
+            env, passed = self.passed(end, held, env, inner, lefts)
+        path = path._replace(awaited=path.awaited.union(self.awaits[read:]), tested=after)
+        # What the iterations left a value in holds where the array holds an item, which a loop on
+        # it after this one shows: the two sides are walked apart for it.
+        split = passed is not env and _reads_again(end.after, end.ref)
+        empty, some = (env, states, entry), (passed, holding, kept)
+        sides = self.sides(end.ref, held, empty, some, split=split)
+        for label, (values, at, instanced) in sides:
             here = where if len(sides) == 1 else _join(where, f"{label}:{end.item}")
-            answered = env
-            if holds is not None:
-                answered = {**env, end.ref: held._replace(values=intersection(held.values, holds))}
             # The side where the array held no item runs after no attempt the body made.
             left = path.acted if label == "empty" and len(sides) > 1 else path.acted | made
-            side = path._replace(states=at, instances=held_instances, tested=after, acted=left)
-            self.block(end.after, answered, here, side)
+            side = path._replace(states=at, instances=instanced, acted=left)
+            self.block(end.after, values, here, side)
+
+    def passed(
+        self,
+        end: For,
+        held: _Held,
+        env: dict[Ref, _Held],
+        inner: Mapping[Ref, _Held],
+        ended: Sequence[Mapping[Ref, _Held]],
+    ) -> tuple[dict[Ref, _Held], dict[Ref, _Held]]:
+        """Return the values held past a loop whose body may end the run, on each of its sides.
+
+        What follows the loop runs only where each iteration took a path of the body ending no
+        run, whose tests narrow what they read (Bertoli et al. 2006, Def. 3.4); ``ended`` is what
+        each such path leaves held. So every item of the array lies in what one of them leaves the
+        item in, whatever the array holds. Where it holds an item, each value held before the loop
+        lies in what one of them leaves it in too, the array itself among them where the body
+        loops on it again: the second values are those. The first are too of an array proven to
+        hold an item.
+        """
+        item = _ref(end.item)
+        read = inner[item]
+        # A name the body bound again is another value, of a version of its own.
+        items = [
+            self.belief(left, end.item)
+            if item in left and left[item].version == read.version
+            else read.values
+            for left in ended
+        ]
+        if all(one is not read.values for one in items):
+            every = Validator([union(*items)])
+            held = held._replace(values=intersection(held.values, every))
+            env = {**env, end.ref: held}
+        tested = {}
+        for ref, before in inner.items():
+            # A path binding the name again leaves its fields unread: it narrowed none of them.
+            lefts = [left.get(ref, before) for left in ended] if ref in env else []
+            if lefts and all(
+                one.version == env[ref].version and one.values is not before.values for one in lefts
+            ):
+                values = intersection(env[ref].values, union(*[one.values for one in lefts]))
+                tested[ref] = env[ref]._replace(values=values)
+        passed = {**env, **tested} if tested else env
+        return passed if apart(held.values, _EMPTY) else env, passed
+
+    def entered(
+        self, end: For, held: _Held, env: dict[Ref, _Held], looped: _Loop
+    ) -> dict[Ref, _Held]:
+        """Return what the program holds in a loop's body, its item beside what it held before."""
+        item = self.element(held)
+        inner = _unbound(env, end.item)
+        if end.ref in inner and _reads_again(end.body, end.ref):
+            # An iteration runs only where the array holds an item, which narrows it for a loop
+            # reading it again (Bertoli et al. 2006, Def. 3.4).
+            inner[end.ref] = held._replace(values=intersection(held.values, _HOLDING))
+        # The item is a value of its own, returned by the call that returned its array.
+        array = env.get(_ref(end.ref.variable))
+        version, returned = self.version(), held.returned if array is None else array.returned
+        inner[_ref(end.item)] = _Held(item.values, item, looped, version=version, returned=returned)
+        self.items[version] = returned
+        return inner
 
     def settled(
         self, body: Block, inner: dict[Ref, _Held], where: str, path: _Path, born: int
@@ -954,7 +1010,7 @@ class _Walk:
             ends, _ = self.iterate(body, inner, where, path, silent=True)
             grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
             widened = kept
-            for _, ended, _ in ends:
+            for _, ended, _, _ in ends:
                 widened = tuple(
                     self.joined(one, None if other is None else other.dropped(gone, self.claims))
                     for one, other in zip(widened, ended, strict=True)
@@ -986,34 +1042,35 @@ class _Walk:
         if not _handles(end.body) or apart(held.values, _HOLDING):
             return frozenset(), frozenset()
         ends, _ = self.iterate(end.body, inner, where, path, silent=True)
-        made = frozenset[_Attempt]().union(*(acted for _, _, acted in ends)) - path.acted
+        made = frozenset[_Attempt]().union(*(acted for _, _, acted, _ in ends)) - path.acted
         across = _Across(looped, held.values, inner[_ref(end.item)])
         return made, frozenset(replace(attempt, across=across) for attempt in made)
 
     def sides(
-        self,
-        held: _Held,
-        empty: tuple[_States, _Instanced],
-        holding: tuple[_States, _Instanced],
-    ) -> list[tuple[str, Validator[Any] | None, tuple[_States, _Instanced]]]:
-        """Return the sides of a loop what follows it is walked on, each with its states.
+        self, ref: Ref, held: _Held, empty: _Side, some: _Side, *, split: bool
+    ) -> list[tuple[str, _Side]]:
+        """Return the sides of a loop what follows it is walked on, each with what it holds.
 
         A loop is a test on whether its array holds an item (Bertoli et al. 2006, Def. 2.8): the
         empty array's run leaves the states before the loop, and any other the states once its
-        body ran. A side valgebra proves the array never takes is no execution, nor one no
-        iteration ends; where the two sides hold the same states, one walk reads both. Beside
-        each side is the set the array lies in there, None where that says nothing new of it, so
-        a second loop on the array takes the side the first one took (Bertoli et al. 2006, Def.
-        3.4): a path on which one ran and the other did not is no execution.
+        body ran. A side valgebra proves the array never takes is no execution, as the one holding
+        an item where each iteration ends the run (`_Walk.passed`); where the two sides hold the
+        same states, one walk reads both, unless ``split`` says they hold a value apart. Each side
+        narrows the array ``ref``, ``held`` where no name holds it, so a second loop on the array
+        takes the side the first one took (Bertoli et al. 2006, Def. 3.4): a path on which one ran
+        and the other did not is no execution.
         """
-        if holding == empty:
-            return [("empty", None, empty)]
-        ends = any(holding[0])
-        some, none = ends and not apart(held.values, _HOLDING), not apart(held.values, _EMPTY)
-        if none and (some or not ends):
-            sides = [("empty", _EMPTY, empty), ("items", _HOLDING, holding)]
-            return sides if some else sides[:1]
-        return [("items", None, holding) if some else ("empty", None, empty)]
+        if some[1:] == empty[1:] and not split:
+            return [("empty", empty)]
+        many = some[0].get(ref, held)
+        runs, none = not apart(many.values, _HOLDING), not apart(held.values, _EMPTY)
+        if not none:
+            return [("items", some) if runs else ("empty", empty)]
+        sides = [("empty", ({**empty[0], ref: held._replace(values=_EMPTY)}, *empty[1:]))]
+        if runs:
+            many = many._replace(values=intersection(many.values, _HOLDING))
+            sides.append(("items", ({**some[0], ref: many}, *some[1:])))
+        return sides
 
     def element(self, held: _Held) -> Slot:
         """Return the slot of an element of the array ``held``, as far as valgebra proves it.
@@ -1039,7 +1096,7 @@ class _Walk:
 
     def iterate(
         self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
-    ) -> tuple[list[tuple[_States, _Instanced, _Acted]], list[frozenset[str]]]:
+    ) -> tuple[list[_End], list[frozenset[str]]]:
         """Walk a loop's body; return what its iterations end in, and what ends the run.
 
         The second list holds, for each path ending the run in the body, the origins it tested.
@@ -1204,11 +1261,14 @@ class _Walk:
             narrowed = kept if inside_set else left
             branched = {**env, test.ref: narrowed}
             if not self.reached(branched, test.ref.variable):
-                for unwalked in _returns_in(side):
-                    unreached = Unreached(_join(where, name), str(unwalked.ref), (str(test.ref),))
-                    self.left.setdefault(id(unwalked), unreached)
+                self.unwalked(side, _join(where, name), test.ref)
                 continue
             self.block(side, branched, _join(where, name), tested)
+
+    def unwalked(self, block: Block, where: str, tested: Ref) -> None:
+        """Record each return of a block no execution enters, ``tested`` holding no value there."""
+        for end in _returns_in(block):
+            self.left.setdefault(id(end), Unreached(where, str(end.ref), (str(tested),)))
 
     @staticmethod
     def emptied(env: dict[Ref, _Held]) -> bool:
@@ -3229,6 +3289,11 @@ class _Path(NamedTuple):
 
 #: The instances of each policy a path holds, None for a policy with no ``per``.
 _Instanced = tuple[Instances | None, ...]
+#: What an iteration ends in: each policy's states and instances, the attempts made and the values
+#: held.
+_End = tuple[_States, _Instanced, _Acted, dict[Ref, _Held]]
+#: What a side of a loop holds: the values held, and each policy's states and instances.
+_Side = tuple[dict[Ref, _Held], _States, _Instanced]
 
 
 #: How many smaller witnesses a refutation's is shrunk through at most, and the mark of none.

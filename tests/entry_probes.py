@@ -111,9 +111,33 @@ def _opened(second: str) -> list[str]:
     return sorted({link.verdict for link in checked.links if link.claim.startswith("policy ")})
 
 
+def _passed(second: str) -> list[str]:
+    """Return each verdict on the items of ``second`` past a loop returning at one not an `a`."""
+    taken = {"type": "object", "properties": {"x": {"const": "a"}}, "required": ["x"]}
+    contracts = {"take": read_contract({"name": "take", "inputSchema": taken})}
+    letter = {"enum": ["a", "b"]}
+    letters = {"type": "array", "items": letter}
+    task = read_task("letters", {"p": letter, "xs": letters, "ys": letters}, letter)
+    source = (
+        "for d in xs:\n    if d in take.x:\n        a = take(x=d)\n    else:\n        return p\n"
+        f"for e in {second}:\n    b = take(x=e)\nreturn p\n"
+    )
+    checked = verify(read_program(source, task.held), contracts, task)
+    return sorted({link.verdict for link in checked.links if link.claim.startswith("e ")})
+
+
 _USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        entry="A link past a loop that returns at the first item failing a test reads the items",
+        question=_passed,
+        case="xs",
+        then=["refuted"],
+        now=["proven"],
+        control="ys",
+        alike=["refuted"],
+    ),
     Probe(
         entry="A program looping twice on one array is no longer refuted on a path no run takes",
         question=_opened,

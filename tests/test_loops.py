@@ -1902,6 +1902,406 @@ def test_a_policy_loops_refute_is_broken_by_a_run_and_one_they_prove_by_none() -
     assert min(seen["refuted"], seen["proven"]) > 50
 
 
+LETTER = {"enum": ["a", "b"]}
+#: A tool for each letter, and one for a record of kind `a`.
+SORTED = {
+    name: read_contract(
+        {
+            "name": name,
+            "inputSchema": {"type": "object", "properties": {"x": taken}, "required": ["x"]},
+        }
+    )
+    for name, taken in (
+        ("take", {"const": "a"}),
+        ("give", {"const": "b"}),
+        ("send", {"type": "object", "properties": {"k": {"const": "a"}}, "required": ["k"]}),
+    )
+}
+_SOME = {"minItems": 1}
+
+
+def _sorted(source: str, bound: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return each link of a program over letters that is not proven, and its counterexample."""
+    kinds = {"type": "object", "properties": {"k": LETTER}, "required": ["k"]}
+    held = {
+        "p": LETTER,
+        "xs": {"type": "array", "items": LETTER, **bound},
+        "rows": {"type": "array", "items": {"type": "array", "items": LETTER}},
+        "recs": {"type": "array", "items": kinds},
+    }
+    task = read_task("letters", held, LETTER)
+    links = verify(read_program(source, task.held), SORTED, task).links
+    return [(link.claim, *link.counterexample) for link in links if link.verdict != "proven"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "bound", "broken"),
+    [
+        ("if d == 'a':", "take(x=e)", {}, []),
+        ("if d in take.x:", "take(x=e)", _SOME, []),
+        ("if d in take.x:", "give(x=e)", {}, [("e <= give.x", "a")]),
+        ("if p == 'a':", "take(x=p)", {}, []),
+        ("if p == 'a':", "take(x=e)", {}, [("e <= take.x", "b")]),
+        ("if p == 'a':", "give(x=p)", {}, [("p <= give.x", "a")]),
+    ],
+    ids=["an-item", "an-item-of-some", "the-other-letter", "a-value", "no-item", "the-other-value"],
+)
+def test_a_loop_past_one_that_returned_at_a_failed_test_reads_what_passed(
+    first: str, second: str, bound: dict[str, Any], broken: list[tuple[str, str]]
+) -> None:
+    source = f"""\
+for d in xs:
+    {first}
+        c1 = take(x='a')
+    else:
+        return p
+for e in xs:
+    c2 = {second}
+return p
+"""
+    assert _sorted(source, bound) == broken
+    # The test written the other way, and a stop in the return's place, read alike.
+    other = first.replace("==", "!=").replace(" in ", " not in ")
+    turned = source.replace(first, other).replace("c1 = take(x='a')", "stop(p)")
+    turned = turned.replace("        return p\nfor", "        c1 = take(x='a')\nfor")
+    assert _sorted(turned, bound) == broken
+
+
+def test_letters_looped_over_are_refuted_where_a_run_breaks_and_proven_where_none_does() -> None:
+    """Drawn programs of calls, of loops and of tests returning where they fail, over two arrays of
+    letters and a letter: the verdict beside every run on arrays of up to two items. Every
+    test on one value, or on the items of one array, asks one letter, so no two leave it none, and
+    a loop inside another tests its own item and calls on no outer one, so no test ties one array
+    to the other and none is read off an item's place."""
+    drawn, names, asked = random.Random(0), itertools.count(), dict[str, str]()
+
+    def body(indent: str, held: list[str], deep: int) -> list[str]:
+        lines: list[str] = []
+        for _ in range(drawn.randint(1, 2)):
+            at, value = next(names), drawn.choice(held)
+            tool = drawn.choice(["take", "give"])
+            if deep and drawn.random() < 0.6:
+                array = drawn.choice(["xs", "xs", "ys"])
+                asked[f"d{at}"] = asked[array]
+                inner = body(f"{indent}    ", ["p", f"d{at}", f"d{at}"], deep - 1)
+                lines += [f"{indent}for d{at} in {array}:", *inner]
+            elif (deep or value == held[-1]) and drawn.random() < 0.8:
+                tool = {"a": "take", "b": "give"}[asked[value]]
+                lines += [f"{indent}if {value} == '{asked[value]}':"]
+                lines += [f"{indent}    c{at} = {tool}(x={value})"]
+                lines += [f"{indent}else:", f"{indent}    return p"]
+            else:
+                lines.append(f"{indent}c{at} = {tool}(x={value})")
+        return lines
+
+    letters = {"type": "array", "items": LETTER}
+    task = read_task("letters", {"p": LETTER, "xs": letters, "ys": letters}, LETTER)
+    arrays = [[*held] for size in range(3) for held in itertools.product("ab", repeat=size)]
+    seen: Counter[str] = Counter()
+    for _ in range(300):
+        asked |= {value: drawn.choice("ab") for value in ("p", "xs", "ys")}
+        source = "\n".join([*body("", ["p"], 2), *body("", ["p"], 2), "return p\n"])
+        program = read_program(source, task.held)
+        verdicts = {link.verdict for link in verify(program, SORTED, task).links}
+        broken = any(
+            run(
+                program,
+                SORTED,
+                task,
+                {"p": p, "xs": xs, "ys": ys},
+                dict.fromkeys(SORTED, lambda **_: None),
+            ).outcome
+            == "refused"
+            for p, xs, ys in itertools.product("ab", arrays, arrays)
+        )
+        assert verdicts == ({"proven", "refuted"} if broken else {"proven"}), source
+        seen["broken" if broken else "kept"] += 1
+    assert min(seen.values()) > 50
+
+
+def test_an_item_s_field_is_read_past_the_loop_that_tested_it() -> None:
+    source = """\
+for d in recs:
+    if d.k == 'a':
+        c1 = take(x=d.k)
+    else:
+        return p
+for e in recs:
+    c2 = send(x=e)
+return p
+"""
+    assert _sorted(source, {}) == []
+
+
+@pytest.mark.left_open
+def test_an_item_of_an_item_is_read_past_the_loops_that_tested_it() -> None:
+    source = """\
+for row in rows:
+    for d in row:
+        if d == 'a':
+            c1 = take(x=d)
+        else:
+            return p
+for line in rows:
+    for e in line:
+        c2 = take(x=e)
+return p
+"""
+    assert _sorted(source, {}) == []
+
+
+def test_a_path_of_the_body_no_execution_takes_leaves_the_array_no_item() -> None:
+    # p is a, so the path ending no run is on no execution, and past the loop no item was held.
+    source = """\
+if p == 'a':
+    for d in xs:
+        if p == 'b':
+            c1 = give(x=p)
+        else:
+            return p
+    for e in xs:
+        c2 = take(x=e)
+return p
+"""
+    assert _sorted(source, {}) == []
+
+
+def test_an_array_two_loops_leave_no_letter_holds_no_item_past_them() -> None:
+    # The inner loop asks every item for the letter the outer one refuses, so no run holding an
+    # item goes on, and the array is empty on the one side left.
+    source = """\
+for d in xs:
+    if d == 'a':
+        c1 = take(x=d)
+    else:
+        return p
+    for e in xs:
+        if e == 'b':
+            c2 = give(x=e)
+        else:
+            return p
+for g in xs:
+    c3 = take(x=p)
+return p
+"""
+    assert _sorted(source, {}) == []
+
+
+def test_a_body_no_iteration_enters_holds_no_link_and_its_return_is_unreached() -> None:
+    # The first loop returns at any item, so past it the array holds none.
+    source = """\
+for d in xs:
+    return p
+for e in xs:
+    c1 = take(x=e)
+    c2 = give(x=e)
+    return e
+c3 = take(x=p)
+return p
+"""
+    task = read_task("letters", {"p": LETTER, "xs": {"type": "array", "items": LETTER}}, LETTER)
+    checked = verify(read_program(source, task.held), SORTED, task)
+    assert [(link.claim, link.verdict) for link in checked.links] == [
+        ("return p <= goal", "proven"),
+        ("p <= take.x", "refuted"),
+        ("return p <= goal", "proven"),
+    ]
+    assert checked.unreached == (Unreached("for:e", "e", ("xs",)),)
+
+
+def test_a_return_in_a_loop_no_iteration_of_which_runs_is_named_where_the_loop_stands() -> None:
+    held = {"xs": {"type": "array", "items": LETTER}, "none": {"type": "array", "maxItems": 0}}
+    task = read_task("letters", {"p": LETTER, **held}, LETTER)
+    source = "for d in xs:\n    for e in none:\n        return p\nreturn p\n"
+    checked = verify(read_program(source, task.held), SORTED, task)
+    assert checked.unreached == (Unreached("for:d.for:e", "p", ("none",)),)
+
+
+def test_a_run_past_a_loop_over_no_item_is_held_to_the_tests_of_its_own_case() -> None:
+    """The policy reads whether `web` answered no item. Where it did the loop's body, whose stop
+    is under a test on `web2`, is on no path, so the message runs under no test on `web2`."""
+    answer = {"type": "array", "items": {"type": "string"}}
+    tools = {
+        **DRAWN,
+        "web": read_contract(
+            {"name": "web", "inputSchema": {"type": "object"}, "outputSchema": answer}
+        ),
+    }
+    split = read_policy(
+        {
+            "name": "split",
+            "initial": "s",
+            "bad": [],
+            "transitions": [
+                {"from": "s", "tool": "web", "result": {"maxItems": 0}, "to": "none"},
+                {"from": "s", "tool": "web", "to": "some"},
+            ],
+        }
+    )
+    rule = read_flow(
+        {
+            "name": "taint",
+            "sources": ["web2"],
+            "sink": {"tool": "send", "argument": "msg"},
+            "implicit": True,
+        }
+    )
+    program = read_program("""\
+c1 = web()
+c2 = web2()
+for it in c1:
+    if c2.flag in ("on",):
+        stop(c2)
+c3 = send(msg="hi")
+return c3
+""")
+    rules: dict[str, Any] = {"flows": [rule], "policies": [split]}
+    checked = verify(program, tools, DRAWN_TASK, **rules)
+    claim = "flow taint: send runs under a test on web2"
+    assert [link.where for link in checked.links if link.claim == claim] == ["case:c1:1"]
+    for items, outcome in (([], "returned"), (["a"], "refused")):
+        calls = {
+            "web": lambda items=items: items,
+            "web2": lambda: {"items": [], "flag": "off"},
+            "send": lambda **_: {"id": "s"},
+        }
+        assert run(program, tools, DRAWN_TASK, {}, calls, **rules).outcome == outcome
+
+
+def test_a_value_an_iteration_tested_is_read_past_an_array_holding_an_item_alone() -> None:
+    source = """\
+for d in xs:
+    if p == 'a':
+        c1 = take(x=p)
+    else:
+        return p
+c2 = take(x=p)
+return p
+"""
+    assert _sorted(source, _SOME) == []
+    # No iteration ran on an empty array, so nothing tested the value.
+    assert _sorted(source, {}) == [("p <= take.x", "b")]
+
+
+def test_a_loop_whose_paths_leave_a_value_untested_walks_what_follows_once() -> None:
+    # One path of the first body leaves p untested, and no path of the second ends the run.
+    tested = """\
+for d in xs:
+    if d == 'a':
+        if p == 'a':
+            c1 = take(x=p)
+        else:
+            return p
+    else:
+        c2 = give(x=d)
+for e in xs:
+    c3 = take(x=p)
+return p
+"""
+    ended = """\
+for d in xs:
+    if p == 'a':
+        c1 = take(x=p)
+    else:
+        c2 = give(x=p)
+for e in xs:
+    c3 = take(x=p)
+return p
+"""
+    task = read_task("letters", {"p": LETTER, "xs": {"type": "array", "items": LETTER}}, LETTER)
+    for source in (tested, ended):
+        links = verify(read_program(source, task.held), SORTED, task).links
+        assert [(link.where, link.claim, *link.counterexample) for link in links[-2:]] == [
+            ("for:e", "p <= take.x", "b"),
+            ("", "return p <= goal"),
+        ]
+
+
+def test_a_value_the_body_binds_says_nothing_of_the_one_held_under_its_name() -> None:
+    """A test on what the body's call returned narrows neither the item nor the value the name
+    holds outside the body, whose own each iteration's names are (`For`)."""
+    draw = read_contract(
+        {"name": "draw", "inputSchema": {"type": "object"}, "outputSchema": LETTER}
+    )
+    tools = {**SORTED, "draw": draw}
+    held = {"p": LETTER, "q": LETTER, "xs": {"type": "array", "items": LETTER, "minItems": 1}}
+    task = read_task("letters", held, LETTER)
+    source = """\
+for d in xs:
+    c1 = take(x='a')
+    {name} = draw()
+    if {name} == 'a':
+        c2 = take(x={name})
+    else:
+        return q
+"""
+    item = source.format(name="d") + "for e in xs:\n    c3 = take(x=e)\nreturn q\n"
+    links = verify(read_program(item, task.held), tools, task).links
+    assert [(link.claim, *link.counterexample) for link in links if link.verdict != "proven"] == [
+        ("e <= take.x", "b")
+    ]
+    # The reader refuses a text reading p past the body that binds it, so the block is made here.
+    program = read_program(source.format(name="p") + "return q\n", task.held)
+    assert isinstance(program.end, For)
+    after = read_program("c3 = take(x=p)\nreturn q\n", task.held)
+    links = verify(replace(program, end=replace(program.end, after=after)), tools, task).links
+    assert [(link.claim, *link.counterexample) for link in links if link.verdict != "proven"] == [
+        ("p <= take.x", "b")
+    ]
+
+
+def test_a_field_one_path_of_the_body_binds_away_is_narrowed_by_no_other() -> None:
+    """One path binds the record's name again, so it tests nothing of the record's field, and the
+    other's test alone narrows it nowhere past the loop."""
+    draws = {"name": "draw", "inputSchema": {"type": "object"}, "outputSchema": LETTER}
+    tools = {**SORTED, "draw": read_contract(draws)}
+    record = {"type": "object", "properties": {"k": LETTER}, "required": ["k"]}
+    letters = {"type": "array", "items": LETTER, "minItems": 1}
+    task = read_task("letters", {"p": record, "q": LETTER, "xs": letters}, LETTER)
+    source = """\
+for d in xs:
+    if d == 'a':
+        n = draw()
+    else:
+        if p.k == 'a':
+            c1 = give(x=d)
+        else:
+            return q
+c2 = take(x=p.k)
+return q
+"""
+    program = read_program(source, task.held)
+    loop = program.end
+    assert isinstance(loop, For)
+    side = loop.body.end
+    assert isinstance(side, Branch)
+    # The reader refuses a text reading p past the body that binds it, so the block is made here.
+    then = replace(side.then, calls=(replace(side.then.calls[0], result="p"),))
+    body = replace(loop.body, end=replace(side, then=then))
+    links = verify(replace(program, end=replace(loop, body=body)), tools, task).links
+    assert [(link.claim, *link.counterexample) for link in links if link.verdict != "proven"] == [
+        ("p.k <= take.x", "b")
+    ]
+
+
+def test_a_name_the_body_bound_again_says_nothing_of_the_item_it_held() -> None:
+    source = """\
+for d in xs:
+    if d == 'a':
+        d = take(x=d)
+    else:
+        c1 = give(x=d)
+        if p == 'a':
+            c2 = take(x=p)
+        else:
+            return p
+for e in xs:
+    c3 = take(x=e)
+return p
+"""
+    assert _sorted(source, {}) == [("e <= take.x", "b")]
+
+
 PICK = read_contract(
     {
         "name": "pick",

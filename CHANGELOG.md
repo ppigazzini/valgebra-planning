@@ -22,6 +22,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A link past a loop that returns at the first item failing a test reads the items that passed. The
+  walk forgot the loop's tests once past it, so `for d in xs:` returning at the first item outside
+  `take.x`, then `for e in xs:` calling `take(x=e)`, was refuted by an item no run hands the call.
+  Every item of the array lies in what the paths of the body that end no run leave it in, and a
+  value held before the loop does too where the array holds an item. The body of a loop whose array
+  is proven to hold no item has no link, and a return in it is `unreached`.
 - A program looping twice on one array is no longer refuted on a path no run takes. The walk read each
   loop as a test on whether its array holds an item and forgot the answer, so `for d in doors:`
   approving each door, then `for e in doors:` opening each, was refuted under a policy that an open
