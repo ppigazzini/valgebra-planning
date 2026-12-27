@@ -45,13 +45,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   them into sets with no value in common, and where one tool returned both at one field, what
   `"mints"` would say. `Verification.sameness` holds the same as `Sameness`, by the link's place. The
   note on any other undecided policy says the path may reach a bad state, where it said it does.
-- The plan of the robot's confirmed grasp takes 0.87 of the instructions, counted by
+- The plan of the robot's confirmed grasp takes 0.84 of the instructions, counted by
   `tools/perf.py plan:robot-skills:9`: a policy's step on each side of a test of a result is kept,
   and so are the calls a state may still make, for each state alike in what they are counted of.
-  Its scanned pick, `plan:robot-skills:2`, takes 0.78: a value a flow rule refuses by where it came
+  Its scanned pick, `plan:robot-skills:2`, takes 0.74: a value a flow rule refuses by where it came
   from is left out of a call before the call is tried, and what the rules read of a result is read
-  once. The plan `plan:parcels:3` of the parcels takes 0.92, as what a call's arguments
-  take is read once a search, not in each state.
+  once. The parcels' `plan:parcels:3` takes 0.92, as what a call's arguments take is read once a
+  search, not in each state.
 - A command that asks no server starts in 0.80 of the instructions: `plan`, `critique`, `check`,
   `privileges` and `stubs` over a library's own tools import neither asyncio nor the run of a
   program.

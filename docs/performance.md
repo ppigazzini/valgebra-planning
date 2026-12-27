@@ -757,6 +757,9 @@ and stays out.
   admits values nested 300 levels deep, so a caller that has spent most of Python's stack would see
   a value its set admits end the run in a `RecursionError`
   (`test_a_result_as_deep_as_its_set_admits_is_the_run_s_own`).
+- **The fields a test into the goal may part, kept by the tool.** `_Search.observed` passes over the
+  others after each call. Kept once a search, they take `plan:robot-skills:6` 0.992 of the
+  instructions, and `plan:parcels:3` and `plan:bookings:0` as many as before.
 - **The tools that only read tried first at each step of the search.** Where no strong program
   exists, that order moves which weak one is found first, and one may open with a read a rule names
   and nothing after it needs. Choosing among the strong programs found leaves each weak one as it
