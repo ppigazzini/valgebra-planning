@@ -34,13 +34,12 @@ a path holding a backslash or a space is quoted. With ``--json`` each prints one
 from __future__ import annotations
 
 import argparse
-import asyncio
 import importlib
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from valgebra_planning.codemode import stubs
 from valgebra_planning.contracts import Contract
@@ -69,9 +68,10 @@ from valgebra_planning.privilege import (
     updates,
 )
 from valgebra_planning.program import render
-from valgebra_planning.run import blame
 from valgebra_planning.vacuity import Finding, vacuities
 from valgebra_planning.verify import Verification, verify
+
+_T = TypeVar("_T")
 
 
 def _links(checked: Verification) -> list[dict[str, Any]]:
@@ -211,6 +211,17 @@ def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> in
     return 0 if checked.accepted else 1
 
 
+def _ended(session: Coroutine[Any, Any, _T]) -> _T:
+    """Return what a session with a server ends with.
+
+    asyncio is imported here, and what imports it where a server is asked: a command asking none
+    makes no use of an import that takes a fifth of its start-up.
+    """
+    import asyncio  # noqa: PLC0415 - a session alone needs it
+
+    return asyncio.run(session)
+
+
 def _served(server: str, directory: Path) -> Mapping[str, Contract]:
     """Return the contracts of a live server's tools, read as the library reads its own."""
     from valgebra_planning.servers import connect, read_server  # noqa: PLC0415 - the mcp extra
@@ -222,7 +233,7 @@ def _served(server: str, directory: Path) -> Mapping[str, Contract]:
         async with connect(server) as client:
             return await read_server(client, assert_format=asserted, closed_results=closing)
 
-    return asyncio.run(listed())
+    return _ended(listed())
 
 
 def _run(
@@ -236,6 +247,7 @@ def _run(
     as_json: bool,
 ) -> int:
     """Plan a task over a live server's tools and run the program against it, in one session."""
+    from valgebra_planning.run import blame  # noqa: PLC0415 - it imports asyncio
     from valgebra_planning.servers import (  # noqa: PLC0415 - the mcp extra
         connect,
         read_server,
@@ -281,7 +293,7 @@ def _run(
             except (KeyError, TypeError, ValueError) as refused:
                 return refused
 
-    row = asyncio.run(ran())
+    row = _ended(ran())
     if isinstance(row, Exception):
         raise row
     if as_json:
@@ -476,7 +488,7 @@ def _proxy(args: argparse.Namespace) -> int:
                 origins=args.origin,
             )
 
-    asyncio.run(served())
+    _ended(served())
     return 0
 
 

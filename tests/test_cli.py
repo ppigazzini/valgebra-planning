@@ -19,6 +19,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 
 from valgebra_planning import cli, proxy, servers
+from valgebra_planning import run as run_module
 from valgebra_planning.cli import _address, _text, _verifier, main
 from valgebra_planning.library import (
     after_violation,
@@ -299,6 +300,22 @@ def _command(*argv: str) -> subprocess.CompletedProcess[str]:
         encoding="locale",
         check=False,
     )
+
+
+def test_a_command_asking_no_server_imports_nothing_a_session_needs() -> None:
+    entry = """\
+import sys
+from valgebra_planning.cli import main
+status = main(sys.argv[1:])
+print(status, [name for name in ("asyncio", "mcp") if name in sys.modules], file=sys.stderr)"""
+    ran = subprocess.run(  # noqa: S603 - this interpreter, this package
+        [sys.executable, "-c", entry, "plan", PARCELS, "--task", "customs for a parcel"],
+        capture_output=True,
+        text=True,
+        encoding="locale",
+        check=False,
+    )
+    assert ran.stderr.splitlines()[-1:] == ["0 []"]
 
 
 def test_run_plans_and_runs_a_task_against_a_live_server() -> None:
@@ -1663,7 +1680,7 @@ def test_a_run_over_a_live_server_is_held_to_its_library_s_rules_and_readings(
     # where the command hands it on: to the server's listing, to the run, and to its blame.
     library = _library(tmp_path, assertFormat=True, postconditions=[NOTIFIED])
     listed, ran, blamed = [], [], []
-    reading, running, blaming = servers.read_server, servers.run_on_server, cli.blame
+    reading, running, blaming = servers.read_server, servers.run_on_server, run_module.blame
 
     async def read(client: Client, **named: Any) -> Any:
         listed.append(named)
@@ -1679,7 +1696,7 @@ def test_a_run_over_a_live_server_is_held_to_its_library_s_rules_and_readings(
 
     monkeypatch.setattr(servers, "read_server", read)
     monkeypatch.setattr(servers, "run_on_server", run)
-    monkeypatch.setattr(cli, "blame", blame)
+    monkeypatch.setattr(run_module, "blame", blame)
     inputs = ["--inputs", '{"tracking": "AB123456789IT"}', "--server", SERVER]
     for task in (
         "settle a parcel, freight approved first",

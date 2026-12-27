@@ -728,6 +728,16 @@ unasked, and is named with the code that owns it.
   (`FINITE` in `valgebra_planning/contracts.py`,
   `test_the_finite_values_are_those_holding_no_number_that_is_not_finite`).
 
+### Starting the command line
+
+- **asyncio is imported where a server is asked.** A session with a server needs asyncio, and the
+  run of a program, which imports it; planning, critiquing and checking a library's own tools need
+  neither. `_ended` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
+  a session, as they do the `mcp` extra
+  (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 under
+  cachegrind, importing `valgebra_planning.cli` takes 485 M instructions, 0.80 of the 609 M it takes
+  with asyncio.
+
 ## Measured and not taken
 
 Each of these is read beside the code above by `tools/perf.py`, or by an answer it would change,

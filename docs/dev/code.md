@@ -52,7 +52,8 @@ pyupgrade's among them. The floors after it take more:
 - 3.14: deferred annotations (PEP 649, PEP 749), which leave `from __future__ import
   annotations` nothing to do.
 - 3.15: explicit lazy imports (PEP 810), which would take the place of the imports of the `mcp`
-  extra written inside the functions needing them, and of their five `noqa: PLC0415`.
+  extra and of asyncio written inside the functions needing them, and of their seven
+  `noqa: PLC0415`.
 
 Refused, each with what refuses it:
 

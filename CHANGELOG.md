@@ -50,6 +50,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   Its scanned pick, `plan:robot-skills:2`, takes 0.78: a value a flow rule refuses by where it came
   from is left out of a call before the call is tried, and what the rules read of a result is read
   once.
+- A command that asks no server starts in 0.80 of the instructions: `plan`, `critique`, `check`,
+  `privileges` and `stubs` over a library's own tools import neither asyncio nor the run of a
+  program.
 - A plan over a tool whose result gives several values of one set no longer takes longer with each. A
   request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
   the search tried each and searched past it, though a program with one is a program with another. It
