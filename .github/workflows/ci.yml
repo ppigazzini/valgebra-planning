@@ -99,7 +99,8 @@ jobs:
     name: the suite on Linux at 3.11, 3.12, 3.13, 3.14, 3.14t, 3.15 and 3.15t
     needs: [test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # Seven suites in turn take 10 to 21 minutes by the runner, so the limit stops a hang alone.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
         with:
