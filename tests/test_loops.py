@@ -1844,6 +1844,23 @@ def test_a_second_loop_on_an_array_takes_the_side_the_first_took(
     assert _gated(source, APPROVED) == verdicts
 
 
+def test_a_second_loop_on_an_array_no_name_holds_takes_the_side_the_first_took() -> None:
+    # The walk names the fields of a result three levels down, and reads one below off its root.
+    held: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
+    for name in "dcba":
+        held = {"type": "object", "properties": {name: held}, "required": [name]}
+    task = read_task("a door", {"at": held, "door": {"type": "string"}}, {"type": "string"})
+    source = """\
+for d in at.a.b.c.d:
+    a = approve()
+for e in at.a.b.c.d:
+    b = open()
+return door
+"""
+    checked = verify(read_program(source, task.held), GATE, task, policies=[APPROVED])
+    assert {link.verdict for link in checked.links} == {"proven"}
+
+
 def test_an_inner_loop_reads_no_array_its_item_s_name_held() -> None:
     # `c1` is an item in the body, and its items hold no `entities`.
     source = """\
@@ -2193,6 +2210,28 @@ if p == 'a':
             return p
     for e in xs:
         c2 = take(x=e)
+return p
+"""
+    assert _sorted(source, {}) == []
+
+
+def test_a_path_of_the_body_no_execution_takes_leaves_the_items_the_other_paths_do() -> None:
+    # The path past `p == 'b'` leaves the item untested, and is on no execution, p being a there:
+    # every item past the loop is the a the other path going on tested.
+    source = """\
+for d in xs:
+    if d == 'a':
+        c1 = take(x=d)
+    else:
+        if p == 'a':
+            if p == 'b':
+                c2 = give(x=p)
+            else:
+                return p
+        else:
+            return p
+for e in xs:
+    c3 = take(x=e)
 return p
 """
     assert _sorted(source, {}) == []
