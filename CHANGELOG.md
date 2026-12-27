@@ -20,6 +20,30 @@ All notable changes to valgebra-planning are recorded here. The format follows
   one of a tool whose annotations say it is read-only or idempotent, are a `ValueError`. A library
   naming none reads as before.
 
+### Changed
+
+- A link names the `format` its proof leaves unread. By default `format` is an annotation, so a
+  program passing the word `open` where the schema asks a `uuid` was accepted with no note, and a
+  server that asserts formats refuses it. A critique now notes "assumed: no validator asserts the
+  `format` of grant.loan, which 'open' does not hold", `Link.assumed` holds it and `Plan.assumed`
+  lists it, for an argument and for the goal. It is named only where the link would not be proven with
+  each `format` asserted, so an id passed from one `uuid` to another names nothing. No verdict
+  changes, and a library with `"assertFormat": true` reads as before.
+- The note on a policy with `per` left undecided names the values it turns on and the edit that
+  decides it. Two values a program passes may be one: a yes asked for `other` and a door opened as
+  `mine` was answered with "make the call it requires where it requires it". It now reads "for mine it
+  is sure to hold only where mine is the value other holds", and says to pass each call the same value
+  or to make the call for `mine` too. Where the policy holds only for two values, the note says to test
+  them into sets with no value in common, and where one tool returned both at one field, what
+  `"mints"` would say. `Verification.sameness` holds the same as `Sameness`, by the link's place. The
+  note on any other undecided policy says the path may reach a bad state, where it said it does.
+- A plan over a tool whose result gives several values of one set no longer takes longer with each. A
+  request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
+  the search tried each and searched past it, though a program with one is a program with another. It
+  tries the first of the values that nothing but their names tells apart, and finds the same program.
+  Such values are one of the 16 bindings of a call the search tries, so a call that needs a value past
+  many alike is found where it was not.
+
 ### Fixed
 
 - A link on a side no run takes is no longer refuted. Past `if p == "a":`, the side asking `p == "b"`
@@ -79,27 +103,6 @@ the task then reads kept.
 
 ### Changed
 
-- A link names the `format` its proof leaves unread. By default `format` is an annotation, so a
-  program passing the word `open` where the schema asks a `uuid` was accepted with no note, and a
-  server that asserts formats refuses it. A critique now notes "assumed: no validator asserts the
-  `format` of grant.loan, which 'open' does not hold", `Link.assumed` holds it and `Plan.assumed`
-  lists it, for an argument and for the goal. It is named only where the link would not be proven with
-  each `format` asserted, so an id passed from one `uuid` to another names nothing. No verdict
-  changes, and a library with `"assertFormat": true` reads as before.
-- The note on a policy with `per` left undecided names the values it turns on and the edit that
-  decides it. Two values a program passes may be one: a yes asked for `other` and a door opened as
-  `mine` was answered with "make the call it requires where it requires it". It now reads "for mine it
-  is sure to hold only where mine is the value other holds", and says to pass each call the same value
-  or to make the call for `mine` too. Where the policy holds only for two values, the note says to test
-  them into sets with no value in common, and where one tool returned both at one field, what
-  `"mints"` would say. `Verification.sameness` holds the same as `Sameness`, by the link's place. The
-  note on any other undecided policy says the path may reach a bad state, where it said it does.
-- A plan over a tool whose result gives several values of one set no longer takes longer with each. A
-  request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
-  the search tried each and searched past it, though a program with one is a program with another. It
-  tries the first of the values that nothing but their names tells apart, and finds the same program.
-  Such values are one of the 16 bindings of a call the search tries, so a call that needs a value past
-  many alike is found where it was not.
 - `proxy.Gate.forwarded` takes `modes`, the modes of elicitation the agent's client declares, ahead
   of `resumed`.
 - valgebra's floor is 0.0.44, which decides more. `check` finds a guard no call meets proven where it
