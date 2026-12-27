@@ -497,6 +497,9 @@ unasked, and is named with the code that owns it.
   search (`_Search.ruled` in `valgebra_planning/_search.py`,
   `test_a_flow_rule_reads_each_origin_once_a_search`). Read again for each field of each state, they
   take `plan:robot-skills:2` 1.20 times the instructions, over tools returning two fields at most.
+  What the rules read of a result, by its tool, what its call was given and the required inputs it
+  was read from, is kept by those three (`_Search.sourced`), since each state past the call holds
+  it: `plan:robot-skills:2` takes 0.91 of the instructions of a search reading it at each state.
 - **A binding a flow rule refuses by its origin is left out before it is built.** A rule with no
   endorsed set refuses at its sink every value whose origin it holds, whatever the call's other
   arguments take, so a search reads those values once for the bindings of a call and tries none

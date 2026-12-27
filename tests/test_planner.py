@@ -7343,7 +7343,7 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
 
 def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two fields of one result have one origin, an input its own, and a state read later holds
-    values of the same ones."""
+    values of the same ones: neither the rules nor what the call was given is read of them again."""
     tools = {"s": _reading("s", {"type": "object", "properties": {"a": NAMED}})}
     abstraction = abstract(predicates(tools, read_task("n", {}, NAMED)))
     rule = read_flow({"name": "r", "sources": ["s"], "sink": {"tool": "s", "argument": "a"}})
@@ -7357,13 +7357,22 @@ def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyP
         asked.append(origin)
         return holds(self, origin)
 
+    given: list[object] = []
+    keys = _Search.keys
+
+    def taken(self: Any, bindings: Any) -> Any:
+        given.append(bindings)
+        return keys(self, bindings)
+
     monkeypatch.setattr(Flow, "holds", counted)
+    monkeypatch.setattr(_Search, "keys", taken)
     search = _Search(tools, abstraction, frozenset(), flows=(rule,))
     tainted, own = ((True,), (), None), ((False,), (), None)
     for held in (refs, refs[:2]):
         kept = {(one, tainted, None), (two, tainted, None), (one, own, None)}
         assert search.read(state, held) == (kept if held is refs else kept - {(one, own, None)})
     assert sorted(map(str, asked)) == ["s", "x"]
+    assert given == [(), ()]
 
 
 def test_a_state_s_failure_memo_keys_on_every_value_a_reader_tells_apart() -> None:

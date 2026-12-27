@@ -314,6 +314,11 @@ _NO_MINTS: _Mints = MappingProxyType({})
 _Kind = tuple[frozenset[int], Ref | Mint | None]
 
 
+#: Where the values of one result came from: its tool or its input's name, what the call was given,
+#: and the required inputs it was read from, None where the task requires none.
+_Came = tuple[str, tuple[tuple[str, Ref], ...], frozenset[str] | None]
+
+
 #: The class of a value among those a state tells apart by their names alone, and its place there
 #: (`_Search.twins`).
 _Twin = tuple[object, int]
@@ -549,6 +554,9 @@ class _Search:
     instance_steps: dict[tuple[Any, ...], frozenset[str]] = field(default_factory=dict)
     #: Whether each flow rule holds a value to it, by the value's origin (`_Search.ruled`).
     rulings: dict[str, tuple[bool, ...]] = field(default_factory=dict)
+    #: What the rules read of the values of one result beside their cells, by its tool, what its
+    #: call was given and the required inputs it was read from (`_Search.read`).
+    sourced: dict[_Came, tuple[object, ...]] = field(default_factory=dict)
     #: Whether Python's equality and a run's may part on a test of some cells against listed
     #: scalars, by the cells, the values and each value's type, since Python holds `True` equal
     #: to `1` and a key of the values alone would read a test of one as a test of the other
@@ -879,16 +887,20 @@ class _Search:
         """
         if not self.flows and self.types is None and not state.reading and not self.mints:
             return None
-        # Every value of one result has one origin, read once for them all.
         origins, given, mined = dict(state.origins), dict(state.given), self.types
-        read = {
-            variable: (
-                self.ruled(origins.get(variable, variable)),
-                self.keys(given.get(variable, ())),
+        read = {}
+        for variable in {ref.variable for ref, _ in held}:
+            # Every value of one result is read alike, and so is each result a state past this one
+            # still holds.
+            came = (
+                origins.get(variable, variable),
+                given.get(variable, ()),
                 state.lineage(variable) if state.reading else None,
             )
-            for variable in {ref.variable for ref, _ in held}
-        }
+            if came not in self.sourced:
+                origin, taken, inputs = came
+                self.sourced[came] = self.ruled(origin), self.keys(taken), inputs
+            read[variable] = self.sourced[came]
         values = frozenset(
             [
                 (cells, read[ref.variable], None if mined is None else _mined(mined, state, ref))
