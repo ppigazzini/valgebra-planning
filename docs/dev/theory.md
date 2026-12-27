@@ -963,7 +963,9 @@ do not say it is read-only may act; the verifier refutes a binding of a value he
 last such call before the one it fills, and the planner gives such an argument no such value,
 and lets a read-only call made before an action be made again after it. A loop whose body may
 act runs after its own action from the second item on, so every value held before it, the item
-among them, is read before such a call in the body and after the loop. Which calls may act is
+among them, is read before such a call in the body and after the loop. Where valgebra proves the
+array holds one item at most, no second iteration runs, and the body reads what the path reaching
+the loop holds. Which calls may act is
 read off their annotations, so a link proven over them lists that assumption unless every
 server is trusted. The claim is of the program's own calls: another process may change what was
 read before the call relying on it is made (Lilienthal and Hong 2025, §3.1), which no link rules
@@ -971,7 +973,7 @@ out and none lists. **[LOAD-BEARING: fresh-reads]**
 
 IMPLEMENTED-BY: verify.py::_Walk.read_fresh, verify.py::_Walk.loop, _search.py::_Search.after
 
-HELD-BY: test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_it, test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_it, test_the_planner_reads_again_after_a_call_that_may_act, test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
+HELD-BY: test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_it, test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_it, test_a_loop_of_one_item_at_most_reads_what_reached_it, test_a_drawn_loop_is_refuted_exactly_where_a_run_breaks_the_rule, test_the_planner_reads_again_after_a_call_that_may_act, test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
 
 **What a call that returned leaves a later read showing is the library's claim.** An action's
 postcondition encodes domain knowledge no system infers from the call alone (Mansoor et al.

@@ -163,9 +163,38 @@ def _opened_twice(tested: str) -> list[str]:
     return [link.verdict for link in checked.links if link.claim.startswith("policy ")]
 
 
+def _paid(most: int) -> list[str]:
+    """Return the verdict of paying each id of a list of ``most`` at most, read fresh."""
+    text = {"type": "string"}
+    ids = {"type": "array", "items": text, "maxItems": most}
+    contracts = {
+        name: read_contract(
+            {
+                "name": name,
+                "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
+                "outputSchema": {"type": "object", "properties": gives, "required": [*gives]},
+            }
+        )
+        for name, takes, gives in (("look", {}, {"ids": ids}), ("pay", {"id": text}, {"ok": text}))
+    }
+    task = read_task("pay", {"q": text}, text, fresh={"pay": ["id"]})
+    source = "a = look()\nfor x in a.ids:\n    b = pay(id=x)\nreturn q\n"
+    links = verify(read_program(source, task.held), contracts, task).links
+    return [link.verdict for link in links if "is read after every call" in link.claim]
+
+
 _USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        entry="A loop on an array of one item at most",
+        question=_paid,
+        case=1,
+        then=["refuted"],
+        now=["proven"],
+        control=2,
+        alike=["refuted"],
+    ),
     Probe(
         entry="A link on a side no run takes is no longer refuted",
         question=_contradicted,

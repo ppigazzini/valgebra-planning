@@ -938,9 +938,11 @@ class _Walk:
         A body that may act runs after its own action from the second item on, so every value
         held before the loop, the item among them, is read before a call that may act there, and
         after the loop too (Mansoor et al. 2026, §4.1): the body and what follows are walked with
-        each of them stale. An attempt an iteration leaves, a call that answered with an error
-        and whose handler ran out, may have acted, so the next iteration and what follows the
-        loop make their calls after it (`_Walk.carried`).
+        each of them stale. Where valgebra proves the array holds one item at most, no second
+        iteration runs, and the body is walked on the path that reached the loop. An attempt an
+        iteration leaves, a call that answered with an error and whose handler ran out, may have
+        acted, so the next iteration and what follows the loop make their calls after it
+        (`_Walk.carried`).
         """
         held = self.held(env, end.ref, where)
         if held is None:
@@ -961,36 +963,33 @@ class _Walk:
         born, looped = self.versions, _Loop(end.ref, end.item, env)
         inner = self.entered(end, held, env, looped)
         body_at, tested = _join(where, f"for:{end.item}"), path.tested | {held.origin.tool}
+        first = _rebound(path, end.item)
         if _acts(end.body, self.contracts):
             stale = path.stale | {held.returned for ref, held in inner.items() if not ref.path}
             path = path._replace(stale=stale, last=None, observed=frozenset())
         else:
-            path = _rebound(path, end.item)
+            path = first
         listed = _withdrawn(
             path, self.flows, inner, lambda flow: _makes(end.body, self.contracts, flow.withdraws)
         )
         path = path._replace(withdrawn=listed)
+        body = first if path != first and apart(held.values, _TWICE) else path
+        body = body._replace(tested=tested)
         states, entry, read = path.states, path.instances, len(self.awaits)
         holding, kept = reach, reaching = states, entry
         if self.policies:
-            holding, kept = self.settled(
-                end, inner, body_at, path._replace(tested=tested), born, held.values
-            )
+            holding, kept = self.settled(end, inner, body_at, body, born, held.values)
             if not apart(held.values, _TWICE):
                 reach = tuple(before | then for before, then in zip(states, holding, strict=True))
                 reaching = tuple(
                     self.joined(env, one, other) for one, other in zip(entry, kept, strict=True)
                 )
-        made, carried = self.carried(
-            end, looped, inner, body_at, path._replace(tested=tested), held
-        )
+        made, carried = self.carried(end, looped, inner, body_at, body, held)
         walked = self.repeated_tests(
             end.body,
             inner,
             body_at,
-            path._replace(
-                states=reach, instances=reaching, tested=tested, acted=path.acted | carried
-            ),
+            body._replace(states=reach, instances=reaching, acted=path.acted | carried),
             held,
         )
         ends, exits = self.iterate(end.body, inner, body_at, walked, silent=False)

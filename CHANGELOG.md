@@ -54,6 +54,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A loop on an array of one item at most, `"maxItems": 1`, whose body may act no longer refutes a
+  fresh value its first call reads. The body was read as if a second iteration ran, which no such
+  array has.
 - A link on a side no run takes is no longer refuted. Past `if p == "a":`, the side asking `p == "b"`
   is reached by no value of `p`, and a call there on another value was still refuted by a value of
   that one. A link valgebra does not prove of the values held is proven where it proves the tests on

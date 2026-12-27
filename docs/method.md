@@ -508,7 +508,9 @@ verifier, which adds a link for it.
   object is refuted where it is passed for another. Both read the value a name holds on the
   path, not the name: each call's result, loop item and task input is a version of its own, so
   an error's block reads the value from before the call that failed, stale if it was, a name
-  bound again holds another value, a branch's bindings stay on its side, and a key holds where
+  bound again holds another value, a branch's bindings stay on its side, a loop's body that may
+  act reads what was held before the loop as stale unless its array holds one item at most, and a
+  key holds where
   both calls read one version at one path, or one literal, read as the JSON value it writes, so
   `1` and `1.0` are one, as the runner compares them. A source's value failing either
   reaches the sink only inside the endorsed set, as a value from elsewhere does. Where every
