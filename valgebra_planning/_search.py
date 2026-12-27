@@ -543,8 +543,9 @@ class _Search:
     #: theirs, by the tool: read off the abstraction once a search.
     takes: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
     #: The states a `per` policy's instance steps to from one state on a call, by the policy's
-    #: index, the tool, each binding's cells or constant and the state: the call's record is
-    #: theirs alone, so the search asks valgebra its guards once for each (`_Search.policed`).
+    #: index, the tool, each binding's cells or constant, the side of a split its result lies in
+    #: and the state: the call's record and result are theirs alone, so the search asks valgebra
+    #: its guards once for each (`_Search.policed`).
     instance_steps: dict[tuple[Any, ...], frozenset[str]] = field(default_factory=dict)
     #: Whether each flow rule holds a value to it, by the value's origin (`_Search.ruled`).
     rulings: dict[str, tuple[bool, ...]] = field(default_factory=dict)
@@ -2372,8 +2373,9 @@ class _Search:
         """
         if not self.policies:
             return state.policed, state.instances
-        # A result set narrows a step to one side of a split, and is no key of the cache.
-        call = result is None and (
+        # A side of a split on the result is the one set at each call of the tool (`cuts`), so its
+        # step is asked again as the step on every result is.
+        call = (
             contract.name,
             tuple(
                 [
@@ -2381,17 +2383,18 @@ class _Search:
                     for name, ref in bindings
                 ]
             ),
+            result,
         )
         # The steps read the state through the policies' states and instances, the call and the
         # cells of each key an instance is told apart by, so a step asked again is read back.
-        kept = call and (
+        kept = (
             state.policed,
             state.instances,
             call,
             bindings,
             self.told_apart(state, bindings) if self.mints else self.keyed(state),
         )
-        if kept and kept in self.steps:
+        if kept in self.steps:
             return self.steps[kept]
         argued = self.argued(state, bindings)
         result = contract.returns if result is None else result
@@ -2408,15 +2411,12 @@ class _Search:
             def step(
                 states: frozenset[str], policy: Policy = policy, at: int = at
             ) -> frozenset[str]:
-                cached = (at, call, states, True) if call else None
-                found = self.instance_steps.get(cached) if cached else None
-                if found is None:
-                    found = policy.step(
+                cached = at, call, states
+                if cached not in self.instance_steps:
+                    self.instance_steps[cached] = policy.step(
                         states, contract.name, argued(), contract.hints, result, instance=True
                     )
-                    if cached:
-                        self.instance_steps[cached] = found
-                return found
+                return self.instance_steps[cached]
 
             def loose(states: frozenset[str], policy: Policy = policy) -> frozenset[str]:
                 return policy.step(states, contract.name, argued(), contract.hints, result)
@@ -2433,20 +2433,19 @@ class _Search:
             )
             else (tuple(after), tuple(moved) if state.instances else ())
         )
-        if kept:
-            # Most steps stored equal one stored before, and each is kept for the rest of the
-            # search: one copy of each, and of each call, binding and key cells it is stored
-            # under, keeps no more for the collector to walk than the steps that differ.
-            shared = self.shared.setdefault
-            found = shared(found, found)
-            keyed = kept[4]
-            self.steps[
-                state.policed,
-                state.instances,
-                shared(call, call),
-                shared(bindings, bindings),
-                shared(keyed, keyed),
-            ] = found
+        # Most steps stored equal one stored before, and each is kept for the rest of the search:
+        # one copy of each, and of each call, binding and key cells it is stored under, keeps no
+        # more for the collector to walk than the steps that differ.
+        shared = self.shared.setdefault
+        found = shared(found, found)
+        keyed = kept[4]
+        self.steps[
+            state.policed,
+            state.instances,
+            shared(call, call),
+            shared(bindings, bindings),
+            shared(keyed, keyed),
+        ] = found
         return found
 
     def ref(self, variable: str, path: tuple[str, ...]) -> Ref:

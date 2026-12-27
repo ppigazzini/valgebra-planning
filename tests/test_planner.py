@@ -4607,14 +4607,13 @@ def test_a_policy_s_step_from_the_states_and_the_call_it_read_before_is_read_bac
 ) -> None:
     # Each hop is tried from the states and instances deepening reached before, with the same
     # values: a step asked again of what it read is read back, and the instances are stepped
-    # fewer times than the search asks for a step with no result set narrowing it.
+    # fewer times than the search asks for a step.
     asked: list[object] = []
     taken: list[object] = []
     policed, stepped = _Search.policed, instances.stepped
 
     def asking(self: Any, state: Any, contract: Any, bindings: Any, result: Any = None) -> Any:
-        if result is None:
-            asked.append(bindings)
+        asked.append(bindings)
         return policed(self, state, contract, bindings, result)
 
     def stepping(*args: Any) -> Any:
@@ -4761,8 +4760,7 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
     def stepped(
         self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None
     ) -> Any:
-        if result is None:
-            asked.append(state)
+        asked.append(state)
         return policed(self, state, contract, bindings, result)
 
     rebind(monkeypatch, "_keyed", counted)
@@ -4773,39 +4771,77 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
     assert len(read) == runs < len(asked)
 
 
+#: An object is used past a yes to it and past no other answer.
+USED_PAST_A_YES = read_policy(
+    {
+        "name": "each object is used past its own yes",
+        "initial": "start",
+        "bad": ["violated"],
+        "per": "object_id",
+        "transitions": [
+            {
+                "from": "start",
+                "tool": "ask",
+                "result": {"properties": {"ok": {"const": True}}},
+                "to": "agreed",
+            },
+            {"from": "start", "tool": "use", "to": "violated"},
+        ],
+    }
+)
+
+
+def _asked_of_each() -> tuple[dict[str, Contract], Task]:
+    """Return a question on an object, a use of one, and a task no use of either object meets."""
+    tools = {
+        "ask": _closed("ask", {"object_id": OBJECT}, {"ok": {"type": "boolean"}}),
+        "use": _closed("use", {"object_id": OBJECT}, {"used": OBJECT}),
+        "end": _closed("end", {"used": {"const": "never"}}, {"receipt": RECEIPT}),
+    }
+    return tools, read_task("a use", {"x": OBJECT, "y": OBJECT}, RECEIPT)
+
+
+@pytest.mark.parametrize(
+    ("library", "policy", "split"),
+    [(_aliasing, HANDLED_TWICE, False), (_asked_of_each, USED_PAST_A_YES, True)],
+    ids=["whole-results", "a-side-of-each"],
+)
 def test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it(
     monkeypatch: pytest.MonkeyPatch,
+    library: Callable[[], tuple[dict[str, Contract], Task]],
+    policy: Policy,
+    *,
+    split: bool,
 ) -> None:
-    # A search asks most steps again: it steps a policy's instances once for each step it
-    # stores, and reads the step back after. Most steps it stores equal one stored before, from
-    # another state: it keeps one copy of each, and of each call, binding and key cells a step
-    # is stored under.
+    # A search asks most steps again, those of one side of a test of a result among them: it
+    # steps a policy's instances once for each step it stores, and reads the step back after.
+    # Most steps it stores equal one stored before, from another state: it keeps one copy of
+    # each, and of each call, binding and key cells a step is stored under.
     searches: dict[int, Any] = {}
-    keyed: list[bool] = []
+    asked: list[object] = []
     moved: list[Any] = []
     policed, stepped = _Search.policed, instances.stepped
 
-    def asked(self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None) -> Any:
+    def asking(self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None) -> Any:
         searches[id(self)] = self
-        keyed.append(result is None)
-        try:
-            return policed(self, state, contract, bindings, result)
-        finally:
-            keyed.pop()
+        asked.append(result)
+        return policed(self, state, contract, bindings, result)
 
     def counted(*args: Any) -> Any:
-        if keyed and keyed[-1]:
-            moved.append(args)
+        moved.append(args)
         return stepped(*args)
 
-    monkeypatch.setattr(_Search, "policed", asked)
+    monkeypatch.setattr(_Search, "policed", asking)
     monkeypatch.setattr(instances, "stepped", counted)
-    tools, task = _aliasing()
-    assert plan(tools, task, policies=[HANDLED_TWICE], depth=4).program is None
+    tools, task = library()
+    assert plan(tools, task, policies=[policy], depth=4).program is None
     (search,) = searches.values()
-    assert len(moved) == len(search.steps)
+    assert len(moved) == len(search.steps) < len(asked)
     assert any(search.steps.values())
     keys = list(search.steps)
+    sides = [key for key in keys if key[2][2] is not None]
+    assert bool(sides) is split
+    assert len(sides) < sum(result is not None for result in asked) or not split
     for kept in (list(search.steps.values()), *([key[at] for key in keys] for at in (2, 3, 4))):
         assert len({id(one) for one in kept}) == len(set(kept)) < len(kept)
 

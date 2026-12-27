@@ -510,7 +510,11 @@ unasked, and is named with the code that owns it.
   `test_a_step_read_back_is_the_step_a_search_reading_none_back_takes`). A search asks a step of
   each binding of a call from one state in turn, so the cells of the state's keys are read once
   for the run (`_Search.keyed`,
-  `test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn`).
+  `test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn`). A side of a
+  test on a result is one set at each call of the tool, so the step on it is kept as the step on
+  every result is (`test_a_search_steps_each_step_it_stores_once_and_keeps_one_copy_of_it`):
+  `plan:robot-skills:9` then steps its policy 362 times where a search keeping no side's step does
+  so 1,444 times, in 0.93 of the instructions.
 - **Whether a test parts is asked once a search.** The search writes no test Python's equality
   and a run's part on, and asks it of the same cells and values at each state it tries a test
   in, so `_Search.parts` keeps each answer by the cells, the values and each value's type, since
