@@ -79,6 +79,12 @@ the task then reads kept.
 
 ### Changed
 
+- A plan over a tool whose result gives several values of one set no longer takes longer with each. A
+  request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
+  the search tried each and searched past it, though a program with one is a program with another. It
+  tries the first of the values that nothing but their names tells apart, and finds the same program.
+  Such values are one of the 16 bindings of a call the search tries, so a call that needs a value past
+  many alike is found where it was not.
 - `proxy.Gate.forwarded` takes `modes`, the modes of elicitation the agent's client declares, ahead
   of `resumed`.
 - valgebra's floor is 0.0.44, which decides more. `check` finds a guard no call meets proven where it

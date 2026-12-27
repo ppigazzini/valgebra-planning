@@ -66,7 +66,8 @@ from valgebra_planning.verify import Verification
 #: How many bindings of one call are tried, a search bound as the depth is. A result's cells do
 #: not depend on the binding, but a check may read it, as a policy's guard on an argument does,
 #: so a call whose first 16 bindings each fail such a check is not made with a 17th that passes,
-#: and the plan's reason names the bound.
+#: and the plan's reason names the bound. Two the search tells apart by the names of values alone
+#: are one (`_Search.twins`).
 MAX_BINDINGS = 16
 
 
@@ -313,6 +314,11 @@ _NO_MINTS: _Mints = MappingProxyType({})
 _Kind = tuple[frozenset[int], Ref | Mint | None]
 
 
+#: The class of a value among those a state tells apart by their names alone, and its place there
+#: (`_Search.twins`).
+_Twin = tuple[object, int]
+
+
 #: A tool a policy reads, the place of its first argument in `_Search.flat_slots`, and each argument
 #: a call of it fills: its name, the constant the task fixes it at, and the cells it takes.
 _Slots = tuple[str, int, list[tuple[str, Ref | None, frozenset[int]]]]
@@ -351,6 +357,9 @@ class _State(NamedTuple):
     sources: tuple[tuple[str, frozenset[str]], ...] = ()
     #: The cells each value tested for a tool's argument held before the first such test.
     known: tuple[tuple[Ref, frozenset[int]], ...] = ()
+    #: Whether two values of one input, or of one result, were held in the same cells, without
+    #: which no two are each other's twin (`_Search.twins`).
+    paired: bool = False
 
     def cells(self, ref: Ref) -> frozenset[int]:
         for held, cells in self.refs:
@@ -569,14 +578,18 @@ class _Search:
     steps: dict[Any, Any] = field(default_factory=dict)
     #: One copy of each step `steps` holds, and of each part of a key it is held under.
     shared: dict[Any, Any] = field(default_factory=dict)
-    #: The references and cells of each tool's result fields, by the name the result takes.
-    results: dict[tuple[str, str], tuple[tuple[Ref, frozenset[int]], ...]] = field(
-        default_factory=dict
-    )
+    #: The references and cells of each tool's result fields, by the name the result takes, and
+    #: whether two of them, or of those a key test opens, lie in the same cells.
+    results: dict[tuple[str, str], tuple[_Held, bool]] = field(default_factory=dict)
     #: Each reference `ref` made, by its variable and path.
     refs_made: dict[tuple[str, tuple[str, ...]], Ref] = field(default_factory=dict)
     #: The last state `keyed` was asked of, and its keys' cells.
     last_keyed: tuple[Any, frozenset[Any]] = (None, frozenset())
+    #: The last state `twins` was asked of, and what it answered.
+    last_twins: tuple[Any, Mapping[Ref, _Twin]] = (None, MappingProxyType({}))
+    #: Whether a result's field is one its tool tells the goal's values by (`reported`), by the
+    #: tool and the field's path.
+    reports: dict[tuple[str, tuple[str, ...]], bool] = field(default_factory=dict)
     #: Each tool a policy reads, with the arguments a call of it fills (`recalled_slots`).
     slots_read: list[_Slots] | None = None
     #: The cells each of those arguments takes, in their order, and the ones each set of cells
@@ -747,13 +760,14 @@ class _Search:
         origin = dict(state.origins).get(ref.variable)
         if origin is None:
             return False
-        contract = self.contracts[origin]
-        fields = itertools.chain(
-            self.slots(contract), *(test.fields for test in self.openings(contract))
-        )
-        return any(
-            slot.path == ref.path and self.telling(contract, slot) is not None for slot, _ in fields
-        )
+        key = origin, ref.path
+        if key not in self.reports:
+            contract = self.contracts[origin]
+            self.reports[key] = any(
+                slot.path == ref.path and self.telling(contract, slot) is not None
+                for slot, _ in self.fields(contract)
+            )
+        return self.reports[key]
 
     def withheld(self, state: _State, held: _Held) -> frozenset[frozenset[int]]:
         """Return the cells inside the goal that no value a path may return holds, but one barred.
@@ -1099,6 +1113,59 @@ class _Search:
                 return block
         return self.tested(state, contract, partial, depth, weak=weak)
 
+    def fields(self, contract: Contract) -> Iterator[tuple[Slot, frozenset[int]]]:
+        """Yield each field a search reads of a tool's result, those a key test opens after."""
+        yield from self.slots(contract)
+        for test in self.openings(contract):
+            yield from test.fields
+
+    def twins(self, state: _State) -> Mapping[Ref, _Twin]:
+        """Return the class of each value ``state`` holds, and its place there.
+
+        Two values of one result are of one class where the state tells them apart by their names
+        alone: they lie in the same cells, no call that returned was given either, no policy's
+        instance is held for either, and the mints, the mined types and the goal's members read the
+        two alike. Exchanging them is then a structural symmetry that leaves the state as it is: it
+        permutes the calls a path may make, a call is applicable exactly where its image is, and the
+        states past the two are each other's images (Messa and Pereira 2026, §5.1). A call that
+        failed on one is refused on the other too, by the cells they share (`repeats`), and what a
+        path may return is read of each value by itself (`returnable`). So a program past a call on
+        the second is, the two exchanged, a program past that call on the first, and where the
+        search finds none on the first it asks nothing of the second.
+        """
+        if state is self.last_twins[0]:
+            return self.last_twins[1]
+        origins = dict(state.origins)
+        named: set[object] = {ref for _, given in state.given for _, ref in given}
+        named.update(*(ones.resolved for ones in state.instances if ones is not None))
+        found: dict[Ref, _Twin] = {}
+        many: Counter[object] = Counter()
+        for ref, cells in state.refs:
+            told: object = ref
+            if ref not in named:
+                mined = None if self.types is None else _mined(self.types, state, ref)
+                mint = _mint(self.mints, origins, ref)
+                told = ref.variable, cells, mint, mined, self.reported(state, ref)
+            found[ref] = told, many[told]
+            many[told] += 1
+        self.last_twins = (state, found)
+        return found
+
+    def distinct(
+        self, state: _State, choices: Sequence[Sequence[Ref]]
+    ) -> Iterator[tuple[Ref, ...]]:
+        """Yield the ways to take a value of each of ``choices``, `twins` exchanged being one way.
+
+        The first exchanges none, so the twins are read only past a first that failed.
+        """
+        yield tuple([refs[0] for refs in choices])
+        twins = self.twins(state)
+        # A class gives a call no more values than the call takes.
+        kept = [[ref for ref in refs if twins[ref][1] < len(choices)] for refs in choices]
+        for picked in itertools.islice(itertools.product(*kept), 1, None):
+            if not _exchanged(picked, twins):
+                yield picked
+
     def tested(
         self,
         state: _State,
@@ -1120,6 +1187,8 @@ class _Search:
             return None
         for name, refs in partial.items():
             for ref in refs:
+                if state.paired and ref is not refs[0] and self.twins(state)[ref][1]:
+                    continue
                 block = self.guarded(state, contract, name, ref, depth, weak=weak)
                 if block is not None:
                     return block
@@ -1196,7 +1265,10 @@ class _Search:
         weak: bool,
     ) -> Block | None:
         names = list(choices)
-        for picked in itertools.islice(itertools.product(*choices.values()), MAX_BINDINGS):
+        picks: Iterator[tuple[Ref, ...]] = itertools.product(*choices.values())
+        if state.paired:
+            picks = self.distinct(state, [*choices.values()])
+        for picked in itertools.islice(picks, MAX_BINDINGS):
             bindings = tuple(zip(names, picked, strict=True))
             if (contract.name, bindings) in state.made:
                 continue
@@ -2440,11 +2512,14 @@ class _Search:
         states, ones = (state.policed, state.instances) if policed is None else policed
         # A tool's fields and their cells are the same each call, and so is the name the call's
         # result takes at one place on a path: each reference is made once a search.
-        results = self.results.get((contract.name, result))
-        if results is None:
-            results = self.results[contract.name, result] = tuple(
-                (Ref(result, path), cells) for path, cells in self.given(contract)
+        found = self.results.get((contract.name, result))
+        if found is None:
+            fields = [cells for _, cells in self.fields(contract)]
+            found = self.results[contract.name, result] = (
+                tuple((Ref(result, path), cells) for path, cells in self.given(contract)),
+                len({*fields}) < len(fields),
             )
+        results, paired = found
         # A call that mints a value returns another when made again.
         again = contract.name in self.mints
         made = state.made if again else state.made | {(contract.name, bindings)}
@@ -2478,6 +2553,7 @@ class _Search:
             ones,
             sources,
             state.known,
+            state.paired or paired,
         )
 
     def agree(self, state: _State, ref: Ref, slot: Slot) -> bool:
@@ -2531,6 +2607,21 @@ class _Search:
                 if self.bound(state, ref).relation_to(flow.endorsed) != "subset":
                     return False
         return True
+
+
+def _exchanged(picked: Iterable[Ref], twins: Mapping[Ref, _Twin]) -> bool:
+    """Return whether a call's values are another call's, those of a class exchanged.
+
+    Of the calls that exchanging a class's values makes of one, the search tries the one giving the
+    class's values in their order, each first where the one before it was given.
+    """
+    met: Counter[object] = Counter()
+    for ref in picked:
+        told, at = twins[ref]
+        if at > met[told]:
+            return True
+        met[told] += at == met[told]
+    return False
 
 
 def _keyed(state: _State) -> frozenset[Any]:

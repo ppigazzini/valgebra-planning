@@ -234,6 +234,26 @@ IMPLEMENTED-BY: _distance.py, _distance.py::Distances, _reasons.py::_never
 
 HELD-BY: test_a_search_leaving_out_the_calls_its_bound_cuts_finds_what_one_making_them_does, test_a_reason_says_no_deeper_search_finds_one_where_no_path_of_any_length_returns, test_a_reason_keeps_a_deeper_search_open_where_some_pass_counts_a_path, test_once_the_bound_cut_a_path_a_search_calls_only_a_tool_a_return_may_follow_within_it, test_the_steps_left_are_the_calls_and_tests_of_the_shortest_path, test_a_call_needs_a_value_for_every_argument_it_must_be_given, test_a_value_meeting_the_goal_is_returned_past_no_test_for_an_argument, test_a_value_no_path_returns_fills_arguments_alone, test_a_field_a_key_test_opens_is_held_a_step_after_its_call, test_no_call_is_made_that_takes_a_policy_to_a_bad_state, test_a_policy_s_own_instance_is_stepped_by_the_call_on_its_value, test_each_policy_is_left_in_a_state_it_may_end_in, test_a_path_ends_in_no_pending_state, test_a_state_a_result_decides_is_held_a_test_of_the_result_later, test_the_tools_a_path_calls_are_those_of_every_path_of_as_many_steps, test_a_loose_reading_holds_a_state_a_result_decides_at_once
 
+**Of the values of one result a state tells apart by their names alone, one is tried.** A structural
+symmetry permutes the facts and the actions of a task, each action's image needing and leaving the
+images of what the action needs and leaves, and keeps the goal; a state is then a goal exactly where
+its image is, an action is applicable exactly where its image is, and what follows one is the image
+of what follows the other (Messa and Pereira 2026, §5.1). The search reads one off the state it is
+in. Two values one result gave, of the same cells, neither given to a call that returned nor held by
+an instance of a policy, and read alike by the mints, the mined types and the goal's members, are
+exchanged by a permutation that leaves the state as it is. A call that failed on one of them is
+refused on the other, by their cells, and a return reads each value by itself. So a program past a
+call on one is, the two exchanged, a program past that call on the other: the search gives a call
+the values of a class in their order, each first where the one before it was given, and where it
+finds no program past the first it reads none past the next. The work keeps one state of each orbit,
+by a canonical form of the group; here the exchange fixes the state, so one binding of each orbit is
+kept, by a count over the call's values, and no group is computed.
+**[LOAD-BEARING: twins-are-tried-once]**
+
+IMPLEMENTED-BY: _search.py::_Search.twins
+
+HELD-BY: test_a_plan_is_the_one_a_search_trying_every_value_finds, test_the_values_a_result_gives_beside_the_one_used_cost_no_search, test_a_value_in_other_cells_is_no_twin, test_a_value_of_another_result_is_no_twin, test_a_value_a_call_was_given_is_no_twin, test_a_value_an_instance_is_held_for_is_no_twin, test_a_value_a_tool_mints_is_no_twin_of_one_it_does_not, test_a_value_the_mined_types_read_apart_is_no_twin, test_a_field_whose_members_tell_the_goal_is_no_twin_of_one_listing_none, test_one_way_to_take_the_values_is_kept_of_those_an_exchange_of_twins_makes, test_a_value_is_tested_for_an_argument_once_among_its_twins
+
 **A path that does not return stops on a value the program holds, or at an error nothing handles.**
 A weak plan need only reach the goal on some execution from each initial state, and a plan's
 execution ends in a terminal state, one the plan names no action in, which need not be a goal

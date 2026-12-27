@@ -1088,7 +1088,8 @@ difference.
   issuing one its authorization server's; the proxy reaches its server on
   a connection of its own, so no client's token goes upstream. Which client holds a value is
   read by no rule, so a value one client was returned grounds another's call.
-- **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call.
+- **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call,
+  those that exchange two values of one result nothing but their names tells apart counting as one.
   `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s
   may be 0, which plans a return of a value the task holds or no program. A plan with no program
   says why in `Plan.reason`, which claims no program but of those the search writes, `no program the

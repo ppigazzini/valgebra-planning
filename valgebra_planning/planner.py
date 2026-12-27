@@ -718,6 +718,9 @@ def plan(
         reading=task.reads,
         instances=instances.initial(policies),
     )
+    start = start._replace(
+        paired=len({(ref.variable, cells) for ref, cells in start.refs}) < len(start.refs)
+    )
 
     checked = _once(
         partial(

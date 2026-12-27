@@ -402,6 +402,17 @@ unasked, and is named with the code that owns it.
   of the instructions, and `plan:robot-skills:2`, which no program of four calls answers, 0.23. A
   plan whose search cuts few paths pays for the bound and saves little: `plan:parcels:3` takes
   0.99.
+- **One of the values a state tells apart by their names alone is tried.** A result giving five ids
+  in one set gives five calls to every tool taking one, each past the same search where the first
+  has no program. Two values of one result that no call was given, no instance of a policy is held
+  for and nothing else reads apart are twins, and the search tries the first of them alone
+  (`_Search.twins` in `valgebra_planning/_search.py`): it expands as many states whatever ids a
+  request gives beside the one a door needs, where one trying each expands more than twice as many
+  with four beside it (`test_the_values_a_result_gives_beside_the_one_used_cost_no_search`). The
+  program found is the same (`test_a_plan_is_the_one_a_search_trying_every_value_finds`). The twins
+  are read past a first value that failed, and only where one result, or one input, gave two values
+  of the same cells
+  (`test_a_search_no_two_values_of_which_are_alike_reads_no_twins`).
 - **The union of the goals is searched before each goal.** A program strong for one of a task's
   goals, or for the first with its stops filled toward the next, is strong for their union within
   the same bound, so where a strong program alone is asked for, a union with none has answered for

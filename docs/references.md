@@ -44,6 +44,12 @@ directions.
   policy dominates another where it reaches the goal in every environment the other does, and a
   best-effort policy, which no other strictly dominates, follows a strong policy where one
   exists, else a weak one (§2.2).
+- **Messa and Pereira 2026.** F. Messa, A. G. Pereira. Planning with uncertainty: symmetries, policy
+  inference, and solution compression. Artificial Intelligence 358, 2026, 104574.
+  [doi:10.1016/j.artint.2026.104574](https://doi.org/10.1016/j.artint.2026.104574), read in
+  [arXiv:2403.19883v2](https://arxiv.org/abs/2403.19883v2). A structural symmetry permutes facts and
+  actions and keeps the goal, so what follows a state's image is the image of what follows the state
+  (§5.1).
 
 ## Abstraction over Boolean algebras
 
