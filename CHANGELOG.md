@@ -79,6 +79,13 @@ the task then reads kept.
 
 ### Changed
 
+- A link names the `format` its proof leaves unread. By default `format` is an annotation, so a
+  program passing the word `open` where the schema asks a `uuid` was accepted with no note, and a
+  server that asserts formats refuses it. A critique now notes "assumed: no validator asserts the
+  `format` of grant.loan, which 'open' does not hold", `Link.assumed` holds it and `Plan.assumed`
+  lists it, for an argument and for the goal. It is named only where the link would not be proven with
+  each `format` asserted, so an id passed from one `uuid` to another names nothing. No verdict
+  changes, and a library with `"assertFormat": true` reads as before.
 - The note on a policy with `per` left undecided names the values it turns on and the edit that
   decides it. Two values a program passes may be one: a yes asked for `other` and a door opened as
   `mine` was answered with "make the call it requires where it requires it". It now reads "for mine it

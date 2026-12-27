@@ -366,6 +366,10 @@ class Contract:
     _empty: tuple[bool, ...] = field(default=(), init=False, repr=False, compare=False)
     #: What `names` found, in a tuple of one, kept from its first call.
     _names: tuple[frozenset[str], ...] = field(default=(), init=False, repr=False, compare=False)
+    #: What `formats` found, in a tuple of one, kept from its first call.
+    _formats: tuple[Mapping[str, Validator[Any]], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
     #: The compilers of the input schema, and of the output schema, that no refusal is asking.
     _locators: tuple[list[Compiler], list[Compiler]] = field(
         default_factory=lambda: ([], []), init=False, repr=False, compare=False
@@ -380,6 +384,21 @@ class Contract:
     _absence: dict[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], bool] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+
+    def formats(self) -> Mapping[str, Validator[Any]]:
+        """Return the set with every ``format`` asserted of each argument one narrows, by its name.
+
+        There is none where the contract reads its formats so already, or writes none.
+        """
+        if not self._formats:
+            found = {
+                slot.path[0]: values
+                for slot in self.arguments
+                if (values := formatted(slot)) is not None
+                and inside(slot.values, values) != "subset"
+            }
+            object.__setattr__(self, "_formats", (found,))
+        return self._formats[0]
 
     def argument(self, name: str) -> Slot:
         """Return the argument slot called ``name``, or raise `KeyError`."""
@@ -695,8 +714,27 @@ class Task:
     #: The inputs an object schema of the task's inputs declares and does not require: a value
     #: the agent may not hold, so no program reads it, and no slot holds it.
     optional: frozenset[str] = frozenset()
+    #: What `formatted` found, in a tuple of one, kept from its first call.
+    _formatted: tuple[Validator[Any] | None, ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
+
+    def formatted(self) -> Validator[Any] | None:
+        """Return the goal's set with each ``format`` asserted, None as `formatted` is."""
+        if not self._formatted:
+            goals = self.preferred or ((self.goal, self.goal_schema),)
+            read = [
+                (values, _formatted(root, root, asserted=self.asserted)) for values, root in goals
+            ]
+            found = None
+            if any(formal is not None for _, formal in read):
+                found = union(*(values if formal is None else formal for values, formal in read))
+            object.__setattr__(self, "_formatted", (found,))
+        return self._formatted[0]
 
 
+#: How many schemas are kept read with each `format` asserted, for the process.
+_FORMATS = 256
 #: How many draws are kept, and how many paths remembered as met once, for the process: past
 #: the bound a table is emptied.
 _KEPT_DRAWS = 256
@@ -830,6 +868,49 @@ def _document(schema: object, *, asserted: bool) -> tuple[Validator[Any], object
     root = _root(schema)
     _, values = compile_with_fallbacks(root, root, assert_format=asserted, nesting_read=True)
     return values, root
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Node:
+    """A schema told from another by its identity, which it is kept under."""
+
+    schema: object
+
+    def __eq__(self, other: object) -> bool:
+        return hash(self) == hash(other)
+
+    def __hash__(self) -> int:
+        return id(self.schema)
+
+
+def formatted(slot: Slot) -> Validator[Any] | None:
+    """Return the set the slot's schema admits with each ``format`` asserted, else None.
+
+    None is a slot whose set reads its formats so already or whose document writes none, and one
+    writing a format the companion asserts by no set: what a validator refuses there is not known.
+    """
+    return _formatted(slot.root, slot.schema, asserted=slot.asserted)
+
+
+def _formatted(root: Any, schema: Any, *, asserted: bool) -> Validator[Any] | None:
+    """Return `formatted` of a slot holding ``schema`` in the document ``root``."""
+    if asserted or not _writes_format(_Node(root)):
+        return None
+    return _asserting(_Node(root), _Node(schema))
+
+
+@functools.lru_cache(maxsize=_FORMATS)
+def _writes_format(root: _Node) -> bool:
+    """Return whether the document may write a ``format``: some text of it is the keyword's."""
+    return "'format'" in repr(root.schema)
+
+
+@functools.lru_cache(maxsize=_FORMATS)
+def _asserting(root: _Node, schema: _Node) -> Validator[Any] | None:
+    try:
+        return compiled(Compiler(root.schema, assert_format=True), schema.schema)
+    except Unsupported:
+        return None
 
 
 def compiled(compiler: Compiler, schema: object) -> Validator[Any]:

@@ -88,7 +88,7 @@ from valgebra_planning.program import (
     aliases,
     place,
 )
-from valgebra_planning.verify import Verification, verify
+from valgebra_planning.verify import UNREAD, Verification, verify
 
 __all__ = ["DEPTH", "Plan", "Uncovered", "plan", "predicates"]
 
@@ -304,6 +304,28 @@ def _minted(
         return ()
     links = checked(program).links
     return tuple(dict.fromkeys(a for link in links for a in link.assumed if a in claims))
+
+
+def _formats(
+    program: Block,
+    contracts: Mapping[str, Contract],
+    task: Task,
+    checked: Callable[[Block], Verification],
+) -> tuple[str, ...]:
+    """Return each value whose ``format`` a link of the program rests on, as the link names it."""
+    if task.formatted() is None and not any(contracts[t].formats() for t in _called(program)):
+        return ()
+    links = checked(program).links
+    return tuple(dict.fromkeys(a for link in links for a in link.assumed if a.startswith(UNREAD)))
+
+
+def _called(block: Block) -> set[str]:
+    """Return each tool the program calls, on any path."""
+    found = {call.tool for call in block.calls}
+    inner = [call.on_error for call in block.calls if call.on_error is not None]
+    if isinstance(block.end, Branch):
+        inner += [block.end.then, block.end.otherwise]
+    return found.union(*map(_called, inner))
 
 
 def _assumed(
@@ -769,6 +791,7 @@ def plan(
                 *_assumed(program, types, contracts),
                 *_alike(program, one.alike),
                 *_minted(program, mints, checked),
+                *_formats(program, contracts, task, checked),
             ),
             preferred=_preferred(program, contracts, task, sets),
             timing=_timing(program, policies, checked),

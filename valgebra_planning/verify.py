@@ -54,6 +54,7 @@ from valgebra_planning.contracts import (
     apart,
     emptiness,
     field_slot,
+    formatted,
     having,
     inside,
     item_slots,
@@ -102,6 +103,8 @@ __all__ = [
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
+#: What the assumption a link names for a `format` it does not read starts with.
+UNREAD = "no validator asserts "
 #: How many values are drawn from a reference's schema in search of a counterexample.
 DRAWS = 40
 #: How many values a loop's item is proven held on as templates, and how many records lacking
@@ -846,6 +849,8 @@ class _Walk:
         if held is not None:
             claim = f"return {end.ref} <= goal"
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
+            if (asserted := self.task.formatted()) is not None:
+                self.unread(env, end.ref, held, asserted, "the goal")
             unmet, unproven = self.reach(env)
             if unmet is not None:
                 # A value's belief holds the beliefs of the items read from it, at any depth.
@@ -1914,12 +1919,16 @@ class _Walk:
         A required argument no binding fills is refuted.
         """
         bound: dict[str, _Held] = {}
+        formats = contract.formats()
         for name, ref in call.bindings:
             slot = self.argument(call.tool, name, where)
             if isinstance(ref, Const):
                 if slot is not None:
-                    bound[name] = _Held(listed([ref.value]), slot)
+                    held = bound[name] = _Held(listed([ref.value]), slot)
                     self.constant(where, ref, slot)
+                    if name in formats:
+                        written = place(slot.tool, slot.path)
+                        self.unread(env, ref, held, formats[name], written)
                 continue
             held = self.held(env, ref, where)
             if slot is None or held is None:
@@ -1927,6 +1936,8 @@ class _Walk:
             bound[name] = held
             written = place(slot.tool, slot.path)
             self.inclusion(where, f"{ref} <= {written}", ref, held, slot.values, env)
+            if name in formats:
+                self.unread(env, ref, held, formats[name], written)
         given = dict(call.bindings)
         for slot in contract.arguments:
             if slot.required and slot.path[0] not in given:
@@ -2252,6 +2263,39 @@ class _Walk:
                 self.disjoint = set()
             self.disjoint.add(len(self.links))
         self.add(where, claim, verdict, found, assumed)
+
+    def unread(
+        self,
+        env: Mapping[Ref, _Held],
+        value: Ref | Const,
+        held: _Held,
+        asserted: Validator[Any],
+        named: str,
+    ) -> None:
+        """Name on the last link, proven, that no validator asserts a ``format`` it does not read.
+
+        A `format` is an annotation, and a validator may be told to assert it (JSON Schema 2020-12
+        Validation, §7.2.1): a server may then refuse a value its schema admits as the library
+        reads it. ``asserted`` is the link's set with each asserted, and what the value came from
+        is read so too, its own set first and then the value holding it, as the link was asked
+        (`inclusion`). The link names it only where its verdict would be another so, as a verdict
+        does not rest on what it stands without (Kupferman and Vardi 1999, Def. 2).
+        """
+        link = self.links[-1]
+        if link.verdict != "proven":
+            return
+        # A constant's origin is the argument it fills, whose format it may not hold.
+        given = formatted(held.origin) if isinstance(value, Ref) else None
+        values = held.values if given is None else intersection(held.values, given)
+        if inside(values, asserted) == "subset":
+            return
+        if isinstance(value, Ref):
+            whole = asserted if given is None else union(asserted, complement(given))
+            if self.asked(env, value.variable, within(value.path, whole), None) == "subset":
+                return
+        holds = "does" if apart(values, asserted) else "may"
+        said = f"{UNREAD}the `format` of {named}, which {value} {holds} not hold"
+        self.links[-1] = replace(link, assumed=(*link.assumed, said))
 
     def assumption(self, held: _Held) -> tuple[str, ...]:
         """Return what a held value rests on: its tool's output schema inferred, or read closed.

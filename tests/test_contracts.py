@@ -912,7 +912,8 @@ def test_a_refusal_under_a_dynamic_reference_names_where_the_value_fails() -> No
     )
 
 
-@pytest.mark.parametrize("asserted", [pytest.param(True, marks=pytest.mark.left_open), False])
+@pytest.mark.left_open
+@pytest.mark.parametrize("asserted", [True, False])
 def test_a_listed_name_is_held_to_the_format_beside_the_list_where_asserted(
     *, asserted: bool
 ) -> None:
@@ -934,6 +935,8 @@ def test_a_listed_name_is_held_to_the_format_beside_the_list_where_asserted(
     program = read_program("c1 = look()\nc2 = use(m=c1.m)\nreturn c2")
     (link,) = [one for one in verify(program, read, task).links if one.claim == "c1.m <= use.m"]
     assert link.verdict == ("refuted" if asserted else "proven")
+    unread = "no validator asserts the `format` of use.m, which c1.m may not hold"
+    assert link.assumed == (() if asserted else (unread,))
 
 
 def test_a_library_asserting_format_tests_free_text_before_it_fills_an_id(tmp_path: Path) -> None:

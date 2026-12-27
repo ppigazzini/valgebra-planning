@@ -896,7 +896,12 @@ difference.
   of listed strings in place of the list reads as the narrowing it is.
 - **Types are the specification.** A slot whose schema admits any string, as an unasserted
   `format` does, takes any string, and a library with `"assertFormat": true` reads `format` as an
-  assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test; distinct schemas, patterns, enums and ranges are what make a
+  assertion, so a `uuid` slot takes a UUID and free text reaches it only under a test. A validator
+  may be told to assert it (JSON Schema 2020-12 Validation, §7.2.1), so a server may refuse what an
+  unasserted slot takes. Where a link would not be proven with each `format` asserted, the value's
+  own among them, `Link.assumed` names it, `Plan.assumed` lists it and a critique notes it: "no
+  validator asserts the `format` of grant.loan, which 'open' does not hold". A format the companion
+  asserts by no set is named nowhere. Distinct schemas, patterns, enums and ranges are what make a
   plan mean what it should, and mined types narrow what observations support.
 - **A plan tests a guard by one named set.** It joins no two of them, so a guard they decide only
   together, a distance and a fence each under its own name, is one its reason names: name the set of
