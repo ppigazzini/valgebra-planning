@@ -1281,11 +1281,11 @@ class _Search:
         picks: Iterator[tuple[Ref, ...]] = itertools.product(*choices.values())
         if state.paired:
             picks = self.distinct(state, [*choices.values()])
-        refused = self.refused(state, contract, choices) if self.flows else frozenset()
-        for picked in itertools.islice(picks, MAX_BINDINGS):
+        picks = itertools.islice(picks, MAX_BINDINGS)
+        if self.flows:
+            picks = self.unrefused(state, contract, choices, picks)
+        for picked in picks:
             bindings = tuple(zip(names, picked, strict=True))
-            if refused and not refused.isdisjoint(bindings):
-                continue
             if (contract.name, bindings) in state.made:
                 continue
             if self.repeats(state, contract, bindings) or not self.record(
@@ -1305,23 +1305,31 @@ class _Search:
                 return Block((call, *rest.calls), rest.end)
         return None
 
-    def refused(
-        self, state: _State, contract: Contract, choices: Mapping[str, Sequence[Ref]]
-    ) -> frozenset[tuple[str, Ref]]:
-        """Return each binding of ``choices`` a flow rule refuses whatever the call's others are.
+    def unrefused(
+        self,
+        state: _State,
+        contract: Contract,
+        choices: Mapping[str, Sequence[Ref]],
+        picks: Iterator[tuple[Ref, ...]],
+    ) -> Iterator[tuple[Ref, ...]]:
+        """Yield each of ``picks`` taking no value a flow rule refuses whatever the others are.
 
         A rule with no endorsed set refuses at its sink every value whose origin it holds, so a
         call taking one is on no path, and is left out before it is built (`flowing`).
         """
-        return frozenset(
-            [
-                (flow.argument, ref)
-                for flow in self.flows
-                if flow.tool == contract.name and flow.endorsed is None
-                for ref in choices.get(flow.argument, ())
-                if flow.holds(self.origin(state, ref))
-            ]
-        )
+        refused = [
+            (at, {ref for ref in refs if flow.holds(self.origin(state, ref))})
+            for flow in self.flows
+            if flow.tool == contract.name and flow.endorsed is None
+            for at, (name, refs) in enumerate(choices.items())
+            if name == flow.argument
+        ]
+        for picked in picks:
+            for at, refs in refused:
+                if picked[at] in refs:
+                    break
+            else:
+                yield picked
 
     def rest(
         self,

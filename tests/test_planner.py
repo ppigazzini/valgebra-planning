@@ -1021,26 +1021,28 @@ def test_a_binding_a_flow_rule_refuses_by_its_origin_is_left_out_before_its_step
     # and one at the sink of another tool, is asked of the rule with the call's other values.
     order = ("other", "ask", "act")
     rules = () if rule is None else (read_flow({"name": "r", "sink": SINK} | rule),)
-    left_out, policed = _Search.refused, _Search.policed
-    read: list[object] = []
+    unrefused, policed = _Search.unrefused, _Search.policed
+    read: list[int] = []
     stepped: list[tuple[str, str]] = []
 
-    def reading(*args: Any) -> Any:
-        read.append(left_out(*args))
-        return read[-1]
+    def reading(self: Any, state: Any, contract: Any, choices: Any, picks: Any) -> Any:
+        drawn = list(picks)
+        kept = list(unrefused(self, state, contract, choices, iter(drawn)))
+        read.append(len(drawn) - len(kept))
+        return iter(kept)
 
     def stepping(self: Any, state: Any, contract: Contract, bindings: Any, *args: Any) -> Any:
         stepped.extend((contract.name, state.origin(ref)) for _, ref in bindings)
         return policed(self, state, contract, bindings, *args)
 
-    monkeypatch.setattr(_Search, "refused", reading)
+    monkeypatch.setattr(_Search, "unrefused", reading)
     monkeypatch.setattr(_Search, "policed", stepping)
     found = plan(_twins(order), ACTED, depth=3, flows=rules)
     assert found.program is not None
     assert (("act", "other") not in stepped) is refused
     assert any(read) is refused
     assert bool(read) is bool(rules)
-    monkeypatch.setattr(_Search, "refused", lambda *_: frozenset())
+    monkeypatch.setattr(_Search, "unrefused", lambda *given: given[-1])
     every = plan(_twins(order), ACTED, depth=3, flows=rules)
     assert ("act", "other") in stepped
     assert (every.program, every.expanded, every.cut) == (found.program, found.expanded, found.cut)
