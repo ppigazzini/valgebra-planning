@@ -6,6 +6,27 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-27
+
+A release that tells two values apart where a policy holds one rule for each value. A library says
+which results a tool makes new at each call, as a request's id, and a program that passes two of them
+is proven, or planned, under a rule that a request opens one door. Under `Security`, `verify` and
+`critique` no longer accept a program that may open one door twice because a test on another path told
+two names apart. The note on an undecided policy names the two values it turns on, a link names the
+`format` its proof leaves unread, and a loop whose array holds no item twice passes each once. It is
+tested on valgebra 0.0.45 and valgebra-jsonschema 0.0.21, and no task of the regression corpus reads
+worse than on 0.0.20.
+
+Counted by `tools/perf.py` against 0.0.20 beside the same dependencies, over repeated calls a plan
+takes 0.74 to 1.00 of the instructions, a verification 1.01 to 1.03, a critique 1.00 to 1.01, a
+program with mistakes 1.03, a run 1.01, and every other case 1.00 to 1.02. On a first call a plan
+takes 0.75 to 1.01, a critique 1.03 to 1.04 and a verification 1.03 to 1.06, or 1.14 on the two tasks
+it takes least on.
+The rises buy three answers: what each path's tests show of two values, which the `Security` entry
+needs; whether the tests on the way to a link leave no value, asked of a link not proven; and which
+`format` a proof leaves unread, read once of each contract and task. Importing
+`valgebra_planning.verify` takes 1.04, for the classes that hold them.
+
 ### Added
 
 - A library says at which result fields a tool returns a new value at each call: `"mints":
@@ -3123,7 +3144,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.20...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.21...HEAD
+[0.0.21]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.17...v0.0.18
