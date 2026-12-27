@@ -595,7 +595,9 @@ unasked, and is named with the code that owns it.
   `test_a_search_asks_an_instance_s_step_on_one_call_once`).
 - **A set built for every state is built from a list.** The memo's key (`_State.signature`) and
   the key a step is read back by (`_Search.policed`) are built for each state and each call
-  tried, from list comprehensions, which CPython fills in fewer steps than it runs a generator.
+  tried, and so is each class of call a compared state may still make (`_Search.available`), from
+  list comprehensions, which CPython fills in fewer steps than it runs a generator. The two sides'
+  classes are compared in one pass, which stops at the first the failure could not make.
 - **Two paths join by the keys one of them lacks.** `joined` in
   `valgebra_planning/_instances.py` tells apart on each side only the keys the other side told
   apart, since a key both told apart is told apart on each

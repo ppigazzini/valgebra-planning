@@ -934,7 +934,8 @@ class _Search:
         one of the failure's is one of the state's. Beside the key, the rest is read off the calls
         of each tool a policy reads the two may still make, by kind (`available`), a call made
         being made no more: the state may make no more of any class of call than the failure
-        could. A search no policy reads keeps none.
+        could, and each value its policies hold an instance for lies in the failure's cells. A
+        search no policy reads keeps none.
         """
         left: dict[Any, int] | None = None
         failures = self.failed.get(key)
@@ -955,7 +956,11 @@ class _Search:
                 # A failure's calls left are read at its first comparison: most are never
                 # compared.
                 had = failure[0] = self.available(failed, depth, leading)
-            if left.keys() <= had.keys() and all(many <= had[call] for call, many in left.items()):
+            # Each count is one at least, so a call the failure could not make is more than none.
+            for call, many in left.items():
+                if many > had.get(call, 0):
+                    break
+            else:
                 return True, left
         return False, left
 
@@ -963,13 +968,14 @@ class _Search:
         """Return how many calls of each tool a policy reads the state may still make, by kind.
 
         Each tool is one of ``leading``, the tools a program from here may call, and each count is
-        one of calls on at most ``depth`` steps.
+        one of calls on at most ``depth`` steps. Beside them, under no tool, is the kind of each
+        value a policy holds an instance for: the cells it lies in say which values are another.
         """
         kinds = state.kinds()
         made = state.calls_made(self.reads_calls(), kinds)
         recalled = self.recalled_slots()
         counts = self.fitting(state, kinds)
-        left: dict[Any, int] = {}
+        left: dict[Any, int] = {(None, kind): 1 for kind in kinds.values() if kind[1] is not None}
         for name, first, slots in recalled:
             if name not in leading:
                 continue
@@ -980,8 +986,8 @@ class _Search:
                 for at, (arg, constant, _) in enumerate(slots, first)
             ]
             for picked in itertools.product(*choices):
-                given = tuple((arg, kind) for arg, kind, _ in picked)
-                count = math.prod(many for _, _, many in picked) - made.get((name, given), 0)
+                given = tuple([(arg, kind) for arg, kind, _ in picked])
+                count = math.prod([many for _, _, many in picked]) - made.get((name, given), 0)
                 if count > 0:
                     left[name, given] = min(count, depth)
         return left

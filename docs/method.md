@@ -276,7 +276,8 @@ policy reads, it may still make no more than the failure's state could, up to th
 once the bound cut a path, of those some path returns past. A class is the tool and what it reads of
 each value, the value's cells, and which value it is where a policy with `per` holds an instance for
 it, since a call on that value steps that instance and a call on another value of its cells steps
-another. A state that has tagged one value is not taken for one that tagged another and may still
+another. The cells of each value an instance is held for are remembered too, as another value is
+told from it where the cells of the two meet in none. A state that has tagged one value is not taken for one that tagged another and may still
 make the call the policy needs, nor one holding two values of a set, one tagged, for one holding
 one, tagged. Once the bound cut a path, the search makes no call past which no path returns within
 the steps left: it counts the fewest any path takes, over the sets the values lie in and the

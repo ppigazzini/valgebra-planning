@@ -6,6 +6,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `plan` finds a program where a test tells a value a policy with `per` read from the next one. The
+  failure memo kept which values the policy tells apart and not the sets they lie in, so a failure
+  where the two may be one value answered a state where valgebra proves them two, and `plan` said no
+  program was found at any bound. The memo holds the cells of each such value.
+
 ## [0.0.20] - 2026-12-26
 
 A release that lets a library name sets of its own, which a program tests a value against and a

@@ -327,10 +327,12 @@ def test_every_failure_read_again_is_one_a_search_reading_none_comes_to(
 def _bindings_left(search: Any, state: Any, depth: int, leading: Any) -> dict[Any, int]:
     """Return the bindings of each class of call a policy reads that ``state``'s values allow,
     less those made and at most ``depth``: every value a binding of each argument its cells
-    meet, enumerated one by one, of the tools in ``leading``."""
+    meet, enumerated one by one, of the tools in ``leading``. Beside them is the kind of each
+    value an instance is held for, under no tool."""
     kinds = state.kinds()
     made = state.calls_made(search.reads_calls(), kinds)
-    left = {}
+    told = {ref for ones in state.instances if ones is not None for ref in ones.resolved}
+    left: dict[Any, int] = {(None, kinds[ref]): 1 for ref in told}
     for name, _, slots in search.recalled_slots():
         if name not in leading:
             continue
@@ -418,6 +420,44 @@ def test_a_value_more_than_a_failure_held_is_one_more_to_call_on() -> None:
         "return c4.r"
     )
     assert found.strong
+
+
+def test_a_value_told_apart_is_read_with_the_set_it_lies_in() -> None:
+    """`use` takes an `a` value `lift` never took, and follows a `lift`, which returns an `a` and a
+    `b`. A test on `p` leaves it an `a`, one value with what `lift` returns for all valgebra knows,
+    or a `b`, which is none. Each side holds an `a` and a `b` once `p` is lifted: the failure of the
+    first is no failure of the second, whose program is found."""
+    either = {"type": "string", "pattern": "^[ab]"}
+    tools = {
+        "lift": _giving("lift", {"x": either}, {"a": STARTS_A, "b": STARTS_B}),
+        "use": _making("use", {"x": STARTS_A}, GOAL),
+    }
+    lifted = {
+        "name": "a lifted object is not used",
+        "initial": "down",
+        "bad": ["bad"],
+        "per": "x",
+        "transitions": [
+            {"from": "down", "tool": "lift", "to": "up"},
+            {"from": "up", "tool": "use", "to": "bad"},
+        ],
+    }
+    after = {
+        "name": "a use follows a lift",
+        "initial": "none",
+        "bad": ["bad"],
+        "transitions": [
+            {"from": "none", "tool": "lift", "to": "one"},
+            {"from": "none", "tool": "use", "to": "bad"},
+        ],
+    }
+    policies = [read_policy(lifted), read_policy(after)]
+    found = plan(tools, read_task("one used", {"p": either}, GOAL), depth=3, policies=policies)
+    assert found.program is not None
+    assert render(found.program) == (
+        "if p in use.x:\n    stop(p)\nelse:\n    c1 = lift(x=p)\n    c2 = use(x=c1.a)\n"
+        "    return c2.r"
+    )
 
 
 def test_a_value_a_test_narrowed_is_no_other_value_of_the_set_it_left() -> None:
