@@ -9,13 +9,13 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version < '3.11.5' and sys_platform != 'win32'",
 ]
 
@@ -1309,11 +1309,11 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1565,8 +1565,8 @@ version = "2026.9.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version < '3.11.5' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/68/3bd46b8a5e01d3c2ebdf9c5e9497912e3fe0cde02bac21a7130ca866e403/rpds_py-2026.9.1.tar.gz", hash = "sha256:4793ef7f78268b124b73fa933440f01d258bbae01de9fa53e9080c9ab0425a12", size = 63948, upload-time = "2026-10-04T16:32:36.469Z" }
@@ -1712,8 +1712,8 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'win32'",
+    "python_full_version == '3.12.*' and sys_platform == 'win32'",
     "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
@@ -2233,16 +2233,16 @@ wheels = [
 
 [[package]]
 name = "valgebra-jsonschema"
-version = "0.0.20"
+version = "0.0.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "typing-extensions" },
     { name = "valgebra" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3c/64/d78383b6a5b7c2474dd5d3f4ac7b7259713fb1b9838cada1a8300efaaa9d/valgebra_jsonschema-0.0.20.tar.gz", hash = "sha256:c1ee79d6a25c61fee335b480a78c8818fd52cb608892ea9322dd62fe3c4e1544", size = 519535, upload-time = "2026-12-26T18:20:01.524Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e7/9d/8d148897eb329630c00c8f4b6dab424fb7ab6354a110a3daac706d0b0740/valgebra_jsonschema-0.0.21.tar.gz", hash = "sha256:00aa865d25ef5138a8a70e472c9600ab1ad69a78b9976bcbe36bd85bc4fc8c88", size = 545252, upload-time = "2026-12-27T22:16:20.268Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/7e/cb385761406674dcbe14ae282c3568ebdff8dee54b5b57e3b4080ad1c9c3/valgebra_jsonschema-0.0.20-py3-none-any.whl", hash = "sha256:16eb57c8717a7e179339cf91e8dfdb05963159f9a73152b9e51a0c026ef76062", size = 120597, upload-time = "2026-12-26T18:20:00Z" },
+    { url = "https://files.pythonhosted.org/packages/41/25/3c140a1c561453692ca888864f6b8d86bbdccdf82bc41b208fe3711861e8/valgebra_jsonschema-0.0.21-py3-none-any.whl", hash = "sha256:3406418a37a4fec0b04e383575ba6056aa9949b9e810b4d7d14be701933157a5", size = 130829, upload-time = "2026-12-27T22:16:19.083Z" },
 ]
 
 [[package]]
@@ -2295,7 +2295,7 @@ requires-dist = [
     { name = "annotated-types", specifier = ">=0.8.0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4.0,<3" },
     { name = "valgebra", specifier = ">=0.0.45" },
-    { name = "valgebra-jsonschema", specifier = ">=0.0.20" },
+    { name = "valgebra-jsonschema", specifier = ">=0.0.21" },
 ]
 provides-extras = ["mcp"]
 
