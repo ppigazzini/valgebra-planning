@@ -264,9 +264,12 @@ items, so each run of a loop is one of the finite conditional plans it unrolls t
 per item; the loop's item enters as its array's item set, and the walk reads the body once for
 every item, no value crossing iterations, since the reader refuses a text whose loop would
 carry one, and the policies' states at a fixpoint, a belief holding each unrolling's at every
-point. The empty array's unrolling and every other are two plans, as a test's sides are: what follows a loop is walked from the states before it where the
-array may be empty, and from those once its body ran where it may hold an item, a side valgebra
-proves the array never takes left unwalked. So a program whose every link is proven and on which no
+point. The empty array's unrolling and every other are two plans, as a test's sides are: what
+follows a loop is walked from the states before it where the array may be empty, and from those once
+its body ran where it may hold an item, a side valgebra proves the array never takes left unwalked.
+The array is narrowed on each side, and in a body that loops on it again, as a test's value is
+(Bertoli et al. 2006, Def. 3.4), so no path takes one side at one loop on it and the other at the
+next, which no unrolling does. So a program whose every link is proven and on which no
 path stops is strong on each unrolling, and so strong. Each reference's set is read apart
 from the others', a belief containing the real one, so a proof stands. A belief holding more
 states than the program reaches proves what holds on every path and refutes nothing (Godefroid
@@ -285,9 +288,9 @@ reported only once shown a value the program may hold (Clarke et al. 2000, §4.2
 checked by membership, or proven held by valgebra. The verifier reads neither the cells nor the
 search. **[LOAD-BEARING: belief-execution]**
 
-IMPLEMENTED-BY: verify.py, verify.py::_Walk.sides, verify.py::_Walk.branch, verify.py::_Walk.belief, verify.py::_Walk.narrowing, verify.py::_Walk.record
+IMPLEMENTED-BY: verify.py, verify.py::_Walk.sides, verify.py::_Walk.loop, verify.py::_Walk.branch, verify.py::_Walk.belief, verify.py::_Walk.narrowing, verify.py::_Walk.record
 
-HELD-BY: test_a_loop_program_proven_strong_keeps_every_contract_on_every_array, test_a_guarded_program_is_proven_link_by_link_and_its_stop_is_a_gap, test_the_naive_chain_is_refuted_at_the_one_binding_that_is_wrong, test_a_strong_program_branches_on_every_status_and_verifies, test_a_record_the_input_schema_relates_is_asked_whole, test_a_record_no_call_makes_is_never_a_witness, test_a_record_a_call_makes_refutes_two_fields_of_one_value, test_a_loop_item_reads_no_field_of_a_value_its_name_held, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_sides_are_the_ones_its_array_may_take, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_key_test_narrows_the_case_of_the_result_it_reads, test_a_link_on_an_item_or_its_holder_reads_the_tests_on_both, test_a_record_holding_a_tested_item_s_holder_is_refuted_off_the_product_by_no_value, test_a_value_found_keeps_a_tested_record_inside_its_test, test_a_value_found_carries_a_field_tested_inside_a_tested_record, test_two_tests_on_one_item_narrow_its_holder_by_the_item_they_leave_together, test_a_record_of_listed_arguments_is_asked_record_by_record, test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing
+HELD-BY: test_a_loop_program_proven_strong_keeps_every_contract_on_every_array, test_a_guarded_program_is_proven_link_by_link_and_its_stop_is_a_gap, test_the_naive_chain_is_refuted_at_the_one_binding_that_is_wrong, test_a_strong_program_branches_on_every_status_and_verifies, test_a_record_the_input_schema_relates_is_asked_whole, test_a_record_no_call_makes_is_never_a_witness, test_a_record_a_call_makes_refutes_two_fields_of_one_value, test_a_loop_item_reads_no_field_of_a_value_its_name_held, test_a_test_on_another_field_of_the_value_narrows_what_a_refutation_reads, test_a_loop_s_sides_are_the_ones_its_array_may_take, test_a_second_loop_on_an_array_takes_the_side_the_first_took, test_a_policy_loops_refute_is_broken_by_a_run_and_one_they_prove_by_none, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_key_test_narrows_the_case_of_the_result_it_reads, test_a_link_on_an_item_or_its_holder_reads_the_tests_on_both, test_a_record_holding_a_tested_item_s_holder_is_refuted_off_the_product_by_no_value, test_a_value_found_keeps_a_tested_record_inside_its_test, test_a_value_found_carries_a_field_tested_inside_a_tested_record, test_two_tests_on_one_item_narrow_its_holder_by_the_item_they_leave_together, test_a_record_of_listed_arguments_is_asked_record_by_record, test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing
 
 **A field is read where the held set proves it present.** Selection requires the selected
 field to be defined, the record's type a subtype of a record holding it (Castagna 2023,

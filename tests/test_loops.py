@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import random
+from collections import Counter
 from dataclasses import replace
 from typing import Any
 
@@ -15,7 +17,7 @@ from valgebra_planning._valgebra import Sampler, complement, intersection
 from valgebra_planning.contracts import Contract, item_slots, listed, read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
-from valgebra_planning.policy import read_policy
+from valgebra_planning.policy import Policy, read_policy
 from valgebra_planning.program import Block, Branch, Call, For, Next, Ref, Return, render
 from valgebra_planning.run import ToolError, arun, run
 from valgebra_planning.verify import Link, Unreached, exit_tests, verify
@@ -1701,6 +1703,203 @@ def test_a_loop_s_sides_are_the_ones_its_array_may_take(
     checked = verify(read_program(source), tools, read_task("t", {}, True), policies=[_LISTED])
     claim = "policy no act after list holds"
     assert {link.where: link.verdict for link in checked.links if link.claim == claim} == verdicts
+
+
+#: Two tools a policy reads, neither of whose calls says how a run goes on: its arrays alone do.
+GATE = {
+    name: read_contract({"name": name, "inputSchema": {"type": "object"}})
+    for name in ("approve", "open")
+}
+_DOORS = {"type": "array", "items": {"type": "string"}}
+GATED = read_task("doors", {"doors": _DOORS, "halls": _DOORS, "door": {"type": "string"}}, True)
+APPROVED = read_policy(
+    {
+        "name": "an open follows a yes",
+        "initial": "shut",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "shut", "tool": "approve", "to": "approved"},
+            {"from": "shut", "tool": "open", "to": "violated"},
+        ],
+    }
+)
+CLOSED = read_policy(
+    {
+        "name": "a yes owes an open",
+        "initial": "shut",
+        "bad": [],
+        "pending": ["approved"],
+        "transitions": [
+            {"from": "shut", "tool": "approve", "to": "approved"},
+            {"from": "approved", "tool": "open", "to": "shut"},
+        ],
+    }
+)
+
+
+_HANDLED = """\
+for d in doors:
+    try:
+        a = approve()
+    except ToolError:
+        for e in {}:
+            b = approve()
+    c = open()
+return door
+"""
+
+
+#: Bodies of a loop on `doors`, each opening once a loop on `doors` again approved.
+_THEN = """\
+    if d == 'd1':
+        for e in doors:
+            a = approve()
+    else:
+        b = approve()
+    c = open()
+"""
+_ELSE = """\
+    if d == 'd1':
+        b = approve()
+    else:
+        for e in doors:
+            a = approve()
+    c = open()
+"""
+_INSIDE = """\
+    for h in halls:
+        for e in doors:
+            a = approve()
+        c = open()
+"""
+_AFTER = """\
+    for h in halls:
+        b = approve()
+    for e in doors:
+        a = approve()
+    c = open()
+"""
+
+
+def _gated(source: str, policy: Policy) -> dict[str, str]:
+    """Return the verdict of a policy's link by where the walk adds it."""
+    checked = verify(read_program(source), GATE, GATED, policies=[policy])
+    claim = f"policy {policy.name} holds"
+    return {link.where: link.verdict for link in checked.links if link.claim == claim}
+
+
+@pytest.mark.parametrize(
+    ("source", "verdicts"),
+    [
+        (
+            "for d in doors:\n    a = approve()\nfor e in doors:\n    b = open()\nreturn door\n",
+            {"empty:d": "proven", "items:d": "proven"},
+        ),
+        (
+            "for d in doors:\n    a = approve()\nfor e in halls:\n    b = open()\nreturn door\n",
+            {"empty:d.empty:e": "proven", "empty:d.items:e": "refuted", "items:d": "proven"},
+        ),
+        (
+            (
+                "for d in doors:\n    for e in doors:\n        a = approve()\n    b = open()\n"
+                "return door\n"
+            ),
+            {"empty:d": "proven", "items:d": "proven"},
+        ),
+        (
+            (
+                "for d in doors:\n    for e in halls:\n        a = approve()\n    b = open()\n"
+                "return door\n"
+            ),
+            {"empty:d": "proven", "items:d": "undecided"},
+        ),
+        (
+            "for d in doors:\n    return door\nfor e in doors:\n    b = open()\nreturn door\n",
+            {"for:d": "proven", "": "proven"},
+        ),
+        (_HANDLED.format("doors"), {"empty:d": "proven", "items:d": "proven"}),
+        (_HANDLED.format("halls"), {"empty:d": "proven", "items:d": "undecided"}),
+        *(
+            (f"for d in doors:\n{body}return door\n", {"empty:d": "proven", "items:d": "proven"})
+            for body in (_THEN, _ELSE, _INSIDE, _AFTER)
+        ),
+    ],
+    ids=[
+        "one-array",
+        "two-arrays",
+        "nested",
+        "nested-over-another",
+        "a-body-that-returns",
+        "in-an-error-block",
+        "in-an-error-block-over-another",
+        "where-a-test-holds",
+        "where-a-test-fails",
+        "inside-a-loop-on-another",
+        "after-a-loop-on-another",
+    ],
+)
+def test_a_second_loop_on_an_array_takes_the_side_the_first_took(
+    source: str, verdicts: dict[str, str]
+) -> None:
+    assert _gated(source, APPROVED) == verdicts
+
+
+def test_an_inner_loop_reads_no_array_its_item_s_name_held() -> None:
+    # `c1` is an item in the body, and its items hold no `entities`.
+    source = """\
+c1 = search(query=query)
+for c1 in c1.entities:
+    for entity in c1.entities:
+        c2 = notify(name=entity.name)
+return count
+"""
+    held = {"query": {"type": "string"}, "count": {"type": "integer"}}
+    task = read_task("count", held, {"type": "integer"})
+    links = verify(read_program(source), TOOLS, task).links
+    assert [link.claim for link in links if link.verdict != "proven"] == [
+        "c1.entities is a value the program holds"
+    ]
+
+
+def test_a_policy_loops_refute_is_broken_by_a_run_and_one_they_prove_by_none() -> None:
+    """Drawn programs of calls and of loops, one inside another and one after another, over two
+    arrays: the verdict beside every run, each array holding no item, one or two."""
+    drawn, names = random.Random(0), itertools.count()
+
+    def body(indent: str, deep: int) -> list[str]:
+        lines: list[str] = []
+        for _ in range(drawn.randint(1, 3)):
+            at = next(names)
+            if deep and drawn.random() < 0.6:
+                array = drawn.choice(["doors", "doors", "halls"])
+                lines += [f"{indent}for d{at} in {array}:", *body(f"{indent}    ", deep - 1)]
+            else:
+                lines.append(f"{indent}c{at} = {drawn.choice(['approve', 'open'])}()")
+        return lines
+
+    seen: Counter[str] = Counter()
+    for _ in range(400):
+        source = "\n".join([*body("", 2), "return door\n"])
+        policy = drawn.choice([APPROVED, CLOSED])
+        verdicts = {*_gated(source, policy).values()}
+        broken = [
+            run(
+                read_program(source),
+                GATE,
+                GATED,
+                {"doors": ["d"] * doors, "halls": ["h"] * halls, "door": "d"},
+                dict.fromkeys(GATE, lambda: None),
+                policies=[policy],
+            ).outcome
+            == "refused"
+            for doors, halls in itertools.product(range(3), repeat=2)
+        ]
+        if "refuted" in verdicts:
+            assert any(broken), source
+        elif verdicts == {"proven"}:
+            assert not any(broken), source
+        seen["refuted" if "refuted" in verdicts else "/".join(sorted(verdicts))] += 1
+    assert min(seen["refuted"], seen["proven"]) > 50
 
 
 PICK = read_contract(

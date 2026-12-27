@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.program import render
+from valgebra_planning.verify import verify
 
 
 @dataclass(frozen=True)
@@ -83,9 +85,44 @@ def _lifted(tells: bool) -> str:  # noqa: FBT001 - the case a probe asks of
     return "none" if program is None else render(program)
 
 
+def _opened(second: str) -> list[str]:
+    """Return each verdict on opens in a loop over ``second`` after yeses in one over `doors`."""
+    contracts = {
+        name: read_contract({"name": name, "inputSchema": {"type": "object"}})
+        for name in ("approve", "open")
+    }
+    policy = read_policy(
+        {
+            "name": "an open follows a yes",
+            "initial": "shut",
+            "bad": ["violated"],
+            "transitions": [
+                {"from": "shut", "tool": "approve", "to": "approved"},
+                {"from": "shut", "tool": "open", "to": "violated"},
+            ],
+        }
+    )
+    array = {"type": "array", "items": {"type": "string"}}
+    task = read_task("doors", {"doors": array, "halls": array}, True)
+    source = (
+        f"for d in doors:\n    a = approve()\nfor e in {second}:\n    b = open()\nreturn doors\n"
+    )
+    checked = verify(read_program(source, task.held), contracts, task, policies=[policy])
+    return sorted({link.verdict for link in checked.links if link.claim.startswith("policy ")})
+
+
 _USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
 
 PROBES: tuple[Probe, ...] = (
+    Probe(
+        entry="A program looping twice on one array is no longer refuted on a path no run takes",
+        question=_opened,
+        case="doors",
+        then=["proven", "refuted"],
+        now=["proven"],
+        control="halls",
+        alike=["proven", "refuted"],
+    ),
     Probe(
         entry="`plan` finds a program where a test tells a value a policy with `per` read",
         question=_lifted,

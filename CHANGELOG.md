@@ -22,6 +22,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A program looping twice on one array is no longer refuted on a path no run takes. The walk read each
+  loop as a test on whether its array holds an item and forgot the answer, so `for d in doors:`
+  approving each door, then `for e in doors:` opening each, was refuted under a policy that an open
+  follows a yes, where the first loop met no door and the second one did. Each side of a loop narrows
+  its array, for the loops after it and inside it.
 - `plan` finds a program where a test tells a value a policy with `per` read from the next one. The
   failure memo kept which values the policy tells apart and not the sets they lie in, so a failure
   where the two may be one value answered a state where valgebra proves them two, and `plan` said no

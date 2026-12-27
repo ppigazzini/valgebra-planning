@@ -169,7 +169,10 @@ loop is a test on whether its array holds an item: the block after it is walked 
 before the loop where the array may be empty, and from the states once the body ran where it
 may hold one, each ending in its own links, so an act the body surely takes is refuted on the
 side holding an item rather than undecided over both; a side the array's set rules out, as the
-empty one under `minItems: 1`, is not walked.
+empty one under `minItems: 1`, is not walked. Each side narrows the array to what it says of it, as
+a test's side narrows the value tested, so a second loop on the array, after the first or inside its
+body, takes the side the first one took: a program approving each door in one loop and opening each
+in the next opens none on an empty array, and no path holds a door opened and none approved.
 
 ## The cells
 

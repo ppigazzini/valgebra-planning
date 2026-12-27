@@ -880,6 +880,10 @@ class _Walk:
         # The item is a value of its own, returned by the call that returned its array.
         array = env.get(_ref(end.ref.variable))
         looped = _Loop(end.ref, end.item, env)
+        if end.ref in inner and _reads_again(end.body, end.ref):
+            # An iteration runs only where the array holds an item, which narrows it for a loop
+            # reading it again (Bertoli et al. 2006, Def. 3.4).
+            inner[end.ref] = held._replace(values=intersection(held.values, _HOLDING))
         inner[_ref(end.item)] = _Held(
             item.values,
             item,
@@ -898,35 +902,12 @@ class _Walk:
             path, self.flows, inner, lambda flow: _makes(end.body, self.contracts, flow.withdraws)
         )
         path = path._replace(withdrawn=listed)
-        states, holding, read = path.states, path.states, len(self.awaits)
-        entry, kept = path.instances, path.instances
-
-        def gone(key: Hashable) -> bool:
-            # An iteration over, the values its body read are a past item's: no key holds them.
-            return isinstance(key, tuple) and key[0] > born
-
+        states, entry, read = path.states, path.instances, len(self.awaits)
+        holding, kept = states, entry
         if self.policies:
-            # The states once the body ran at least once, to a fixpoint from the first walk's.
-            holding = tuple(frozenset() for _ in states)
-            kept = tuple(None for _ in entry)
-            ran, running = states, entry
-            while True:
-                walked = path._replace(states=ran, instances=running, tested=tested)
-                ends, _ = self.iterate(end.body, inner, body_at, walked, silent=True)
-                grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
-                widened = kept
-                for _, ended, _ in ends:
-                    widened = tuple(
-                        self.joined(
-                            one,
-                            None if other is None else other.dropped(gone, self.claims),
-                        )
-                        for one, other in zip(widened, ended, strict=True)
-                    )
-                if grown == holding and widened == kept:
-                    break
-                holding, kept = grown, widened
-                ran, running = grown, widened
+            holding, kept = self.settled(
+                end.body, inner, body_at, path._replace(tested=tested), born
+            )
         reach = tuple(before | then for before, then in zip(states, holding, strict=True))
         reaching = tuple(self.joined(one, other) for one, other in zip(entry, kept, strict=True))
         made, carried = self.carried(
@@ -945,12 +926,43 @@ class _Walk:
         after = self.followed(end, path, exits)
         path = path._replace(awaited=path.awaited.union(self.awaits[read:]))
         sides = self.sides(held, (states, entry), (holding, kept))
-        for label, (at, held_instances) in sides:
+        for label, holds, (at, held_instances) in sides:
             here = where if len(sides) == 1 else _join(where, f"{label}:{end.item}")
+            answered = env
+            if holds is not None:
+                answered = {**env, end.ref: held._replace(values=intersection(held.values, holds))}
             # The side where the array held no item runs after no attempt the body made.
             left = path.acted if label == "empty" and len(sides) > 1 else path.acted | made
             side = path._replace(states=at, instances=held_instances, tested=after, acted=left)
-            self.block(end.after, env, here, side)
+            self.block(end.after, answered, here, side)
+
+    def settled(
+        self, body: Block, inner: dict[Ref, _Held], where: str, path: _Path, born: int
+    ) -> tuple[_States, _Instanced]:
+        """Return each policy's states and instances once a loop's body ran at least once.
+
+        They are taken to a fixpoint from the first iteration's. The values an iteration read, whose
+        versions are newer than ``born``, are a past item's once it is over: no key holds them.
+        """
+
+        def gone(key: Hashable) -> bool:
+            return isinstance(key, tuple) and key[0] > born
+
+        holding: _States = tuple(frozenset() for _ in path.states)
+        kept: _Instanced = tuple(None for _ in path.instances)
+        while True:
+            ends, _ = self.iterate(body, inner, where, path, silent=True)
+            grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
+            widened = kept
+            for _, ended, _ in ends:
+                widened = tuple(
+                    self.joined(one, None if other is None else other.dropped(gone, self.claims))
+                    for one, other in zip(widened, ended, strict=True)
+                )
+            if grown == holding and widened == kept:
+                return holding, kept
+            holding, kept = grown, widened
+            path = path._replace(states=grown, instances=widened)
 
     def carried(
         self,
@@ -983,22 +995,25 @@ class _Walk:
         held: _Held,
         empty: tuple[_States, _Instanced],
         holding: tuple[_States, _Instanced],
-    ) -> list[tuple[str, tuple[_States, _Instanced]]]:
+    ) -> list[tuple[str, Validator[Any] | None, tuple[_States, _Instanced]]]:
         """Return the sides of a loop what follows it is walked on, each with its states.
 
         A loop is a test on whether its array holds an item (Bertoli et al. 2006, Def. 2.8): the
         empty array's run leaves the states before the loop, and any other the states once its
         body ran. A side valgebra proves the array never takes is no execution, nor one no
-        iteration ends; where the two sides hold the same states, one walk reads both.
+        iteration ends; where the two sides hold the same states, one walk reads both. Beside
+        each side is the set the array lies in there, None where that says nothing new of it, so
+        a second loop on the array takes the side the first one took (Bertoli et al. 2006, Def.
+        3.4): a path on which one ran and the other did not is no execution.
         """
         if holding == empty:
-            return [("empty", empty)]
-        found = []
-        if intersection(held.values, _EMPTY).relation_to(nothing) != "subset":
-            found.append(("empty", empty))
-        if any(holding[0]) and intersection(held.values, _HOLDING).relation_to(nothing) != "subset":
-            found.append(("items", holding))
-        return found or [("empty", empty)]
+            return [("empty", None, empty)]
+        ends = any(holding[0])
+        some, none = ends and not apart(held.values, _HOLDING), not apart(held.values, _EMPTY)
+        if none and (some or not ends):
+            sides = [("empty", _EMPTY, empty), ("items", _HOLDING, holding)]
+            return sides if some else sides[:1]
+        return [("items", None, holding) if some else ("empty", None, empty)]
 
     def element(self, held: _Held) -> Slot:
         """Return the slot of an element of the array ``held``, as far as valgebra proves it.
@@ -3299,6 +3314,20 @@ def _tried(given: Iterable[Any], slot: Slot, seed: int) -> Iterator[Any]:
     yield from given
     yield from slot.members()
     yield from slot.stream(seed, DRAWS)[0]
+
+
+def _reads_again(block: Block, array: Ref) -> bool:
+    """Return whether a loop of ``block``, at any depth, reads the items of ``array``."""
+    if any(
+        call.on_error is not None and _reads_again(call.on_error, array) for call in block.calls
+    ):
+        return True
+    end = block.end
+    if isinstance(end, Branch):
+        return _reads_again(end.then, array) or _reads_again(end.otherwise, array)
+    if isinstance(end, For):
+        return end.ref == array or (_reads_again(end.body, array) or _reads_again(end.after, array))
+    return False
 
 
 def _handles(block: Block) -> bool:
