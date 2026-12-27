@@ -1440,6 +1440,29 @@ def test_a_way_out_names_its_result_as_a_test_and_leads_out() -> None:
     assert Monitor(twice).ways_out("walk") == ["from unchecked, check leads to once"]
 
 
+def test_a_way_out_read_by_a_hint_and_an_answer_is_named_by_both() -> None:
+    """Any call that only reads leads out once its answer says yes, whatever its tool."""
+    looked = read_policy(
+        {
+            "name": "a walk needs a look that says yes",
+            "initial": "blind",
+            "bad": ["refused"],
+            "transitions": [
+                {"from": "blind", "tool": "walk", "to": "refused"},
+                {
+                    "from": "blind",
+                    "hint": "readOnlyHint",
+                    "result": {"properties": {"status": {"const": "yes"}}},
+                    "to": "seen",
+                },
+            ],
+        }
+    )
+    assert Monitor(looked).ways_out("walk") == [
+        "from blind, a call setting readOnlyHint with status 'yes' leads to seen"
+    ]
+
+
 def test_a_result_no_value_is_in_leaves_no_execution_past_its_call() -> None:
     # The set is empty, so it splits into no case on the guard that reads it, and no execution
     # goes on past the call: it is refuted, and no policy link is read past it.
