@@ -1614,7 +1614,7 @@ def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
     read = Link("", "c1.a is a value the program holds", "undecided", ())
     remedy = critic._remedy(named, frozenset())
     assert remedy is not None
-    assert remedy.startswith("this path reaches a bad state of the policy")
+    assert remedy.startswith("this path may reach a bad state of the policy")
     assert (
         critic._remedy(read, frozenset()) == 'test `if "a" in c1:` and read `c1.a` in that branch'
     )
@@ -1631,7 +1631,7 @@ def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test(
     assert critic._keyed(named) is None
     remedy = critic._remedy(named, frozenset())
     assert remedy is not None
-    assert remedy.startswith("this path reaches a bad state of the policy")
+    assert remedy.startswith("this path may reach a bad state of the policy")
 
 
 @pytest.mark.parametrize(

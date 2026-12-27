@@ -608,12 +608,7 @@ def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...],
     for a tool whose annotations say calling it again acts as calling it once: it creates nothing
     then, and may return the handle of what it created before.
     """
-    own = alias(contract.name)
-    paths = {
-        place(contract.name, slot.path).removeprefix(own).removeprefix("."): slot.path
-        for slot in contract.results
-        if slot.path
-    }
+    paths = named_fields(contract)
     named = tuple(dict.fromkeys(fields))
     if unknown := [name for name in named if name not in paths]:
         msg = f"no result of {contract.name} is shown to hold {', '.join(map(repr, unknown))}"
@@ -625,6 +620,19 @@ def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...],
         )
         raise ValueError(msg)
     return tuple(paths[name] for name in named)
+
+
+def named_fields(contract: Contract) -> dict[str, tuple[str, ...]]:
+    """Return the path of each result field the output schema guarantees, by its name.
+
+    A field is named as a program reads it off a result, and as `minting` takes it.
+    """
+    own = alias(contract.name)
+    return {
+        place(contract.name, slot.path).removeprefix(own).removeprefix("."): slot.path
+        for slot in contract.results
+        if slot.path
+    }
 
 
 def minted(tool: str, path: tuple[str, ...]) -> str:

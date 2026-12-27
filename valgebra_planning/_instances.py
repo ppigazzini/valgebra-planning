@@ -222,6 +222,30 @@ def joined(one: Instances | None, other: Instances | None, apart: Apart) -> Inst
     )
 
 
+def turning(
+    policy: Policy, ones: Instances, keys: Iterable[Hashable]
+) -> tuple[Hashable, tuple[Hashable, ...], bool] | None:
+    """Return a key, the keys its instance turns on, and whether it is right where they are one.
+
+    An instance is held by every name of its value and by no other (Naeem and Lhoták 2008, §3.1),
+    so the instance a key holds alone is the one where its value is no other key's, and the one it
+    holds with a second alone the one where the two are one value. Where no state of either is bad
+    or pending and some state of the other is, the path keeps the policy for that value by whether
+    the two are one, which the program does not show. None where no pair of ``keys``, read in
+    their order, parts so: what the policy's guards meet leaves it open then.
+    """
+    wrong = policy.bad | policy.pending
+    right = {names: states.isdisjoint(wrong) for names, states in ones.held}
+    told = [key for key in keys if key in ones.resolved]
+    for key in told:
+        alone = right[frozenset({key})]
+        # Two keys no value is both of hold no instance together.
+        turned = [k for k in told if right.get(frozenset({key, k}), alone) != alone]
+        if turned:
+            return key, tuple(turned), not alone
+    return None
+
+
 def surely(policy: Policy, ones: Instances) -> bool:
     """Return whether a path ends with some instance surely in a bad or pending state.
 

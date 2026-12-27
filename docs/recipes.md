@@ -280,7 +280,7 @@ print(ran.refused)
 ```
 
 ```text
-undecided: policy a refund over 100.00 is approved first holds; this path reaches a bad state of the policy or ends in a pending one: make the call it requires where it requires it, or leave out the call it forbids
+undecided: policy a refund over 100.00 is approved first holds; this path may reach a bad state of the policy or end in a pending one: make the call it requires where it requires it, or leave out the call it forbids
 True
 a refund over 100.00 is approved first: refund reached violated
 ```

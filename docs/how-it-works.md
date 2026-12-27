@@ -221,7 +221,8 @@ A program is held to more than the types its values carry, each rule asked as se
   tool's annotations say it is read-only or idempotent; any other call needs an error block.
 - **Policies.** An automaton over the calls, whose guards are sets of argument records: a path
   that surely reaches a bad state, or ends in a pending one, an obligation left open, is
-  refuted, and one that possibly does is undecided.
+  refuted, and one that possibly does is undecided. Where two values the program passes may be
+  one, and the policy holds for the one or for the two alone, the critic names them.
 - **Flows.** A value from a source the rule names reaches its sink only inside the set the rule
   endorses. With `only` the rule holds every other origin instead: the sink takes a value from
   its sources on every path, and anything else only inside the endorsed set.

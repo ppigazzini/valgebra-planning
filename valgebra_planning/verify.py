@@ -59,6 +59,7 @@ from valgebra_planning.contracts import (
     item_slots,
     listed,
     minted,
+    named_fields,
     parting,
     placed,
     record_of,
@@ -90,6 +91,7 @@ __all__ = [
     "Gap",
     "Link",
     "Parted",
+    "Sameness",
     "Tie",
     "Unproven",
     "Unreached",
@@ -164,6 +166,28 @@ class Tie(NamedTuple):
     returned: str
     #: Each other value held there inside the goal, in the order the walk reads them.
     others: tuple[str, ...]
+
+
+class Sameness(NamedTuple):
+    """What an undecided link of a policy with ``per`` turns on: whether two values are one.
+
+    A policy with ``per`` is read for each value its argument takes, and two calls may pass one
+    value under two names (`valgebra_planning._instances.turning`).
+    """
+
+    #: The argument the policy names in ``per``.
+    per: str
+    #: A value a call passed there, as the program writes it, "" where the path passes more than
+    #: the policy is read apart for.
+    value: str
+    #: The other values passed there that it turns on, in the order the program passes them.
+    others: tuple[str, ...]
+    #: Whether the policy holds for ``value`` where it is the value one of ``others`` held, and
+    #: not where it is none of theirs; else the reverse.
+    one: bool
+    #: Where one tool returned each of them at one field, and the library may say the tool returns
+    #: a new value there at each call (`valgebra_planning.contracts.minting`): the tool and field.
+    mint: tuple[str, str] | None = None
 
 
 class Parted(NamedTuple):
@@ -248,6 +272,9 @@ class Verification:
     #: Each return valgebra proves no execution reaches, nor any, on every path the walk takes to
     #: it: the return is left out of ``returns`` and out of ``unreached``.
     unproven: tuple[Unproven, ...] = ()
+    #: For an undecided link of a policy with ``per``, by its place in ``links``, the values it
+    #: turns on, where whether two are one is what leaves it open.
+    sameness: Mapping[int, Sameness] = field(default_factory=dict)
 
     @property
     def proven(self) -> bool:
@@ -405,6 +432,10 @@ class _Walk:
     #: finds them.
     missing: dict[int, tuple[str, ...]] | None = None
     disjoint: set[int] | None = None
+    #: `Verification.sameness`, as the walk finds it.
+    alike: dict[int, Sameness] | None = None
+    #: Whether some call passed a policy's ``per`` argument a value the walk cannot name.
+    unnamed: bool = False
     #: The policy states, instances and attempts each iteration of the loop being walked ends in.
     ends: list[_End] | None = None
     #: The origins tested on each path that ends the run inside the loop being walked.
@@ -455,9 +486,10 @@ class _Walk:
     parted: dict[Parted, None] = field(default_factory=dict)
     #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
     awaits: list[_Awaited] = field(default_factory=list)
-    #: The set each key a `per` argument held was bound in, read when two keys are asked apart,
-    #: and what each pair asked answered.
-    key_sets: dict[Hashable, Validator[Any]] = field(default_factory=dict)
+    #: What each key a `per` argument held was first passed as, in the order of the calls: the set
+    #: it was bound in, read when two keys are asked apart, the binding, and the line of the call.
+    first: dict[Hashable, tuple[_Held, Ref | Const, int]] = field(default_factory=dict)
+    #: What each pair of keys asked apart answered.
     asked_apart: dict[tuple[Hashable, Hashable], bool] = field(default_factory=dict)
     #: What the walk reads of the fields a library says its tools mint, None where it says none.
     claims: _Claims | None = None
@@ -575,8 +607,12 @@ class _Walk:
         pair = (one, other) if repr(one) <= repr(other) else (other, one)
         found = self.asked_apart.get(pair)
         if found is None:
-            sets = (self.key_sets.get(one), self.key_sets.get(other))
-            found = None not in sets and inside(intersection(*sets), nothing) == "subset"
+            first, second = self.first.get(one), self.first.get(other)
+            found = (
+                first is not None
+                and second is not None
+                and inside(intersection(first[0].values, second[0].values), nothing) == "subset"
+            )
             self.asked_apart[pair] = found
         return found
 
@@ -607,8 +643,10 @@ class _Walk:
             key = self.keyed(env, bindings[policy.per])
             if key is None or policy.per not in bound:
                 keys.append(instances.UNNAMED)
+                self.unnamed = True
                 continue
-            self.key_sets.setdefault(key, bound[policy.per].values)
+            if key not in self.first:
+                self.first[key] = bound[policy.per], bindings[policy.per], self.line
             keys.append(key)
         return tuple(keys)
 
@@ -1114,6 +1152,7 @@ class _Walk:
         recorded, a subset of what the walk read aloud records for the loop in the same case.
         """
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
+        alike = self.alike
         reached = self.reaching, self.left, self.unproven
         ends, exits = self.ends, self.exits
         self.ends, self.exits = [], []
@@ -1121,6 +1160,7 @@ class _Walk:
             # The hints are keyed by a link's index, so a silent walk keeps its own beside its
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
+            self.alike = None
             self.returns, self.ties = [], None if self.ties is None else []
             self.reaching, self.left, self.unproven = set(), {}, {}
         self.block(body, env, where, path)
@@ -1128,6 +1168,7 @@ class _Walk:
         self.ends, self.exits = ends, exits
         if silent:
             self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
+            self.alike = alike
             self.reaching, self.left, self.unproven = reached
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
@@ -1223,6 +1264,53 @@ class _Walk:
                 if policy.reach(late, ended=True) != "never":
                     assumed += _timing(policy, held, path.awaited)
             self.add(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
+            if ones is not None and self.links[-1].verdict == "undecided":
+                self.turned(policy, ones)
+
+    def turned(self, policy: Policy, ones: Instances) -> None:
+        """Keep what the last link, one of ``policy`` left undecided, turns on (`Sameness`).
+
+        A policy is read as one set of states past the bound, and past a call passing a value the
+        walk cannot name, whose own link is refuted and says so.
+        """
+        per = str(policy.per)
+        if ones.weak:
+            if self.unnamed:
+                return
+            found = Sameness(per, "", (), one=False)
+        elif (pair := instances.turning(policy, ones, self.first)) is None:
+            return
+        else:
+            key, others, one = pair
+            held = [self.first[each] for each in (key, *others)]
+            names = [str(ref) for _, ref, _ in held]
+            # A name bound again names two values: each is told by the line that passed it.
+            value, *rest = [
+                f"{ref} of line {line}" if names.count(str(ref)) > 1 else str(ref)
+                for _, ref, line in held
+            ]
+            mint = None if one else self.mintable([each.origin for each, _, _ in held])
+            found = Sameness(per, value, tuple(rest), one, mint)
+        if self.alike is None:
+            self.alike = {}
+        self.alike[len(self.links) - 1] = found
+
+    def mintable(self, slots: Sequence[Slot]) -> tuple[str, str] | None:
+        """Return the tool and field each of ``slots`` is, where a library may say it mints there.
+
+        A tool whose annotations say calling it again acts as calling it once creates nothing the
+        second time, so nothing it returns is new (`valgebra_planning.contracts.minting`).
+        """
+        places = {(slot.tool, slot.path) for slot in slots}
+        if len(places) != 1:
+            return None
+        ((tool, path),) = places
+        contract = self.contracts.get(tool)
+        if contract is None or contract.idempotent:
+            return None
+        return next(
+            ((tool, name) for name, at in named_fields(contract).items() if at == path), None
+        )
 
     def lapsed(self, at: int, policy: Policy, path: _Path) -> frozenset[str]:
         """Return the states the policy numbered ``at`` may hold, whatever time passed."""
@@ -3586,6 +3674,7 @@ def verify(
         ),
         tuple(sorted(walk.parted)),
         tuple(left for end, left in walk.unproven.items() if end not in walk.reaching),
+        walk.alike or {},
     )
 
 

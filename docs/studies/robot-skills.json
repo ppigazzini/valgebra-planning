@@ -594,7 +594,7 @@
         "case:c1:0.then: policy a grasp needs its own yes holds"
       ],
       "notes": [
-        "undecided: policy a grasp needs its own yes holds (at case:c1:0.then); this path reaches a bad state of the policy or ends in a pending one: make the call it requires where it requires it, or leave out the call it forbids",
+        "undecided: policy a grasp needs its own yes holds (at case:c1:0.then); the policy is read for each object_id, and for c2.object_id it is sure to hold only where c2.object_id is the value o holds, which the program does not show: where the calls are for one object_id, pass each the same value, and else make the call it requires for c2.object_id too",
         "uncovered: c1 (at case:c1:1.else); the task tolerates it"
       ],
       "run": {

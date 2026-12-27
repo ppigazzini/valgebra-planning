@@ -29,6 +29,7 @@ refuses.
 from __future__ import annotations
 
 import ast
+import json
 import math
 import re
 import sys
@@ -39,6 +40,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, overload
 
+from valgebra_planning._instances import KEYS
 from valgebra_planning.contracts import Contract, Postcondition, Slot, Task
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
@@ -59,7 +61,7 @@ from valgebra_planning.program import (
     quoted,
     slot,
 )
-from valgebra_planning.verify import Gap, Link, Verification, verify
+from valgebra_planning.verify import Gap, Link, Sameness, Verification, verify
 
 __all__ = ["Critique", "ProgramError", "critique", "read_program"]
 
@@ -1361,10 +1363,7 @@ def _guard(link: Link, places: frozenset[str], *, apart: bool = False) -> str | 
     return f"test `if {subject} in {argument}:` and make the call in that branch"
 
 
-_POLICY = (
-    "this path reaches a bad state of the policy or ends in a pending one: make the call it "
-    "requires where it requires it, or leave out the call it forbids"
-)
+_POLICY = "make the call it requires where it requires it, or leave out the call it forbids"
 _IMPLICIT = "make the sink call outside the branch that tests the untrusted value"
 _EMPTY = (
     "valgebra proves no value is a result of the tool, so the call returns none: call another "
@@ -1496,10 +1495,50 @@ def _reread(claim: str) -> str | None:
     return None
 
 
-#: What the walk adds to a link a remedy reads: the path to the key a record may lack, and
-#: whether no value of the reference lies in the argument. Most links carry neither.
-_Hint = tuple[tuple[str, ...], bool]
-_NO_HINT: _Hint = ((), False)
+#: What the walk adds to a link a remedy reads: the path to the key a record may lack, whether
+#: no value of the reference lies in the argument, and the values a policy's link turns on. Most
+#: links carry none.
+_Hint = tuple[tuple[str, ...], bool, Sameness | None]
+_NO_HINT: _Hint = ((), False, None)
+
+
+def _kept(link: Link, turned: Sameness | None) -> str:
+    """Return what keeps a policy whose link is not proven.
+
+    Most of what a repair gains from a note is the edit it names, and the place and the value
+    found alone gain little (Ray and Goyal 2026, §4.2). So where the link turns on whether two
+    values are one, the note names the two and what makes them one or two, and no call to make.
+    """
+    if turned is None:
+        if link.verdict == "undecided":
+            reached = "this path may reach a bad state of the policy or end in a pending one"
+        else:
+            reached = "this path reaches a bad state of the policy or ends in a pending one"
+        return f"{reached}: {_POLICY}"
+    per, value, others, one, mint = turned
+    if not others:
+        return (
+            f"the policy is read apart for {KEYS} values of {per} a path passes, and this path "
+            "passes more: pass fewer, or loop over an array of them, each item read by itself"
+        )
+    note = (
+        f"the policy is read for each {per}, and for {value} it is sure to hold only where "
+        f"{value} is {'' if one else 'not '}the value {' or '.join(others)} holds, which the "
+        "program does not show: "
+    )
+    if one:
+        return (
+            f"{note}where the calls are for one {per}, pass each the same value, and else make "
+            f"the call it requires for {value} too"
+        )
+    note += "test them into sets with no value in common"
+    if mint is None:
+        return note
+    tool, name = mint
+    declared = json.dumps({"mints": {tool: [name]}})[1:-1]
+    return (
+        f"{note}, or, where {tool} returns a new one at each call, have the library say {declared}"
+    )
 
 
 def _remedy(
@@ -1523,12 +1562,12 @@ def _remedy(
             "one again: give this call a `try:`/`except ToolError:` block for the error the "
             "attempts leave"
         )
-    lacking, apart = hint
+    lacking, apart, turned = hint
     keyed = _keyed(link, lacking)
     if keyed is not None:
         return keyed
     if claim.startswith("policy "):
-        return _POLICY
+        return _kept(link, turned)
     if claim.endswith(" returns a value"):
         return _EMPTY
     if claim.startswith("flow ") and " runs under a test on " in claim:
@@ -1683,7 +1722,8 @@ def critique(
     notes = []
     places: frozenset[str] = frozenset()
     lacking, apart = checked.lacking, checked.apart
-    hinted = bool(lacking or apart)
+    turned = checked.sameness
+    hinted = bool(lacking or apart or turned)
     # Each read of a field a record may lack is a link, and one key test holds every read of it
     # at one place: such reads take one note, which names each line reading them.
     keyed: dict[tuple[str, str, str], tuple[int, Link, list[str], list[int]]] = {}
@@ -1710,7 +1750,7 @@ def critique(
         note = f"{link.verdict}: {link.claim}{where}"
         if link.counterexample:
             note += f"; {_witnessed(link)}"
-        hint = (lacking.get(place, ()), place in apart) if hinted else _NO_HINT
+        hint = (lacking.get(place, ()), place in apart, turned.get(place)) if hinted else _NO_HINT
         remedy = _remedy(link, places, contracts, hint)
         if remedy is not None:
             note += f"; {remedy}"

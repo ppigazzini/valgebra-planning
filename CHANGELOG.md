@@ -79,6 +79,14 @@ the task then reads kept.
 
 ### Changed
 
+- The note on a policy with `per` left undecided names the values it turns on and the edit that
+  decides it. Two values a program passes may be one: a yes asked for `other` and a door opened as
+  `mine` was answered with "make the call it requires where it requires it". It now reads "for mine it
+  is sure to hold only where mine is the value other holds", and says to pass each call the same value
+  or to make the call for `mine` too. Where the policy holds only for two values, the note says to test
+  them into sets with no value in common, and where one tool returned both at one field, what
+  `"mints"` would say. `Verification.sameness` holds the same as `Sameness`, by the link's place. The
+  note on any other undecided policy says the path may reach a bad state, where it said it does.
 - A plan over a tool whose result gives several values of one set no longer takes longer with each. A
   request returning seven ids gave a call on any of them seven ways, and under a policy with `per`
   the search tried each and searched past it, though a program with one is a program with another. It

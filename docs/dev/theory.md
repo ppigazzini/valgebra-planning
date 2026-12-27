@@ -640,6 +640,21 @@ IMPLEMENTED-BY: policy.py, policy.py::Monitor.stepping, policy.py::Monitor.forge
 
 HELD-BY: test_a_rule_about_one_parcel_reads_as_a_rule_about_any_two_calls, test_a_policy_per_a_value_a_call_returns_reads_the_call_returning_it_as_one_on_every_value, test_a_policy_whose_per_is_null_is_one_instance_as_one_naming_none, test_a_policy_naming_no_per_is_noted_where_two_of_its_tools_take_one_argument, test_of_the_example_libraries_the_parcels_alone_hold_a_policy_naming_no_per, test_a_yes_one_principal_relays_admits_another_s_walk_only_under_a_shared_policy, test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_shared_rule, test_every_call_on_an_item_the_user_listed_is_a_flow_rule_with_only, test_a_policy_per_value_holds_an_instance_for_each_value_its_argument_takes, test_a_call_carrying_no_value_steps_every_instance_and_the_ones_to_come, test_a_run_refuses_a_grasp_of_an_object_no_confirmation_was_for, test_a_refusal_under_per_names_the_ways_out_of_its_own_instance, test_a_gate_names_the_ways_out_of_the_refused_call_s_instance, test_the_walk_and_the_planner_hold_a_per_policy_s_instances, test_a_yes_admits_the_grasp_of_its_own_object, test_two_inputs_valgebra_proves_apart_are_two_objects, test_each_item_confirmed_and_grasped_is_proven, test_a_past_item_is_held_by_no_key_once_its_iteration_ends, test_a_key_met_first_in_a_loop_holds_a_new_value_where_no_iteration_ran, test_an_error_block_holds_the_instances_before_the_call_and_after_it, test_past_six_keys_the_policy_steps_as_one_set_of_states, test_a_lapse_is_named_where_the_proof_rests_on_it, test_a_program_the_walk_proves_has_no_run_the_policy_refuses, test_the_planner_asks_of_two_inputs_only_where_they_are_two_objects, test_the_planner_steps_an_instance_on_what_each_call_passes, test_a_step_read_back_is_the_step_a_search_reading_none_back_takes, test_a_literal_key_is_the_json_value_the_run_compares, test_a_refused_call_on_a_value_takes_back_its_value_s_instance_alone, test_an_instance_dropped_where_a_new_one_would_start_changes_no_answer, test_a_value_answered_no_leaves_no_instance_past_the_next_call, test_a_result_left_unread_after_it_was_read_holds_the_states_before_its_call, test_a_result_breaking_the_policy_for_two_values_moves_both_and_names_the_first, test_an_unread_result_breaking_the_policy_for_two_values_moves_both, test_a_lapse_breaking_the_policy_for_two_values_moves_both_and_names_the_first, test_a_run_ending_with_two_values_owed_names_the_first, test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was
 
+**An undecided policy names the two values it turns on.** An object is held by the exact set of
+names pointing to it, which tells may and must alias apart at once (Naeem and Lhoták 2008, §3.1).
+So the instance a key holds alone is the one where its value is no other key's, and the one two keys
+hold alone the one where the two are one value. Where no state of either is bad or pending and some
+state of the other is, whether the two are one decides the policy for that value, which no test of a
+program shows, and the link carries the key and each other it turns on so. Where no pair parts, a
+guard is what is open, and the link carries none. Feedback naming the alternatives repairs far more
+than the place and the value found alone (Ray and Goyal 2026, §4.2), so the note gives the edit that
+decides the link, and the library's claim that a field is minted only where the claim could be read.
+**[LOAD-BEARING: sameness-is-named]**
+
+IMPLEMENTED-BY: _instances.py::turning, critic.py::_kept
+
+HELD-BY: test_an_undecided_policy_names_the_values_that_may_be_one, test_the_values_named_decide_each_run_of_a_drawn_program, test_two_results_of_one_field_name_what_a_library_may_say_of_it, test_values_not_of_one_field_name_no_claim_a_library_may_make, test_a_field_a_result_may_lack_names_no_claim_a_library_may_make, test_each_link_keeps_its_own_values_through_a_loop, test_past_the_values_read_apart_a_policy_names_none, test_a_note_names_the_edit_the_policy_turns_on, test_the_edit_a_note_names_proves_the_policy
+
 **A value a tool mints is told from each other it minted.** A tool keeping state across calls
 returns an explicit handle from a creation tool, and the protocol has no concept of one (MCP
 2026-07-28, server/tools, Stateful Tools), so that a handle is new is no schema's to state and the

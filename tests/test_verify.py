@@ -2958,7 +2958,9 @@ def test_a_key_is_never_apart_from_itself() -> None:
     # which is apart from every other.
     walk = _walk()
     empty, held = (1, ("id",)), (2, ("id",))
-    walk.key_sets.update({empty: nothing, held: anything})
+    slot, ref = _reading({"type": "object"})["g"].result(), Ref("c1", ("id",))
+    for key, values in ((empty, nothing), (held, anything)):
+        walk.first[key] = verifier._Held(values, slot), ref, 1
     assert walk.apart(empty, held)
     assert not walk.apart(empty, empty)
 

@@ -445,7 +445,14 @@ verifier, which adds a link for it.
   run, carries no value from one call to another; with `per`, the runner holds one instance per
   value, and drops one holding the states a new one starts in as the next call is read, so an
   object asked of and answered no holds none; under a lapse it keeps each. A call breaking the
-  policy for several values moves each, and its refusal names the first by its JSON text. A transition may read an annotation hint, `destructiveHint` or
+  policy for several values moves each, and its refusal names the first by its JSON text. Two values
+  a program passes may be one, and no test of a program compares two. Where a policy with `per`
+  holds for a value where it is one with another passed and may not where it is none, or the
+  reverse, its link is undecided and `Verification.sameness` names the values. The critic's note
+  then gives the edit that decides it: pass each call the same value or make the call the policy
+  requires for this one too, or test the values into sets holding none in common. Past six values on
+  a path the policy is read as one set of states, and the note offers a loop over an array, whose
+  items are read one at a time. A transition may read an annotation hint, `destructiveHint` or
   another, on any tool giving it, MCP's default read where a tool sets none: a tool setting no
   annotation is destructive and open-world, and read-only only where it says so; the policy's link
   then lists the hints it reads as an assumption. A transition may read the call's result instead,
