@@ -237,6 +237,20 @@ def test_a_principal_whose_yes_lapsed_is_dropped_though_it_calls_no_more(
     assert len(gate.instances) <= 2
 
 
+def test_a_call_under_a_lapse_reads_two_of_the_principals_who_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their yes may have lapsed with no call of theirs: a call reads two, however many wait."""
+    who = ["ann"]
+    monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: who[0])
+    gate = Gate(CONTRACTS, [Monitor(read_policy(_asked(lapse=60)), clock=lambda: 0.0)], [])
+    _visits(gate, who, *range(300), walks=False)
+    who[0] = "new"
+    # The caller, the two read longest ago, and the last of those the call before read.
+    assert [_reads(gate, monkeypatch) for _ in range(5)] == [4] * 5
+    assert len(gate.instances) == 301
+
+
 def test_a_yes_that_lapsed_is_dropped_past_principals_who_hold_what_no_time_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

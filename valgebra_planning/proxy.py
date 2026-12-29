@@ -711,7 +711,7 @@ class Gate:
                 if mine is None:
                     principal = _principal()
                     mine = self.instances.setdefault(principal, {})
-                    self._moved[principal] = None
+                    self._moved.setdefault(principal)
                 own = mine.get(at)
                 if own is None:
                     own = mine[at] = Monitor(monitor.policy, clock=monitor.clock)
@@ -721,7 +721,7 @@ class Gate:
 
     def everyone(self) -> list[Monitor]:
         """Return every monitor stepped: each shared policy's, and every principal's instance."""
-        self._moved |= dict.fromkeys(self.instances)
+        self._moved = dict.fromkeys(self.instances)
         shared = [m for m in self.monitors if m.policy.scope != "principal"]
         return shared + [m for mine in self.instances.values() for m in mine.values()]
 
@@ -731,7 +731,7 @@ class Gate:
         One that waits for a person's answer steps none: its instances hold the states they did.
         """
         if call.principal in self.instances:
-            self._moved[call.principal] = None
+            self._moved.setdefault(call.principal)
 
     def aged(self) -> None:
         """Read the two principals read longest ago as moved, where a lapse may have moved them.
@@ -741,7 +741,7 @@ class Gate:
         """
         for principal in list(islice(self.instances, 2)):
             self.instances[principal] = self.instances.pop(principal)
-            self._moved[principal] = None
+            self._moved.setdefault(principal)
 
     def rest(self, principal: object) -> None:
         """Read ``principal`` as moved no more, and drop each instance a new one would be.
