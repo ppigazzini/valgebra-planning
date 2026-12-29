@@ -735,6 +735,14 @@ def _holding(others: str) -> int:
     return _checked(policies={"policies": [policy]}, tasks={"tasks": [task]})
 
 
+def _capping(key: str) -> int:
+    """Return the status over a library whose set caps ``key`` of what a tool measures."""
+    far = {"type": "object", "properties": {"m": {"type": "number", "maximum": 9}}}
+    look = _LISTED[0] | {"outputSchema": far | {"additionalProperties": False}}
+    near = {"type": "object", "properties": {key: {"maximum": 1}}}
+    return _checked(tools={"tools": [look]}, sets={"sets": {"near": near}})
+
+
 def _widened(priority: float) -> int:
     """Return how a rule forbidding `x` at ``priority``, before one allowing it at 2, compares."""
     named = {"n": {"const": "x"}}
@@ -1021,6 +1029,15 @@ PROBES: tuple[Probe, ...] = (
         then=0,
         now=2,
         control="stop",
+        alike=0,
+    ),
+    Probe(
+        entry="`check` names a set of `sets.json` that no test parts",
+        question=_capping,
+        case="mm",
+        then=0,
+        now=1,
+        control="m",
         alike=0,
     ),
     Probe(

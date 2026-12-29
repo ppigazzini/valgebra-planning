@@ -924,9 +924,12 @@ TWO_APART = {"type": "array", "uniqueItems": True, "minItems": 2}
 
 
 def _noted(sets: dict[str, Slot], folder: Path, **files: Any) -> list[tuple[str, str, str]]:
+    """Return what `check` says of each set but which of them no test parts
+    (`tests/test_set_findings.py`)."""
     library = read_library(_library(folder, sets={"sets": sets}, **files))
-    notes = [*vacuities(library), *findings(library)]
-    return [(n.where, n.finding, n.certainty) for n in notes if n.where.startswith("set ")]
+    notes = [n for n in (*vacuities(library), *findings(library)) if n.where.startswith("set ")]
+    said = [(note.where, note.finding, note.certainty) for note in notes]
+    return [one for one in said if not one[1].startswith("a test of it parts no value")]
 
 
 def test_check_notes_a_named_set_no_value_or_every_value_meets_and_a_keyword_misspelled(

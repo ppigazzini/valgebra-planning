@@ -658,7 +658,9 @@ proposal, until a program is accepted or the rounds run out, any callable being 
 
 A check that passes without testing what its author meant is vacuous (Kupferman and Vardi 1999),
 and `valgebra_planning/vacuity.py` finds each kind a library can hold, every one a set question:
-a goal or a named set no value meets or every value meets; an input, an argument record or a result no value
+a goal or a named set no value meets or every value meets, and a named set each place a tool's output
+schema or a task's input declares a value at lies inside or outside of, so a program's test of it has
+one answer whichever it reads; an input, an argument record or a result no value
 meets, a result the closed reading empties named as such; a policy transition naming no tool, or
 whose guard no argument record of its tool meets or whose guard on the result no result of it does,
 or every one does where some JSON value fails it, each naming a key the guard reads that the

@@ -41,7 +41,13 @@ from valgebra_planning._valgebra import (
     union,
 )
 from valgebra_planning.cells import EDGES
-from valgebra_planning.contracts import Contract, Postcondition, first_drawn
+from valgebra_planning.contracts import (
+    Contract,
+    Postcondition,
+    Slot,
+    declared_slot,
+    first_drawn,
+)
 from valgebra_planning.flows import Flow
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Policy, Transition
@@ -123,15 +129,22 @@ def unnamed(schema: object, names: Sequence[str], where: str) -> str:
     if not isinstance(schema, dict):
         return ""
     read = {*schema.get("properties", {}), *schema.get("required", [])}
-    shown = []
-    for key in sorted(read.difference(names)):
-        near = get_close_matches(key, names)
-        shown.append(f"{key} ({near[0]}?)" if near else key)
-    if not shown:
+    unread = sorted(read.difference(names))
+    if not unread:
         return ""
     return (
-        f"; {', '.join(shown)} {'is' if len(shown) == 1 else 'are'} in no `properties` of {where}"
+        f"; {likened(unread, names)} {'is' if len(unread) == 1 else 'are'} in no `properties` of "
+        f"{where}"
     )
+
+
+def likened(keys: Iterable[str], names: Iterable[str]) -> str:
+    """Return ``keys`` as a note lists them, each beside the nearest of ``names``, if any is."""
+    known, shown = sorted(names), []
+    for key in keys:
+        near = get_close_matches(key, known)
+        shown.append(f"{key} ({near[0]}?)" if near else key)
+    return ", ".join(shown)
 
 
 def _unrestricted(transition: Transition, contract: Contract) -> _Said:
@@ -433,10 +446,61 @@ def vacuities(library: Library) -> list[Finding]:
         found += _flow(flow, tools, inputs)
     for post in library.postconditions:
         found += _postcondition(post, tools)
+    places = _declared(library) if library.sets else []
     for name, named in library.sets.items():
-        where = f"set {name}"
-        found += _found(
-            where, "no value meets it", _empty(named.values, _drawn(named.schema, named.root))
+        found += _set(f"set {name}", named, places)
+    return found
+
+
+def _set(where: str, named: Slot, places: Sequence[Slot]) -> list[Finding]:
+    """Return what holds vacuously of a named set, which a program tests a value against.
+
+    A test of a set no value lies in, or every one does, has one answer, and so has a test of one
+    that holds all of the values of each of ``places`` or none of them, whichever is tested.
+    """
+    found = _found(
+        where, "no value meets it", _empty(named.values, _drawn(named.schema, named.root))
+    )
+    found += _found(where, "every JSON value meets it", _below(JSON, named.values, EDGES))
+    if found or not places:
+        return found
+    parted: Certainty = "proven"
+    for place in places:
+        drawn = _drawn(place.schema, place.root)
+        answers = (
+            _below(place.values, named.values, drawn),
+            _empty(intersection(place.values, named.values), drawn),
         )
-        found += _found(where, "every JSON value meets it", _below(JSON, named.values, EDGES))
+        if answers == (None, None):
+            return []
+        if "proven" not in answers:
+            parted = "undecided"
+    said = "a test of it parts no value a tool's output schema or a task's input declares"
+    return _found(where, said, parted)
+
+
+#: The most places of a library's values a named set is asked of.
+_PLACES = 256
+
+
+def _declared(library: Library) -> list[Slot]:
+    """Return each place a tool's result or a task's input declares a value at, at any depth.
+
+    None is returned where they are not all known, and a set is then asked of none: a tool that
+    declares no result may return any value, a field the companion compiles only in its document
+    has no set apart, and past `_PLACES` a schema may hold itself.
+    """
+    contracts = library.tools.values()
+    if any(contract.returns is None for contract in contracts):
+        return []
+    found = [contract.result() for contract in contracts]
+    tasks = [problem.task for problem in library.problems]
+    found += [
+        slot for task in tasks for held in task.held.values() for slot in held if not slot.path
+    ]
+    for slot in found:
+        below = [declared_slot(slot, key) for key in slot.declared()]
+        if None in below or len(found) > _PLACES:
+            return []
+        found += [*(one for one in below if one is not None), *slot.elements()[:1]]
     return found

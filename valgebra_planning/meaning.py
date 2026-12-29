@@ -15,6 +15,9 @@ which `check` reports beside the vacuous specifications:
   asserts nothing where its author likely means it to: one that likely misspells another, as
   `"maximun": 0.5` caps nothing, an annotation (JSON Schema 2020-12 Core, §4.3.1), and one the
   schema's draft ignores there, as a `maximum` beside a `$ref` in draft 7;
+- a property a named set, a goal, an endorsed set or a postcondition reads that no schema of a
+  tool or of a task's input lists, as `distnce_m` for `distance_m`: a record lacking the key
+  meets a cap on it (JSON Schema 2020-12 Core, §10.3.2.1), and none meets a `required` naming it;
 - a tool marked destructive, or left unmarked as MCP defaults to, whose results meet only
   arguments taking one value or a boolean and no task's goal: a plan calls it only to fill a
   gate, a motion made to answer a confirmation;
@@ -78,6 +81,7 @@ from valgebra_planning.contracts import (
     Contract,
     Slot,
     compiled,
+    declared,
     inside,
     meet,
     placed,
@@ -86,7 +90,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Transition
 from valgebra_planning.program import Ref, member, place
-from valgebra_planning.vacuity import Certainty, Finding, unnamed
+from valgebra_planning.vacuity import Certainty, Finding, likened, unnamed
 
 __all__ = ["findings"]
 
@@ -727,12 +731,45 @@ def findings(library: Library) -> list[Finding]:
             found += _ignored(held.where, words, asserted=library.asserted, under=held.at)
     return (
         found
+        + _misread(library)
         + _unlisted(library)
         + _discharged(library)
         + _unsliced(library)
         + _undeclared_guards(library)
         + _given_back(library)
     )
+
+
+def _misread(library: Library) -> list[Finding]:
+    """Return each set a library writes beside its tools reading a property no schema of them lists.
+
+    A record lacking a key meets a `properties` naming it (JSON Schema 2020-12 Core, §10.3.2.1),
+    so `distnce_m` capped caps no distance, and none meets a `required` naming it. A guard of a
+    policy is read against its own tool (`_undeclared_guards`), and a task's inputs name their own
+    keys. Where a tool declares no result, its results may hold the key, and it is noted only
+    beside one a schema lists that it resembles.
+    """
+    known, read = frozenset[str](), []
+    for held in library.written():
+        if held.path[:1] == ("inputs",):
+            known |= declared(held.schema)
+        elif held.path[:1] != ("transitions",):
+            read.append((held, declared(held.schema)))
+    for contract in library.tools.values():
+        known |= declared(contract.listing.get("inputSchema"), contract.listing.get("outputSchema"))
+    listed = all(contract.returns is not None for contract in library.tools.values())
+    found = []
+    for held, names in read:
+        unread = sorted(names - known)
+        if not listed:
+            unread = [name for name in unread if get_close_matches(name, known)]
+        if unread:
+            said = (
+                f"reads {likened(unread, known)}, in no `properties` of a tool's schemas or a "
+                "task's inputs"
+            )
+            found.append(Finding(held.where, said, "proven"))
+    return found
 
 
 def _closed_guard(

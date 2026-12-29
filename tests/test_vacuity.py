@@ -1444,3 +1444,107 @@ def test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found(
     multiple of 0.3 and none of 0.6 at or above -600, which valgebra leaves open, is held by a
     draw, and so is one below it, the draw resolving a reference under the schema's root."""
     assert _on_confirm(transition, contract) == []
+
+
+def _taking(schema: dict[str, Any], **hints: bool) -> Contract:
+    """Return a tool taking an `x` of ``schema`` and returning a flag."""
+    return read_contract(
+        {
+            "name": "t",
+            "inputSchema": {"type": "object", "properties": {"x": schema}, "required": ["x"]},
+            "outputSchema": {
+                "type": "object",
+                "properties": {"ok": {"type": "boolean"}},
+                "required": ["ok"],
+            },
+            "annotations": hints,
+        }
+    )
+
+
+def _steps(*transitions: dict[str, Any]) -> Any:
+    steps = [{"from": "s", "tool": "t", "to": "b", **t} for t in transitions]
+    return read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+
+
+_OK = {"properties": {"ok": {"const": True}}}
+
+
+def test_what_the_transitions_on_a_call_leave_is_held_by_a_record_drawn() -> None:
+    """valgebra leaves open whether a multiple of 0.3 is none of 0.6, and a record drawn is one;
+    with no transition on the call, whether the tool takes any record at all is not asked."""
+    whole = {"arguments": {"properties": {"x": {"multipleOf": 0.6}}}, "to": "a"}
+    leaving = _steps(whole, {"result": _OK})
+    assert vacuity._shadowed(leaving, 1, [_taking({"type": "number", "multipleOf": 0.3})]) is None
+    assert vacuity._shadowed(_steps({"result": _OK}), 0, [_taking(UNMET)]) is None
+
+
+@pytest.mark.parametrize("taking", [{}, {"tool": None, "hint": "destructiveHint"}])
+def test_a_transition_on_a_result_is_told_the_call_that_takes_it_elsewhere(
+    taking: dict[str, Any],
+) -> None:
+    """Whatever stands before it on the result too, no result of `t` is read from `s`."""
+    move = {key: value for key, value in ({"tool": "t", "to": "a"} | taking).items() if value}
+    steps = [{"from": "s", "to": "b", "tool": "t", "result": _OK}] * 2
+    spec = {"name": "p", "initial": "s", "bad": ["b"]}
+    policy = read_policy(spec | {"transitions": [{"from": "s"} | move, *steps]})
+    contract = _taking({"type": "integer"}, destructiveHint=True)
+    said = ("the transitions on the call from s take every call it reads", "proven")
+    assert vacuity._shadowed(policy, 2, [contract]) == said
+
+
+@pytest.mark.parametrize("by", [{"tool": "t"}, {"hint": "destructiveHint"}], ids=["tool", "hint"])
+@pytest.mark.parametrize(
+    ("taken", "reached"),
+    [
+        ({"type": "integer"}, False),
+        # Every multiple of 0.9 is one of 0.3, which valgebra leaves open: it may still fire.
+        ({"type": "number", "multipleOf": 0.9}, True),
+    ],
+    ids=["shadowed", "perhaps-shadowed"],
+)
+def test_a_state_is_reached_unless_the_transition_into_it_surely_never_fires(
+    taken: dict[str, Any], by: dict[str, str], *, reached: bool
+) -> None:
+    first = {"properties": {"x": {"multipleOf": 0.3} if reached else {}}}
+    steps = [
+        {"from": "s", "tool": "t", "arguments": first, "to": "s"},
+        {"from": "s", "to": "a"} | by,
+        {"from": "a", "tool": "t", "to": "b"},
+    ]
+    policy = read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+    found = vacuity._policy(policy, {"t": _taking(taken, destructiveHint=True)})
+    shadowed = "the transitions before it from s take every argument record it reads"
+    where = "policy p, transition 1 (s -> a)"
+    certainty = "undecided" if reached else "proven"
+    lost = [
+        Finding(
+            "policy p, transition 2 (a -> b)",
+            "starts from a, which no transition that can fire reaches",
+            "proven",
+        ),
+        Finding("policy p", "no transition that can fire reaches a bad or pending state", "proven"),
+    ]
+    past = [one for one in found if one.where != "policy p, transition 0 (s -> s)"]
+    assert past == [Finding(where, shadowed, certainty), *([] if reached else lost)]
+
+
+def test_a_state_only_a_tool_the_library_lacks_leads_to_is_reached_by_none() -> None:
+    policy = _steps({"tool": "ghost", "to": "a"}, {"from": "a"})
+    assert [f.finding for f in vacuity._policy(policy, {"t": _taking({"type": "integer"})})] == [
+        "names ghost, no tool",
+        "starts from a, which no transition that can fire reaches",
+        "no transition that can fire reaches a bad or pending state",
+    ]
+
+
+def test_the_places_of_a_library_that_names_no_set_are_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(*_: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(vacuity, "_declared", refused)
+    library = read_library(PARCELS)
+    assert not library.sets
+    assert vacuities(library) == []

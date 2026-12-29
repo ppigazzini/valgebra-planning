@@ -215,6 +215,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   that is no tool under `"afterViolation"`, `"preempts"`, `"nonTextBlocks"`, `"errorTexts"` or
   `"forwardsElicitation"`, a schema there that valgebra does not read, and a tool called after a violation
   that a policy reads. A misspelled stop was found where the robot starts.
+- `check` names a set of `sets.json` that no test parts, and exits 1. With `distnce_m` capped for
+  `distance_m`, every measurement lay in `sets.near`, so a grasp tested against it was made at 4 m. It
+  notes a property a set, a goal, an endorsed set or a postcondition reads that no tool's schema lists,
+  beside the one it resembles, `distnce_m (distance_m?)`.
 - A task whose `stops` names neither a tool nor an input is refused as its library is read. It tolerated
   nothing, so a right program was read as leaving a value uncovered. `plan` still takes such a task over
   fewer tools than the library's, which asks whether a program needs the one left out.
