@@ -2067,8 +2067,8 @@ def test_a_token_naming_no_subject_makes_no_call_where_a_rule_tells_principals_a
         assert not unnamed.is_error
     else:
         assert _refused(unnamed) == (
-            "refused: find_parcel is asked by a token naming no subject, and a rule holds each "
-            "principal apart"
+            "refused: find_parcel is asked by a token naming no subject, and each principal is "
+            "held apart"
         )
 
 
@@ -2369,7 +2369,8 @@ def test_one_answer_to_a_question_makes_one_call() -> None:
 
     walked, again = asyncio.run(session())
     assert not walked.is_error
-    assert _refused(again) == "refused: walk_to answers a request already answered"
+    open_no_more = "walk_to answers no request open for its caller: whom it asked answers once, in"
+    assert _refused(again) == f"refused: {open_no_more} time"
     assert made == ["walk_to"]
 
 

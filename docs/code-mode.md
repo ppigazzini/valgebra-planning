@@ -218,7 +218,8 @@ until a call to a tool `"settles"` says ends it is answered, and a call that may
 waited in that order while a stop was made is refused: the stop is the later word on what was sent
 before it. A policy or a flow rule naming `"scope": "principal"` is held apart for each
 principal a token names, its client, issuer and subject, or that the server names
-([who calls](#who-calls)). Three deployments in front of one robot
+([who calls](#who-calls)), and a server that treats each apart takes
+[a gate for each](#a-gate-for-each-customer). Three deployments in front of one robot
 differ there.
 
 | deployment | policy state | provenance |
@@ -361,6 +362,34 @@ of the call, which the model writes. Return a text or a tuple of texts, `(person
 person works for two customers: an object made anew for each request equals no other, so a call it
 names is an error. Over HTTP a caller nothing names makes no call under such a rule. Over stdio there
 is one client, and it needs no name.
+
+### A gate for each customer
+
+One gate is right for a robot, which every caller's calls move. Where your server treats each customer
+apart, so that no call of one changes what another reads or does, give each a gate of its own:
+
+```python
+def offered(customer):
+    """Return the names of the tools a customer is listed and may call."""
+    return {"days", "totals"} if customer == "fleet-1" else {"days"}
+```
+
+`read_proxy(upstream, library=library.tools, principal=customer, apart=True, offers=offered,
+policies=policies)` then answers each customer as a proxy of their own would:
+
+- A call waits for no other customer's.
+- A customer whose result broke a rule, or whose call ended with no answer a rule may read, is stopped
+  alone. The rule holds them for as long as the proxy runs. Where what matters is one answer, as a total
+  that is complete, write it in the tool's output schema and write no rule: that answer is refused, and
+  nobody is stopped.
+- A call that may act withdraws no other customer's fresh values.
+- A gate that holds nothing is dropped, so a call costs its gate as much after 4,000 customers as after one.
+
+A value a tool mints is still held to be one for all of them. A rule without `"scope": "principal"` reads
+every caller's calls, so `apart` refuses it by its name when the proxy is made.
+
+`offers` needs no `apart`. A tool it leaves out is answered as one the proxy lacks, a caller nothing names
+over HTTP is listed none, and a listing is marked private to its caller, so no shared cache keeps it.
 
 ## Limits
 

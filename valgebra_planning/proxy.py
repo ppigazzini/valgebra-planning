@@ -22,7 +22,8 @@ where the contract and policy checks hold against any. A proxy sees no task, so 
 task input is from elsewhere. The proxy serves the agent that starts it over stdio. It is a server
 of the mcp SDK, whose app serves it over HTTP, and every client of one proxy calls through its one
 gate, a policy or a flow rule of ``scope`` ``"principal"`` holding each principal its tokens name
-apart, and a call a policy reads holds the gate from its check to its result, so each policy
+apart, or through a gate of its own where its server treats each principal apart (`ProxyRules`),
+and a call a policy reads holds the gate from its check to its result, so each policy
 reads such calls in the order they act. Where calls overlap, a stop sent past a walk or a
 question a person has not answered, each policy holds every state some order of them leaves
 (`valgebra_planning._orders`). MCP 2026-07-28 has no session a client ends, so a
@@ -41,11 +42,21 @@ import asyncio
 import json
 import math
 import warnings
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Hashable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from collections.abc import Set as AbstractSet
+from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-from itertools import islice
+from dataclasses import dataclass, field, replace
+from itertools import count, islice
 from typing import Any, NamedTuple, TypedDict, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
@@ -217,7 +228,10 @@ class ProxyRules(TypedDict, total=False):
     the time the host is suspended. ``principal`` names who makes a call, from the request the
     server's own login has read, by a value two calls of theirs give alike, or None for nobody: a
     token the mcp SDK did not read names no one, and one person of two customers is one principal
-    of a token that names the person.
+    of a token that names the person. ``apart`` says that the server treats each principal apart,
+    so that what one calls changes nothing another reads or does: each is then held by a gate of
+    its own, and every rule is of ``scope`` ``"principal"``. ``offers`` returns the names of the
+    tools a principal is listed and may call, None standing for the one client over stdio.
     """
 
     policies: Sequence[Policy]
@@ -230,6 +244,8 @@ class ProxyRules(TypedDict, total=False):
     forwards_elicitation: Mapping[str, Mapping[str, object]]
     clock: Callable[[], float]
     principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None
+    apart: bool
+    offers: Callable[[Hashable | None], Collection[str]] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,10 +301,12 @@ _ASKS_BY_RESULT = "2026-07-28"
 #: What a forwarded request's message opens with: the person's client names the proxy as the
 #: server asking, and the server behind it is the one that wrote the rest.
 ASKER = "The server behind this proxy asks, through {tool}: "
-#: Why the answer to a request is not sent on: one was, or its time passed.
-ANSWERED = "{tool} answers a request already answered"
-#: Why a call is refused where a rule tells principals apart and nothing names the call's.
-UNNAMED = "{tool} is asked by {caller}, and a rule holds each principal apart"
+#: Why the answer to a request is not sent on: one was, its time passed, or another was asked.
+ANSWERED = "{tool} answers no request open for its caller: whom it asked answers once, in time"
+#: Why a call is refused where what it may do turns on who makes it, and nothing says who does.
+UNNAMED = "{tool} is asked by {caller}, and each principal is held apart"
+#: Why a call to a tool the proxy does not list to its caller is refused, whoever else may call it.
+UNLISTED = "{tool} is no tool the proxy holds"
 
 
 @dataclass(slots=True, eq=False)
@@ -342,6 +360,8 @@ class Gate:
     clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
     #: The tools each tool settles: once a call to it acts, none of their calls lost before acts.
     settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: The numbers forwarded requests are told by, one sequence for every gate of a proxy.
+    numbers: Iterator[int] = field(default_factory=lambda: count(1), repr=False)
     #: The one call out a policy reads, where no other is; and each of them where several are, a
     #: request a person has not answered among them. ``_late`` says one was made that no answer
     #: will come for, which a policy may be stepped by at any later time.
@@ -352,7 +372,6 @@ class Gate:
     _admitted: Call | None = field(default=None, init=False, repr=False)
     #: The calls waiting for a person's answer, by the number their state is sealed with.
     _asked: dict[int, Call] = field(default_factory=dict, init=False, repr=False)
-    _asks: int = field(default=0, init=False, repr=False)
     #: The calls out a fresh rule reads, and the rules a call no answer came for may withdraw.
     _reading: list[Call] = field(default_factory=list, init=False, repr=False)
     _withdrawn: frozenset[str] = field(default=frozenset(), init=False, repr=False)
@@ -372,7 +391,7 @@ class Gate:
     #: Whether time alone may move an instance of ``instances``.
     _lapsing: bool = field(default=False, init=False, repr=False)
     #: Whether a policy or a flow rule holds each principal's calls apart.
-    apart: bool = field(default=False, init=False)
+    scoped: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Refuse a tool named for its answers or its calls that the proxy lacks, or a policy reads.
@@ -386,7 +405,7 @@ class Gate:
         for monitor in self.monitors:
             check_policy(monitor.policy, self.contracts)
         scoped = [m.policy for m in self.monitors if m.policy.scope == "principal"]
-        self.apart = bool(scoped) or any(flow.scope == "principal" for flow in self.flows)
+        self.scoped = bool(scoped) or any(flow.scope == "principal" for flow in self.flows)
         self._lapsing = any(policy.lapses for policy in scoped)
         for flow in self.flows:
             check_flow(flow, self.contracts)
@@ -576,8 +595,7 @@ class Gate:
             for monitor in call.monitors:
                 _orders.asked(monitor, call)
         self.landed(call)
-        self._asks += 1
-        call.number, call.until = self._asks, self.clock() + SEALED_SECONDS
+        call.number, call.until = next(self.numbers), self.clock() + SEALED_SECONDS
         call.asked_of = _principal()
         self._asked[call.number] = call
 
@@ -788,6 +806,18 @@ class Gate:
         if not any(m.policy.due(m.held()) & m.policy.bad for m in mine.values()):
             del self._moved[principal]
 
+    def resting(self) -> bool:
+        """Return whether every later call is answered as by a gate over the same rules, just built.
+
+        No request it forwarded is open and no call of it may act yet, no rule holds a value, and
+        each policy holds what one that read no call does. A call in progress is its caller's to
+        count.
+        """
+        self.expire()
+        if self._asked or self._lost or any(self._provenance.stores.values()):
+            return False
+        return all(monitor.unmoved() for monitor in self.everyone())
+
     def stopped(self, tool: str) -> str | None:
         """Return the bad state a result took a policy to, which refuses a call to ``tool``.
 
@@ -801,13 +831,13 @@ class Gate:
         if self._lapsing:
             self.aged()
         read = self.monitors
-        if self.apart:
+        if self.scoped:
             read = [m for m in read if m.policy.scope != "principal"]
             read += [m for principal in self._moved for m in self.instances[principal].values()]
         for monitor in read:
             if (bad := monitor.broke()) is not None:
                 return f"{monitor.policy.name} holds {bad}: no call is made after it"
-        if self.apart and self._alone is None:
+        if self.scoped and self._alone is None:
             for principal in list(self._moved)[:-1]:
                 self.rest(principal)
         return None
@@ -824,7 +854,7 @@ class Gate:
         """
         contract = self.contracts.get(tool)
         if contract is None:
-            return f"{tool} is no tool the proxy holds"
+            return UNLISTED.format(tool=tool)
         if self._asked:
             self.expire()
         refused = self.stopped(tool)
@@ -1279,10 +1309,8 @@ def _answered_input(
         return _refusal(f"{params.name} answers no request the proxy forwarded")
     minted = json.loads(params.request_state)
     call = gate.question(minted["call"])
-    if call is None:
+    if call is None or call.asked_of != _principal():
         return _refusal(ANSWERED.format(tool=params.name))
-    if call.asked_of != _principal():
-        return _refusal(f"{params.name} answers a request another caller was asked")
     refused = gate.answers(params.name, params.input_responses, minted["asked"])
     return _refusal(refused) if refused is not None else (minted["state"], call)
 
@@ -1490,6 +1518,110 @@ def _gate(
     )
 
 
+@dataclass(slots=True, eq=False)
+class _Held:
+    """A gate, the order its calls are held in, and how many calls it is answering."""
+
+    gate: Gate
+    order: asyncio.Lock = field(default_factory=asyncio.Lock)
+    calls: int = 0
+
+
+class _Callers:
+    """Whom a proxy answers: who makes each call, what each is offered, and whose gate holds it.
+
+    One gate reads every caller's calls. Where the server treats each principal ``apart``, each has
+    a gate of its own over the same rules: a rule of ``scope`` ``"principal"`` reads one slice of
+    the calls, those of its principal (Roşu and Chen 2012, Def. 11), so no gate reads less than it
+    would of them all, and no caller waits for another's call, is stopped by one, or has a value
+    withdrawn by one. What a tool minted is read across them, as one server mints for every caller.
+    """
+
+    def __init__(
+        self,
+        contracts: Mapping[str, Contract],
+        *,
+        principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None = None,
+        apart: bool = False,
+        offers: Callable[[Hashable | None], Collection[str]] | None = None,
+        **rules: Any,
+    ) -> None:
+        """Read `ProxyRules`; a rule over every caller's calls is refused ``apart``, by its name."""
+        gate = _gate(contracts, **rules)
+        read = (*(monitor.policy for monitor in gate.monitors), *gate.flows)
+        if apart and (shared := [rule.name for rule in read if rule.scope != "principal"]):
+            message = (
+                f"apart holds each principal by a gate of its own, and {shared[0]!r} reads the "
+                'calls of every one: name its "scope": "principal", or leave apart out'
+            )
+            raise ValueError(message)
+        self.names, self.apart, self.offers = principal, apart, offers
+        self.held = _Held(gate)
+        #: Each principal's gate, the one read longest ago first.
+        self.own: dict[object, _Held] = {}
+
+    def unnamed(self, context: ServerRequestContext[Any, Any]) -> str | None:
+        """Read who makes the request; return why nobody is named, where what it may do turns on it.
+
+        `UNNAMED` says so of a call.
+        """
+        _CALLER.set(_BY_TOKEN if self.names is None else _named(self.names, context))
+        if self.apart or self.offers is not None or self.held.gate.scoped:
+            return _unnamed(over_http=context.request is not None)
+        return None
+
+    def offered(self) -> frozenset[str] | None:
+        """Return the tools the caller read last is offered, None for each the proxy holds."""
+        return None if self.offers is None else tool_names(self.offers(_principal()), "offers")
+
+    def refuses(self, context: ServerRequestContext[Any, Any], tool: str) -> str | None:
+        """Read who calls ``tool``; return why the call is made for no one like them, or None."""
+        if (caller := self.unnamed(context)) is not None:
+            return UNNAMED.format(tool=tool, caller=caller)
+        offered = self.offered()
+        return None if offered is None or tool in offered else UNLISTED.format(tool=tool)
+
+    def listing(
+        self, context: ServerRequestContext[Any, Any], tools: Sequence[types.Tool]
+    ) -> list[types.Tool]:
+        """Return those of ``tools`` the caller is offered: none, where ``offers`` meets nobody.
+
+        A listing "MAY vary by the authorization presented on the request" (MCP 2026-07-28, Tools,
+        Capabilities), and the SDK writes each as one its caller's cache alone may keep.
+        """
+        if self.offers is not None and self.unnamed(context) is not None:
+            return []
+        offered = self.offered()
+        return [tool for tool in tools if offered is None or tool.name in offered]
+
+    @contextmanager
+    def holding(self) -> Generator[_Held]:
+        """Yield the gate of the caller read last, counted as answering a call until it is left."""
+        held = self.held
+        if self.apart:
+            whose = _principal()
+            known = self.own.pop(whose, None)
+            held = self.own[whose] = known or _Held(replace(held.gate, instances={}))
+        held.calls += 1
+        try:
+            self.rest()
+            yield held
+        finally:
+            held.calls -= 1
+
+    def rest(self) -> None:
+        """Drop each of the two gates read longest ago that answers no call and holds nothing.
+
+        One a principal's next call would find as a new one is need not be kept: a yes that lapsed
+        or a question past its time leaves one so with no call of theirs to tell. A call adds one
+        gate at most, so reading two keeps no more than hold something, whoever else called.
+        """
+        for whose in list(islice(self.own, 2)):
+            held = self.own.pop(whose)
+            if held.calls or not held.gate.resting():
+                self.own[whose] = held
+
+
 def proxy(
     upstream: Client,
     listing: Sequence[types.Tool],
@@ -1539,11 +1671,13 @@ def proxy(
     Where a policy or a flow rule holds each principal apart, a call that names none is refused:
     one over HTTP the server names nobody for, by ``principal`` or by the token the mcp SDK read,
     and one whose token names a client and no subject (`_unnamed`). A call over stdio names
-    nobody, and its one client is one principal.
+    nobody, and its one client is one principal. With ``apart`` or ``offers`` such a call is
+    refused too, and listed no tool. A tool ``offers`` leaves out is refused as one the proxy
+    lacks. ``apart`` gives each principal a gate of its own (`_Callers`), and is refused beside a
+    rule of ``scope`` ``"shared"``, which reads the calls of all of them.
     """
-    held: dict[str, Any] = dict(rules)
-    names = held.pop("principal", None)
-    gate = _gate(contracts, **held)
+    callers = _Callers(contracts, **rules)
+    gate = callers.held.gate
     if gate.forwards_elicitation and not (
         upstream.elicitation_callback or declaring in (upstream.middleware or ())
     ):
@@ -1559,20 +1693,22 @@ def proxy(
             "with validate_tool_results=False, as servers.connect does, since the proxy checks each"
         )
         warnings.warn(message, stacklevel=2)
-    order = asyncio.Lock()
 
-    async def listed(_: Any, __: Any) -> types.ListToolsResult:
-        return types.ListToolsResult(tools=list(listing))
+    async def listed(
+        context: ServerRequestContext[Any, Any], _: types.PaginatedRequestParams | None
+    ) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=callers.listing(context, listing))
 
     async def checked(
-        params: types.CallToolRequestParams, caller: _Caller
+        held: _Held, params: types.CallToolRequestParams, caller: _Caller
     ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
+        gate = held.gate
         # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
         # call held in order is in flight, and the gate reads it in either order (`Gate.stepped`).
         if params.name in gate.preempts or not gate.ordered(params.name):
             return await _checked(gate, upstream, params, caller)
         arrived = gate.arrived()
-        async with order:
+        async with held.order:
             superseded = gate.superseded(params.name, arrived)
             if superseded is not None:
                 return _refusal(superseded)
@@ -1583,10 +1719,12 @@ def proxy(
     ) -> types.CallToolResult | types.InputRequiredResult:
         # A report reaches a client that asked for the call's progress, and no other.
         heard = context.session.report_progress
-        _CALLER.set(_BY_TOKEN if names is None else _named(names, context))
-        if gate.apart and (caller := _unnamed(over_http=context.request is not None)):
-            return _refusal(UNNAMED.format(tool=params.name, caller=caller))
-        answer = await checked(params, _Caller(_askable(context), heard, max_timeout_seconds))
+        refused = callers.refuses(context, params.name)
+        if refused is not None:
+            return _refusal(refused)
+        with callers.holding() as held:
+            made = _Caller(_askable(context), heard, max_timeout_seconds)
+            answer = await checked(held, params, made)
         if isinstance(answer, MCPError):
             raise answer
         return answer

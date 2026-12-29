@@ -1195,7 +1195,11 @@ minutes its state is sealed for, after which the call ends as one that answered 
   since the instance a new one starts reads every later call alike (Roşu and Chen 2012, Cor. 4), and
   one who read a customer's record and waited is still refused the mail. Every principal's calls
   reach the one server, so a bad state any principal's instance holds still stops every call, and
-  a call that may act withdraws every principal's fresh values. No session keys
+  a call that may act withdraws every principal's fresh values. A host whose server treats each
+  principal apart says so by `apart`, and each has a gate of its own: a rule of theirs reads their
+  slice of the calls alone (Roşu and Chen 2012, Def. 11), so one is stopped, delayed and outdated by
+  their own calls and by no other's ([a gate for each](code-mode.md#a-gate-for-each-customer)). No proxy
+  can check that the server does. No session keys
   either: MCP 2026-07-28 leaves state across calls to handles a server mints as tool arguments,
   which would change the signatures the proxy lists. A gate lives in one process, and its rules read
   the calls made there, so a server run as several processes sends one principal's calls to one of

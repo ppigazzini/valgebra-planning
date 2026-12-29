@@ -742,7 +742,9 @@ def test_a_question_whose_time_passes_as_its_answer_is_read_is_sent_no_more() ->
     assert gate.question(walk.number) is walk
     now = SEALED_SECONDS
     refused = gate.before("walk_to", {"place": "a"}, resumed=walk)
-    assert refused == "walk_to answers a request already answered"
+    assert refused == (
+        "walk_to answers no request open for its caller: whom it asked answers once, in time"
+    )
     assert gate.monitors[0].held() == {"still", "moving"}
 
 

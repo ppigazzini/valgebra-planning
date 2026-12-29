@@ -125,7 +125,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   it or the pending states its path ends in, the line, and each call that leads on.
 - `stubs` takes `policies` and `flows`, and names each with its `reason` before the tools, as the `stubs`
   command does. A model read of a rule first in the critique that refused its program.
-
+- `apart=True`, among the rules of `read_proxy`, `proxy` and `serve`, gives each principal a gate of its own,
+  for a server that treats each apart. A customer who hung up under a rule that reads a result stopped
+  every other, and one slow call made all of them wait. A rule that names no `"scope": "principal"` is
+  refused beside it.
+- `offers`, among the same rules, returns the tools a principal is listed and may call. Every token was
+  listed the whole server. A tool left out is answered as one the proxy lacks.
 - `--server-env NAME` and `--server-env NAME=VALUE` start a server's command with a variable, and
   `--server-token-env NAME` asks a URL with the token that variable holds, on every command that takes
   `--server`. `servers.connect` takes them as `env` and `auth`. A variable that is not set stops the command.

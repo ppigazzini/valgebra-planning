@@ -837,7 +837,9 @@ unasked, and is named with the code that owns it.
   each call where a lapse may take it to one. The last to call is left for the next call to read. After
   200 clients who each said yes, a call takes 0.05 of the instructions it takes reading each, and
   one client's calls 0.94 (`Gate.stopped` and `Gate.rest` in `valgebra_planning/proxy.py`,
-  `test_a_gate_reads_each_principal_as_one_that_drops_none`).
+  `test_a_gate_reads_each_principal_as_one_that_drops_none`). A gate of each client's own is dropped
+  the same way, two read at each call, so a call after 4,000 clients takes as long as after one
+  (`_Callers.rest`, `test_a_customer_whose_gate_holds_nothing_is_kept_no_more`).
 - **A result is held to one schema.** The SDK's client checks each result against the schema its
   server lists, before a run or a proxy holds it to the contract, and on the loop that sends a stop.
   `connect` in `valgebra_planning/servers.py` builds a client that makes no such check: a result of

@@ -116,10 +116,15 @@ def _claimed(_: Any) -> tuple[str | None, str] | None:
 
 
 @asynccontextmanager
-async def _served(made: list[str], *, guarded: bool, **rules: Any) -> AsyncGenerator[Any]:
+async def _served(
+    made: list[str], *, guarded: bool, server: Server[Any] | None = None, **rules: Any
+) -> AsyncGenerator[Any]:
     """Serve a proxy by the SDK's app; yield what makes a client of it, by a token or a header."""
     up = Client(
-        _server(made), read_timeout_seconds=30, middleware=[declaring], validate_tool_results=False
+        server or _server(made),
+        read_timeout_seconds=30,
+        middleware=[declaring],
+        validate_tool_results=False,
     )
     named = {"issuer_url": "https://auth.example", "resource_server_url": RESOURCE}
     auth = AuthSettings.model_validate({**named, "validate_token_resource": True})
@@ -147,7 +152,8 @@ def _said(answer: types.CallToolResult) -> str:
 NOT_TOLD = (
     "refused: flow a van this client was told of: days.van holds a value none of find returned"
 )
-NAMELESS = "is asked by a caller nothing names, and a rule holds each principal apart"
+OPEN = "refused: ask answers no request open for its caller: whom it asked answers once, in time"
+NAMELESS = "is asked by a caller nothing names, and each principal is held apart"
 
 
 @pytest.mark.parametrize(
@@ -160,7 +166,7 @@ def test_a_server_names_who_calls_and_each_is_held_to_its_own_calls(
 ) -> None:
     """The SDK reads no token in the first, and one principal in both of the second's."""
     made: list[str] = []
-    rules = {"policies": [NO_MAIL_AFTER_A_FIND], "flows": [TOLD], "principal": names}
+    rules: Any = {"policies": [NO_MAIL_AFTER_A_FIND], "flows": [TOLD], "principal": names}
 
     async def session() -> list[str]:
         async with (
@@ -236,7 +242,7 @@ def test_a_question_is_answered_by_the_one_it_was_asked_alone(
     names: Any, one: str, two: str, *, guarded: bool
 ) -> None:
     made: list[str] = []
-    rules = {"forwards_elicitation": {"ask": {"form": _record(DONE)}}, "principal": names}
+    rules: Any = {"forwards_elicitation": {"ask": {"form": _record(DONE)}}, "principal": names}
 
     async def person(*_: Any) -> types.ElicitResult:
         pytest.fail("a person was asked")
@@ -259,9 +265,9 @@ def test_a_question_is_answered_by_the_one_it_was_asked_alone(
             return answers
 
     assert asyncio.run(session()) == [
-        "refused: ask answers a request another caller was asked",
+        OPEN,
         '{"done": true}',
-        "refused: ask answers a request already answered",
+        OPEN,
     ]
     assert made == ["ask", "ask"]
 
