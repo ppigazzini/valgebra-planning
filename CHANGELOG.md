@@ -75,6 +75,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   through one client were one principal where neither token named them, so a yes one gave admitted the
   other's walk, and a value one read grounded the other's call. A subject a verifier returns in the claim
   `sub` alone is read there, and a call whose token names none is refused.
+- A caller nothing names makes no call over HTTP under a rule of `"scope": "principal"`. Where a host
+  read its tokens before the mcp SDK did, every client was one principal: a van one customer was told of
+  admitted another's call, and what one read refused another's mail. `principal`, among the rules of
+  `read_proxy`, `proxy` and `serve`, names the caller from the request the host's login read, and
+  tells apart one person of two customers. The answers to a question are taken from the caller it was
+  asked of alone.
 - A policy's `per` naming an argument no tool it reads takes is refused. `object` for `object_id` made
   one rule of every object, so a yes for the mug admitted a grasp of the knife in the critic, a run and
   the proxy. The refusal names the argument it resembles, `(object_id?)`.

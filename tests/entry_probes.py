@@ -30,9 +30,11 @@ from typing import Any
 from unittest.mock import patch
 
 import holding_server
+import httpx2
 import uvicorn
 from holding_server import LISTING, PLACED
 from mcp import Client, types
+from mcp.client.streamable_http import streamable_http_client
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
@@ -324,6 +326,33 @@ def _signed_in(subject: str | None) -> bool:
 
     with _under("console", subject):
         return asyncio.run(session())
+
+
+def _nameless(scope: str) -> bool:
+    """Return whether a client of an app that reads no token is told a page, under ``scope``."""
+    listed = [types.Tool(name="page", input_schema=OPEN)]
+
+    async def tools(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=listed)
+
+    async def called(_: Any, __: types.CallToolRequestParams) -> types.CallToolResult:
+        return types.CallToolResult(content=[types.TextContent(text="ann")])
+
+    async def session() -> bool:
+        async with Client(Server("pages", on_list_tools=tools, on_call_tool=called)) as up:
+            contracts = {"page": read_contract({"name": "page", "inputSchema": OPEN})}
+            steps = [{"from": "new", "tool": "page", "to": "read"}]
+            steps += [{"from": "read", "tool": "page", "to": "twice"}]
+            rule = {"name": "r", "initial": "new", "bad": ["twice"], "transitions": steps}
+            rule["scope"] = scope
+            front = proxy(up, listed, contracts, policies=[read_policy(rule)])
+            app = front.streamable_http_app()
+            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app))
+            at = streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http)
+            async with app.router.lifespan_context(app), Client(at) as client:
+                return not (await client.call_tool("page", {})).is_error
+
+    return asyncio.run(session())
 
 
 def _kept(made: tuple[str, ...]) -> bool:
@@ -1149,6 +1178,15 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control="ann",
+        alike=True,
+    ),
+    Probe(
+        entry="A caller nothing names makes no call over HTTP",
+        question=_nameless,
+        case="principal",
+        then=True,
+        now=False,
+        control="shared",
         alike=True,
     ),
     Probe(

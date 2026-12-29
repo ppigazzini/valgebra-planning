@@ -217,7 +217,8 @@ Each policy holds every state some order of the calls out at once leaves, one no
 until a call to a tool `"settles"` says ends it is answered, and a call that may act and
 waited in that order while a stop was made is refused: the stop is the later word on what was sent
 before it. A policy or a flow rule naming `"scope": "principal"` is held apart for each
-principal a token names, its client, issuer and subject. Three deployments in front of one robot
+principal a token names, its client, issuer and subject, or that the server names
+([who calls](#who-calls)). Three deployments in front of one robot
 differ there.
 
 | deployment | policy state | provenance |
@@ -342,6 +343,24 @@ fleet.example good {'clear': True}
 reaches its server on a connection of its own, so no client's token goes there. Under a rule of
 `"scope": "principal"` the verifier also returns whom the token acts for, as the `subject` or the claim
 `sub`: a call whose token names no one is refused.
+
+### Who calls
+
+A host with an API of its own reads tokens in its own middleware, and the SDK then knows no caller. Give
+`read_proxy` or `proxy` a `principal`, a function of the request that returns whom your login found:
+
+```python
+def customer(context):
+    """Return the customer the login wrote on the request, or None for nobody."""
+    return None if context.request is None else getattr(context.request.state, "customer", None)
+```
+
+`read_proxy(upstream, library=library.tools, principal=customer, policies=policies)` holds each rule of
+`"scope": "principal"` apart by it. Take the name from what the login verified, never from an argument
+of the call, which the model writes. Return a text or a tuple of texts, `(person, tenant)` where one
+person works for two customers: an object made anew for each request equals no other, so a call it
+names is an error. Over HTTP a caller nothing names makes no call under such a rule. Over stdio there
+is one client, and it needs no name.
 
 ## Limits
 

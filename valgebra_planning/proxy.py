@@ -41,8 +41,9 @@ import asyncio
 import json
 import math
 import warnings
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, NamedTuple, TypedDict, Unpack
@@ -141,13 +142,24 @@ _LISTED = frozenset({"allOf", "anyOf", "items", "oneOf", "prefixItems"})
 SEALED_SECONDS = 600
 
 
-def _principal() -> tuple[str, str | None, str | None] | None:
-    """Return the principal the call's token names, its client, issuer and subject, or None.
+#: What `_CALLER` holds where the server names no caller: the call's token does.
+_BY_TOKEN: Any = object()
+#: The principal of the call being answered, as `ProxyRules`'s ``principal`` names it. Each call
+#: sets its own before the gate reads it.
+_CALLER: ContextVar[Any] = ContextVar("_CALLER", default=_BY_TOKEN)
 
-    The mcp SDK reads a token's principal so for the sessions it owns and the request states it
-    binds; a call over stdio carries no token, and its one client is one principal. A subject the
-    verifier left in the claims alone is read there, as the SDK reads the issuer.
+
+def _principal() -> Any:
+    """Return the principal of the call: whom the server names, or whom the call's token does.
+
+    A token names its client, issuer and subject: the mcp SDK reads its principal so for the
+    sessions it owns and the request states it binds. A subject the verifier left in the claims
+    alone is read there, as the SDK reads the issuer. A call over stdio carries no token, and its
+    one client is one principal, None.
     """
+    caller = _CALLER.get()
+    if caller is not _BY_TOKEN:
+        return caller
     token = get_access_token()
     if token is None:
         return None
@@ -156,15 +168,40 @@ def _principal() -> tuple[str, str | None, str | None] | None:
     return client, issuer, subject or (str(claimed) if claimed else None)
 
 
-def _unnamed() -> bool:
-    """Return whether the call's token names a client and no one it acts for.
+def _named(
+    names: Callable[[ServerRequestContext[Any, Any]], Hashable | None],
+    context: ServerRequestContext[Any, Any],
+) -> Hashable | None:
+    """Return whom ``names`` says makes a call.
 
-    A token names its subject, a client acting for itself among them (RFC 9068, §2.2), and an
-    introspection may leave it out (RFC 7662, §2.2): two people who sign in through one client are
-    then one principal.
+    Raises `TypeError` for an object equal to itself alone, as a request's user made anew for each
+    or a coroutine: a caller's next call would be another caller's, and a rule would hold no one.
+    """
+    caller = names(context)
+    if caller is not None and type(caller).__eq__ is object.__eq__:
+        message = (
+            f"principal names a caller by a {type(caller).__name__}, which equals itself alone: "
+            "name one by a value two calls of theirs give alike"
+        )
+        raise TypeError(message)
+    return caller
+
+
+def _unnamed(*, over_http: bool) -> str | None:
+    """Return what makes a call no principal is told from another by, or None where one is.
+
+    A call ``over_http`` may be anyone's where neither the server nor a token the mcp SDK read
+    names who makes it, as where the host reads its tokens before the SDK does. A token names its
+    subject, a client acting for itself among them (RFC 9068, §2.2), and an introspection may
+    leave it out (RFC 7662, §2.2): two people who sign in through one client are then one
+    principal.
     """
     principal = _principal()
-    return principal is not None and principal[2] is None
+    if principal is None:
+        return "a caller nothing names" if over_http else None
+    if _CALLER.get() is _BY_TOKEN and principal[2] is None:
+        return "a token naming no subject"
+    return None
 
 
 class ProxyRules(TypedDict, total=False):
@@ -177,7 +214,10 @@ class ProxyRules(TypedDict, total=False):
     each error's text to, and what each tool of ``forwards_elicitation`` may ask a person, as
     `valgebra_planning.library.forwards_elicitation` reads it (`Asking`). ``clock`` is the one
     a policy's lapses are read by, in seconds, `LAPSE_CLOCK` where none is given, which counts
-    the time the host is suspended.
+    the time the host is suspended. ``principal`` names who makes a call, from the request the
+    server's own login has read, by a value two calls of theirs give alike, or None for nobody: a
+    token the mcp SDK did not read names no one, and one person of two customers is one principal
+    of a token that names the person.
     """
 
     policies: Sequence[Policy]
@@ -189,6 +229,7 @@ class ProxyRules(TypedDict, total=False):
     error_texts: Mapping[str, object] | None
     forwards_elicitation: Mapping[str, Mapping[str, object]]
     clock: Callable[[], float]
+    principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,8 +287,8 @@ _ASKS_BY_RESULT = "2026-07-28"
 ASKER = "The server behind this proxy asks, through {tool}: "
 #: Why the answer to a request is not sent on: one was, or its time passed.
 ANSWERED = "{tool} answers a request already answered"
-#: Why a call is refused where a rule tells principals apart and the call's token names none.
-UNNAMED = "{tool} is asked by a token naming no subject, and a rule holds each principal apart"
+#: Why a call is refused where a rule tells principals apart and nothing names the call's.
+UNNAMED = "{tool} is asked by {caller}, and a rule holds each principal apart"
 
 
 @dataclass(slots=True, eq=False)
@@ -266,8 +307,9 @@ class Call(_orders.Sent):
     #: is answerable no more.
     number: int = 0
     until: float = math.inf
-    #: Who made it, as the rules that tell principals apart read it.
+    #: Who made it, as the rules that tell principals apart read it, and whom it asked for input.
     principal: object = None
+    asked_of: object = None
 
 
 @dataclass(slots=True)
@@ -536,6 +578,7 @@ class Gate:
         self.landed(call)
         self._asks += 1
         call.number, call.until = self._asks, self.clock() + SEALED_SECONDS
+        call.asked_of = _principal()
         self._asked[call.number] = call
 
     def question(self, number: int) -> Call | None:
@@ -1226,7 +1269,9 @@ def _answered_input(
     minted: the request-state boundary verified the client's echo before the call reached here
     and refused one it did not seal, for another call or another principal, or past its expiry.
     It is good for one round: a second, the client's own or one it sent again, is a second call
-    no policy was stepped on. A call carrying none resumes nothing, and None is returned.
+    no policy was stepped on. The boundary reads the principal of the token, so one the server
+    names (`ProxyRules`) is held here: whom the request was asked of alone answers it. A call
+    carrying none resumes nothing, and None is returned.
     """
     if params.request_state is None and params.input_responses is None:
         return None
@@ -1236,6 +1281,8 @@ def _answered_input(
     call = gate.question(minted["call"])
     if call is None:
         return _refusal(ANSWERED.format(tool=params.name))
+    if call.asked_of != _principal():
+        return _refusal(f"{params.name} answers a request another caller was asked")
     refused = gate.answers(params.name, params.input_responses, minted["asked"])
     return _refusal(refused) if refused is not None else (minted["state"], call)
 
@@ -1488,8 +1535,15 @@ def proxy(
     bound to the call's tool and arguments, to the principal the token names, its client, issuer
     and subject, and to an expiry of ``SEALED_SECONDS``, and an echo it did not seal so is
     answered with a protocol error before any check reads it.
+
+    Where a policy or a flow rule holds each principal apart, a call that names none is refused:
+    one over HTTP the server names nobody for, by ``principal`` or by the token the mcp SDK read,
+    and one whose token names a client and no subject (`_unnamed`). A call over stdio names
+    nobody, and its one client is one principal.
     """
-    gate = _gate(contracts, **rules)
+    held: dict[str, Any] = dict(rules)
+    names = held.pop("principal", None)
+    gate = _gate(contracts, **held)
     if gate.forwards_elicitation and not (
         upstream.elicitation_callback or declaring in (upstream.middleware or ())
     ):
@@ -1505,7 +1559,7 @@ def proxy(
             "with validate_tool_results=False, as servers.connect does, since the proxy checks each"
         )
         warnings.warn(message, stacklevel=2)
-    held = asyncio.Lock()
+    order = asyncio.Lock()
 
     async def listed(_: Any, __: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=list(listing))
@@ -1518,7 +1572,7 @@ def proxy(
         if params.name in gate.preempts or not gate.ordered(params.name):
             return await _checked(gate, upstream, params, caller)
         arrived = gate.arrived()
-        async with held:
+        async with order:
             superseded = gate.superseded(params.name, arrived)
             if superseded is not None:
                 return _refusal(superseded)
@@ -1529,8 +1583,9 @@ def proxy(
     ) -> types.CallToolResult | types.InputRequiredResult:
         # A report reaches a client that asked for the call's progress, and no other.
         heard = context.session.report_progress
-        if gate.apart and _unnamed():
-            return _refusal(UNNAMED.format(tool=params.name))
+        _CALLER.set(_BY_TOKEN if names is None else _named(names, context))
+        if gate.apart and (caller := _unnamed(over_http=context.request is not None)):
+            return _refusal(UNNAMED.format(tool=params.name, caller=caller))
         answer = await checked(params, _Caller(_askable(context), heard, max_timeout_seconds))
         if isinstance(answer, MCPError):
             raise answer

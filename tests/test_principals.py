@@ -427,11 +427,14 @@ def test_a_token_names_its_subject_in_its_field_or_in_its_claims(
     held = auth_context_var.set(AuthenticatedUser(_token(**named)))
     try:
         assert _principal() == principal
-        assert _unnamed() is (principal[2] is None)
+        for over_http in (False, True):
+            said = None if principal[2] else "a token naming no subject"
+            assert _unnamed(over_http=over_http) == said
     finally:
         auth_context_var.reset(held)
 
 
 def test_a_call_over_stdio_names_no_one_and_is_no_call_unnamed() -> None:
     assert _principal() is None
-    assert not _unnamed()
+    assert _unnamed(over_http=False) is None
+    assert _unnamed(over_http=True) == "a caller nothing names"

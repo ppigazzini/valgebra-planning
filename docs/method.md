@@ -1187,7 +1187,10 @@ minutes its state is sealed for, after which the call ends as one that answered 
   consents do not mix, and nor do two agents' of one operator, since each agent is a client of its
   own. A token names its subject (RFC 9068, §2.2), and an introspection may leave it out (RFC 7662,
   §2.2). Two people signed in through one client would then be one principal, so under such a rule
-  a call whose token names no subject is refused. A principal is held while a later call could tell:
+  a call whose token names no subject is refused, and so is a call over HTTP that nothing names: a
+  host that reads its tokens before the SDK does leaves every client nobody. Such a host names the
+  caller itself, by the `principal` of `read_proxy`, and so does one whose customer is more than the
+  person a token names. The answers to a forwarded question are taken from the caller it was asked of. A principal is held while a later call could tell:
   one whose policies hold what a new principal's would, as one who said yes and walked, is dropped,
   since the instance a new one starts reads every later call alike (Roşu and Chen 2012, Cor. 4), and
   one who read a customer's record and waited is still refused the mail. Every principal's calls
