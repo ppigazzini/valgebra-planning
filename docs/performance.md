@@ -190,6 +190,22 @@ unasked, and is named with the code that owns it.
 
 ### Verifying a program
 
+- **Two paths that hold the same are read on once.** A call whose result a policy reads parts a path in
+  cases, and a loop nested in another has its body read three times for each reading of the outer one.
+  A path's facts are what the rest of the program reads of it, `facts` in
+  `valgebra_planning/_facts.py`, each value named by its place among them, so two paths that differ
+  in how they came and in nothing read later compare equal
+  (`test_a_walk_reading_equal_facts_once_says_what_one_reading_each_path_says`). Twelve such calls in
+  a row are read as 47 blocks against 8,191, and six loops nested under a policy as 228 against 2,916.
+- **Paths are compared where the rest is long to read.** To compare two paths costs what a few blocks
+  do, and most paths of a small program meet a line before its end. So a place is compared once its
+  rest was read in eight blocks or more; what tells most paths apart, the states and the sets held, is
+  compared first; and one path alone has no facts read (`Places` in `valgebra_planning/_facts.py`).
+  A place's name, the nodes from it on, is built once some walk was long, so a program with none
+  names no place (`test_a_program_with_no_long_walk_has_no_place_named`): the robot-skills program
+  that asks for a yes takes 0.993 of the instructions naming each place takes.
+  Forty drawn programs of up to 14 lines take 1.00 of the instructions reading each path takes, and
+  fifty of 15 to 26 lines 0.87. Comparing at every place takes 1.28 on the small ones.
 - **One value shows a path reached.** A return past tests on several fields is reached where the
   meet of the whole result and each tested field holds a value. `_Walk.holds` in
   `valgebra_planning/verify.py` builds a value of the contract's fields, `Contract.shown`, moves

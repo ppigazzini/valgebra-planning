@@ -61,7 +61,7 @@ from valgebra_planning.program import (
     quoted,
     slot,
 )
-from valgebra_planning.verify import Gap, Link, Sameness, Verification, verify
+from valgebra_planning.verify import Gap, Link, Sameness, Verification, WalkError, verify
 
 __all__ = ["Critique", "ProgramError", "critique", "read_program"]
 
@@ -1724,7 +1724,8 @@ def critique(
     ``errors``, ``policies``, ``flows``, ``postconditions`` and the library's ``sets`` are held as
     `valgebra_planning.verify.verify` holds them. Mined ``types`` decide nothing: a binding
     crossing two types the observed calls show is a note, and the program is accepted or not on
-    its links alone. Raises `ProgramError` for a program the reader does not read, and at the
+    its links alone. Raises `ProgramError` for a program the reader does not read or the verifier
+    reads in more blocks than its bound (`valgebra_planning.verify.WalkError`), and at the
     line of a test against constants where Python's equality and a run's may part on the value
     tested (`valgebra_planning.verify.Parted`): the text would run otherwise than it is read. A
     tool whose name Python does not spell is called by its alias
@@ -1733,17 +1734,20 @@ def critique(
     program = read_program(source, task.held)
     if any(alias(name) != name for name in contracts):
         program = named(program, aliases(contracts))
-    checked = verify(
-        program,
-        contracts,
-        task,
-        examples=examples,
-        errors=errors,
-        policies=policies,
-        flows=flows,
-        postconditions=postconditions,
-        sets=sets,
-    )
+    try:
+        checked = verify(
+            program,
+            contracts,
+            task,
+            examples=examples,
+            errors=errors,
+            policies=policies,
+            flows=flows,
+            postconditions=postconditions,
+            sets=sets,
+        )
+    except WalkError as long:
+        raise ProgramError(str(long)) from None
     _compared_alike(checked)
     notes = []
     places: frozenset[str] = frozenset()
@@ -1807,6 +1811,5 @@ def critique(
         for left in checked.unproven
     ]
     notes += [f"assumed: {a}" for a in sorted({a for link in checked.links for a in link.assumed})]
-    if types is not None:
-        notes += _crossed(program, {}, types, frozenset(task.held))
+    notes += [] if types is None else _crossed(program, {}, types, frozenset(task.held))
     return Critique(program, checked, tuple(notes))

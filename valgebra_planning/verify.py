@@ -41,6 +41,14 @@ from valgebra_planning._carried import (
     relayed,
     told,
 )
+from valgebra_planning._facts import (
+    Ended,
+    Places,
+    reheld,
+    rekeyed,
+    remade,
+    version_of,
+)
 from valgebra_planning._instances import Instances, Mint, Past
 from valgebra_planning._valgebra import (
     ARRAY,
@@ -111,11 +119,15 @@ __all__ = [
     "Unreached",
     "Verdict",
     "Verification",
+    "WalkError",
     "verify",
 ]
 
 Verdict = Literal["proven", "refuted", "undecided"]
 
+#: How many blocks one walk reads. A program past the reader's own bounds is refused before; one
+#: inside them reads each block of its paths once, and again for each fact a policy tells apart.
+MAX_WALKED = 65536
 #: What the assumption a link names for a `format` it does not read starts with.
 UNREAD = "no validator asserts "
 #: How many values are drawn from a reference's schema in search of a counterexample.
@@ -135,6 +147,17 @@ _NONE: Any = object()
 _REFS = 1024
 #: How deep a field is read for a tie at a return (`_Walk.tied`): a root and two levels of it.
 _TIED_DEPTH = 2
+
+
+class WalkError(ValueError):
+    """A program whose paths and the cases on them are more than a walk reads."""
+
+    def __init__(self, line: int, most: int) -> None:
+        super().__init__(
+            f"line {line}: the program is read in more than {most} blocks: a call whose result a "
+            "policy reads parts a path in cases, and a loop in a loop is read again for each "
+            "state the outer one may be in; make fewer such calls in a row"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,12 +488,21 @@ class _Walk:
     unnamed: bool = False
     #: The policy states, instances and attempts each iteration of the loop being walked ends in.
     ends: list[_End] | None = None
+    #: What each case held at the places the walk ``ends`` is of reached.
+    walked: Places[None] | None = None
+    #: What each silent walk of a loop's body held at its start, and what it left.
+    silent: Places[Ended] | None = None
+    #: The last version held before the body being walked that what follows its loop reads.
+    born: int = 0
+    #: How many blocks the walk read, at most `MAX_WALKED`.
+    blocks: int = 0
     #: The tests each path that ends the run inside the loop being walked is under.
     exits: list[frozenset[Tested]] | None = None
     #: The tests what follows each loop, and its body from the second item on, is walked under,
     #: by the id of the loop's node and the case the walk reached it in, over every walk reaching
-    #: it: a silent walk's are a subset of those the walk read aloud records.
-    exited: dict[int, dict[Cells, frozenset[Tested]]] = field(default_factory=dict)
+    #: it: a silent walk's are a subset of those the walk read aloud records. None where no run
+    #: asks for them (`exit_tests`).
+    exited: dict[int, dict[Cells, frozenset[Tested]]] | None = None
     gaps: list[Gap] = field(default_factory=list)
     #: The values drawn for each value holding a loop's array, by the set held for it; drawn
     #: apart from `rng`, so a witness drawn elsewhere is the same with loops or without.
@@ -820,20 +852,29 @@ class _Walk:
         al. 2006, Def. 3.1), and the belief there holds none. The link is built here, once: a
         frozen `Link` costs as much to copy as to build.
         """
-        if verdict != "proven" and self.unentered():
+        if verdict != "proven" and self.unentered(self.within):
             verdict, counterexample = "proven", ()
         self.links.append(Link(where, claim, verdict, counterexample, assumed, self.line))
 
-    def block(self, block: Block, env: dict[Ref, _Held], where: str, path: _Path) -> None:
+    def block(
+        self, block: Block, env: dict[Ref, _Held], where: str, path: _Path, start: int = 0
+    ) -> None:
+        """Walk ``block`` from the call at ``start`` on."""
+        self.blocks += 1
+        if self.blocks > MAX_WALKED:
+            raise WalkError(self.line, MAX_WALKED)
         # Each statement's line is the walk's while it is read, and the holder's again after.
         holder = self.line
         try:
-            self.statements(block, env, where, path)
+            self.statements(block, env, where, path, start)
         finally:
             self.line = holder
 
-    def statements(self, block: Block, env: dict[Ref, _Held], where: str, path: _Path) -> None:
-        for index, call in enumerate(block.calls):
+    def statements(
+        self, block: Block, env: dict[Ref, _Held], where: str, path: _Path, start: int
+    ) -> None:
+        for index in range(start, len(block.calls)):
+            call = block.calls[index]
             self.line = call.line or self.line
             cases = self.call(call, env, where, path)
             if self.returns_none(call, where):
@@ -843,14 +884,38 @@ class _Walk:
                     self.left.setdefault(id(unwalked), left)
                 return
             if len(cases) > 1:
-                rest = Block(block.calls[index + 1 :], block.end)
-                for number, (case_env, case_path) in enumerate(cases):
-                    self.block(
-                        rest, case_env, _join(where, f"case:{call.result}:{number}"), case_path
-                    )
+                self.cases(block, index + 1, cases, _join(where, f"case:{call.result}"))
                 return
             env, path = cases[0]
         self.ending(block.end, env, where, path)
+
+    def cases(
+        self, block: Block, start: int, cases: Sequence[tuple[dict[Ref, _Held], _Path]], where: str
+    ) -> None:
+        """Walk what follows a call in each case of its result that no walk read there before.
+
+        A case holding what one walked from this place held adds each link that one added, each
+        gap and each end, so it is walked no more: the walk is as long as the facts met at each
+        call a policy reads, where the paths double at each (Naeem and Lhoták 2008, §4).
+        """
+        walked = self.places()
+        for number, (env, path) in enumerate(cases):
+            before, met = self.blocks, walked.met(self, block, env, path, start)
+            if met is not None and met.left is not None:
+                continue
+            self.block(block, env, f"{where}:{number}", path, start)
+            if met or walked.long(self, before):
+                walked.leave(met or walked.stretch(self, block, env, path, start), None)
+
+    def places(self) -> Places[None]:
+        """Return the places the walk reached, held from the first case a policy tells apart on.
+
+        A run reads the tests that follow a loop by the case it is in (`exit_tests`), so its walk
+        holds a place reached in two cases as two.
+        """
+        if self.walked is None:
+            self.walked = Places(self.exited)
+        return self.walked
 
     def returns_none(self, call: Call, where: str) -> bool:
         """Return whether valgebra proves no value is a result of the call (`Contract.empty`).
@@ -1231,21 +1296,79 @@ class _Walk:
         returns and ties the walk read aloud records once. What follows each loop it walks is
         recorded, a subset of what the walk read aloud records for the loop in the same case.
         """
+        # A loop no other holds is walked in one place, on no facts it was walked on before.
+        if silent and self.ends is not None:
+            return self.summed(body, env, where, path)
+        return self.iterated(body, env, where, path, silent=silent)
+
+    def summed(
+        self, body: Block, env: dict[Ref, _Held], where: str, path: _Path
+    ) -> tuple[list[_End], list[frozenset[Tested]]]:
+        """Walk a loop's body silently, or return what a walk of it on the same facts left.
+
+        Each walk of a loop reads its body three times, and so the loops inside it, nine times one
+        level down. What the body leaves turns on the facts it starts from alone, so it is kept by
+        them, as the summary of a call is (Naeem and Lhoták 2008, §4): the loops nested are walked
+        as often as the facts met at each, not as often as the levels multiply to. The values a
+        kept walk made are others here, and each it read is the one in its place (`Ended`). What a
+        silent walk records of a lapse or of a path ending the run, the walk read aloud after it
+        records too, from every state it was walked in.
+        """
+        began, before = self.versions, self.blocks
+        if (silent := self.silent) is None:
+            silent = self.silent = Places(None)
+        met = silent.met(self, body, env, path)
+        if met is None or met.found is None or met.left is None:
+            ends, exits = self.iterated(body, env, where, path, silent=True)
+            if met or silent.long(self, before):
+                left = Ended(
+                    tuple((states, ones, made - path.acted) for states, ones, made, _ in ends),
+                    tuple(exits),
+                    began,
+                    self.versions,
+                )
+                silent.leave(met or silent.stretch(self, body, env, path), left)
+            return ends, exits
+        kept, own = met.left
+        renamed = kept.renamed(own, met.found.versions, began)
+        self.versions += kept.over - kept.began
+        for named in kept.named():
+            if named in self.first:
+                self.first.setdefault(rekeyed(named, renamed), self.first[named])
+            version = version_of(named)
+            if self.claims is not None and version in self.claims.minters:
+                self.claims.minters.setdefault(renamed(version), self.claims.minters[version])
+        return [
+            (
+                states,
+                tuple(each and reheld(each, renamed) for each in ones),
+                path.acted | {remade(one, renamed) for one in made},
+                env,
+            )
+            for states, ones, made in kept.ends
+        ], list(kept.exits)
+
+    def iterated(
+        self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
+    ) -> tuple[list[_End], list[frozenset[Tested]]]:
+        """Walk a loop's body, as `iterate` returns it, on facts no walk kept."""
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
         alike = self.alike
         reached = self.reaching, self.left, self.unproven
-        ends, exits = self.ends, self.exits
-        self.ends, self.exits = [], []
+        ends, exits, walked, born = self.ends, self.exits, self.places(), self.born
+        # What follows the loop reads what the body left each value held before it in.
+        self.ends, self.exits, self.born = [], [], 0 if silent else self.versions
+        self.walked = walked.within()
         if silent:
             # The hints are keyed by a link's index, so a silent walk keeps its own beside its
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
             self.alike = None
-            self.returns, self.ties = [], None if self.ties is None else []
+            self.returns, self.ties = [], None
             self.reaching, self.left, self.unproven = set(), {}, {}
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
-        self.ends, self.exits = ends, exits
+        self.ends, self.exits, self.walked, self.born = ends, exits, walked, born
         if silent:
             self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
             self.alike = alike
@@ -1288,8 +1411,9 @@ class _Walk:
         loop in the case the run is in, the walk's ids being its nodes'.
         """
         after = path.tested.union(*exits)
-        cases = self.exited.setdefault(id(end), {})
-        cases[path.cased] = cases.get(path.cased, frozenset()) | after
+        if self.exited is not None:
+            cases = self.exited.setdefault(id(end), {})
+            cases[path.cased] = cases.get(path.cased, frozenset()) | after
         return after
 
     def ended(self, path: _Path, env: dict[Ref, _Held]) -> None:
@@ -1481,8 +1605,10 @@ class _Walk:
             held.values is not held.origin.values and _proven_empty(held) for held in env.values()
         )
 
-    def unentered(self) -> bool:
+    def unentered(self, within: Sequence[Mapping[Ref, _Held]]) -> bool:
         """Return whether valgebra proves a test on the way left a value held no member.
+
+        ``within`` holds what the path held under each test it is in, the innermost last.
 
         No execution holds such a value, so none is on the path (Bertoli et al. 2006, Def. 3.4).
         Each value is asked under every test on it, where the walk is innermost: a name bound again
@@ -1490,7 +1616,7 @@ class _Walk:
         the whole belief.
         """
         asked = set()
-        for env in reversed(self.within):
+        for env in reversed(within):
             tested = {
                 ref.variable for ref, held in env.items() if held.values is not held.origin.values
             }
@@ -1606,6 +1732,14 @@ class _Walk:
             if whole.is_valid(found):
                 return True
         return False
+
+    def inhabited(self, env: Mapping[Ref, _Held], variable: str) -> bool:
+        """Return whether some value is shown to meet each test on ``variable``, read from no array.
+
+        A value found lies in its belief, or valgebra proves the belief not empty: no path is left
+        out by it, and none is left unproven (`_Walk.reach`).
+        """
+        return self.holds(env, variable) or (emptiness(self.belief(env, variable)) == "not_subset")
 
     def reached(self, env: dict[Ref, _Held], variable: str) -> bool:
         """Return whether a branch is a path: not where a case's value is proven to miss it.
@@ -4018,6 +4152,7 @@ def exit_tests(
     """
     walk = _Walk(contracts, task, {}, errors=False, policies=tuple(policies), flows=tuple(flows))
     walk.postconditions, walk.sets = tuple(postconditions), sets
+    walk.exited = {}
     _walked(walk, program)
     return walk.exited
 

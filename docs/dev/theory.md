@@ -648,6 +648,21 @@ IMPLEMENTED-BY: policy.py, verify.py::_Walk.obeyed
 
 HELD-BY: test_a_path_ending_with_an_obligation_open_is_refuted, test_an_error_no_block_handles_ends_a_path_as_a_stop_there_does, test_a_policy_is_asked_at_an_error_where_an_obligation_may_be_open, test_a_policy_is_proven_at_every_end_where_no_run_leaves_an_obligation_open, test_the_planner_settles_every_obligation_and_pads_no_path, test_an_obligation_a_loop_leaves_open_is_refuted_where_its_array_holds_an_item, test_a_run_ending_with_an_obligation_open_breaks, test_a_policy_holds_over_any_number_of_iterations, test_what_a_run_leaves_is_every_state_its_calls_may_have_reached, test_a_run_a_call_ends_names_the_obligation_the_calls_before_it_left
 
+**Two paths that hold the same are walked on once.** A walk of what follows a place turns on the facts
+a path holds there and on nothing else of how it came, so the walk of one path stands for that of
+another of equal facts, as an analysis keeps one summary of a call for each fact it is entered on
+(Naeem and Lhoták 2008, §4). The facts are the sets held under the names read from there on and under
+those a rule reads by the value they hold, the states and instances of each policy, the tests, and the
+attempts that may have acted, each value named by its place among the facts and by no number a walk
+gives it. Facts that differ are never joined: a join may drop what another fact holds whole (Fink et
+al. 2008, §5.6), and one that keeps less than both would leave a proof undecided. What a silent walk of
+a loop's body leaves is kept by the same facts, its values renamed to those of the walk that reads it.
+**[LOAD-BEARING: equal-facts-once]**
+
+IMPLEMENTED-BY: _facts.py, verify.py::_Walk.cases, verify.py::_Walk.summed
+
+HELD-BY: test_a_walk_reading_equal_facts_once_says_what_one_reading_each_path_says, test_two_paths_that_differ_in_what_is_read_later_are_walked_each, test_the_facts_of_a_path_tell_each_thing_it_holds_apart, test_calls_a_policy_reads_in_a_row_are_walked_once_a_state, test_loops_one_in_another_are_walked_once_a_state
+
 **A policy carries a value from one call to another by `per` alone.** A
 parametric property is a base property read once for each binding of its parameters, one trace
 slice an instance (Roşu and Chen 2012, Def. 12). A policy without `per` is one instance for the

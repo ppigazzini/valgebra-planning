@@ -64,6 +64,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A `key` a call leaves out matches no answer. Where the source's call and the sink's both left the
   argument out, a proxy and a run took the two as one key and let the value through, which the critic
   refutes.
+- A program's verification grows with the states its policies may be in, and no more with its paths or
+  the loops it nests. Each call whose result a policy reads parted every path in two, and each loop in
+  a loop had its body read three times as often, so a short program an agent wrote held `critique` for
+  as long as its writer liked: twelve such calls in a row were read as 8,191 blocks, and are read as
+  47. Two paths that hold the same are read on once, and what a loop's body leaves is kept for a walk
+  of the same facts. `verify` refuses a program read in more than 65,536 blocks with a
+  `WalkError` naming the line, and `critique` with a `ProgramError`.
 - A token naming no subject makes no call under a rule of `"scope": "principal"`. Two people signed in
   through one client were one principal where neither token named them, so a yes one gave admitted the
   other's walk, and a value one read grounded the other's call. A subject a verifier returns in the claim

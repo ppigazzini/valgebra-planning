@@ -901,9 +901,15 @@ difference.
   calls are two blocks where the handler ends its path. One shape has none, a handler that runs
   out over two calls; the reader waits for a program that needs it before reading it.
 - **A program runs at most 4096 paths** (`MAX_PATHS`). Each `if` whose sides run on into what
-  follows doubles the paths, and the verifier walks each, so twelve in a row are the most a
+  follows doubles the paths, and the verifier may walk each, so twelve in a row are the most a
   program holds and a thirteenth is refused, naming the count; the planner's programs over the
   examples take at most five.
+- **A verification reads at most 65,536 blocks** (`MAX_WALKED`). A call whose result a policy reads
+  parts each path in cases, and a loop in a loop is read again for each state the outer one may be in,
+  neither of which the text shows. Two paths that hold the same values, states and instances past a
+  place are read on once, so twelve such calls in a row are 47 blocks and six loops nested about 230;
+  paths that differ in what is read later are each read, since a join of the two could hold a value
+  neither does. A program past the bound is refused, naming the line it stood at.
 - **A path takes at most 128 tests, loops and handlers** (`MAX_DEPTH`). Each in a row holds
   what follows it, and the reader reads each block inside the one holding it, so a run of 331
   tests, each returning on one side and far inside `MAX_PATHS`, overflowed Python's recursion

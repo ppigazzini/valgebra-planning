@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import holding_server
 import uvicorn
@@ -37,6 +38,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 
 from valgebra_planning import cli
+from valgebra_planning import verify as verify_module
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
@@ -665,6 +667,27 @@ def _grasped(second: str) -> bool:
     return verify(read_program(source), {"grasp": grasp}, task, errors=True).verified
 
 
+def _nested(loops: int) -> bool:
+    """Return whether loops one in another are read as many times as their levels multiply to."""
+    record = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    ask = read_contract({"name": "ask", "inputSchema": {"type": "object"}, "outputSchema": record})
+    steps = [{"from": "no", "tool": "ask", "result": {"required": ["ok"]}, "to": "yes"}]
+    asked = read_policy({"name": "asked", "initial": "no", "bad": [], "transitions": steps})
+    lines = [f"{'    ' * at}for i{at} in n:\n" for at in range(loops)]
+    source = "".join([*lines, "    " * loops, "c = ask()\nreturn n\n"])
+    task = read_task("t", {"n": {"type": "array", "items": {"type": "string"}}}, True)
+    read = [0]
+    block = verify_module._Walk.block
+
+    def counted(*of: Any) -> None:
+        read[0] += 1
+        block(*of)
+
+    with patch.object(verify_module._Walk, "block", counted):
+        verify(read_program(source), {"ask": ask}, task, policies=[asked])
+    return read[0] > 3**loops
+
+
 OPEN = {"type": "object"}
 
 PROBES: tuple[Probe, ...] = (
@@ -873,6 +896,15 @@ PROBES: tuple[Probe, ...] = (
         then=False,
         now=True,
         control="left",
+        alike=False,
+    ),
+    Probe(
+        entry="A program's verification grows with the states its policies may be in",
+        question=_nested,
+        case=6,
+        then=True,
+        now=False,
+        control=0,
         alike=False,
     ),
 )
