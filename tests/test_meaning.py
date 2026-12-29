@@ -57,9 +57,10 @@ GRASP = _tool("grasp", {"object_id": OBJECT_ID}, {"grasp_id": GRASP_ID}, None)
 
 
 def test_the_parcel_library_holds_no_contract_wider_than_its_keywords() -> None:
-    # Its one note is its policy's, read for every parcel at once.
+    """Its notes are on its policy, read for every parcel at once, and on its records, each open to
+    a key no schema names."""
     found = findings(read_library(Path(__file__).parent.parent / "examples" / "parcels"))
-    assert [f.where for f in found] == ["policy freight approved first"]
+    assert [f.where for f in found] == ["tools.json", "tools.json", "policy freight approved first"]
 
 
 @pytest.mark.parametrize(
@@ -569,18 +570,19 @@ def test_a_format_a_reference_hides_is_noted_where_the_library_asserts_it(
         ({"$ref": "#/$defs/address", "maxLength": 9}, False),
         ({"anyOf": [{"$ref": "#/$defs/address", "maxLength": 9}, {"type": "null"}]}, False),
         ({"$ref": "#/$defs/plain"}, False),
-        ({"type": "array", "items": _EMAIL}, False),
+        ({"type": "array", "items": _EMAIL}, True),
     ],
 )
 def test_a_format_applied_in_place_is_noted_as_one_the_argument_writes(
     to: dict[str, Any], *, noted: bool
 ) -> None:
     """A type of its own is named by a `$ref`, and an optional one is an `anyOf` with a `null`: the
-    argument takes every string by either as by the `format` written in it."""
+    argument takes every string by either as by the `format` written in it, and so does an item."""
     defs = {"address": _EMAIL, "plain": {"type": "string"}}
     defs["coined"] = {"type": "string", "format": "made-up"}
     root = {"type": "object", "properties": {"to": to}, "$defs": defs}
-    said = "tool mail: mail.to takes every string: its `format` is read as an annotation"
+    at = "mail.to[]" if "items" in to else "mail.to"
+    said = f"tool mail: {at} takes every string: its `format` is read as an annotation"
     listing = [DETECT, {"name": "mail", "inputSchema": root}]
     assert [one for one in _found(listing) if "`format`" in one] == [said] * noted
     if to != {"$ref": "#/$defs/coined"}:
@@ -1148,7 +1150,7 @@ def test_a_place_s_set_is_the_one_its_slot_compiled(monkeypatch: pytest.MonkeyPa
     compiled = meaning._Read.set_of
 
     def again(self: meaning._Read, schema: object) -> object:
-        return compiled(meaning._Read(self.whole, {}), schema)
+        return compiled(meaning._Read(self.root, asserted=self.asserted), schema)
 
     monkeypatch.setattr(meaning._Read, "set_of", again)
     monkeypatch.setattr(meaning, "_SAID", {})
@@ -1165,7 +1167,8 @@ def test_a_place_a_slot_holds_is_not_compiled_again(monkeypatch: pytest.MonkeyPa
         pytest.fail("a place its slot holds is compiled again")
 
     monkeypatch.setattr(meaning._Read, "compiling", refused)
-    assert meaning._texts(contract) == {(".note",): ("any string", "proven")}
+    said = meaning._said(contract)
+    assert (said.texts, said.open) == ({(".note",): ("any string", "proven")}, (["read"], []))
 
 
 def test_a_tool_returning_no_output_schema_is_read_for_its_arguments_alone() -> None:
@@ -1242,7 +1245,7 @@ def test_a_reference_resolves_within_its_holder_and_one_refused_names_no_place()
     output = {"type": "object", "properties": {"a": inner}}
     assert _noted(output) == ["read.a"]
     listing = {"name": "read", "inputSchema": {"type": "object"}, "outputSchema": output}
-    read = meaning._Read(read_contract(listing).result(), {})
+    read = meaning._Read(read_contract(listing).schemas[1])
     assert read.target("#/$defs/x", inner) is _S
     assert read.target("#/$defs/nothing", inner) is None
 
@@ -1469,7 +1472,10 @@ def test_each_schema_of_a_place_is_drawn_once_on_a_stream_seeded_alike(
 
     monkeypatch.setattr(meaning, "Sampler", Drawing)
     field, root = {"type": "string", "pattern": "^a"}, {"$defs": {}}
-    assert list(meaning._strings(root, compile_schema(field), (field, field))) == ["a", "a"]
+    assert list(meaning._members(root, compile_schema(field), (field, field), "string")) == [
+        "a",
+        "a",
+    ]
     first = random.Random(0).random()
     met = {"allOf": [field, {"type": "string"}]}
     assert drawn == [(root, met, 1, first), (root, met, 1, first)]
@@ -1542,7 +1548,7 @@ def test_each_side_a_place_holds_any_text_on_is_named_as_surely_as_valgebra_answ
     set."""
     asked = _Answering(answers)
     monkeypatch.setattr(meaning, "compile_schema", asked.compiled)
-    text, strings = {"const": "a"}, compile_schema({"type": "string"})
+    text, strings = {"type": "string", "pattern": "^a$"}, compile_schema({"type": "string"})
     assert meaning._around(text, strings, (text,)) == noted
     assert asked.patterns == ["^\\u0061\\n", "\\n\\u0061$"]
     assert asked.of == [strings, strings]
@@ -1571,7 +1577,7 @@ def test_a_schema_whose_type_names_no_string_is_not_drawn_from(
 
     monkeypatch.setattr(meaning, "Sampler", refused)
     schemas = ({"type": "integer"}, {"type": ["object", "null"]})
-    assert list(meaning._strings({}, compile_schema({"type": "string"}), schemas)) == []
+    assert list(meaning._members({}, compile_schema({"type": "string"}), schemas, "string")) == []
 
 
 def test_a_place_s_strings_are_drawn_from_each_schema_that_may_hold_one() -> None:
@@ -1584,9 +1590,9 @@ def test_a_place_s_strings_are_drawn_from_each_schema_that_may_hold_one() -> Non
         {"$ref": "#/nowhere"},
         {"type": ["null", "string"], "enum": [None, "s"]},
     )
-    assert list(meaning._strings({}, strings, (*schemas, {"const": "u"}))) == ["s", "u"]
-    assert list(meaning._strings({}, strings, schemas[:2])) == []
-    assert list(meaning._strings({}, compile_schema({"const": "t"}), schemas)) == []
+    assert list(meaning._members({}, strings, (*schemas, {"const": "u"}), "string")) == ["s", "u"]
+    assert list(meaning._members({}, strings, schemas[:2], "string")) == []
+    assert list(meaning._members({}, compile_schema({"const": "t"}), schemas, "string")) == []
 
 
 def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
@@ -1604,7 +1610,7 @@ def test_a_contract_s_result_is_read_once_and_kept_with_the_contract(
     one, other = read_contract(tool), read_contract(tool)
     found = meaning._open_strings(one)
     assert meaning._open_strings(one) is found
-    meaning._SAID[id(other)] = (one, ({}, []))
+    meaning._SAID[id(other)] = (one, meaning._Said([], [], {}, ([], []), frozenset()))
     assert meaning._open_strings(other) == found
     assert list(meaning._SAID) == [id(other)]
     assert meaning._open_strings(one) == found
@@ -1710,7 +1716,8 @@ def test_two_readings_of_one_place_meet_and_a_place_read_once_keeps_its_set() ->
         ("a",): (compile_schema(high), (high,)),
         ("b",): (compile_schema(text), (text,)),
     }
-    meaning._meet(found, places)
+    how = meaning._of_sets(meaning._Read({}))
+    meaning._meet(how, found, places)
     assert [found[("a",)][0].is_valid(value) for value in (-1, 3, 7)] == [False, True, False]
     assert found[("a",)][1] == (low, high)
     assert found[("b",)][0].is_valid("x")
@@ -1848,6 +1855,10 @@ def test_each_finding_of_a_tool_carries_the_certainty_it_is_proven_with() -> Non
         "it is destructive, and its results meet only arguments taking one value or a boolean,"
         " and no goal: a plan calls it only to fill a gate"
     )
+    required = (
+        "its input schema requires zzz of s.cfg, which no `properties` beside it describes: any "
+        "value there meets it"
+    )
     assert [(f.where, f.finding, f.certainty) for f in findings(library)] == [
         ("tool a", "a.to takes every string: its `format` is read as an annotation", "proven"),
         ("tool a", "the input schema's `const` at /properties/k has no `type` beside it", "proven"),
@@ -1858,6 +1869,9 @@ def test_each_finding_of_a_tool_carries_the_certainty_it_is_proven_with() -> Non
         ),
         ("tool a", "a.note may return any string: an agent reads it unbounded", "proven"),
         ("tool g", gate, "proven"),
+        ("tool s", required, "proven"),
+        ("tools.json", meaning._WHOLE.format("a"), "proven"),
+        ("tools.json", meaning._BARE.format("s and t", ""), "proven"),
     ]
 
 
@@ -1870,7 +1884,7 @@ def test_an_argument_of_the_schema_true_holds_no_finding() -> None:
         }
     )
     library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
-    assert findings(library) == []
+    assert [f for f in findings(library) if f.where != "tools.json"] == []
 
 
 def test_a_field_no_slot_holds_is_read_with_its_result_s_formats() -> None:
@@ -1888,7 +1902,7 @@ def test_a_field_no_slot_holds_is_read_with_its_result_s_formats() -> None:
         assert_format=True,
     )
     library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
-    assert findings(library) == []
+    assert [f for f in findings(library) if f.where != "tools.json"] == []
 
 
 def test_a_result_read_closed_keeps_its_formats_where_a_target_meets_it() -> None:
@@ -1926,9 +1940,8 @@ def test_a_result_read_closed_keeps_its_formats_where_a_target_meets_it() -> Non
         read_library(EXAMPLES / "parcels"), tools={"u": u, "s": s}, flows={}, policies={}
     )
     undeclared = "its result meets s.cfg only through keys its output schema does not declare"
-    assert [(f.where, f.finding, f.certainty) for f in findings(library)] == [
-        ("tool u", undeclared, "proven")
-    ]
+    noted = [(f.where, f.finding, f.certainty) for f in findings(library) if f.where == "tool u"]
+    assert noted == [("tool u", undeclared, "proven")]
 
 
 @pytest.mark.parametrize(
@@ -2126,7 +2139,8 @@ def test_a_guard_read_closed_keeps_the_record_s_formats(side: str) -> None:
     record, schema, on = (
         ("argument record", "input", "") if side == "arguments" else ("result", "output", " on it")
     )
-    assert [f.finding for f in findings(Library(tools, (), {"p": policy}))] == [
+    found = findings(Library(tools, (), {"p": policy}))
+    assert [f.finding for f in found if f.where != "tools.json"] == [
         (
             f"no {record} of confirm carrying only keys its {schema} schema declares meets its"
             f" guard{on}"

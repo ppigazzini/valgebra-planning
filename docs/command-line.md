@@ -128,7 +128,9 @@ read, among them each place in a result that may hold any string, or any text on
 around one of its strings, as a `pattern` with no anchor lets it, read wherever the output
 schema puts a value, required or not, at any depth, in an item or under a key no property names,
 and named by its path, each name as a program writes it, `["a.b"]` for a name holding a dot,
-`[]` for an item and `*` for an unnamed key, each lapse that leaves a
+`[]` for an item and `*` for an unnamed key, each number an argument holds with no bound on a side, at
+any depth too, each name a schema requires that nothing beside it describes, the tools whose results
+hold any text under a key no schema names, or that declare no output schema, each on one line, each lapse that leaves a
 pending state for one that is not, an obligation ended by the time, and each policy with no
 `per` two of whose tools take an argument of one name, which reads a call on one value of it as
 a call on any other: `"per": null` states that reading, and `"per"` the argument the other, and

@@ -700,14 +700,18 @@ id twice, `["obj_41", "obj_41"]`: no draw repeats an item but by chance, so wher
 link open each value drawn is tried with one repeated.
 
 A contract may also be wider than its keywords suggest, and `valgebra_planning/meaning.py`
-notes eleven such readings: an argument a `format` alone types, which takes every string where the
+notes these readings: an argument a `format` alone types, which takes every string where the
 library does not assert `format`, written in the argument's schema or in one it applies, as a
 `$ref` to a type of its own and an `anyOf` with a `null` do, asked there of valgebra: the argument
-takes every string and the same schema asserting `format` is not proven to; a numeric argument a side of which no bound closes, read by
+takes every string and the same schema asserting `format` is not proven to; a number a side of which no bound closes, in
+an argument or anywhere inside it, as `move.joints[]` for each item of an array, read by
 the companion's `interval` once each keyword outside its vocabularies is dropped as the annotation
 it is, a `type` list by its numbers, an `anyOf` by its branches, as pydantic writes an optional
 number, and a `$ref` and an `allOf` with the keywords beside them, so a bound of either closes the
-side, but beside a `$ref` up to draft 7, which hides it; a keyword that asserts nothing where its
+side, but beside a `$ref` up to draft 7, which hides it, and claimed open only where nothing else
+the value is held to may close it, as a `not`, a list of members or a `oneOf` two of whose branches
+share a value (JSON Schema 2020-12 Core, §10.2.1.3); a name a schema requires that no keyword beside
+it describes, as `sped` beside a property `speed`, a key that holds any value; a keyword that asserts nothing where its
 author likely means it to, in each schema a library writes, a tool's, a task's inputs, goals and
 stops, a guard's, a postcondition's, an endorsed set's and a named set's, as the companion's
 `ignored_keywords` lists it from the schema as written: a guard whose `enum` is written `enun`
@@ -727,7 +731,9 @@ any string fills, or that holds any text on the lines around one of its strings,
 answers to an agent inside the checked value: a `pattern` is a search, not anchored (JSON Schema
 2020-12 Validation, §6.3.3), so `obj_[0-9]+` holds `obj_1` with any instruction on a line after
 it, and `check` says `may return any text on the lines around 'obj_892'`, where `^obj_[0-9]+$`
-holds one line; and a lapse out of a
+holds one line; and a result, or a record inside one, that holds any text under a key its schema
+does not name, since omitting `additionalProperties` admits every value there (JSON Schema 2020-12
+Core, §10.3.2.3), one line naming every such tool; and a lapse out of a
 pending state into one that is not, which ends an obligation with the time and not with the call
 that meets it; and a policy's guard that some values of a record read as declared meet and others
 fail, and every value or none read closed: only a key the schema does not declare decides it, as
@@ -736,7 +742,8 @@ argument of one name, which is one instance, so a call on one value of the argum
 a call on any other, as the parcels' freight approval of one parcel admits the booking of another
 (Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a task's input that
 lies outside the goal and that a test of it for an argument leaves inside, which a program may
-return where no tool returned it. A note decides nothing: the plan, the proof and the run read the
+return where no tool returned it. A tool's places are read up to 8,192, past which `check` says so
+of the tool and notes none of them. A note decides nothing: the plan, the proof and the run read the
 contracts as written.
 
 ## Running a program

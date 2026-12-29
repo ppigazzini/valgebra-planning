@@ -5,10 +5,12 @@ a plan means what its contracts let it mean: an argument taking any string takes
 program holds. Each finding here names a contract whose set is wider than its keywords suggest,
 which `check` reports beside the vacuous specifications:
 
-- an argument a `format` alone types, in its schema or in one it applies, which takes every
-  string where the library does not assert `format`;
-- an argument with a numeric side no bound closes, which takes a number past any bound the
-  author meant, infinity among them where it is a number;
+- an argument a `format` alone types, or a place inside one, in its schema or in one it applies,
+  which takes every string where the library does not assert `format`;
+- an argument with a numeric side no bound closes, or a place inside one, as each joint of an array,
+  which takes a number past any bound the author meant, infinity among them where it is a number;
+- a name a schema requires that no keyword beside it describes, as `sped` beside a property
+  `speed`: one more key, holding any value (JSON Schema 2020-12 Validation, §6.5.3);
 - a `const` with no `type` beside it in an input schema, which a template showing a model the
   schema with `const` dropped shows as any value;
 - a keyword of a schema a library writes, a tool's, a task's, a rule's or a named set's, that
@@ -28,6 +30,9 @@ which `check` reports beside the vacuous specifications:
 - a result, or a field it guarantees, that any string fills, or that holds any text on the
   lines around one of its strings, as a `pattern` with no anchor does: a proxy answers it to an
   agent inside the checked value, so no contract bounds the text a model reads there;
+- a result, or a record inside it, that holds any text under a key its schema does not name, as one
+  omitting `additionalProperties` does (JSON Schema 2020-12 Core, §10.3.2.3), and a tool that
+  declares no output schema, one line of each for the library;
 - a lapse out of a pending state into one that is not: the obligation the state holds ends with
   the time, and not with the call that meets it, as an object held that no call released;
 - a policy naming no `per` two of whose tools take an argument of one name: it is one instance,
@@ -53,14 +58,17 @@ from __future__ import annotations
 
 import json
 import random
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from difflib import get_close_matches
-from itertools import chain
-from typing import Any
+from functools import reduce
+from itertools import chain, combinations
+from typing import Any, Generic, NamedTuple, TypeVar
 
 from valgebra_planning._reach import _meets
 from valgebra_planning._valgebra import (
+    ANNOTATIONS,
     JSON,
     SUPPORTED,
     Compiler,
@@ -87,7 +95,7 @@ from valgebra_planning.contracts import (
     placed,
     sides,
 )
-from valgebra_planning.library import Library
+from valgebra_planning.library import Library, Written
 from valgebra_planning.policy import Transition
 from valgebra_planning.program import Ref, member, place
 from valgebra_planning.vacuity import Certainty, Finding, likened, unnamed
@@ -107,6 +115,7 @@ _NAMES = frozenset({"$id", "$anchor", "$dynamicAnchor"})
 _SLIP = 0.75
 
 _STRINGS: Validator[Any] = compile_schema({"type": "string"})
+_RECORDS: Validator[Any] = compile_schema({"type": "object"})
 
 
 def _certainty(answer: str) -> Certainty | None:
@@ -114,8 +123,21 @@ def _certainty(answer: str) -> Certainty | None:
     return "proven" if answer == "subset" else ("undecided" if answer == "undecided" else None)
 
 
-#: The keywords by which a schema applies another in place, one of which may write a `format`.
-_APPLYING = frozenset({"$ref", "allOf", "anyOf", "oneOf"})
+def _any_string(values: Validator[Any]) -> Certainty | None:
+    """Return whether ``values`` holds every string: proven, left open, or not, a probe outside it.
+
+    A set holding every string holds each of `_PROBES`, so one that refuses either is not asked.
+    """
+    if not all(map(values.is_valid, _PROBES)):
+        return None
+    return _certainty(_STRINGS.relation_to(values))
+
+
+#: The keywords by which a schema applies another in place, one of which may write a `format`,
+#: and those a schema writing one holds.
+_BRANCHES = ("allOf", "anyOf", "oneOf")
+_APPLYING = frozenset({"$ref", *_BRANCHES})
+_FORMATTING = _APPLYING | {"format"}
 
 
 def _format_alone(slot: Slot) -> Certainty | None:
@@ -127,9 +149,9 @@ def _format_alone(slot: Slot) -> Certainty | None:
     schema, read with ``format`` as an assertion, is not proven to take them all.
     """
     schema = slot.schema if isinstance(slot.schema, dict) else {}
-    if slot.asserted or not ("format" in schema or _APPLYING & schema.keys()):
+    if slot.asserted or not _FORMATTING & schema.keys():
         return None
-    certainty = _certainty(_STRINGS.relation_to(slot.values))
+    certainty = _any_string(slot.values)
     if "format" in schema:
         return certainty
     if certainty != "proven":
@@ -156,34 +178,175 @@ def _named(tool: str, path: tuple[str, ...]) -> str:
     return place(tool, ()) + "".join(path)
 
 
+class _Said(NamedTuple):
+    """What a contract says by itself, which the findings of a library read off it."""
+
+    #: The notes on its arguments, on the names its schemas require and on their keywords, first
+    #: among the tool's notes, and those on the text its result holds.
+    notes: list[Finding]
+    unbounded: list[Finding]
+    texts: _Texts
+    #: Each record of its result that may hold any text under a key no schema names, written as a
+    #: program does: the whole result, and those inside it.
+    open: tuple[list[str], list[str]]
+    #: The property names its schemas hold.
+    names: frozenset[str]
+
+
 def _open_strings(contract: Contract) -> _Texts:
     """Return what each place in a contract's result may hold that no contract bounds (`_texts`)."""
-    return _said(contract)[0]
+    return _said(contract).texts
 
 
-def _said(contract: Contract) -> tuple[_Texts, _Words]:
-    """Return what a contract's schemas say of its result's texts and of their own keywords.
+def _said(contract: Contract) -> _Said:
+    """Return what a contract's schemas say of what it takes and returns and of their own keywords.
 
     They are read once, and what is found kept with the contract: a schema does not change, and
     the findings of a library are read again as each command asks them. The keywords are the ones
     each schema's draft ignores, as valgebra-jsonschema's `ignored_keywords` lists them of the
-    schema its author wrote.
+    schema its author wrote. A schema whose places are more than are read (`_MOST_PLACES`) is
+    noted as one, and nothing else is said of them.
     """
     kept = _SAID.get(id(contract))
     if kept is not None and kept[0] is contract:
         return kept[1]
-    words = [
-        word
-        for which in ("input", "output")
-        for word in _words(f"the {which} schema's", contract.listing.get(f"{which}Schema"))
+    name, (taken, given) = contract.name, contract.schemas
+    takes, gives = _scan(taken), _scan(given)
+    texts: _Texts = {}
+    opened: list[tuple[str, ...]] = []
+    try:
+        read = _Read(taken)
+        notes = [*_taken(contract, read, takes), *_required(name, "input", read, takes)]
+    except _TooWideError:
+        notes = [_wide(name, "input")]
+    if contract.returns is not None:
+        try:
+            compiled = {id(slot.schema): slot.values for slot in contract.results}
+            read = _Read(given, asserted=contract.asserted, compiled=compiled)
+            notes += _required(name, "output", read, gives)
+            texts, opened = _texts(contract, read, gives)
+        except _TooWideError:
+            notes.append(_wide(name, "output"))
+    # An older draft is read upgraded, where its `$schema` stays and the companion is asked.
+    words = _words("the input schema's", contract.listing.get("inputSchema"), takes)
+    words += _words("the output schema's", contract.listing.get("outputSchema"), gives)
+    where = f"tool {name}"
+    notes += _ignored(where, words, asserted=contract.asserted)
+    unbounded = [
+        Finding(where, f"{_named(name, path)} may return {what}: an agent reads it unbounded", c)
+        for path, (what, c) in sorted(texts.items())
     ]
+    whole = [name for path in opened if not path]
+    inside = [_named(name, path) for path in opened if path]
+    said = _Said(notes, unbounded, texts, (whole, inside), takes.names | gives.names)
     if len(_SAID) >= _KEPT_CONTRACTS:
         _SAID.clear()
-    _SAID[id(contract)] = contract, (_texts(contract), words)
-    return _SAID[id(contract)][1]
+    _SAID[id(contract)] = contract, said
+    return said
 
 
-def _words(whose: str, schema: object) -> _Words:
+class _Scanned(NamedTuple):
+    """What the schema objects of a document write, those no reference names among them."""
+
+    #: The property names they declare or require, and the keywords they write.
+    names: frozenset[str]
+    keys: frozenset[str]
+    #: Whether one requires a name its own `properties` do not describe, or may.
+    loose: bool
+    #: Whether a ``type`` of one names a number, or may.
+    numbers: bool
+
+
+def _scan(root: object) -> _Scanned:
+    """Return what the schema objects of the document ``root`` write, each read once.
+
+    One writing a keyword draft 2020-12 may ignore, or does not define, is read whole: a reference
+    may name a schema there, and every place of it is walked.
+    """
+    names, keys = set[str](), set[str]()
+    loose, numbers = False, False
+    waiting = [root]
+    while waiting:
+        node = waiting.pop()
+        if not isinstance(node, dict):
+            continue
+        keys.update(node)
+        if not numbers and (kinds := node.get("type")) is not None:
+            # A `type` is a kind's name or a list of them, and no name holds one but its own.
+            numbers = "number" in kinds or "integer" in kinds
+        if wanted := node.get("required"):
+            names.update(wanted)
+            loose = loose or not node.get("properties", {}).keys() >= set(wanted)
+        for key in _HOLDING.intersection(node):
+            held = node[key]
+            if key in _NAMING:
+                waiting += held.values()
+                if key == "properties":
+                    names.update(held)
+            elif isinstance(held, list):
+                waiting += held
+            else:
+                waiting.append(held)
+    plain = keys.issubset(_ALWAYS_READ)
+    listed = frozenset(names) if plain and _DEPENDING.isdisjoint(keys) else declared(root)
+    return _Scanned(listed, frozenset(keys), loose=loose or not plain, numbers=numbers or not plain)
+
+
+#: The keywords holding schemas, those holding them by the names a document gives, and those beside
+#: `properties` and `required` that name properties.
+_NAMING = frozenset({"properties", "patternProperties", "$defs", "dependentSchemas"})
+_HOLDING = _NAMING | {
+    *("allOf", "anyOf", "oneOf", "not", "if", "then", "else", "prefixItems", "items"),
+    *("contains", "additionalProperties", "propertyNames"),
+    *("unevaluatedItems", "unevaluatedProperties"),
+}
+_DEPENDING = frozenset({"dependentRequired", "dependentSchemas"})
+
+#: The keywords draft 2020-12 reads whatever stands beside them, `$schema` aside, which may name a
+#: draft that does not.
+_ALWAYS_READ = (ANNOTATIONS - {"$schema"}) | {
+    *("$id", "$ref", "$anchor", "$defs", "$dynamicRef", "$dynamicAnchor", "format"),
+    *("allOf", "anyOf", "oneOf", "not", "if", "type", "enum", "const"),
+    *("multipleOf", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"),
+    *("minLength", "maxLength", "pattern", "prefixItems", "items", "contains", "uniqueItems"),
+    *("minItems", "maxItems", "properties", "patternProperties", "additionalProperties"),
+    *("propertyNames", "required", "minProperties", "maxProperties", "dependentRequired"),
+    *("dependentSchemas", "unevaluatedItems", "unevaluatedProperties"),
+}
+
+
+#: What each schema the library's files write says of its keywords and the names it reads, by its
+#: identity, the schema held as `_SAID` holds a contract.
+_WRITTEN: dict[int, tuple[object, _Words, frozenset[str]]] = {}
+
+
+def _wrote(held: Written) -> tuple[_Words, frozenset[str]]:
+    """Return the keywords a written schema's draft ignores, and the property names it holds.
+
+    A policy's guard is read against its own tool, and its names are left out.
+    """
+    schema = held.schema
+    kept = _WRITTEN.get(id(schema))
+    if kept is None or kept[0] is not schema:
+        scanned = _scan(schema)
+        guard = held.path[:1] == ("transitions",)
+        kept = schema, _words("its", schema, scanned), frozenset() if guard else scanned.names
+        if len(_WRITTEN) >= _KEPT_WRITTEN:
+            _WRITTEN.clear()
+        _WRITTEN[id(schema)] = kept
+    return kept[1], kept[2]
+
+
+def _wide(tool: str, which: str) -> Finding:
+    """Return the note on a schema whose places are not read, there being too many."""
+    said = (
+        f"its {which} schema holds values at more than {_MOST_PLACES:,} places: no bound, name or "
+        "text of one is read"
+    )
+    return Finding(f"tool {tool}", said, "proven")
+
+
+def _words(whose: str, schema: object, held: _Scanned) -> _Words:
     """Return each keyword the draft of ``schema`` ignores, and its location there.
 
     A note names the keyword as ``whose``: a tool's input schema's, or a rule's by "its". A
@@ -195,6 +358,8 @@ def _words(whose: str, schema: object) -> _Words:
     (Baazizi et al. 2027, §4.2.1). The second is left out: `items` holds every item an array
     there has, so none is left that the keyword would hold.
     """
+    if held.keys.issubset(_ALWAYS_READ):
+        return []
     found = []
     for keyword, location in ignored_keywords(schema, ("format",)):
         if keyword == "additionalItems":
@@ -217,11 +382,12 @@ _Words = list[tuple[str, str, str]]
 #: Each contract read by `_said`, with what it found, by the contract's identity; the
 #: contract is held, so no other takes its identity while it is kept, and the most kept is a
 #: bound on what a process holds, past which the kept are dropped.
-_SAID: dict[int, tuple[Contract, tuple[_Texts, _Words]]] = {}
+_SAID: dict[int, tuple[Contract, _Said]] = {}
 _KEPT_CONTRACTS = 256
+_KEPT_WRITTEN = 4_096
 
 
-def _texts(contract: Contract) -> _Texts:
+def _texts(contract: Contract, read: _Read, held: _Scanned) -> tuple[_Texts, list[tuple[str, ...]]]:
     """Return each place in a contract's result that may hold any text, by its written steps.
 
     Each is given what it may hold, any string or any text on the lines beside one of its strings
@@ -233,19 +399,100 @@ def _texts(contract: Contract) -> _Texts:
     branches are alternatives, and ``$ref``, each target followed once, the reference resolved
     as the companion resolves it against the base URI of the schema object holding it. A place
     the companion will not compile apart is left out, as the planner's slots leave it.
+
+    The records that may hold any under a key no schema names (`_opened`) are given beside them,
+    but those holding one under every such key, which is a place among them.
     """
-    whole = next((slot for slot in contract.results if not slot.path), None)
-    if whole is None:
-        return {}
-    compiled = {id(s.schema): s.values for s in contract.results if s.root is whole.root}
-    read = _Read(whole, compiled)
+    root = read.root
     found: _Texts = {}
-    for path, (values, schemas) in _places(read, whole.schema, frozenset()).items():
-        if (certainty := _certainty(_STRINGS.relation_to(values))) is not None:
+    places = _places(read, _of_sets(read), root)
+    for path, (values, schemas) in places.items():
+        if (certainty := _any_string(values)) is not None:
             found[path] = "any string", certainty
-        elif (around := _around(whole.root, values, schemas)) is not None:
+        elif (around := _around(root, values, schemas)) is not None:
             found[path] = around
-    return found
+    if contract.declared is None:
+        places = {(): (read.set_of(root), (root,)), **places}
+    key = _unlisted_key(held.names)
+    opened = [
+        path
+        for path, (values, schemas) in places.items()
+        if path not in found
+        and (*path, _ANY_KEY) not in found
+        and _opened(root, values, schemas, key)
+    ]
+    return found, sorted(opened)
+
+
+#: The key a record is asked to hold a text under, where no schema names it.
+_KEY = "note"
+
+
+def _unlisted_key(names: frozenset[str]) -> str:
+    """Return a key none of ``names`` is."""
+    key = _KEY
+    while key in names:
+        key = f"{key}_"
+    return key
+
+
+#: The keywords of a schema that holds a record to nothing but the keys it lists.
+_LISTING = ANNOTATIONS | {"type", "properties", "required"}
+
+
+def _opened(root: object, values: Validator[Any], schemas: tuple[object, ...], key: str) -> bool:
+    """Return whether a record among ``values`` holds any text under ``key``, which none names.
+
+    A property a schema does not mention is allowed, its value held to nothing (Baazizi et al.
+    2027, §3.5.1), so a schema of its keys alone leaves a record open, and one that adds
+    `additionalProperties: false` does not, nor one listing its members or whose ``type`` names no
+    object. Any other is asked: a record drawn of each of the place's schemas, with the text at
+    ``key``, is one of ``values`` or not.
+    """
+    if len(schemas) == 1 and isinstance(only := schemas[0], dict):
+        shut = only.get("additionalProperties") is False or not _LISTED.isdisjoint(only)
+        if shut:
+            return False
+        if only.get("type") == "object" and _LISTING.issuperset(only):
+            return True
+    return any(
+        all(values.is_valid({**record, key: probe}) for probe in _PROBES)
+        for record in _members(root, values, schemas, "object")
+    )
+
+
+def _taken(contract: Contract, read: _Read, held: _Scanned) -> Iterator[Finding]:
+    """Yield the notes on a tool's arguments: any string taken, a side open, a `const` untyped."""
+    where, giving = f"tool {contract.name}", _of_schemas()
+    for slot in contract.arguments if "format" in held.keys else ():
+        at = place(slot.tool, slot.path)
+        for path, one in _formatted(read, giving, slot):
+            if (certainty := _format_alone(one)) is not None:
+                said = f"{at}{path} takes every string: its `format` is read as an annotation"
+                yield Finding(where, said, certainty)
+    numbers = _places(read, _of_sides(read), read.root) if held.numbers else {}
+    for path, ends in sorted(numbers.items()):
+        for side, said in (("lower", ends[0]), ("upper", ends[1])):
+            if said == _OPEN:
+                yield Finding(where, f"{_named(contract.name, path)} has no {side} bound", "proven")
+    for at in _untyped_consts(read.root) if "const" in held.keys else ():
+        said = f"the input schema's `const` at {at} has no `type` beside it"
+        yield Finding(where, said, "proven")
+
+
+def _formatted(
+    read: _Read, giving: _How[tuple[object, ...]], slot: Slot
+) -> Iterator[tuple[str, Slot]]:
+    """Yield an argument, and each place below it one schema writing a `format` gives, by its steps.
+
+    The place is given as a slot, and one the companion will not compile apart is left out.
+    """
+    yield "", slot
+    for path, (schema, *others) in sorted(_places(read, giving, slot.schema).items()):
+        if others or not (isinstance(schema, dict) and _FORMATTING & schema.keys()):
+            continue
+        with suppress(Unsupported):
+            yield "".join(path), replace(slot, schema=schema, values=read.set_of(schema))
 
 
 def _around(
@@ -265,11 +512,18 @@ def _around(
     and a schema's own alternation is read through the one string drawn of it, so `^a$|b` may
     pass where its string is `a`.
     """
-    for drawn in _strings(root, values, schemas):
+    if len(schemas) == 1 and isinstance(only := schemas[0], dict) and _LISTED & only.keys():
+        return None
+    for drawn in _members(root, values, schemas, "string"):
         found = _beside(values, drawn)
         if found is not None:
             return found
     return None
+
+
+#: The keywords that list a schema's members, or its one member: finitely many, so none holds every
+#: text beside another.
+_LISTED = frozenset({"enum", "const"})
 
 
 def _beside(values: Validator[Any], text: str) -> tuple[str, Certainty] | None:
@@ -297,29 +551,27 @@ _PROBES = ("x", "".join(map(chr, range(0x20, 0x7F))))
 _SIDES = ("after", "before")
 
 
-def _strings(root: object, values: Validator[Any], schemas: tuple[object, ...]) -> Iterator[str]:
-    """Yield a string of the place's set drawn from each of its schemas that yields one.
+def _members(
+    root: object, values: Validator[Any], schemas: tuple[object, ...], kind: str
+) -> Iterator[Any]:
+    """Yield a value of ``kind`` of the place's set drawn from each of its schemas that yields one.
 
-    Each is drawn from as met with the strings, the first draw of a stream seeded alike for
+    Each is drawn from as met with the kind, the first draw of a stream seeded alike for
     every place, so a schema of strings and others yields a string where its sampler reaches
-    one, and a place's strings are a function of its schemas. One whose ``type`` names no string
-    holds none, and is not drawn from.
+    one, and what a place yields is a function of its schemas. One whose ``type`` does not name
+    the kind holds none, and is not drawn from.
     """
     for schema in schemas:
         kinds = schema.get("type") if isinstance(schema, dict) else None
-        # A `type` is a kind's name or a list of them, and no name holds `string` but its own.
-        if kinds is not None and "string" not in kinds:
+        # A `type` is a kind's name or a list of them, and no name holds one but its own.
+        if kinds is not None and kind not in kinds:
             continue
         try:
-            drawn = Sampler(root, random.Random(0)).draw({"allOf": [schema, _STRING]}, 1)
+            drawn = Sampler(root, random.Random(0)).draw({"allOf": [schema, {"type": kind}]}, 1)
         except (Unsupported, RecursionError):
             continue
         if drawn and values.is_valid(drawn[0]):
             yield drawn[0]
-
-
-#: The schema of the strings, met with a place's own to draw a string of it.
-_STRING = {"type": "string"}
 
 
 def _literal(text: str) -> str:
@@ -342,21 +594,52 @@ def _literal(text: str) -> str:
 _BMP = 0xFFFF
 
 
-#: The set of each place a value may sit, by its path, each step written as `_named` reads it,
-#: and the schemas that put a value there, which a draw for a string of it reads.
-_Places = dict[tuple[str, ...], tuple[Validator[Any], tuple[object, ...]]]
+#: What a walk of a schema's places holds at each: a set and the schemas giving it, or the sides
+#: of its numbers.
+_Here = TypeVar("_Here")
+
+#: What a walk holds at each place a value may sit, by its path, each step written as `_named`
+#: reads it.
+_Places = dict[tuple[str, ...], _Here]
+
+#: The set of a place, and the schemas that put a value there, which a draw for one reads.
+_Set = tuple[Validator[Any], tuple[object, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class _How(Generic[_Here]):
+    """How a walk of a schema's places reads each, and puts together what two schemas say of one."""
+
+    here: Callable[[object], _Here]
+    #: What a value meeting two schemas at one place is held to, and one meeting some of several.
+    both: Callable[[_Here, _Here], _Here]
+    either: Callable[[Sequence[_Here]], _Here]
+    #: What a schema object leaves of the places found through it, by its own keywords.
+    left: Callable[[dict[str, Any], _Places[_Here]], _Places[_Here]] = lambda _, places: places
+    #: What each schema was found to give, by its identity and the targets followed to it, so one
+    #: that several references name is read once.
+    known: dict[tuple[int, frozenset[int]], _Places[_Here]] = field(default_factory=dict)
+
+
+class _TooWideError(Exception):
+    """A schema holds values at more than `_MOST_PLACES` places."""
+
+
+#: The most places read of a schema: two properties that name one target at each of `n` levels
+#: are `2**n` places of a document `n` long.
+_MOST_PLACES = 8_192
 
 
 @dataclass(slots=True)
 class _Read:
     """A schema document as its places are read, and the sets its slots compiled already.
 
-    ``whole`` is a slot read against the document, and ``compiled`` holds the set of each slot
-    of it by its subschema's identity.
+    ``compiled`` holds the set of each slot of the document by its subschema's identity.
     """
 
-    whole: Slot
-    compiled: Mapping[int, Validator[Any]] = field(default_factory=dict)
+    root: object
+    asserted: bool = field(default=False, kw_only=True)
+    compiled: Mapping[int, Validator[Any]] = field(default_factory=dict, kw_only=True)
     #: What compiles a place no slot compiled, made at the first.
     compiler: Compiler | None = None
 
@@ -370,7 +653,7 @@ class _Read:
     def compiling(self) -> Compiler:
         """Return what compiles and resolves the result's places, made at the first."""
         if self.compiler is None:
-            self.compiler = Compiler(self.whole.root, assert_format=self.whole.asserted)
+            self.compiler = Compiler(self.root, assert_format=self.asserted)
         return self.compiler
 
     def target(self, reference: str, within: object) -> object:
@@ -396,73 +679,109 @@ _PLACING = frozenset(
 )
 
 
-def _places(read: _Read, schema: object, followed: frozenset[int]) -> _Places:
-    """Return each place below ``schema`` a value may sit, its set and the schemas putting it there.
+def _places(
+    read: _Read, how: _How[_Here], schema: object, followed: frozenset[int] = frozenset()
+) -> _Places[_Here]:
+    """Return what ``how`` holds at each place below ``schema`` a value may sit.
 
     A reference is followed once to each target: one string names two targets under two bases,
     so the target, not the string, is what the walk has followed.
     """
     if not isinstance(schema, dict) or _PLACING.isdisjoint(schema):
         return {}
-    found = _own(read, schema, followed)
+    if (kept := how.known.get((id(schema), followed))) is not None:
+        return kept
+    found = _own(read, how, schema, followed)
     reference = schema.get("$ref")
     if isinstance(reference, str):
         target = read.target(reference, schema)
         if target is not None and id(target) not in followed:
-            _meet(found, _places(read, target, followed | {id(target)}))
+            _meet(how, found, _places(read, how, target, followed | {id(target)}))
     for branch in schema.get("allOf") or []:
-        _meet(found, _places(read, branch, followed))
+        _meet(how, found, _places(read, how, branch, followed))
     for key in ("anyOf", "oneOf"):
         if key in schema:
-            _meet(found, _either([_places(read, branch, followed) for branch in schema[key]]))
+            branches = [_places(read, how, branch, followed) for branch in schema[key]]
+            _meet(how, found, _either(how, branches))
+    if len(found) > _MOST_PLACES:
+        raise _TooWideError
+    how.known[id(schema), followed] = found = how.left(schema, found)
     return found
 
 
-def _own(read: _Read, schema: dict[str, Any], followed: frozenset[int]) -> _Places:
-    """Return the places a schema's own keywords put a value, and the places below each."""
-    subs: list[tuple[str, object]] = [
+def _steps(schema: dict[str, Any]) -> list[tuple[str, object]]:
+    """Return each subschema a schema's own keywords hold a value below its own to, by its step."""
+    steps: list[tuple[str, object]] = [
         *((member(name), sub) for name, sub in (schema.get("properties") or {}).items()),
         *((_ANY_KEY, sub) for sub in (schema.get("patternProperties") or {}).values()),
         *((_ANY_ITEM, sub) for sub in schema.get("prefixItems") or []),
     ]
     for step, key in ((_ANY_KEY, "additionalProperties"), (_ANY_ITEM, "items")):
         if isinstance(schema.get(key), dict):
-            subs.append((step, schema[key]))
-    places: list[_Places] = []
-    for step, sub in subs:
+            steps.append((step, schema[key]))
+    return steps
+
+
+def _own(
+    read: _Read, how: _How[_Here], schema: dict[str, Any], followed: frozenset[int]
+) -> _Places[_Here]:
+    """Return the places a schema's own keywords put a value, and the places below each.
+
+    Two subschemas naming one place apart, as two patterns, are two keys' sets: either holds.
+    """
+    joined: dict[tuple[str, ...], list[_Here]] = {}
+    for step, sub in _steps(schema):
+        for path, held in _places(read, how, sub, followed).items():
+            joined.setdefault((step, *path), []).append(held)
         try:
-            here = read.set_of(sub)
+            here = how.here(sub)
         except Unsupported:
             continue
-        below = _places(read, sub, followed)
-        places.append({(step,): (here, (sub,))} | {(step, *path): at for path, at in below.items()})
-    # Two subschemas naming one place apart, as two patterns, are two keys' sets: either holds.
-    return _either(places)
+        joined.setdefault((step,), []).append(here)
+    return _settled(how, joined)
 
 
-def _meet(found: _Places, places: _Places) -> None:
-    """Meet each place's set with the one ``places`` gives it: both constrain one value."""
-    for path, (values, schemas) in places.items():
-        if path in found:
-            held, written = found[path]
-            found[path] = intersection(held, values), (*written, *schemas)
-        else:
-            found[path] = values, schemas
+def _meet(how: _How[_Here], found: _Places[_Here], places: _Places[_Here]) -> None:
+    """Put what ``places`` says of each place beside what is found: both constrain one value."""
+    for path, held in places.items():
+        here = found.get(path, held)
+        found[path] = held if here is held else how.both(here, held)
 
 
-def _either(branches: list[_Places]) -> _Places:
-    """Return each place's set as the union of the sets the branches give it: either holds."""
-    joined: dict[tuple[str, ...], list[tuple[Validator[Any], tuple[object, ...]]]] = {}
+def _either(how: _How[_Here], branches: list[_Places[_Here]]) -> _Places[_Here]:
+    """Return what the branches say of each place, a value meeting some of them."""
+    joined: dict[tuple[str, ...], list[_Here]] = {}
     for places in branches:
-        for path, at in places.items():
-            joined.setdefault(path, []).append(at)
-    return {
-        path: (
-            ats[0][0] if len(ats) == 1 else union(*(values for values, _ in ats)),
-            tuple(schema for _, schemas in ats for schema in schemas),
-        )
-        for path, ats in joined.items()
-    }
+        for path, held in places.items():
+            joined.setdefault(path, []).append(held)
+    return _settled(how, joined)
+
+
+def _settled(how: _How[_Here], joined: dict[tuple[str, ...], list[_Here]]) -> _Places[_Here]:
+    """Return what each place holds, a value there meeting one of what is ``joined`` for it."""
+    return {path: ats[0] if len(ats) == 1 else how.either(ats) for path, ats in joined.items()}
+
+
+def _of_schemas() -> _How[tuple[object, ...]]:
+    """Return how the schemas that give each place are read, none of them compiled."""
+    return _How(lambda schema: (schema,), lambda one, other: _once([one, other]), _once)
+
+
+def _once(givers: Iterable[tuple[object, ...]]) -> tuple[object, ...]:
+    """Return each schema of ``givers`` once, in the order they are met.
+
+    A schema gives a place through each reference to it, and two at each of `n` levels are `2**n`.
+    """
+    return tuple({id(schema): schema for schemas in givers for schema in schemas}.values())
+
+
+def _of_sets(read: _Read) -> _How[_Set]:
+    """Return how the set of each place is read, with the schemas that give it."""
+    return _How(
+        lambda schema: (read.set_of(schema), (schema,)),
+        lambda one, other: (intersection(one[0], other[0]), _once([one[1], other[1]])),
+        lambda ats: (union(*(values for values, _ in ats)), _once(schemas for _, schemas in ats)),
+    )
 
 
 #: What a schema says of one side of the numbers it admits, each past the one before it where a
@@ -472,24 +791,111 @@ _SHUT, _UNNAMED, _OPEN = range(3)
 
 #: The lower and the upper side of the numbers a schema admits, by the schema's identity.
 _Sides = dict[int, tuple[int, int]]
+_SHUT_BOTH = _SHUT, _SHUT
 
-#: The keywords applying a schema in place that a range is read through, and those naming the
-#: schema they stand in: none of either bounds a number.
-_THROUGH = _NAMES | {"$ref", "allOf", "anyOf"}
+#: The keywords that bound no number: those applying a schema in place that a range is read
+#: through, those naming the schema they stand in, those a string, an array or an object alone is
+#: held to (JSON Schema 2020-12 Validation, §6.3, §6.4, §6.5), and a step, which every range past
+#: another holds a multiple of.
+_THROUGH = _NAMES | {
+    *("$ref", "allOf", "anyOf", "oneOf"),
+    *("minLength", "maxLength", "pattern", "format"),
+    *("items", "prefixItems", "additionalItems", "unevaluatedItems", "contains", "minContains"),
+    *("maxContains", "minItems", "maxItems", "uniqueItems"),
+    *("properties", "patternProperties", "additionalProperties", "unevaluatedProperties"),
+    *("propertyNames", "required", "minProperties", "maxProperties"),
+    *("dependentRequired", "dependentSchemas", "dependencies", "multipleOf"),
+}
+
+#: The keywords by which a schema holds a value below its own.
+_BELOW = (_PLACING - _APPLYING) | {"unevaluatedProperties", "unevaluatedItems"}
+
+#: The keywords by which a schema holds a value to more than the places below it say apart.
+_CHOOSING = frozenset(
+    {"not", "if", "enum", "const", "contains", "dependentSchemas", "dependencies", "$dynamicRef"}
+)
 
 
-def _open_sides(arguments: Sequence[Slot]) -> Iterator[tuple[Slot, list[str]]]:
-    """Yield each of a tool's arguments with the sides of its numbers that no bound closes.
+def _of_sides(read: _Read) -> _How[tuple[int, int]]:
+    """Return how the open sides of the numbers at each place are read.
 
-    The arguments are read against one document, so what one reads of a schema serves the others.
+    A side is claimed open only where the schemas a record or an array is held to (`_applied`) say
+    of each number below it all there is to say (`_apart`); otherwise each is left shut.
     """
-    if not arguments:
-        return
-    read = _Read(arguments[0])
     known: _Sides = {}
-    for slot in arguments:
-        low, high = _sides(read, slot.schema, known)
-        yield slot, [side for side, said in (("lower", low), ("upper", high)) if said == _OPEN]
+
+    def left(schema: dict[str, Any], places: _Places[tuple[int, int]]) -> _Places[tuple[int, int]]:
+        if not any(_OPEN in ends for ends in places.values()):
+            return places
+        if _apart(read, _applied(read, schema)):
+            return places
+        return dict.fromkeys(places, _SHUT_BOTH)
+
+    return _How(lambda schema: _sides(read, schema, known), _narrower, _wider, left)
+
+
+def _applied(read: _Read, schema: object) -> list[dict[str, Any]]:
+    """Return each schema object a value meeting ``schema`` is held to in place, or may be."""
+    found: dict[int, dict[str, Any]] = {}
+    waiting = [schema]
+    while waiting:
+        one = waiting.pop()
+        if not isinstance(one, dict) or id(one) in found:
+            continue
+        found[id(one)] = one
+        if "$ref" in one:
+            waiting.append(read.target(one["$ref"], one))
+        for key in _BRANCHES:
+            waiting += one.get(key) or ()
+    return list(found.values())
+
+
+def _apart(read: _Read, applied: Sequence[dict[str, Any]]) -> bool:
+    """Return whether each place below a value is bounded by the schemas the walk reads there alone.
+
+    It is not where the value is held to a `not`, an `if` or a list of members too, to one branch
+    of a `oneOf` that shares a value with another, or to what one schema says of keys or items
+    that another names: an `additionalProperties` reads the `properties` beside it, and none of an
+    `allOf`'s other branches (Baazizi et al. 2027, §4.4).
+    """
+    if not all(_CHOOSING.isdisjoint(one) for one in applied):
+        return False
+    naming = [one for one in applied if not _BELOW.isdisjoint(one)]
+    if len(naming) > 1 and any(_binds_others(one) for one in naming):
+        return False
+    if any("patternProperties" in one and "properties" in one for one in naming):
+        return False
+    return all(_exclusive(read, one.get("oneOf") or ()) for one in applied)
+
+
+def _binds_others(schema: dict[str, Any]) -> bool:
+    """Return whether ``schema`` bounds the value of a key or an item another schema may name."""
+    others = ("additionalProperties", "unevaluatedProperties", "unevaluatedItems")
+    return "patternProperties" in schema or any(isinstance(schema.get(key), dict) for key in others)
+
+
+def _narrower(one: tuple[int, int], other: tuple[int, int]) -> tuple[int, int]:
+    """Return the sides two schemas leave: shut where either is, else as the one saying more."""
+    lows, highs = (one[0], other[0]), (one[1], other[1])
+    return min(lows) and max(lows), min(highs) and max(highs)
+
+
+def _wider(branches: Sequence[tuple[int, int]]) -> tuple[int, int]:
+    """Return the sides some branch leaves, each as open as the most open one does."""
+    return max(low for low, _ in branches), max(high for _, high in branches)
+
+
+def _exclusive(read: _Read, branches: Sequence[object]) -> bool:
+    """Return whether valgebra proves no value meets two of ``branches``, a `oneOf`'s.
+
+    A value of one is then one of the whole, as of an `anyOf`'s. A `oneOf` refuses a value two of
+    its branches hold (JSON Schema 2020-12 Core, §10.2.1.3), so two open on one side may close it.
+    """
+    try:
+        sets = [read.set_of(branch) for branch in branches]
+    except Unsupported:
+        return False
+    return all(meet(one, other) == "subset" for one, other in combinations(sets, 2))
 
 
 def _sides(read: _Read, schema: object, known: _Sides) -> tuple[int, int]:
@@ -498,8 +904,9 @@ def _sides(read: _Read, schema: object, known: _Sides) -> tuple[int, int]:
     A value meets the schema's own keywords (`_own_sides`), what its ``$ref`` names, resolved as
     the companion resolves it, and each branch of its ``allOf``, so one bound among them closes a
     side; and it meets some branch of its ``anyOf``, so a side is as open as the most open branch
-    leaves it (JSON Schema 2020-12 Core, §8.2.3.1, §10.2.1.1, §10.2.1.2). A side open in two
-    schemas is open in their meet: past the last bound each holds every multiple of its step.
+    leaves it (JSON Schema 2020-12 Core, §8.2.3.1, §10.2.1.1, §10.2.1.2), and of its ``oneOf``
+    where no two share a value (`_exclusive`). A side open in two schemas is open in their meet:
+    past the last bound each holds every multiple of its step.
     An older draft, in which a ``$ref`` hides the keywords beside it, is upgraded already
     (`Slot.root`). ``known`` holds each schema read, so one that several references name is read
     once, and the companion compiles no schema that comes back to itself in place.
@@ -510,18 +917,17 @@ def _sides(read: _Read, schema: object, known: _Sides) -> tuple[int, int]:
         return said, said
     if id(schema) in known:
         return known[id(schema)]
-    low, high = _own_sides(schema)
-    met = [_sides(read, branch, known) for branch in schema.get("allOf", ())]
+    met = [_own_sides(schema)]
+    met += [_sides(read, branch, known) for branch in schema.get("allOf", ())]
     if "$ref" in schema:
         met.append(_sides(read, read.target(schema["$ref"], schema), known))
-    if "anyOf" in schema:
-        branches = [_sides(read, branch, known) for branch in schema["anyOf"]]
-        met.append((max(low for low, _ in branches), max(high for _, high in branches)))
-    for lower, upper in met:
-        # Shut where either shuts the side, and otherwise what the one that says more says.
-        low, high = low and lower and max(low, lower), high and upper and max(high, upper)
-    known[id(schema)] = low, high
-    return low, high
+    for key in ("anyOf", "oneOf"):
+        if key in schema:
+            wide = _wider([_sides(read, branch, known) for branch in schema[key]])
+            shut = key == "oneOf" and _OPEN in wide and not _exclusive(read, schema[key])
+            met.append(_SHUT_BOTH if shut else wide)
+    known[id(schema)] = reduce(_narrower, met)
+    return known[id(schema)]
 
 
 def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
@@ -531,8 +937,7 @@ def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
     vocabularies is dropped, an annotation (`READ_KEYWORDS`); a ``type`` list by its numbers, since
     a bound holds of numbers alone (JSON Schema 2020-12 Validation, §6.1.1, §6.2); and one with
     no ``type`` as of a number. Any other keyword beside them shuts both sides, as an ``enum``
-    does and as a ``oneOf`` may: branches open on one side may close it, a value past both
-    meeting two. So does a ``$dynamicRef``, whose target the schemas applied before it choose.
+    does. So does a ``$dynamicRef``, whose target the schemas applied before it choose.
     """
     kinds = schema.get("type", "number")
     if isinstance(kinds, list) and ("number" in kinds or "integer" in kinds):
@@ -550,6 +955,75 @@ def _own_sides(schema: dict[str, Any]) -> tuple[int, int]:
         return _SHUT, _SHUT
     said = _OPEN if "type" in schema else _UNNAMED
     return (said if reading.low is None else _SHUT), (said if reading.high is None else _SHUT)
+
+
+def _required(tool: str, which: str, read: _Read, held: _Scanned) -> Iterator[Finding]:
+    """Yield each name one of a contract's schemas requires that no keyword beside it describes.
+
+    It is one more key, allowed with no constraint on its value (Baazizi et al. 2027, §3.5.1), so
+    `sped` required beside a property `speed` leaves the speed optional and refuses the call that
+    gives it alone. The names a value is described by are those of every schema applied to it in
+    place, and where one of them describes its keys by a pattern, or every other key, none is
+    noted. A name under a `not` or an `if` is asked about and not required. Where a schema closes
+    its record to the key it requires, no record meets it.
+    """
+    if not held.loose:
+        return
+    wanted: dict[tuple[str, ...], set[str]] = {}
+    described: dict[tuple[str, ...], set[str]] = {}
+    shut: set[tuple[str, ...]] = set()
+    for path, node, asserted in _nodes(read, read.root):
+        described.setdefault(path, set()).update(node.get("properties") or ())
+        if len(described) > _MOST_PLACES:
+            raise _TooWideError
+        others = [node.get(key) for key in ("additionalProperties", "unevaluatedProperties")]
+        if False in others:
+            shut.add(path)
+        if not _MATCHING.isdisjoint(node) or any(isinstance(other, dict) for other in others):
+            described[path].update(held.names)
+        if asserted:
+            wanted.setdefault(path, set()).update(node.get("required") or ())
+    for path, names in sorted(wanted.items()):
+        if unread := sorted(names - described[path]):
+            said = (
+                f"its {which} schema requires {likened(unread, described[path])} of "
+                f"{_named(tool, path)}, which no `properties` beside it describes"
+            )
+            how = ", and is closed to other keys" if path in shut else ": any value there meets it"
+            yield Finding(f"tool {tool}", said + how, "proven")
+
+
+#: The keywords that hold a key to a pattern or to a set, whatever its name is.
+_MATCHING = frozenset({"patternProperties", "propertyNames"})
+
+#: The keywords by which a schema applies another in place to ask a question of the value alone.
+_ASKING = ("not", "if", "then", "else")
+
+
+def _nodes(read: _Read, schema: object) -> Iterator[tuple[tuple[str, ...], dict[str, Any], bool]]:
+    """Yield each schema object applied at each place of ``schema``, and whether it is asserted.
+
+    One is read once at a place, however many references name it there, and a target once on the
+    way to a place, as `_places` reads it.
+    """
+    waiting: list[tuple[tuple[str, ...], object, frozenset[int], bool]]
+    waiting = [((), schema, frozenset(), True)]
+    met = set()
+    while waiting:
+        path, one, followed, asserted = waiting.pop()
+        if not isinstance(one, dict) or (path, id(one), asserted) in met:
+            continue
+        met.add((path, id(one), asserted))
+        yield path, one, asserted
+        target = read.target(one["$ref"], one) if "$ref" in one else None
+        if target is not None and id(target) not in followed:
+            waiting.append((path, target, followed | {id(target)}, asserted))
+        for key in _BRANCHES:
+            waiting += [(path, branch, followed, asserted) for branch in one.get(key) or ()]
+        asked = [one[key] for key in _ASKING if key in one]
+        asked += (one.get("dependentSchemas") or {}).values()
+        waiting += [(path, sub, followed, False) for sub in asked]
+        waiting += [((*path, step), sub, followed, asserted) for step, sub in _steps(one)]
 
 
 def _ignored(where: str, ignored: _Words, *, asserted: bool, under: str = "") -> Iterator[Finding]:
@@ -668,39 +1142,18 @@ def findings(library: Library) -> list[Finding]:
     """Return every contract of ``library`` wider than its keywords suggest, or that may be."""
     tools = dict(library.tools)
     goals = [problem.task.goal for problem in library.problems]
-    targets = [
+    every = [
         (place(slot.tool, slot.path), slot.values)
         for tool in tools.values()
         for slot in tool.arguments
     ] + [(f"the goal of {p.task.name}", p.task.goal) for p in library.problems]
+    # A key is met in a record alone, so a target proven to hold none is asked of no result.
+    targets = [one for one in every if meet(one[1], _RECORDS) != "subset"]
     found: list[Finding] = []
     for name, contract in sorted(tools.items()):
         where = f"tool {name}"
-        for slot, open_sides in _open_sides(contract.arguments):
-            certainty = _format_alone(slot)
-            if certainty is not None:
-                found.append(
-                    Finding(
-                        where,
-                        f"{place(slot.tool, slot.path)} takes every string: its `format` is "
-                        "read as an annotation",
-                        certainty,
-                    )
-                )
-            found += [
-                Finding(where, f"{place(slot.tool, slot.path)} has no {side} bound", "proven")
-                for side in open_sides
-            ]
-        if contract.arguments:
-            found += [
-                Finding(
-                    where,
-                    f"the input schema's `const` at {at} has no `type` beside it",
-                    "proven",
-                )
-                for at in _untyped_consts(contract.arguments[0].root)
-            ]
-        found += _ignored(where, _said(contract)[1], asserted=contract.asserted)
+        said = _said(contract)
+        found += said.notes
         found += [
             Finding(
                 where,
@@ -709,12 +1162,7 @@ def findings(library: Library) -> list[Finding]:
             )
             for target, certainty in _undeclared_only(contract, targets)
         ]
-        found += [
-            Finding(
-                where, f"{_named(name, path)} may return {what}: an agent reads it unbounded", c
-            )
-            for path, (what, c) in sorted(_open_strings(contract).items())
-        ]
+        found += said.unbounded
         gate = _gate_only(contract, tools, goals)
         if gate is not None:
             found.append(
@@ -725,13 +1173,15 @@ def findings(library: Library) -> list[Finding]:
                     gate,
                 )
             )
-    for held in library.written():
+    written = [(held, *_wrote(held)) for held in library.written()]
+    for held, words, _ in written:
         # A misspelled bound leaves a goal, a guard or a set holding what its author refuses.
-        if words := _words("its", held.schema):
+        if words:
             found += _ignored(held.where, words, asserted=library.asserted, under=held.at)
     return (
         found
-        + _misread(library)
+        + _unnamed_texts(tools)
+        + _misread(library, written)
         + _unlisted(library)
         + _discharged(library)
         + _unsliced(library)
@@ -740,7 +1190,46 @@ def findings(library: Library) -> list[Finding]:
     )
 
 
-def _misread(library: Library) -> list[Finding]:
+#: What an agent may read of a result no schema bounds: of a whole one, in a record inside it, and
+#: of a tool that declares none.
+_WHOLE = (
+    "a result of {} may hold any text under a key its output schema does not name, and an agent "
+    'reads it: `"closedResults": true` refuses one'
+)
+_INSIDE = (
+    "a record at {} may hold any text under a key its schema does not name, and an agent reads it: "
+    '`"additionalProperties": false` there refuses one'
+)
+_BARE = "{} declare{} no output schema, and an agent reads whatever a call answers"
+
+
+def _unnamed_texts(tools: Mapping[str, Contract]) -> list[Finding]:
+    """Return the notes on the text an agent may read under a key no schema names, or in none.
+
+    Each is one line for the library: a server writes its records alike, and `closedResults`
+    closes every whole result at once.
+    """
+    held = sorted(tools.items())
+    opened = [_said(contract).open for _, contract in held]
+    whole = [at for one, _ in opened for at in one]
+    inside = [at for _, some in opened for at in some]
+    bare = [name for name, contract in held if contract.returns is None]
+    notes = ((whole, _WHOLE), (inside, _INSIDE), (bare, _BARE))
+    return [
+        Finding("tools.json", said.format(_listed(names), "s" * (len(names) == 1)), "proven")
+        for names, said in notes
+        if names
+    ]
+
+
+def _listed(names: Sequence[str]) -> str:
+    """Return ``names`` as a sentence lists them."""
+    return " and ".join([*[", ".join(names[:-1])][: len(names) - 1], names[-1]])
+
+
+def _misread(
+    library: Library, written: Sequence[tuple[Written, _Words, frozenset[str]]]
+) -> list[Finding]:
     """Return each set a library writes beside its tools reading a property no schema of them lists.
 
     A record lacking a key meets a `properties` naming it (JSON Schema 2020-12 Core, §10.3.2.1),
@@ -749,17 +1238,12 @@ def _misread(library: Library) -> list[Finding]:
     keys. Where a tool declares no result, its results may hold the key, and it is noted only
     beside one a schema lists that it resembles.
     """
-    known, read = frozenset[str](), []
-    for held in library.written():
-        if held.path[:1] == ("inputs",):
-            known |= declared(held.schema)
-        elif held.path[:1] != ("transitions",):
-            read.append((held, declared(held.schema)))
-    for contract in library.tools.values():
-        known |= declared(contract.listing.get("inputSchema"), contract.listing.get("outputSchema"))
-    listed = all(contract.returns is not None for contract in library.tools.values())
+    given = [names for held, _, names in written if held.path[:1] == ("inputs",)]
+    tools = library.tools.values()
+    known = frozenset[str]().union(*(_said(contract).names for contract in tools), *given)
+    listed = all(contract.returns is not None for contract in tools)
     found = []
-    for held, names in read:
+    for held, _, names in written:
         unread = sorted(names - known)
         if not listed:
             unread = [name for name in unread if get_close_matches(name, known)]

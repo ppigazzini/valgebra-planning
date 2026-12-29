@@ -188,7 +188,10 @@ each call as it comes. What it holds is of two kinds.
   against the tool's input set, each policy's step, and the result against the output set are
   decisions over the values themselves: an argument outside the input set is refused whatever
   produced it, a model steered by injected text included. A result is answered with the checked
-  value as its text, so no other text the server wrote beside it reaches the agent.
+  value as its text, so no other text the server wrote beside it reaches the agent. A key the output
+  schema does not name is part of that value, and passes: `"closedResults": true` refuses one in a
+  whole result, `additionalProperties: false` one in a record inside it, and `check` names the tools
+  whose results leave one open.
 - **Flow rules hold against no attacker that adapts.** A proxy sees values, not references, so
   it reads provenance by equality: an argument that is or holds a value an untrusted tool
   returned is taken as that tool's, and so is what another tool answers when handed one. A value

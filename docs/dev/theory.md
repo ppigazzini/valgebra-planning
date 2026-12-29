@@ -870,6 +870,22 @@ IMPLEMENTED-BY: meaning.py::_words, meaning.py::_ignored
 
 HELD-BY: test_a_format_a_reference_hides_is_noted_where_the_library_asserts_it, test_a_keyword_with_no_effect_where_it_stands_is_noted
 
+**A place is called open only where every schema applied to a value there leaves it so.** A value meets
+its schema's own keywords, what a `$ref` names, each branch of an `allOf`, some branch of an `anyOf` and
+exactly one of a `oneOf` (JSON Schema 2020-12 Core, §10.2.1.3), and an object is open: a key no schema
+names is allowed, with no constraint on its value (Baazizi et al. 2027, §3.5.1). `check` walks those schemas for each place a value sits and
+says that a number there has no bound on a side, or that a record holds any text under another key, as
+proven, so a side counts open only where the walk read all that may close it. Where the holder also
+meets a `not`, an `if` or a list of members, a `oneOf` two of whose branches valgebra does not prove
+disjoint, or a schema that bounds every key it does not name, which reads the `properties` beside it and
+none in another branch (Baazizi et al. 2027, §4.4), the walk claims nothing, and an open side there goes
+unsaid. A place is a path, and two properties naming one schema at each of `n` levels are
+`2**n` of them, so past 8,192 the tool is said to be too wide to read. **[LOAD-BEARING: open-places]**
+
+IMPLEMENTED-BY: meaning.py::_apart, meaning.py::_opened, meaning.py::_required
+
+HELD-BY: test_each_side_noted_open_takes_a_number_past_every_bound_at_its_place, test_a_number_an_argument_holds_is_noted_on_each_side_no_bound_closes, test_a_record_holding_a_text_under_a_key_no_schema_names_is_noted, test_a_name_required_that_nothing_beside_it_describes_is_noted, test_a_document_whose_places_double_at_each_level_is_read_or_named_as_too_wide
+
 ## Flows and privileges
 
 **A value from an untrusted source reaches a sink only inside its endorsed set.** A value's

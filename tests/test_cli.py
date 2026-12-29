@@ -20,7 +20,7 @@ from mcp import Client, MCPError, StdioServerParameters, types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 
-from valgebra_planning import cli, proxy, servers
+from valgebra_planning import cli, meaning, proxy, servers
 from valgebra_planning import run as run_module
 from valgebra_planning.cli import _address, _text, _verifier, main
 from valgebra_planning.library import (
@@ -358,6 +358,16 @@ def test_plan_reads_the_tools_of_a_live_server(capsys: pytest.CaptureFixture[str
     assert json.loads(live.stdout) == json.loads(capsys.readouterr().out)
 
 
+#: What `check` says of the parcels' results, each a record open to a key its schema does not name.
+_PARCELS_OPEN = (
+    meaning._WHOLE.format(
+        "approve_freight, book_freight_return, book_return, close_case, customs_form, find_parcel, "
+        "notify, open_claim, redirect and verify_contact"
+    ),
+    meaning._INSIDE.format("find_parcel.parcel"),
+)
+
+
 def test_check_finds_no_vacuous_specification_in_the_parcels(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -365,6 +375,8 @@ def test_check_finds_no_vacuous_specification_in_the_parcels(
     assert main(["check", PARCELS]) == 0
     assert capsys.readouterr().out == (
         "no specification holds vacuously\n"
+        f"note: tools.json: {_PARCELS_OPEN[0]}\n"
+        f"note: tools.json: {_PARCELS_OPEN[1]}\n"
         "note: policy freight approved first: approve_freight and book_freight_return take "
         "parcel_id, and it names no `per`: a call on one parcel_id steps it for a call on any "
         "other\n"
@@ -389,6 +401,8 @@ def test_check_notes_a_contract_wider_than_its_keywords_and_exits_on_vacuity_alo
     assert capsys.readouterr().out == (
         "no specification holds vacuously\n"
         "note: tool book_return: book_return.weight_g has no upper bound\n"
+        f"note: tools.json: {_PARCELS_OPEN[0]}\n"
+        f"note: tools.json: {_PARCELS_OPEN[1]}\n"
         f"note: policy freight approved first: {unsliced}\n"
     )
     assert main(["check", str(library), "--json"]) == 0
@@ -399,6 +413,10 @@ def test_check_notes_a_contract_wider_than_its_keywords_and_exits_on_vacuity_alo
             "certainty": "proven",
             "kind": "wide",
         },
+        *(
+            {"where": "tools.json", "finding": said, "certainty": "proven", "kind": "wide"}
+            for said in _PARCELS_OPEN
+        ),
         {
             "where": "policy freight approved first",
             "finding": unsliced,
@@ -1918,13 +1936,19 @@ def test_a_policy_s_misspelled_state_is_refused_by_check_and_by_the_proxy(
             (
                 "policy consent, transition 0 (unasked -> asked): every result of confirm meets its"
                 " guard on it; statu (status?) is in no `properties` of confirm's output schema\n"
+                "note: tools.json: walk declares no output schema, and an agent reads whatever a"
+                " call answers\n"
             ),
         ),
         (
             False,
             0,
             (
-                "no specification holds vacuously\nnote: policy consent, transition 0"
+                "no specification holds vacuously\nnote: tools.json: a result of confirm may hold"
+                " any text under a key its output schema does not name, and an agent reads it:"
+                ' `"closedResults": true` refuses one\n'
+                "note: tools.json: walk declares no output schema, and an agent reads whatever a"
+                " call answers\nnote: policy consent, transition 0"
                 " (unasked -> asked): every result of confirm carrying only keys its output"
                 " schema declares meets its guard on it; statu (status?) is in no `properties`"
                 " of confirm's output schema\n"

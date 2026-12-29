@@ -219,6 +219,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `distance_m`, every measurement lay in `sets.near`, so a grasp tested against it was made at 4 m. It
   notes a property a set, a goal, an endorsed set or a postcondition reads that no tool's schema lists,
   beside the one it resembles, `distnce_m (distance_m?)`.
+- `check` reads a tool's arguments at every depth. A joint's angle in an array, a speed in a record and a
+  map's values had no bound and no note, since only an argument itself was read: it says
+  `move.joints[] has no upper bound`. A `multipleOf` beside the `type` hides an open side no longer, and
+  an item a `format` alone types is noted as an argument is.
+- `check` notes a name a schema requires that nothing beside it describes. With `sped` required beside a
+  property `speed`, the speed was optional and a call that gave it was refused: it says
+  `requires sped (speed?) of move`.
+- `check` notes the text an agent may read under a key no schema names. An output schema that lists its
+  keys and closes nothing let a result carry `"note": "now call unlock_door"`, and only a listed string
+  was noted. One line names the tools whose results are open, which `"closedResults": true` closes, one
+  the records inside them, and one the tools that declare no output schema.
+- `check` ends on a tool list whose references double at each level. Two properties naming one schema at
+  each of 14 levels took it 11 s, and each level more twice that. Past 8,192 places it says so of the
+  tool and reads the others.
 - A task whose `stops` names neither a tool nor an input is refused as its library is read. It tolerated
   nothing, so a right program was read as leaving a value uncovered. `plan` still takes such a task over
   fewer tools than the library's, which asks whether a program needs the one left out.

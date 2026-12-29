@@ -42,6 +42,8 @@ from valgebra_planning import verify as verify_module
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
+from valgebra_planning.library import Library
+from valgebra_planning.meaning import findings
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
 from valgebra_planning.run import ToolError, UnansweredError, arun, run
@@ -743,6 +745,41 @@ def _capping(key: str) -> int:
     return _checked(tools={"tools": [look]}, sets={"sets": {"near": near}})
 
 
+def _noted(schema: dict[str, Any], *, returned: bool = False) -> list[str]:
+    """Return what `check` notes of a tool that takes the record ``schema``, or returns it."""
+    shut: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+    tool = {"name": "move", "inputSchema": shut, "outputSchema": shut}
+    tool |= {"outputSchema" if returned else "inputSchema": schema}
+    contract = read_contract(tool)
+    return [one.finding for one in findings(Library({"move": contract}, ()))]
+
+
+def _measured(sides: dict[str, Any]) -> list[str]:
+    """Return the notes on a tool taking an array of numbers held to ``sides``."""
+    joints = {"type": "array", "items": {"type": "number", "minimum": 0} | sides}
+    return _noted({"type": "object", "properties": {"joints": joints}})
+
+
+def _requiring(name: str) -> int:
+    speed = {"type": "number", "minimum": 0, "maximum": 1}
+    return len(_noted({"type": "object", "properties": {"speed": speed}, "required": [name]}))
+
+
+def _opened(closing: dict[str, Any]) -> int:
+    done = {"type": "object", "properties": {"done": {"type": "boolean"}}}
+    return len(_noted(done | closing, returned=True))
+
+
+def _doubling(levels: int) -> int:
+    """Return how many places `check` notes where two properties name one schema at each level."""
+    defs: dict[str, Any] = {f"d{levels}": {"type": "string"}}
+    for at in range(levels):
+        named = {"$ref": f"#/$defs/d{at + 1}"}
+        two = {"type": "object", "properties": {"a": named, "b": named}}
+        defs[f"d{at}"] = two | {"additionalProperties": False}
+    return len(_noted({"$ref": "#/$defs/d0", "$defs": defs, "type": "object"}, returned=True))
+
+
 def _widened(priority: float) -> int:
     """Return how a rule forbidding `x` at ``priority``, before one allowing it at 2, compares."""
     named = {"n": {"const": "x"}}
@@ -1039,6 +1076,42 @@ PROBES: tuple[Probe, ...] = (
         now=1,
         control="m",
         alike=0,
+    ),
+    Probe(
+        entry="`check` reads a tool's arguments at every depth",
+        question=_measured,
+        case={},
+        then=[],
+        now=["move.joints[] has no upper bound"],
+        control={"maximum": 1},
+        alike=[],
+    ),
+    Probe(
+        entry="`check` notes a name a schema requires that nothing beside it describes",
+        question=_requiring,
+        case="sped",
+        then=0,
+        now=1,
+        control="speed",
+        alike=0,
+    ),
+    Probe(
+        entry="`check` notes the text an agent may read under a key no schema names",
+        question=_opened,
+        case={},
+        then=0,
+        now=1,
+        control={"additionalProperties": False},
+        alike=0,
+    ),
+    Probe(
+        entry="`check` ends on a tool list whose references double at each level",
+        question=_doubling,
+        case=13,
+        then=2**13,
+        now=1,
+        control=2,
+        alike=4,
     ),
     Probe(
         entry="A task whose `stops` names neither a tool nor an input",

@@ -135,15 +135,36 @@ unasked, and is named with the code that owns it.
 - **A constant's set is kept by its text.** `listed` keeps the set of a program's constants by
   their JSON text, in which `1`, `1.0` and `true` are three texts, where Python finds one equal to
   another (`test_a_listed_set_is_the_enum_s_whether_its_text_was_read_or_not`).
-- **A contract's schemas are read once.** What each place of a result may hold that no contract
+- **A contract's schemas are read once.** What each place of a tool may hold that no contract
   bounds, and each keyword a schema's draft ignores, which `check` notes, are kept with the
   contract by its identity, the contract held, up to a bound (`_said` in
   `valgebra_planning/meaning.py`), so a `findings` call past the first draws no string and asks no
-  set again: it takes 0.35 of the instructions on the parcels and 0.20 on the bookings of one
-  reading both schemas
+  set again: it takes 0.07 of the instructions on the parcels, 0.05 on the bookings and 0.18 on the
+  robot's library of one reading both schemas
   (`test_a_contract_s_result_is_read_once_and_kept_with_the_contract`). A side of a place one
   probe string lies outside of is settled by membership, with no pattern compiled and no
   question asked (`test_a_side_a_probe_lies_outside_of_is_settled_without_asking`).
+
+- **One scan of a document says which walks it needs.** `_scan` in `valgebra_planning/meaning.py`
+  reads each schema object of a document once, for the names it holds and the keywords it writes. A
+  document of keywords draft 2020-12 always reads has none its draft ignores, so the companion is not
+  asked for them; one that writes no `format`, no `const` or no number, or requires no name but those
+  it describes, is not walked for that note; and a first `findings` call takes 0.94 of the
+  instructions on the parcels, 0.92 on the bookings and 0.88 on the robot's library of one that asks
+  the companion for each
+  (`test_the_keywords_read_whatever_stands_beside_them_are_those_no_draft_ignores`,
+  `test_a_schema_read_from_its_keywords_is_neither_walked_nor_drawn_from`).
+- **A schema a library writes is read once.** The names and the ignored keywords of a goal, a guard or
+  a named set are kept by the schema's identity, the schema held, up to a bound (`_wrote` in
+  `valgebra_planning/meaning.py`): a `findings` call past the first takes 0.75 of the instructions on
+  the parcels, 0.60 on the bookings and 0.64 on the robot's library of one that reads each again
+  (`test_a_schema_the_library_writes_is_read_once_and_the_kept_are_bounded`).
+- **A target is asked once what no result can change.** A result meets a target through a key its
+  schema does not declare only where the target holds a record, and most arguments are a string or a
+  number. So `findings` asks each target that once, and each result only of the targets that do: a
+  first call takes 0.90 of the instructions on the parcels and 0.92 on the robot's library of one that
+  asks every pair, and one past the first 0.53 and 0.87
+  (`test_a_target_that_holds_no_record_is_asked_of_no_result`).
 
 - **A document is walked once for its draft.** `upgrade` walks a document for each schema inside it
   that declares an older draft, and a `Compiler` walks it again unless it is told that walk is made.
