@@ -700,7 +700,7 @@ def listings(schema: object) -> tuple[tuple[tuple[str, ...], tuple[Any, ...]], .
     return tuple(found)
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class Monitor:
     """A policy stepped on concrete calls, as a run makes them.
 
@@ -1049,12 +1049,12 @@ class Monitor:
         """Step every instance a call reaches; record a bad state one reaches, by `broken`.
 
         The states past their lapses are moved first, and a state the step enters is entered now.
-        ``among`` is the instances to step, where a call out beside this one steps the others.
+        One that lapsed into a bad state breaks the policy, and the call steps it still: a stop is
+        sent whatever is held. ``among`` is the instances to step, where a call out beside this one
+        steps the others.
         """
         at = self.now()
-        if self.policy.lapses and self.elapse(at):
-            self.touched = []
-            return True
+        lapsed = bool(self.policy.lapses) and self.elapse(at)
         if among is None:
             if result is _UNRETURNED:
                 self.forget()
@@ -1066,8 +1066,8 @@ class Monitor:
             for instance in among
             if (reached := instance.moved(tool, arguments, hints, result, at))
         ]
-        if not found:
-            return False
+        if lapsed or not found:
+            return lapsed
         self.broken(found, f"{tool} {'reached' if result is _UNRETURNED else 'returned into'}")
         return True
 

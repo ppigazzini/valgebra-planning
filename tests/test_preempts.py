@@ -855,3 +855,56 @@ def test_an_outcome_read_for_another_principal_still_steps_every_shared_policy()
     with _as("operator-b"):
         gate.after("walk_to", {"arrived": True}, {})
     assert shared.held() == {"arrived", "docked", "halted"}
+
+
+def test_a_stop_sent_once_a_lapse_broke_a_policy_steps_it_beside_the_calls_after() -> None:
+    """No one stops the robot for ten seconds of a walk: each stop sent then is read still."""
+    late = read_policy(
+        {
+            "name": "stopped in time",
+            "initial": "idle",
+            "bad": ["late"],
+            "transitions": [
+                {"from": "idle", "tool": "stop", "to": "halted"},
+                {"from": "idle", "after_s": 10, "to": "late"},
+            ],
+        }
+    )
+    now = [0.0]
+    monitor = Monitor(late, clock=lambda: now[0])
+    gate = Gate(CONTRACTS, [monitor, Monitor(MOVING)], [], preempts=frozenset({"stop"}))
+    assert gate.before("walk_to", {}) is None
+    gate.made("walk_to")
+    now[0] = 12.0
+    for _ in range(3):
+        assert gate.before("stop", {}) is None
+        gate.made("stop")
+    assert monitor.held() == {"late"}
+    assert monitor.violations == ["stopped in time: a state lapsed into late"]
+
+
+def test_a_refusal_reads_the_lost_calls_of_its_own_principal() -> None:
+    """The two instances hold the same states and the same violations, and are two still."""
+    spec = {
+        "name": "no walk once stopped",
+        "initial": "idle",
+        "bad": ["violated"],
+        "scope": "principal",
+        "transitions": [
+            {"from": "idle", "tool": "stop", "to": "stopped"},
+            {"from": "stopped", "tool": "walk_to", "to": "violated"},
+        ],
+    }
+    gate = Gate(CONTRACTS, [Monitor(read_policy(spec))], [])
+    walks = {}
+    for client in ("a", "b"):
+        with _as(client):
+            assert gate.before("walk_to", {}) is None
+            walks[client] = gate.made("walk_to")
+    for client in ("b", "a"):
+        with _as(client):
+            # The walk out, or lost, may act after the stop.
+            refused = gate.before("stop", {})
+        assert refused is not None
+        assert refused.startswith("no walk once stopped: stop reached violated")
+        gate.lost(walks[client])
