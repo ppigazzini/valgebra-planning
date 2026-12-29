@@ -23,6 +23,7 @@ import pytest
 import uvicorn
 from mcp import Client, ConnectionClosedError, MCPError, types
 from mcp.client.oauth import AuthorizationRequiredError, BearerAuth, OAuthError
+from mcp.client.streamable_http import SessionNotFoundError
 from mcp.server.lowlevel import Server
 
 from valgebra_planning import proxy as proxy_module
@@ -227,7 +228,7 @@ def test_a_call_its_server_was_not_reached_for_is_over() -> None:
                     return answers
 
     walked, stopped, grasped = asyncio.run(session())
-    why = "its server was not reached, or took no token the proxy holds"
+    why = "its server was not reached, took no token the proxy holds, or forgot the session"
     assert (_said(walked), walked.is_error) == (f"walk was not sent: {why}", True)
     assert ([stopped.is_error, grasped.is_error], made) == ([False, False], ["stop", "grasp"])
 
@@ -265,10 +266,13 @@ def test_a_call_not_sent_reached_no_result_a_policy_reads(
             stopped.set()
             return [(await walking).is_error, (await client.call_tool("grasp")).is_error]
 
+    forgotten = SessionNotFoundError(types.INVALID_REQUEST, "Session not found")
     assert asyncio.run(session(unreached)) == [True, False]
+    assert asyncio.run(session(forgotten)) == [True, False]
     late = MCPError(types.REQUEST_TIMEOUT, "late")
     assert asyncio.run(session(late)) == [True, True]
-    assert made == (["stop", "grasp", "stop"] if beside else ["grasp"])
+    kept = ["stop", "grasp"] if beside else ["grasp"]
+    assert made == kept * 2 + ["stop"] * beside
 
 
 @pytest.mark.parametrize(
@@ -281,6 +285,7 @@ def test_a_call_not_sent_reached_no_result_a_policy_reads(
         (ConnectionClosedError(types.CONNECTION_CLOSED, "x"), None, False),
         (MCPError(types.CONNECTION_CLOSED, "x"), httpx2.ConnectError("x"), False),
         (AuthorizationRequiredError(reason="no_tokens"), None, True),
+        (SessionNotFoundError(types.INVALID_REQUEST, "x"), None, True),
         (ConnectionResetError("x"), None, False),
     ],
 )

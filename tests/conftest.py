@@ -11,6 +11,7 @@ function a cached one calls is never run: the cache answers from the unmutated c
 from __future__ import annotations
 
 import os
+import signal
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +32,19 @@ def _fresh_caches() -> None:
         for value in list(vars(module).values()):
             if getattr(value, "__module__", None) == name and hasattr(value, "cache_clear"):
                 value.cache_clear()
+
+
+@pytest.fixture
+def _termination_is_taken() -> Iterator[None]:
+    """Fail a test that sends itself a SIGTERM no session takes, which ends the suite's process."""
+
+    def untaken(*_: object) -> None:
+        message = "no session took the SIGTERM"
+        raise AssertionError(message)
+
+    before = signal.signal(signal.SIGTERM, untaken)
+    yield
+    signal.signal(signal.SIGTERM, before)
 
 
 @pytest.fixture(autouse=True)

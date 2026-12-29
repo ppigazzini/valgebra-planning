@@ -64,7 +64,7 @@ def test_each_unreleased_entry_has_a_probe_the_tree_answers() -> None:
     assert entries.paired(unreleased, PROBES)[1] == []
     # A release's own probes stay until the first fix after it.
     assert len(entries.paired(unreleased or newest, PROBES)[0]) == len(PROBES)
-    for probe in PROBES:
+    for probe in (each for each in PROBES if each.windows or sys.platform != "win32"):
         assert entries.answer(probe, probe.case) == probe.now != probe.then
         assert entries.answer(probe, probe.control) == probe.alike
 

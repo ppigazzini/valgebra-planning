@@ -766,6 +766,10 @@ def test_a_client_declares_a_call_s_elicitation_only_where_it_forwards_one(serve
     """The SDK keeps a listing it may answer again from, unless a client holds a middleware."""
     assert connect(server).middleware is None
     assert connect(server, forwards_elicitation=True).middleware == [servers.declaring]
+    # What a server at a URL forgot, its client is told by an answer; a process ends its output.
+    watched = connect(server, forwards_elicitation=True, ended=lambda: None).middleware or []
+    assert watched[0] is servers.declaring
+    assert len(watched) == 1 + server.startswith("https")
 
 
 @pytest.mark.parametrize(

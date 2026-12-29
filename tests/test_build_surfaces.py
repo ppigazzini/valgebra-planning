@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import tomllib
@@ -119,6 +120,39 @@ def test_the_release_smokes_the_wheel_where_the_push_runs_the_suite() -> None:
         for platform, spec in legs.items()
     }
     assert wheels == {"Linux": named | free, "macOS": named, "Windows": named}, wheels
+
+
+def _named(statement: ast.stmt) -> list[str]:
+    """Return the modules an import names, none for any other statement."""
+    if isinstance(statement, ast.ImportFrom):
+        return [statement.module or ""]
+    return [one.name for one in statement.names] if isinstance(statement, ast.Import) else []
+
+
+def test_the_wheel_is_imported_bare_but_for_the_modules_of_the_mcp_extra() -> None:
+    """Each workflow leaves out every module the extra's packages load with, and no other."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    installed = {re.split(r"[^\w-]", each)[0].replace("-", "_") for each in project["dependencies"]}
+    held = {"valgebra_planning", *installed, *sys.stdlib_module_names}
+    read = {
+        path.stem: {
+            name
+            for each in ast.parse(path.read_text(encoding="utf-8")).body
+            for name in _named(each)
+        }
+        for path in (ROOT / "valgebra_planning").glob("*.py")
+    }
+    needs = {one for one, names in read.items() if {n.partition(".")[0] for n in names} - held}
+    while more := {
+        one
+        for one, names in read.items()
+        if one not in needs and any(f"valgebra_planning.{need}" in names for need in needs)
+    }:
+        needs |= more
+    for workflow in ("ci.yml", "release.yml"):
+        text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+        left = re.findall(r"if n\.name not in \{([^}]*)\}", text)
+        assert [set(re.findall(r"\w+", names)) for names in left] == [needs], workflow
 
 
 def test_the_tested_set_is_the_lock_s() -> None:

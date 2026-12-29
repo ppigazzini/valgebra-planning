@@ -16,6 +16,7 @@ import math
 import shlex
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -69,6 +70,8 @@ class Probe:
     now: Any
     control: Any
     alike: Any
+    #: Whether Windows can be asked: it sends a process no SIGINT.
+    windows: bool = True
 
 
 def _gate(*flows: Flow) -> Any:
@@ -894,6 +897,126 @@ def _started(hint: str) -> bool:
     return "which no tool sets" in said.getvalue()
 
 
+def _exits(*argv: str) -> int | str:
+    """Return the exit status of a command whose client has already ended, or how else it ends."""
+    with (
+        contextlib.redirect_stderr(io.StringIO()),
+        contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")),
+        patch("sys.stdin", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")),
+    ):
+        try:
+            return cli.main(argv)
+        except SystemExit:
+            return "usage"
+        except Exception:  # noqa: BLE001 - a traceback is the answer asked about
+            return "traceback"
+
+
+def _reached(server: str) -> int | str:
+    """Return how `check` exits over ``server``, a hand where it names none."""
+    with tempfile.TemporaryDirectory() as where:
+        (Path(where) / "tools.json").write_text('{"tools": []}', encoding="utf-8")
+        hand = shlex.join([sys.executable, "-c", HAND, "g_1"])
+        return _exits("check", where, "--server", server or hand)
+
+
+#: The tool `HAND` lists, as a library of it writes it.
+_GRASP = {
+    "name": "grasp",
+    "inputSchema": {"type": "object"},
+    "outputSchema": {
+        "type": "object",
+        "properties": {"grip": {"type": "string", "pattern": "^g_"}},
+    },
+}
+
+
+def _timed(command: str) -> int | str:
+    """Return how ``command`` exits given a time for its server's answers."""
+    with tempfile.TemporaryDirectory() as where:
+        for name, held in (("tools", [_GRASP]), ("policies", []), ("flows", [])):
+            (Path(where) / f"{name}.json").write_text(json.dumps({name: held}), encoding="utf-8")
+        named = ["--library", where] if command == "proxy" else [where]
+        hand = shlex.join([sys.executable, "-c", HAND, "g_1"])
+        return _exits(command, *named, "--timeout", "30", "--server", hand)
+
+
+def _unread(name: str) -> int | str:
+    """Return how `privileges` exits over an older policy of ``name``, where `held` is one."""
+    with tempfile.TemporaryDirectory() as where:
+        held = Path(where) / "held"
+        held.write_text("{}", encoding="utf-8")
+        return _exits("privileges", str(held.with_name(name)), str(held))
+
+
+ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
+
+
+def _started_under(flag: str) -> int:
+    """Return the exit status of the command's help under a flag of Python."""
+    argv = [sys.executable, flag, "-c", ENTRY, "--help"]
+    return subprocess.run(argv, capture_output=True, check=False).returncode  # noqa: S603
+
+
+def _without_the_extra(command: str) -> int:
+    """Return the exit status of a command where no `mcp` is installed."""
+    with tempfile.TemporaryDirectory() as where:
+        (Path(where) / "tools.json").write_text('{"tools": []}', encoding="utf-8")
+        entry = f"import sys; sys.modules['mcp'] = None; {ENTRY}"
+        argv = [sys.executable, "-c", entry, command]
+        argv += [where] if command == "check" else ["--server", "robot"]
+        return subprocess.run(argv, capture_output=True, check=False).returncode  # noqa: S603
+
+
+#: A hand that says when a grasp is asked of it, and ends there or never answers.
+LEAVING = HAND.replace(
+    "    return types.CallToolResult(content=[]",
+    """    open(sys.argv[2], "w").close()
+    if sys.argv[1] == "leaves":
+        import os
+        os._exit(0)
+    await anyio.sleep_forever()
+    return types.CallToolResult(content=[]""",
+)
+
+
+def _ends(by: str) -> bool:
+    """Return whether a proxy with a call out ends by what ``by`` names, no line written after."""
+    opening = {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {"name": "agent", "version": "1"},
+    }
+    sent: list[dict[str, Any]] = [
+        {"id": 0, "method": "initialize", "params": opening},
+        {"method": "notifications/initialized"},
+        {"id": 1, "method": "tools/call", "params": {"name": "grasp", "arguments": {}}},
+    ]
+    with tempfile.TemporaryDirectory() as where:
+        asked = Path(where) / "asked"
+        hand = shlex.join([sys.executable, "-c", LEAVING, by, str(asked)])
+        argv = [sys.executable, "-c", ENTRY, "proxy", "--server", hand]
+        with subprocess.Popen(  # noqa: S603 - this interpreter, this package
+            argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ) as served:
+            assert served.stdin is not None
+            for one in sent:
+                served.stdin.write(json.dumps({"jsonrpc": "2.0"} | one).encode() + b"\n")
+            served.stdin.flush()
+            while not asked.exists():
+                time.sleep(0.05)
+            if by == "a signal":
+                served.send_signal(signal.SIGINT)
+            elif by == "its client":
+                served.stdin.close()
+            try:
+                served.wait(6)
+            except subprocess.TimeoutExpired:
+                served.kill()
+                return False
+            return True
+
+
 def _breaking(asked: str) -> bool:
     """Return whether the note on a walk with no question names the question to make."""
     steps = [
@@ -1279,6 +1402,70 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="destructiveHint",
         alike=False,
+    ),
+    Probe(
+        entry="A command that cannot use its server says why in one line",
+        question=_reached,
+        case="no-such-robot",
+        then="traceback",
+        now=2,
+        control="",
+        alike=0,
+    ),
+    Probe(
+        entry="Ctrl-C ends a proxy at once",
+        question=_ends,
+        case="a signal",
+        then=False,
+        now=True,
+        control="its client",
+        alike=True,
+        windows=False,
+    ),
+    Probe(
+        entry="A proxy ends with the server process it started",
+        question=_ends,
+        case="leaves",
+        then=False,
+        now=True,
+        control="its client",
+        alike=True,
+    ),
+    Probe(
+        entry="A command waits for a silent server 60 seconds at most",
+        question=_timed,
+        case="check",
+        then="usage",
+        now=0,
+        control="proxy",
+        alike=0,
+    ),
+    Probe(
+        entry="The commands start under `python -OO`",
+        question=_started_under,
+        case="-OO",
+        then=1,
+        now=0,
+        control="-O",
+        alike=0,
+    ),
+    Probe(
+        entry="A program or a privilege policy that cannot be read is named in one line",
+        question=_unread,
+        case="absent",
+        then="traceback",
+        now=2,
+        control="held",
+        alike=0,
+    ),
+    Probe(
+        entry="A command that asks a server without the `mcp` extra",
+        question=_without_the_extra,
+        case="proxy",
+        then=1,
+        now=2,
+        control="check",
+        alike=0,
     ),
     Probe(
         entry="An `if` with no `else` is refused with what to write",

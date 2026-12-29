@@ -162,7 +162,7 @@ jobs:
             [ -d "$env/Scripts" ] && bin="$env/Scripts"
             install "$file"
             uv pip check --python "$env"
-            "$bin/python" -W error -c 'import importlib, importlib.util, pkgutil, valgebra_planning as m; assert importlib.util.find_spec("mcp") is None; assert "site-packages" in m.__file__, m.__file__; [importlib.import_module(f"valgebra_planning.{n.name}") for n in pkgutil.iter_modules(m.__path__) if n.name not in {"servers", "proxy"}]'
+            "$bin/python" -W error -c 'import importlib, importlib.util, pkgutil, valgebra_planning as m; assert importlib.util.find_spec("mcp") is None; assert "site-packages" in m.__file__, m.__file__; [importlib.import_module(f"valgebra_planning.{n.name}") for n in pkgutil.iter_modules(m.__path__) if n.name not in {"_sessions", "servers", "proxy"}]'
             "$bin/valgebra-planning" --help > /dev/null
             install "${file}[mcp]" mcp
             uv pip check --python "$env"

@@ -184,6 +184,12 @@ names holds, since every user of a host reads its command lines. The token goes 
 this host. A variable named and not set stops the command before it asks the server. Each command
 that takes `--server` takes both.
 
+A server that is not there, refuses the client, or lists what the library's rules cannot hold is told
+in one line, `--server no-such-robot: [Errno 2] No such file or directory: 'no-such-robot'`, and the
+command exits 2, as it does for a file it cannot read. The line names the command's first word or the
+URL without its user and query, since what follows may be a secret. A server has 60 seconds to open and
+60 for each page of its listing. `--timeout` sets the seconds of each answer.
+
 ```bash
 uv run valgebra-planning proxy --server "ros2 run arm mcp_server" --server-env ROS_DOMAIN_ID
 uv run valgebra-planning proxy --server https://robot.example/mcp --server-token-env ROBOT_TOKEN
@@ -241,7 +247,17 @@ word the agent reads. Each way the server's listing parts from the library is a 
 proxy starts, as `check --server` notes it. Each line `check` prints on a policy or a flow rule of
 the library is printed as the proxy starts too, to the standard error: a rule no call can break, as
 one on a hint no tool sets, refuses nothing, and no agent would hear of it. The proxy serves all the
-same. Without `--library` the proxy lists the server's
+same.
+
+A proxy ends with its client. Ctrl-C and SIGTERM end it too, with 130 and 143: it cancels each call it
+has out, so its server hears MCP's cancel, and closes at once, waiting for no line of its client. A
+second signal ends the process there. A robot does what its server does on a cancel, so a server whose
+walk must not go on stops it there. The proxy ends with its server as well, with 1 and a line that says
+so: where the process it started ends, or where a server at a URL forgets the session, as one of a
+protocol before 2026-07-28 does as it starts again. Each policy's state ends with the proxy. A server at
+a URL that is only out of reach ends nothing, and the next call is sent over another connection.
+
+Without `--library` the proxy lists the server's
 tools as they are and holds their published schemas. A broken check answers the call with a tool error naming it, and
 the call never reaches the server, or its result the agent. The server's tools are read as the
 library reads its own listing, with its `assertFormat` and `closedResults`, each tool apart: one

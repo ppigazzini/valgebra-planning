@@ -856,7 +856,7 @@ unasked, and is named with the code that owns it.
 
 - **asyncio is imported where a server is asked.** A session with a server needs asyncio, and the
   run of a program, which imports it; planning, critiquing and checking a library's own tools need
-  neither. `_ended` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
+  neither. `_served` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
   a session, as they do the `mcp` extra
   (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 with
   valgebra 0.0.45, under cachegrind, importing `valgebra_planning.cli` takes 492 M instructions,

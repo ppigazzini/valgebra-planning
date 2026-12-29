@@ -34,6 +34,7 @@ from pydantic import TypeAdapter
 from reached_part import reached_part
 
 from valgebra_planning import proxy as proxy_module
+from valgebra_planning._sessions import Lines
 from valgebra_planning._valgebra import Unsupported, compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import Flow, read_flow
@@ -3033,7 +3034,8 @@ async def _over_stdio(
     async with create_client_server_memory_streams() as (client_streams, server_streams):
 
         @asynccontextmanager
-        async def stdio() -> AsyncGenerator[Any, None]:
+        async def stdio(*, stdin: Any) -> AsyncGenerator[Any, None]:
+            assert isinstance(stdin, Lines)
             yield server_streams
 
         monkeypatch.setattr("mcp.server.stdio.stdio_server", stdio)

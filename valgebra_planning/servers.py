@@ -24,10 +24,11 @@ import math
 import shlex
 import warnings
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, TypeAlias, Unpack
+from typing import TYPE_CHECKING, Any, Self, TypeAlias, Unpack
 
 import httpx2
 from mcp import (
@@ -36,11 +37,13 @@ from mcp import (
     InputRequiredRoundsExceededError,
     MCPError,
     RequestTimeoutError,
+    SessionNotFoundError,
     StdioServerParameters,
     types,
 )
 from mcp.client import ClaimContext
 from mcp.client.oauth import OAuthError
+from mcp.client.stdio import stdio_client
 
 from valgebra_planning._orders import Unfinished
 from valgebra_planning._valgebra import Unsupported
@@ -63,7 +66,7 @@ from valgebra_planning.run import (
 )
 
 if TYPE_CHECKING:
-    from mcp.client import MCPMessage, SendNext
+    from mcp.client import ClientMiddleware, MCPMessage, SendNext
 
 __all__ = [
     "DECLARED",
@@ -78,6 +81,9 @@ __all__ = [
 
 #: How many pages of a server's tool listing are read before the listing is refused.
 MAX_PAGES = 100
+#: The seconds a server has to open, and to answer each page of its listing, where a caller names
+#: none: no motion waits on either, as one may on a call.
+OPENING = 60.0
 #: The seconds before a round no question holds back, each wait twice the last up to the longest,
 #: as the mcp client waits.
 _FIRST_WAIT, _LONGEST_WAIT = 0.05, 0.25
@@ -123,6 +129,7 @@ def connect(
     forwards_elicitation: bool = False,
     env: Mapping[str, str] | None = None,
     auth: httpx2.Auth | None = None,
+    ended: Callable[[], None] | None = None,
 ) -> Client:
     """Return a client for a server: a URL is Streamable HTTP, anything else a stdio command.
 
@@ -144,6 +151,9 @@ def connect(
     With ``forwards_elicitation``, a call declares what `DECLARED` holds as it is sent, as a
     proxy's call declares the modes its library forwards and the agent's client takes; with none,
     a server is told the client asks no person.
+    ``ended`` is called where the connection is over for good and another client must be opened: the
+    command's process closed its output, or the server at the URL has forgotten the session, as one
+    of a protocol before 2026-07-28 does as it starts again.
     """
     remote = server.startswith(("http://", "https://"))
     if remote and env:
@@ -154,16 +164,69 @@ def connect(
         raise ValueError(msg)
     where: Any = server
     if not remote:
-        command, *arguments = shlex.split(server)
-        where = StdioServerParameters(command=command, args=arguments, env=dict(env or {}) or None)
+        words = shlex.split(server)
+        if not words:
+            msg = "a server is a URL or a command, and this one is empty"
+            raise ValueError(msg)
+        where = StdioServerParameters(command=words[0], args=words[1:], env=dict(env or {}) or None)
+        if ended is not None:
+            where = _attached(where, ended)
+    told: list[ClientMiddleware] = [declaring] if forwards_elicitation else []
+    if remote and ended is not None:
+        told.append(_forgotten(ended))
     return Client(
         where,
         read_timeout_seconds=read_timeout_seconds,
-        middleware=[declaring] if forwards_elicitation else None,
+        middleware=told or None,
         validate_tool_results=False,
         keep_open_on_network_error=remote,
         auth=auth,
     )
+
+
+def _forgotten(ended: Callable[[], None]) -> ClientMiddleware:
+    """Return what tells ``ended`` that the server knows the client's session no more."""
+
+    async def told(message: MCPMessage[Any], call_next: SendNext) -> dict[str, Any]:
+        try:
+            return await call_next(message)
+        except SessionNotFoundError:
+            ended()
+            raise
+
+    return told
+
+
+@asynccontextmanager
+async def _attached(
+    command: StdioServerParameters, ended: Callable[[], None]
+) -> AsyncGenerator[tuple[Any, Any]]:
+    """Start ``command`` as the mcp client does, and tell ``ended`` where its output ends."""
+    async with stdio_client(command) as (read, write):
+        yield _Output(read, ended), write
+
+
+class _Output:
+    """What a server's process writes: ``read``, and ``ended`` told once it writes no more."""
+
+    def __init__(self, read: Any, ended: Callable[[], None]) -> None:
+        self._read, self._ended = read, ended
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self._read.aclose()
+
+    def __aiter__(self) -> _Output:
+        return self
+
+    async def __anext__(self) -> Any:
+        try:
+            return await self._read.__anext__()
+        except StopAsyncIteration:
+            self._ended()
+            raise
 
 
 async def read_listing(client: Client) -> list[types.Tool]:
@@ -172,13 +235,22 @@ async def read_listing(client: Client) -> list[types.Tool]:
     A cursor is opaque, and a server answers each request alone (MCP 2026-07-28, the
     pagination and base protocol pages), so a cursor a listing repeats names a page already
     read, and the listing never ends: it is refused by name, as one past `MAX_PAGES` pages is.
-    Raises `ValueError`.
+    Raises `ValueError`, and `TimeoutError` for a page not answered in `OPENING` seconds where the
+    client names no time of its own.
     """
+    limit = None if client.read_timeout_seconds else OPENING
     tools: list[types.Tool] = []
     seen: set[str] = set()
     cursor: str | None = None
     for _ in range(MAX_PAGES):
-        page = await client.list_tools(cursor=cursor)
+        try:
+            async with asyncio.timeout(limit) as clock:
+                page = await client.list_tools(cursor=cursor)
+        except TimeoutError as late:
+            if not clock.expired():
+                raise
+            msg = f"the server's listing did not come in {limit:g} seconds"
+            raise TimeoutError(msg) from late
         tools += page.tools
         cursor = page.next_cursor
         if cursor is None:
@@ -431,15 +503,24 @@ def refused_by_client(error: RuntimeError, tool: str) -> bool:
     return text.startswith(_CLIENT_REFUSALS) or text == missing
 
 
+def answers(error: MCPError) -> bool:
+    """Return whether a protocol error is a server's answer to a call.
+
+    It is but where the client raised it itself, no answer having come in time or the connection
+    having closed, or where it answers no call (`never_sent`).
+    """
+    unanswered = error.code in (types.REQUEST_TIMEOUT, types.CONNECTION_CLOSED)
+    return not unanswered and not never_sent(error)
+
+
 def answered_by_server(error: BaseException, tool: str) -> bool:
     """Return whether ``error`` is how a server's answer to a call reached its caller.
 
-    A protocol error is an answer but where the client raised it itself, no answer having come in
-    time or the connection having closed; so is a result the client refused, and a state past the
+    A protocol error may be one (`answers`); so is a result the client refused, and a state past the
     rounds it allows. A call answered has ended, and one with no answer may act yet.
     """
     if isinstance(error, MCPError):
-        return error.code not in (types.REQUEST_TIMEOUT, types.CONNECTION_CLOSED)
+        return answers(error)
     return isinstance(error, InputRequiredRoundsExceededError) or (
         isinstance(error, RuntimeError) and refused_by_client(error, tool)
     )
@@ -448,10 +529,12 @@ def answered_by_server(error: BaseException, tool: str) -> bool:
 def never_sent(error: BaseException) -> bool:
     """Return whether ``error`` says that the server was handed no call: it cannot have acted.
 
-    No connection was opened to it, or the token the client holds is none it takes.
+    No connection was opened to it, the token the client holds is none it takes, or it knows the
+    client's session no more, which it answers in place of the call (MCP 2025-11-25, transports,
+    Session Management).
     """
     unopened = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
-    return isinstance(error, OAuthError) or (
+    return isinstance(error, (OAuthError, SessionNotFoundError)) or (
         isinstance(error, ConnectionClosedError) and isinstance(error.__cause__, unopened)
     )
 

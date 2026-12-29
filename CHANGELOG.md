@@ -113,6 +113,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `run` command passes a library's `"preempts"`.
 - A link proven past an error on a policy the failed call moves, or on a value it may outdate, names
   what it rests on: "the run gets an answer to each call to walk_to". `Plan.timing` lists it.
+- `connect` takes `ended`, called where the connection is over for good: the process it started closed its
+  output, or the server forgot the session.
 - `Verification.broken` and `Breach`: for a link of a policy a program does not keep, the call that breaks
   it or the pending states its path ends in, the line, and each call that leads on.
 - `stubs` takes `policies` and `flows`, and names each with its `reason` before the tools, as the `stubs`
@@ -264,6 +266,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A proxy says at its start what `check` finds on a rule it holds. A rule no call can break, as one on a
   hint no tool sets, was served in silence, and its author took the calls for guarded. Each line `check`
   prints on a policy or a flow rule goes to the standard error, and the proxy serves.
+- A command that cannot use its server says why in one line, and exits 2. A misspelled command, a URL no
+  one serves, a token refused, or a tool a policy reads and the server lacks ended in a hundred lines of
+  nested errors and the status of a verdict. The line holds no argument of the command and no password.
+- Ctrl-C ends a proxy at once. It canceled the walk, then stayed up until its client's next line, a stop
+  perhaps, and answered none. SIGTERM cancels each call the proxy has out too, and exits 143.
+- A proxy ends with the server process it started. It answered each later call, a stop among them, with
+  "did not answer", for as long as its client asked. It ends as well where a server of an older protocol
+  forgot the session as it started again, and the call that met this is told as not sent.
+- A command waits for a silent server 60 seconds at most as it opens it or reads its listing, and `check`,
+  `plan`, `critique` and `stubs` take `--timeout`. `check --server`, which a pipeline runs, had no end.
+- The commands start under `python -OO`, which keeps no docstring.
+- A program or a privilege policy that cannot be read is named in one line, with exit status 2 in place of
+  the 1 of a verdict, and so are `--inputs` that hold no JSON object.
+- A command that asks a server without the `mcp` extra installed says to install it.
 - An `if` with no `else` is refused with what to write. A program testing each status by `if` and `elif` was
   told that "a block ends in a return, a stop or a test". It is told that the test has no `else`, and that
   the last `elif` of a chain covering every value is written as one.

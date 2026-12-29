@@ -612,9 +612,13 @@ def test_the_proxy_s_client_declares_elicitation_only_for_a_library_forwarding_i
         raise ConnectionRefusedError
 
     monkeypatch.setattr(servers, "connect", connected)
-    with pytest.raises(ConnectionRefusedError):
-        main(["proxy", "--server", "robot", "--library", library, "--timeout", "2"])
-    assert made == [("robot", {"read_timeout_seconds": 2.0, "forwards_elicitation": forwards})]
+    assert main(["proxy", "--server", "robot", "--library", library, "--timeout", "2"]) == 2
+    ((server, rules),) = made
+    assert callable(rules.pop("ended"))
+    assert (server, rules) == (
+        "robot",
+        {"read_timeout_seconds": 2.0, "forwards_elicitation": forwards},
+    )
 
 
 @pytest.mark.parametrize(
@@ -648,8 +652,7 @@ def test_each_command_reaches_its_server_with_the_variables_and_the_token_named(
         ["--server", "https://robot.example/mcp", "--server-token-env", "ROBOT_TOKEN"],
         ["--server", "robot"],
     ):
-        with pytest.raises(ConnectionRefusedError):
-            main([*command, *asked])
+        assert main([*command, *asked]) == 2
     assert made == [
         {"env": {"ROBOT_DOMAIN": "42", "MODE": "a=b", "E": ""}},
         {"auth": "auth of secret"},
@@ -689,6 +692,20 @@ def test_a_variable_not_held_or_not_read_is_refused_before_a_server_is_asked(
             main([*command, *argv])
         assert stopped.value.code == 2
         assert said in capsys.readouterr().err
+
+
+def test_a_command_waits_for_its_server_as_long_as_it_is_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited: list[float | None] = []
+
+    def served(server: str, seconds: float | None, *_: Any) -> Any:
+        waited.append(seconds)
+        raise ConnectionRefusedError(server)
+
+    monkeypatch.setattr(cli, "_served", served)
+    assert main(["check", PARCELS, "--server", "robot", "--timeout", "7"]) == 2
+    assert waited == [7]
 
 
 @pytest.mark.parametrize("option", ["--timeout", "--max-timeout"])
@@ -1177,20 +1194,27 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "--inputs INPUTS a JSON object",
         "--server SERVER a URL or a command",
         "--depth DEPTH calls and tests a path may take; the task's, else 6",
-        "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+        (
+            "--timeout TIMEOUT seconds a call waits for its answer; no limit by default, and 60 for"
+            " the server's opening"
+        ),
         "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
     ],
     ("check",): [
         "--server SERVER a URL or a command",
         "--server-env NAME[=VALUE] a variable the server's command is started with; repeatable",
         "--server-token-env NAME the variable holding the token of its URL",
+        "--timeout TIMEOUT seconds the server has for each answer; 60 by default",
     ],
     ("stubs",): ["--server SERVER a URL or a command"],
     ("proxy",): [
         "--library LIBRARY a library whose policies and flows hold",
         "--spell-out list each const and pattern spelled out for a model, where proven equal",
         "--server SERVER a URL or a command",
-        "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+        (
+            "--timeout TIMEOUT seconds a call waits for its answer; no limit by default, and 60 for"
+            " the server's opening"
+        ),
         "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
     ],
 }
@@ -1682,6 +1706,7 @@ def test_a_run_over_a_live_server_is_held_to_its_library_s_rules_and_readings(
     assert listed == [{"assert_format": True, "closed_results": False}] * 3
     tools = sorted(read_library(Path(library)).tools)
     assert blamed == [(tools, True), (tools, True)]
+    assert [named["refusal_texts"] for named in ran] == [{}, {}]
     rules = [
         (
             [p.name for p in named["policies"]],
@@ -2064,3 +2089,84 @@ def test_the_proxy_says_at_its_start_what_check_finds_on_a_rule_it_holds(
     assert set(unheld) <= set(checked)
     rules = [line for line in checked if line.startswith(("policy", "flow", "note: policy"))]
     assert [line for line in rules if line not in unheld] == said
+
+
+@pytest.mark.parametrize(
+    ("argv", "says"),
+    [
+        (["critique", PARCELS, "--task", "return a parcel", "none.py"], "none.py: No such"),
+        (["critique", PARCELS, "--task", "return a parcel", "latin.py"], "latin.py: 'utf-"),
+        (["privileges", "none.json", "held.json"], "none.json: No such"),
+        (["privileges", "held.json", "none.json"], "none.json: No such"),
+    ],
+    ids=["no-program", "no-text", "no-older-policy", "no-newer-policy"],
+)
+def test_a_file_that_cannot_be_read_is_named_in_a_line_and_is_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], argv: list[str], says: str
+) -> None:
+    (tmp_path / "latin.py").write_bytes(b"# caf\xe9\n")
+    (tmp_path / "held.json").write_text("{}", encoding="utf-8")
+    # A path is told in the platform's own spelling, `\\` on Windows.
+    here = [str(tmp_path / one) if one.endswith((".py", ".json")) else one for one in argv]
+    assert main(here) == 2
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line.startswith(str(tmp_path / says))
+
+
+@pytest.mark.parametrize("given", ["[1]", "null", "{", ""], ids=["a-list", "null", "cut", "empty"])
+def test_the_inputs_of_a_run_are_one_json_object(
+    capsys: pytest.CaptureFixture[str], given: str
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["run", PARCELS, "--task", "x", "--server", "unused", "--inputs", given])
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f"valgebra-planning run: error: argument --inputs: a JSON object, not {given}"
+    )
+
+
+def test_a_command_starts_where_python_keeps_no_docstring() -> None:
+    entry = "from valgebra_planning.cli import main; raise SystemExit(main())"
+    shown = subprocess.run(  # noqa: S603 - this interpreter, this package
+        [sys.executable, "-OO", "-c", entry, "--help"],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert "The command line: plan a library's tasks" in shown.stdout
+
+
+@pytest.mark.parametrize("absent", ["mcp", "mcp.client.oauth", "httpx2"])
+@pytest.mark.parametrize("asked", [["proxy"], ["check", PARCELS]], ids=["proxy", "check"])
+def test_a_command_that_asks_a_server_names_the_extra_it_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    asked: list[str],
+    absent: str,
+) -> None:
+    """A command that asks none runs without it."""
+    package = sys.modules["valgebra_planning"]
+    for name in ("_sessions", "servers", "proxy"):
+        monkeypatch.delitem(sys.modules, f"valgebra_planning.{name}", raising=False)
+        monkeypatch.delattr(package, name, raising=False)
+    monkeypatch.setitem(sys.modules, absent, None)
+    assert main([*asked, "--server", "robot"]) == 2
+    assert capsys.readouterr().err == (
+        "a command that asks a server needs the mcp extra: install valgebra-planning[mcp]\n"
+    )
+    assert main(["check", PARCELS]) == 0
+
+
+def test_a_module_missing_from_no_extra_and_an_error_of_the_system_are_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def absent(*_: Any, **__: Any) -> Any:
+        raise ModuleNotFoundError(name="robot_driver")
+
+    def closed(*_: Any, **__: Any) -> Any:
+        raise BrokenPipeError(32, "Broken pipe")
+
+    for fault, raised in ((absent, ModuleNotFoundError), (closed, BrokenPipeError)):
+        monkeypatch.setattr("valgebra_planning.cli.read_library", fault)
+        with pytest.raises(raised):
+            main(["check", PARCELS])

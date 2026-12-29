@@ -27,7 +27,7 @@ from mcp import Client, types
 from mcp.server.lowlevel import Server
 from reached_part import reached_part
 
-from valgebra_planning import cli, servers
+from valgebra_planning import _sessions, cli, servers
 from valgebra_planning import run as run_module
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -46,6 +46,8 @@ from valgebra_planning.run import (
     run,
 )
 from valgebra_planning.servers import read_server, run_on_server
+
+pytestmark = pytest.mark.usefixtures("_termination_is_taken")
 
 STRING = {"type": "string"}
 
@@ -802,11 +804,11 @@ def test_a_run_is_begun_once_the_loop_has_read_a_signal_and_waits_for_nothing_el
     async def session() -> bool:
         begun = asyncio.Event()
 
-        async def ran() -> Run:
+        async def ran(_: object) -> Run:
             begun.set()
             return Run(1, None, ())
 
-        going = asyncio.create_task(cli._stoppable(ran))
+        going = asyncio.create_task(_sessions.stoppable(ran))
         for _ in range(5):
             await asyncio.sleep(0)
         at_once = begun.is_set()

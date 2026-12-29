@@ -38,9 +38,10 @@ import json
 import math
 import os
 import sys
-from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any
 
 from valgebra_planning.codemode import stubs
 from valgebra_planning.contracts import FINITE, Contract, unwritable
@@ -73,14 +74,19 @@ from valgebra_planning.program import render
 from valgebra_planning.vacuity import UNHELD, Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
-if TYPE_CHECKING:
-    from valgebra_planning.run import Run
+#: What the command says of itself: a constant, as `python -OO` keeps no docstring.
+_ABOUT = "The command line: plan a library's tasks, or critique a program written for one."
 
-_T = TypeVar("_T")
-
-#: The exit statuses of a command Ctrl-C stopped and of a run SIGTERM did, as a shell reads each:
-#: 128 and the signal's number, 2 and 15.
-_INTERRUPTED, _TERMINATED = 130, 143
+#: The exit status of a command Ctrl-C stopped, as a shell reads it: 128 and the signal's number.
+_INTERRUPTED = 130
+#: The exit status of a proxy whose server is over, and the seconds it has to answer what is out.
+_LOST, _ANSWERING = 1, 0.5
+#: What a proxy says as it ends for anything but its client's end, by its exit status.
+_STOPPED = {
+    _LOST: "the server ended, or forgot the session, and the proxy ends with it",
+    _INTERRUPTED: "interrupted",
+    143: "terminated",
+}
 
 
 def _json(rows: Any) -> str:
@@ -194,11 +200,21 @@ def _plan(
     return 0 if all(row["program"] is not None for row in rows) else 1
 
 
+def _why(error: Exception) -> str:
+    """Return why a file was refused, or not read: its path is named before it."""
+    return (isinstance(error, OSError) and error.strerror) or str(error)
+
+
 def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> int:
     problem = library.problem(name)
     try:
+        written = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as unread:
+        print(f"{source}: {_why(unread)}", file=sys.stderr)
+        return 2
+    try:
         checked = critique(
-            source.read_text(encoding="utf-8"),
+            written,
             library.tools,
             problem.task,
             errors=problem.errors,
@@ -229,15 +245,11 @@ def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> in
     return 0 if checked.accepted else 1
 
 
-def _ended(session: Coroutine[Any, Any, _T]) -> _T:
-    """Return what a session with a server ends with.
-
-    asyncio is imported here, and what imports it where a server is asked: a command asking none
-    makes no use of an import that takes a fifth of its start-up.
-    """
-    import asyncio  # noqa: PLC0415 - a session alone needs it
-
-    return asyncio.run(session)
+def _missing(error: ModuleNotFoundError) -> str | None:
+    """Return what to install where a command that asks a server lacks the ``mcp`` extra."""
+    if str(error.name).partition(".")[0] not in {"httpx2", "mcp"}:
+        return None
+    return "a command that asks a server needs the mcp extra: install valgebra-planning[mcp]"
 
 
 def _reached(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[str, Any]:
@@ -267,6 +279,15 @@ def _reached(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[
     return {"auth": BearerAuth(env[token])}
 
 
+def _inputs(text: str) -> dict[str, Any]:
+    """Return the task's inputs ``text`` holds, one JSON object."""
+    with suppress(ValueError):
+        if isinstance(inputs := json.loads(text), dict):
+            return inputs
+    message = f"a JSON object, not {text}"
+    raise argparse.ArgumentTypeError(message)
+
+
 def _seconds(text: str) -> float:
     """Return the seconds ``text`` names, a positive number: a wait of none answers no call."""
     try:
@@ -279,60 +300,21 @@ def _seconds(text: str) -> float:
     return seconds
 
 
-def _served(server: str, reached: Mapping[str, Any], directory: Path) -> Mapping[str, Contract]:
+def _served(
+    server: str, seconds: float | None, reached: Mapping[str, Any], directory: Path
+) -> Mapping[str, Contract]:
     """Return the contracts of a live server's tools, read as the library reads its own."""
-    from valgebra_planning.servers import connect, read_server  # noqa: PLC0415 - the mcp extra
+    from valgebra_planning._sessions import ended, opened  # noqa: PLC0415 - the mcp extra
+    from valgebra_planning.servers import read_server  # noqa: PLC0415 - the mcp extra
 
-    # Read before the session, whose task groups would raise a refusal inside an exception group.
+    # Read before the session, where a library refused would be told as the server's fault.
     asserted, closing = asserts_format(directory), reads_closed(directory)
 
     async def listed() -> dict[str, Contract]:
-        async with connect(server, **reached) as client:
+        async with opened(server, seconds, **reached) as client:
             return await read_server(client, assert_format=asserted, closed_results=closing)
 
-    return _ended(listed())
-
-
-async def _stoppable(run: Callable[[], Coroutine[Any, Any, Run]]) -> tuple[Run, int]:
-    """Return what a run ended in, and the exit status of the signal that stopped it, or 0.
-
-    `asyncio.run` makes the first Ctrl-C a cancel of this task. SIGTERM ends a process with no
-    word of what its robot holds, so while the run goes on the first is made a cancel too. A
-    second of either ends the process as it would any other.
-    """
-    # A command asking no server uses none of the three, and `import` finds them loaded here.
-    import asyncio  # noqa: PLC0415
-    import signal  # noqa: PLC0415
-    import threading  # noqa: PLC0415
-
-    from valgebra_planning.run import CanceledRunError  # noqa: PLC0415 - it imports asyncio
-
-    # A coroutine runs in a task.
-    task: Any = asyncio.current_task()
-    loop = asyncio.get_running_loop()
-    status = _INTERRUPTED
-
-    def stop(*_: object) -> None:
-        nonlocal status
-        status = _TERMINATED
-        signal.signal(signal.SIGTERM, before)
-        loop.call_soon_threadsafe(task.cancel)
-
-    # Ctrl-C while the plan was made: it is raised here, before the first call.
-    await asyncio.sleep(0)
-    # Python takes a signal in the main thread alone, and sets a handler there alone.
-    main = threading.current_thread() is threading.main_thread()
-    before = signal.signal(signal.SIGTERM, stop) if main else None
-    try:
-        return await run(), 0
-    except asyncio.CancelledError as cancel:
-        # The session closes past the stop, and awaits as it does.
-        task.uncancel()
-        ended: Any = cancel if isinstance(cancel, CanceledRunError) else cancel.__cause__
-        return ended.run, status
-    finally:
-        if main:
-            signal.signal(signal.SIGTERM, before)
+    return ended(server, listed())
 
 
 def _run(
@@ -350,12 +332,11 @@ def _run(
 
     ``timeouts`` are the seconds a call may be silent, and those it may take in all.
     """
-    from valgebra_planning.run import blame  # noqa: PLC0415 - it imports asyncio
-    from valgebra_planning.servers import (  # noqa: PLC0415 - the mcp extra
-        connect,
-        read_server,
-        run_on_server,
-    )
+    from asyncio import CancelledError  # noqa: PLC0415 - a session alone needs it
+
+    from valgebra_planning._sessions import ended, opened, stoppable  # noqa: PLC0415 - the mcp extra
+    from valgebra_planning.run import CanceledRunError, blame  # noqa: PLC0415 - it imports asyncio
+    from valgebra_planning.servers import read_server, run_on_server  # noqa: PLC0415 - the mcp extra
 
     if not FINITE.is_valid(inputs):
         # Python reads `1e999` and `Infinity` as a number no JSON text of a call writes.
@@ -365,9 +346,9 @@ def _run(
     silence, longest = timeouts
 
     async def ran() -> int | Exception:
-        async with connect(server, read_timeout_seconds=silence, **reached) as client:
-            # A refusal raised in the session reaches `main` inside the exception groups its
-            # task groups raise, which `main` does not read: it is raised once the session ends.
+        async with opened(server, silence, **reached) as client:
+            # A refusal of the library, raised in the session, would be told as the server's
+            # fault: it is raised once the session ends.
             try:
                 served = await read_server(client, assert_format=asserted, closed_results=closing)
                 library = read_library(directory, served)
@@ -377,8 +358,8 @@ def _run(
                 if program is None:
                     print(_json(row) if as_json else _text(row))
                     return 1
-                result, stopped = await _stoppable(
-                    lambda: run_on_server(
+                result, stopped = await stoppable(
+                    lambda _: run_on_server(
                         program,
                         library.tools,
                         problem.task,
@@ -397,6 +378,10 @@ def _run(
                 )
             except (KeyError, TypeError, ValueError) as refused:
                 return refused
+            if isinstance(result, CancelledError):
+                # The session closes past the stop, which names the run it canceled.
+                left: Any = result if isinstance(result, CanceledRunError) else result.__cause__
+                result = left.run
             row |= {
                 "outcome": result.outcome,
                 "ok": result.ok,
@@ -412,10 +397,10 @@ def _run(
             print(_json(row) if as_json else _ending(row), flush=True)
             return stopped or int(not result.ok)
 
-    ended = _ended(ran())
-    if isinstance(ended, Exception):
-        raise ended
-    return ended
+    status = ended(server, ran())
+    if isinstance(status, Exception):
+        raise status
+    return status
 
 
 def _ending(row: dict[str, Any]) -> str:
@@ -484,8 +469,8 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
     for path in (old, new):
         try:
             read.append(_policy(path))
-        except (TypeError, ValueError) as refused:
-            print(f"{path}: {refused}", file=sys.stderr)
+        except (OSError, TypeError, ValueError) as refused:
+            print(f"{path}: {_why(refused)}", file=sys.stderr)
             return 2
     older, newer = read
     found = updates(older, newer)
@@ -558,8 +543,10 @@ def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     It serves the agent starting it over stdio. What `check` finds on a rule is printed first to
     the standard error, since stdio serves on the standard output, and stops no proxy.
     """
+    import asyncio  # noqa: PLC0415 - a session alone needs it
+
+    from valgebra_planning import _sessions  # noqa: PLC0415 - the mcp extra
     from valgebra_planning.proxy import serve  # noqa: PLC0415 - the mcp extra
-    from valgebra_planning.servers import connect  # noqa: PLC0415 - the mcp extra
 
     try:
         held = _held(args.library)
@@ -567,23 +554,35 @@ def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
         print(f"{args.library}: {refused}", file=sys.stderr)
         return 2
 
-    async def served() -> None:
-        upstream_client = connect(
+    over = asyncio.Event()
+
+    async def served(stop: Callable[[int], None]) -> None:
+        async def watched() -> None:
+            await over.wait()
+            # The calls it ended are answered first.
+            await asyncio.sleep(_ANSWERING)
+            stop(_LOST)
+
+        upstream = _sessions.opened(
             args.server,
-            read_timeout_seconds=args.timeout,
+            args.timeout,
             forwards_elicitation=bool(held.get("forwards_elicitation")),
+            ended=over.set,
             **reached,
         )
-        async with upstream_client as upstream:
-            await serve(
-                upstream,
-                spell_out=args.spell_out,
-                max_timeout_seconds=args.max_timeout,
-                **held,
-            )
+        async with upstream as client:
+            watching = asyncio.create_task(watched())
+            try:
+                await serve(
+                    client, spell_out=args.spell_out, max_timeout_seconds=args.max_timeout, **held
+                )
+            finally:
+                watching.cancel()
 
-    _ended(served())
-    return 0
+    _, stopped = _sessions.ended(args.server, _sessions.stoppable(served))
+    if stopped:
+        print(_STOPPED[stopped], file=sys.stderr)
+    return stopped
 
 
 def _proxy_parser(commands: Any) -> argparse.ArgumentParser:
@@ -617,7 +616,8 @@ def _add_timeouts(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--timeout",
         type=_seconds,
-        help="seconds a call waits for its answer; no limit by default",
+        help="seconds a call waits for its answer; no limit by default, and 60 for the server's"
+        " opening",
     )
     command.add_argument(
         "--max-timeout",
@@ -631,13 +631,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return _main(argv)
     except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
+        print(_STOPPED[_INTERRUPTED], file=sys.stderr)
         return _INTERRUPTED
+    except ModuleNotFoundError as absent:
+        said = _missing(absent)
+        if said is None:
+            raise
+        print(said, file=sys.stderr)
+        return 2
+    except ConnectionError as failed:
+        # A session with a server says why it failed in a line; the system's own hold a number.
+        if failed.errno is not None:
+            raise
+        print(failed, file=sys.stderr)
+        return 2
 
 
 def _main(argv: Sequence[str] | None) -> int:
     """Read the arguments, run the command they name, and return its exit status."""
-    parser = argparse.ArgumentParser(prog="valgebra-planning", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="valgebra-planning", description=_ABOUT)
     commands = parser.add_subparsers(dest="command", required=True)
     planning = commands.add_parser("plan", help="plan and verify a library's tasks")
     planning.add_argument("library", type=Path)
@@ -651,7 +663,7 @@ def _main(argv: Sequence[str] | None) -> int:
     running = commands.add_parser("run", help="plan a task and run it against a live server")
     running.add_argument("library", type=Path)
     running.add_argument("--task", required=True)
-    running.add_argument("--inputs", required=True, type=json.loads, help="a JSON object")
+    running.add_argument("--inputs", required=True, type=_inputs, help="a JSON object")
     running.add_argument("--json", action="store_true")
     checking = commands.add_parser("check", help="find specifications that hold vacuously")
     checking.add_argument("library", type=Path)
@@ -676,6 +688,12 @@ def _main(argv: Sequence[str] | None) -> int:
         )
     for command in (running, proxied):
         _add_timeouts(command)
+    for command in (planning, critic, checking, stubbed):
+        command.add_argument(
+            "--timeout",
+            type=_seconds,
+            help="seconds the server has for each answer; 60 by default",
+        )
     args = parser.parse_args(argv)
     # A depth of 0 would read as none given, and the task's or the default would plan.
     if args.command in {"plan", "run"} and args.depth is not None and args.depth < 1:
@@ -710,7 +728,9 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
             timeouts=(args.timeout, args.max_timeout),
             as_json=args.json,
         )
-    tools = None if args.server is None else _served(args.server, reached, args.library)
+    tools = None
+    if args.server is not None:
+        tools = _served(args.server, args.timeout, reached, args.library)
     library = read_library(args.library, tools)
     if args.command == "plan":
         return _plan(library, args.task, args.depth, as_json=args.json)

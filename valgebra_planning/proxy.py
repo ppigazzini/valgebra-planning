@@ -1379,7 +1379,7 @@ def _unanswered(tool: str, error: Exception, *, again: bool) -> types.CallToolRe
     round of it was, a result the client refused, or one not read.
     """
     if never_sent(error):
-        why = "its server was not reached, or took no token the proxy holds"
+        why = "its server was not reached, took no token the proxy holds, or forgot the session"
         text = types.TextContent(text=f"{tool} was not sent{' again' if again else ''}: {why}")
         return types.CallToolResult(content=[text], is_error=True)
     if isinstance(error, RuntimeError) and refused_by_client(error, tool):
@@ -1658,7 +1658,10 @@ async def serve(
     listed spelled out with ``spell_out``, held to ``library``'s contracts where it is given, and
     to ``rules`` (`ProxyRules`), its calls timed by ``max_timeout_seconds`` as `proxy` reads it.
     """
-    from mcp.server.stdio import stdio_server  # noqa: PLC0415 - only a served proxy needs it
+    # Only a served proxy needs either.
+    from mcp.server.stdio import stdio_server  # noqa: PLC0415
+
+    from valgebra_planning._sessions import Lines  # noqa: PLC0415
 
     server = await read_proxy(
         upstream,
@@ -1669,5 +1672,7 @@ async def serve(
         max_timeout_seconds=max_timeout_seconds,
         **rules,
     )
-    async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+    with Lines() as lines:
+        stdin: Any = lines
+        async with stdio_server(stdin=stdin) as (read, write):
+            await server.run(read, write, server.create_initialization_options())
