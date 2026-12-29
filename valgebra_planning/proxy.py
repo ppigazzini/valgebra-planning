@@ -316,6 +316,11 @@ ANSWERED = "{tool} answers no request open for its caller: whom it asked answers
 UNNAMED = "{tool} is asked by {caller}, and each principal is held apart"
 #: Why a call to a tool the proxy does not list to its caller is refused, whoever else may call it.
 UNLISTED = "{tool} is no tool the proxy holds"
+#: What a proxy warns of a server whose instructions no library's stand for.
+_UNTOLD = (
+    "the server gives instructions, which no agent of the proxy reads: "
+    "write what it is to be told under 'instructions' in the library's tools.json"
+)
 #: What a tool that ran and gave the gate no result to read is answered with, beside the code.
 _UNREAD = "the tool returned no result the gate reads"
 
@@ -1740,9 +1745,13 @@ def proxy(
     contracts: Mapping[str, Contract],
     *,
     max_timeout_seconds: float | None = None,
+    instructions: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return an MCP server answering ``listing`` through ``upstream``, every call checked.
+
+    It serves tools alone: the upstream's resources, prompts and instructions reach no client, and
+    ``instructions`` are what it says of itself in their place.
 
     A call a policy reads holds the gate from its check to its result: an action's effect and
     its response travel apart, and a response may arrive after a later call is sent (Mansoor et
@@ -1816,7 +1825,12 @@ def proxy(
     ) -> types.CallToolResult | types.InputRequiredResult:
         return await callers.answered(context, params, makes, max_timeout_seconds)
 
-    server = Server("valgebra-planning proxy", on_list_tools=listed, on_call_tool=called)
+    server = Server(
+        "valgebra-planning proxy",
+        instructions=instructions,
+        on_list_tools=listed,
+        on_call_tool=called,
+    )
     server.middleware.append(_boundary())
     return server
 
@@ -1935,6 +1949,7 @@ async def read_proxy(
     spell_out: bool = False,
     library: Mapping[str, Contract] | None = None,
     max_timeout_seconds: float | None = None,
+    instructions: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return the proxy in front of the server ``upstream`` is connected to, its listing read once.
@@ -1949,8 +1964,9 @@ async def read_proxy(
     `spelled_out` returns it, and one it returns None for is listed as published, with a
     `UserWarning` naming it; spelling out changes no set the gate holds. A tool
     `read_server` leaves out, its schemas unread, is not listed, and a call to it is refused
-    as one to no tool the proxy holds. ``max_timeout_seconds`` and the ``rules`` are `proxy`'s
-    (`ProxyRules`).
+    as one to no tool the proxy holds. ``max_timeout_seconds``, ``instructions`` and the ``rules``
+    are `proxy`'s (`ProxyRules`). A server that gives instructions where none are given here is
+    named in a `UserWarning`: its text may change at any opening, so none of it is passed on.
 
     Given ``library``, a library's contracts by tool, the gate holds them in place of the
     listing's, as every plan and check over the library was made against them: each tool the
@@ -1962,6 +1978,8 @@ async def read_proxy(
     writes as null, as `1e999`, is left out with a `UserWarning` naming where (`_unwritten`),
     as `read_server` leaves out one a server lists so.
     """
+    if upstream.instructions and instructions is None:
+        warnings.warn(_UNTOLD, stacklevel=2)
     published = await read_listing(upstream)
     contracts = await read_server(
         upstream,
@@ -1979,7 +1997,14 @@ async def read_proxy(
         ]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
-    return proxy(upstream, listing, contracts, max_timeout_seconds=max_timeout_seconds, **rules)
+    return proxy(
+        upstream,
+        listing,
+        contracts,
+        max_timeout_seconds=max_timeout_seconds,
+        instructions=instructions,
+        **rules,
+    )
 
 
 def _written(library: Mapping[str, Contract]) -> dict[str, Contract]:
@@ -2043,13 +2068,15 @@ async def serve(
     spell_out: bool = False,
     library: Mapping[str, Contract] | None = None,
     max_timeout_seconds: float | None = None,
+    instructions: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> None:
     """Serve the proxy over stdio in front of the server ``upstream`` is connected to.
 
     The proxy is `read_proxy`'s, its tools read with ``assert_format`` and ``closed_results``,
     listed spelled out with ``spell_out``, held to ``library``'s contracts where it is given, and
-    to ``rules`` (`ProxyRules`), its calls timed by ``max_timeout_seconds`` as `proxy` reads it.
+    to ``rules`` (`ProxyRules`), its calls timed by ``max_timeout_seconds`` and its ``instructions``
+    given as `proxy` gives them.
     """
     # Only a served proxy needs either.
     from mcp.server.stdio import stdio_server  # noqa: PLC0415
@@ -2063,6 +2090,7 @@ async def serve(
         spell_out=spell_out,
         library=library,
         max_timeout_seconds=max_timeout_seconds,
+        instructions=instructions,
         **rules,
     )
     with Lines() as lines:

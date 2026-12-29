@@ -300,7 +300,8 @@ async def called(context, params):
 
 
 async def session():
-    async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as robot:
+    server = Server("robot", on_list_tools=listed, on_call_tool=called)
+    async with Client(server, read_timeout_seconds=30) as robot:
         app = (await read_proxy(robot)).streamable_http_app(
             auth=AuthSettings(
                 issuer_url="https://login.example",
@@ -341,7 +342,9 @@ other.example good 421
 fleet.example good {'clear': True}
 ```
 
-`uvicorn.run(app, host="0.0.0.0", port=8000)` serves the app on a port, with its lifespan. The proxy
+`uvicorn.run(app, host="0.0.0.0", port=8000)` serves the app on a port, with its lifespan. The client to
+the upstream takes a `read_timeout_seconds`: a call a policy reads holds the gate until it is answered, so
+one never answered would hold every later one. The proxy
 reaches its server on a connection of its own, so no client's token goes there. Under a rule of
 `"scope": "principal"` the verifier also returns whom the token acts for, as the `subject` or the claim
 `sub`: a call whose token names no one is refused.
@@ -363,6 +366,22 @@ of the call, which the model writes. Return a text or a tuple of texts, `(person
 person works for two customers: an object made anew for each request equals no other, so a call it
 names is an error. Over HTTP a caller nothing names makes no call under such a rule. Over stdio there
 is one client, and it needs no name.
+
+A rule holds a caller across their conversations: what they read last month still refuses today's mail.
+Where a rule is about one conversation, add its id to the caller:
+
+```python
+def conversation(context):
+    """Return the customer with the conversation the host names, or None for nobody."""
+    who = customer(context)
+    return who and (who, (context.meta or {}).get("fleet.example/conversation"))
+```
+
+The program that runs the agent sends the id in the request's `_meta`, `client.call_tool(name, arguments,
+meta={"fleet.example/conversation": "c_7"})`, where the model writes nothing. Add it to the caller and
+never put it in their place: a new id starts each of their rules anew, and one alone would be anyone's.
+Over stdio start no process for each conversation, since MCP 2026-07-28 says a client should not tie the
+two.
 
 ### A gate for each customer
 
@@ -502,5 +521,8 @@ send_mail refused: nothing is sent after a read: send_mail reached sent
   `valgebra_planning/critic.py`): an item is passed over under a test's other side, and a path
   leaves a loop by its return or its stop alone. A handler ends its path, so a call refused on
   one item ends the program there.
+- **A loop gathers no answers.** A return in its body answers for the first item that reaches it, and
+  no program returns one answer for each item of a list. A tool that takes the list and answers for
+  all of it plans, in one call where a loop makes one for each item.
 - **The runner is the only interpreter.** A program proven here and run anywhere else, a
   sandbox included, carries none of the checks above.

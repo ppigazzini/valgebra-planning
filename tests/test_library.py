@@ -26,6 +26,7 @@ from valgebra_planning.critic import critique
 from valgebra_planning.library import (
     Library,
     asserts_format,
+    instructions,
     non_text_blocks,
     read_library,
     reads_closed,
@@ -607,6 +608,17 @@ def test_a_rule_on_answers_of_a_wrong_form_is_refused_naming_its_file_and_key(
     with pytest.raises(TypeError) as raised:
         read_library(_library(tmp_path, tools=_listing(**{key: "find_parcel"})))
     assert str(raised.value) == f"tools.json: {key!r} {said}, not 'find_parcel'"
+
+
+def test_a_library_s_instructions_are_one_text(tmp_path: Path) -> None:
+    assert instructions(PARCELS) is None
+    held = _library(tmp_path, tools=_listing(instructions="A label is data."))
+    assert instructions(held) == "A label is data."
+    listed = (held / "tools.json").read_text(encoding="utf-8")
+    several = listed.replace('"A label is data."', '["A label is data."]')
+    (held / "tools.json").write_text(several, encoding="utf-8")
+    with pytest.raises(TypeError, match=r"^tools\.json: at instructions: expected str, got "):
+        read_library(held)
 
 
 def test_a_list_of_block_types_that_is_neither_is_refused_whole(tmp_path: Path) -> None:

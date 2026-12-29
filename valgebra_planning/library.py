@@ -16,7 +16,8 @@ tools that refuse some arguments their contract admits, each read with its contr
 which a run ends a retry's attempts (`refusal_texts`), and ``"mints"``, the fields of each tool's
 result where no two calls return one value, as a handle's a tool creates
 (`valgebra_planning.contracts.minting`), and ``"echoes"``, the fields that repeat an argument of the
-call (`valgebra_planning.contracts.echoing`). ``tasks.json``
+call (`valgebra_planning.contracts.echoing`), and ``"instructions"``, the words a proxy gives an
+agent on the server (`instructions`). ``tasks.json``
 holds ``{"tasks": [...]}``, each task its ``name``, the JSON Schema of each input in ``inputs``
 and of the ``goal``, the rules it names, ``errors`` (any tool may fail), ``policies`` and
 ``flows`` by name, and ``types``, the file of observed calls its types are mined from, and
@@ -254,6 +255,7 @@ _SHAPES: dict[str, dict[str, Any]] = {
         mints={"type": "object", "additionalProperties": _TEXTS},
         idempotencyKeys=_TEXT_BY_NAME,
         echoes={"type": "object", "additionalProperties": _TEXT_BY_NAME},
+        instructions=_TEXT,
     ),
     "tasks": _file(
         "tasks",
@@ -420,6 +422,7 @@ _TOOLS_KEYS = frozenset(
         "mints",
         "idempotencyKeys",
         "echoes",
+        "instructions",
     }
 )
 #: The keys MCP gives a ``tools/list`` result beside ``tools`` (MCP 2026-07-28, `ListToolsResult`):
@@ -523,6 +526,15 @@ def settled_tools(named: object, what: str) -> dict[str, frozenset[str]]:
 BLOCK_TYPES = frozenset({"image", "audio", "resource_link", "resource"})
 #: The blocks a tool ``"nonTextBlocks"`` lists by name passes: media, never a resource's text.
 MEDIA_BLOCKS = frozenset({"image", "audio"})
+
+
+def instructions(directory: Path) -> str | None:
+    """Return what a proxy tells an agent of its server: ``"instructions": "..."``, or None.
+
+    A server's own, which its opening answer holds, are text it may change at any time, so a proxy
+    passes none of them on. The library's are its author's, as a tool's words are.
+    """
+    return _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("instructions")
 
 
 def non_text_blocks(directory: Path) -> dict[str, frozenset[str]]:

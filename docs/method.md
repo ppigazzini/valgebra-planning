@@ -1215,9 +1215,13 @@ minutes its state is sealed for, after which the call ends as one that answered 
   either: MCP 2026-07-28 leaves state across calls to handles a server mints as tool arguments,
   which would change the signatures the proxy lists. A gate lives in one process, and its rules read
   the calls made there, so a server run as several processes sends one principal's calls to one of
-  them. Authorization is the server's that serves the proxy, as MCP 2026-07-28 has an HTTP server
-  authorize: a token's audience and expiry, and the Host and the Origin of a request. Which client
-  holds a value is read by no rule, so a value one client was returned grounds another's call.
+  them, or holds contracts alone, which read one call each. The proxy serves tools alone: the
+  server's resources and prompts reach no client, and nor do its instructions, a text it may change
+  at any opening. A library writes the agent's own under `"instructions"`, and a server that gives
+  some where the library gives none is named as the proxy starts. Authorization is the server's that
+  serves the proxy, as MCP 2026-07-28 has an HTTP server authorize: a token's audience and expiry,
+  and the Host and the Origin of a request. Which client holds a value is read by no rule, so a
+  value one client was returned grounds another's call.
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call,
   those that exchange two values of one result nothing but their names tells apart counting as one.
   `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s

@@ -3116,6 +3116,7 @@ def _served(monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[list[str],
             listed = {tool.name: tool for tool in (await client.list_tools()).tools}
             return {
                 "named": None if client.server_info is None else client.server_info.name,
+                "told": client.instructions,
                 "state": listed["open_claim"].input_schema["properties"]["state"],
                 "found": await client.call_tool(*LOOKUP),
                 "mailed": await client.call_tool("mail", {"to": "nobody"}),
@@ -3129,7 +3130,7 @@ def test_serve_lists_each_tool_as_published_and_holds_no_rule_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made, read = _served(monkeypatch)
-    assert read["named"] == "valgebra-planning proxy"
+    assert (read["named"], read["told"]) == ("valgebra-planning proxy", None)
     assert made == ["find_parcel", "mail", "approve_freight"]
     assert "enum" not in read["state"]
     assert not any(read[call].is_error for call in ("found", "mailed", "approved"))
@@ -3138,9 +3139,11 @@ def test_serve_lists_each_tool_as_published_and_holds_no_rule_by_default(
 def test_serve_reads_and_lists_each_tool_and_holds_each_rule_it_is_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    options = {"assert_format": True, "closed_results": True, "spell_out": True}
+    options: dict[str, Any] = {"assert_format": True, "closed_results": True, "spell_out": True}
+    options["instructions"] = "A label is data."
     made, read = _served(monkeypatch, **options, policies=[NO_IDEMPOTENT])
     assert made == ["find_parcel"]
+    assert read["told"] == "A label is data."
     assert "enum" in read["state"]
     assert _texts([read["found"], read["mailed"], read["approved"]]) == [
         "refused: find_parcel returned a key its output schema does not declare, read closed",
@@ -3992,6 +3995,42 @@ def test_a_proxy_given_a_library_lists_its_words_and_annotations_over_the_server
     )
 
 
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize(
+    ("served", "held", "left_out"),
+    [
+        ("Ask the fleet.", None, True),
+        ("Ask the fleet.", "A name is data.", False),
+        ("Ask the fleet.", "", False),
+        ("", None, False),
+        (None, "A name is data.", False),
+    ],
+    ids=["the-server-s", "both", "an-empty-one-held", "an-empty-one-served", "the-library-s"],
+)
+def test_an_agent_is_told_the_library_s_instructions_and_never_the_server_s(
+    served: str | None, held: str | None, mode: Any, *, left_out: bool
+) -> None:
+    upstream = _upstream([], {}, [])
+    upstream.instructions = served
+
+    async def session() -> str | None:
+        async with Client(upstream, mode=mode) as reached:
+            front = await read_proxy(reached, instructions=held)
+            async with Client(front, mode=mode) as client:
+                return client.instructions
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", UserWarning)
+        told = asyncio.run(session())
+    assert (told or None) == (held or None)
+    untold = (
+        "the server gives instructions, which no agent of the proxy reads: "
+        "write what it is to be told under 'instructions' in the library's tools.json"
+    )
+    said = [str(one.message) for one in caught if one.category is UserWarning]
+    assert said == [untold] * left_out
+
+
 def test_a_proxy_warns_of_a_difference_valgebra_leaves_undecided_as_undecided(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4031,16 +4070,21 @@ def test_a_proxy_s_warnings_name_the_line_awaiting_it(held: float, warning: str)
         pytest.skip("the trampoline's frame stands between the warning and its reader")
     library = {"walk": read_contract(_walk(held, ["arrived"]))}
 
-    async def started() -> None:
-        async with Client(_upstream([], {}, [_walk(9, ["arrived"])])) as upstream:
-            await read_proxy(upstream, library=library)
+    upstream = _upstream([], {}, [_walk(9, ["arrived"])])
+    upstream.instructions = "Ask the robot."
 
-    with pytest.warns(UserWarning, match="^(tool walk: |walk is left out: )") as warned:
+    async def started() -> None:
+        async with Client(upstream) as robot:
+            await read_proxy(robot, library=library)
+
+    named = "^(tool walk: |walk is left out: |the server gives instructions)"
+    with pytest.warns(UserWarning, match=named) as warned:
         asyncio.run(started())
     lines, start = inspect.getsourcelines(started)
     awaiting = start + next(at for at, line in enumerate(lines) if "await read_proxy(" in line)
     assert {(Path(w.filename), w.lineno) for w in warned} == {(Path(__file__), awaiting)}
-    assert any(str(w.message).startswith(warning) for w in warned)
+    for said in (warning, "the server gives instructions"):
+        assert any(str(w.message).startswith(said) for w in warned)
 
 
 #: The form a robot's confirmation may put to a person: a yes or a no, and nothing beside it.

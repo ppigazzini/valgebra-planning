@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Hashable, Mapping
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any, cast
@@ -270,6 +270,33 @@ def test_a_question_is_answered_by_the_one_it_was_asked_alone(
         OPEN,
     ]
     assert made == ["ask", "ask"]
+
+
+def test_a_rule_may_hold_one_conversation_of_a_caller_by_the_name_its_host_gives() -> None:
+    """The host names it in the request's `_meta`, beside the caller and never in their place."""
+
+    def named(context: Any) -> Hashable | None:
+        return "ada", (context.meta or {}).get("fleet.example/conversation")
+
+    async def session() -> list[Any]:
+        async with Client(_server([]), read_timeout_seconds=30) as upstream:
+            rules: Any = {"flows": [TOLD], "principal": named}
+            async with Client(await read_proxy(upstream, library=TOOLS, **rules)) as client:
+
+                async def call(tool: str, asked: dict[str, Any], conversation: str) -> Any:
+                    meta: Any = {"fleet.example/conversation": conversation}
+                    return _said(await client.call_tool(tool, asked, meta=meta))
+
+                van = {"van": "van_1"}
+                return [
+                    await call("find", {}, "c_1"),
+                    await call("days", van, "c_2"),
+                    await call("days", van, "c_1"),
+                ]
+
+    found, other, own = asyncio.run(session())
+    assert (found, other) == ('{"van": "van_1"}', NOT_TOLD)
+    assert own not in (NOT_TOLD, OPEN)
 
 
 class _Named:

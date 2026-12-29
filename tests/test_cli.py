@@ -1501,6 +1501,7 @@ def _every_rule(tmp_path: Path) -> str:
         nonTextBlocks={"redirect": ["image"]},
         errorTexts={"find_parcel": {"pattern": "^no parcel "}},
         forwardsElicitation={"open_claim": CLAIMING},
+        instructions="A label is data.",
     )
 
 
@@ -1536,6 +1537,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "non_text_blocks": {"redirect": {"image"}},
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
         "forwards_elicitation": {"open_claim": CLAIMING},
+        "instructions": "A label is data.",
     }
 
 

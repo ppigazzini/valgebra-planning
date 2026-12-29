@@ -104,6 +104,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `"cleanedBy"` in a flow rule, `Flow.cleaned_by`, names the tools whose results are trusted whatever they
   were handed, as one returning only addresses in the shop's own records. A name no tool has is refused,
   and so are a source and a rule with `only`, which reads the returning tool alone.
+- `"instructions"` in `tools.json` is what a proxy tells an agent of its server, and `proxy`, `read_proxy`
+  and `serve` take it as `instructions`. The server's own reach no agent, and a proxy names a server that
+  gives some where the library gives none.
 - `"echoes"` in `tools.json` names the fields of a result that repeat an argument of the call, as
   `{"days": {"van": "van"}}`. A run and a proxy refuse a reply about another van, which every schema
   admits. `read_contract` and `read_server` take it as `echoes`, and `Contract.echoes` holds it.

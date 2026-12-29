@@ -53,6 +53,7 @@ from valgebra_planning.library import (
     asserts_format,
     error_texts,
     forwards_elicitation,
+    instructions,
     non_text_blocks,
     preempts,
     read_library,
@@ -522,6 +523,7 @@ def _held(directory: Path | None) -> dict[str, Any]:
         "non_text_blocks": non_text_blocks(directory),
         "error_texts": error_texts(directory),
         "forwards_elicitation": forwards_elicitation(directory),
+        "instructions": instructions(directory),
     }
 
 
