@@ -9822,6 +9822,17 @@ def test_the_planner_writes_no_test_python_s_equality_and_a_run_s_part_on(
     assert critique(text, tools, task).verification.verified
 
 
+def test_a_stop_a_later_goal_s_program_takes_names_the_values_it_leaves() -> None:
+    """No tool returns the first goal, and the second is met by one of the two values `f` returns:
+    the search toward the second writes the stop on the other."""
+    field = {"type": "object", "properties": {"x": {"enum": ["a", "b"]}}, "required": ["x"]}
+    listed = {"name": "f", "inputSchema": {"type": "object"}, "outputSchema": field}
+    task = read_task("one", {}, {"const": 9}, fallbacks=[{"const": "a"}])
+    found = plan({"f": read_contract(listed)}, task)
+    assert not found.strong
+    assert [(one.ref, one.examples) for one in found.uncovered] == [("c1.x", ("b",))]
+
+
 def test_the_planner_writes_no_guard_test_python_s_equality_and_a_run_s_part_on() -> None:
     # The policy allows a grasp after an answer that is True, and the answer may be 1, which
     # Python holds equal to True: the critic refuses `c2.confirmed in (True,)`, so the search

@@ -78,6 +78,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `plan(..., expand=20_000)` bounds the states the search toward a goal expands, so a caller with many
+  tools or a deep task says what a plan may cost. A count stops at the same place on every machine,
+  where a time limit does not. A program found by then is returned, and with none the reason names the
+  bound and what the search was seeking, `a strong program of at most 7 calls and tests a path`.
 - `Run.pending` holds each obligation a policy may leave open where a run ended short of its return, as `a
   grasp is released may hold holding`. A run an error, a refusal or a broken check ended named the call
   alone, and only a canceled one named what was left to do. `valgebra-planning run` prints it.

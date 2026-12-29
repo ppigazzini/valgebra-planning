@@ -8,7 +8,7 @@ levels (`_past_the_search`), and whether no path returns at any bound (`_never`)
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from valgebra_planning._distance import NEVER
 from valgebra_planning._reach import _callable, _feeding, _meets, _opening
@@ -45,6 +45,18 @@ from valgebra_planning.program import (
     sided,
 )
 from valgebra_planning.verify import Verification
+
+
+def _spent(searches: Sequence[_Search]) -> str:
+    """Return why a search that expanded every state it may found no program: what it sought."""
+    spent = next(one for one in searches if one.expanded == one.most)
+    bound, weak = cast("tuple[int, bool]", spent.seeking or searches[0].seeking)
+    return (
+        f"no program found in the {spent.expanded:,} states the search may expand, spent seeking a "
+        f"{'weak' if weak else 'strong'} program of at most {bound} calls and tests a path: "
+        "whether one exists is not known; a larger `expand`, a smaller `depth` or fewer tools "
+        "may find one"
+    )
 
 
 def _unreturned(verification: Verification) -> str:

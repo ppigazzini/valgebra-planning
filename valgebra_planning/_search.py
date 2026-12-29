@@ -24,6 +24,7 @@ from valgebra_planning import _instances as instances
 from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed, told
 from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances, Mint
+from valgebra_planning._ranking import _SpentError
 from valgebra_planning._tidying import _refs
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -561,6 +562,10 @@ class _Search:
         default_factory=dict
     )
     expanded: int = 0
+    #: How many states the search may expand, -1 for any number, and the bound of the pass running
+    #: and whether it takes a weak program, which the reason names where they are spent.
+    most: int = -1
+    seeking: tuple[int, bool] | None = None
     #: How many paths the depth bound cut in the search last run, short of the goal.
     cut: int = 0
     #: The verification of the last program the weak search wrote and left out, no return of
@@ -1079,6 +1084,8 @@ class _Search:
         if depth == 0:
             self.cut += 1
             return None
+        if self.expanded == self.most:
+            raise _SpentError
         self.expanded += 1
         for contract in self.calling(state, goal, depth):
             found = self.call(state, contract, depth, weak=weak)

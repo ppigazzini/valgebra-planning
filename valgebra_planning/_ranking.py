@@ -41,6 +41,10 @@ RANKING = 2_000
 _WORTH = Fraction(1, 100)
 
 
+class _SpentError(Exception):
+    """A search that expanded every state it may, the program it sought not found."""
+
+
 def _returning(search: _Search, program: Block, checked: Callable[[Block], Verification]) -> bool:
     """Return whether valgebra proves some return of a program the weak search wrote reached.
 
@@ -296,6 +300,8 @@ def _ranked(
         # the strong search returned no value, is the one path, and the bound cuts it.
         search.cut = 1
         return None
+    if search.expanded == search.most:
+        raise _SpentError
     search.expanded += 1
     ranked: dict[tuple[Any, ...], Block] = {}
     budget: int | None = None
@@ -306,7 +312,12 @@ def _ranked(
     for order, opening in enumerate(openings):
         if budget is not None and search.expanded >= budget:
             break
-        found = opening(depth)
+        try:
+            found = opening(depth)
+        except _SpentError:
+            if budget is None:
+                raise
+            break
         if found is None:
             continue
         program, rank = _shortest(search, start, opening, (depth, found), tidied)
@@ -344,7 +355,10 @@ def _shortest(
     rank = _rank(_left(search, start, program), _called(program))
     cut = search.cut
     while steps(found) == bound and (bound := min(bound, steps(program)) - 1) > 0:
-        again = opening(bound)
+        try:
+            again = opening(bound)
+        except _SpentError:
+            again = None
         if again is None:
             break
         found, shorter = again, tidied(again)
@@ -381,7 +395,10 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[st
         if name == chosen:
             continue
         search.cut = 0
-        found = search.call(start, contract, bound, weak=False)
+        try:
+            found = search.call(start, contract, bound, weak=False)
+        except _SpentError:
+            break
         if found is not None:
             tied[name] = found
     return tied
@@ -450,7 +467,10 @@ def _side(weighing: _Weighing, at: tuple[bool, ...]) -> None:
             # The side is the program the search found from this tool first.
             if contract.name == found.tool:
                 continue
-            other = search.call(found.state, contract, found.depth, weak=False)
+            try:
+                other = search.call(found.state, contract, found.depth, weak=False)
+            except _SpentError:
+                return
             if other is None:
                 continue
             whole = _put(weighing.program, at, other)

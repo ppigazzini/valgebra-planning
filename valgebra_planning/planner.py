@@ -33,7 +33,7 @@ from typing import Any
 from valgebra_planning import _instances as instances
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _opening, _reachable
-from valgebra_planning._reasons import _given, _literal, _never, _reason
+from valgebra_planning._reasons import _given, _literal, _never, _reason, _spent
 from valgebra_planning._search import (
     _argument_name,
     _checked_key,
@@ -45,6 +45,7 @@ from valgebra_planning._search import (
     _result_name,
     _Search,
     _set_name,
+    _SpentError,
     _State,
 )
 from valgebra_planning._tidying import (
@@ -187,7 +188,7 @@ def _united(search: _Search, goals: Iterable[frozenset[int]], task: Task) -> _Se
 def _strongly(search: _Search, start: _State, bounds: range) -> tuple[Block, int] | None:
     """Return a strong program toward the search's goal, and the first of ``bounds`` it is in."""
     for bound in bounds:
-        search.cut = 0
+        search.cut, search.seeking = 0, (bound, False)
         found = search.solve(start, bound, weak=False)
         if found is not None:
             return found, bound
@@ -271,7 +272,7 @@ def _weakly(
     some return reached (`_returning`).
     """
     search.failed.clear()
-    search.cut = 0
+    search.cut, search.seeking = 0, (depth, True)
     passes = search.passes()
     for asks in passes:
         search.asks, search.final = asks, asks == passes[-1]
@@ -625,17 +626,32 @@ def _first_result(task: Task, tools: Iterable[str]) -> int:
     return max(numbers, default=0) + 1
 
 
-def _bounds(depth: int) -> range:
-    """Return the bounds the strong search deepens through: no call, then one more to ``depth``.
+def _within(
+    searches: Sequence[_Search], seek: Callable[[], Plan | None]
+) -> tuple[Plan | None, str]:
+    """Return the plan ``seek`` finds, or None and why, where a search spent its states first."""
+    try:
+        return seek(), ""
+    except _SpentError:
+        return None, _spent(searches)
+
+
+def _bounds(depth: int, expand: int | None) -> tuple[range, int]:
+    """Return the bounds the strong search deepens through, and the states a search may expand.
+
+    The bounds are no call, then one more to ``depth``.
 
     A program of no calls is strong where the start holds the goal, so the bounds start at
     none: from one, a plan bounded at none returns that program as weak. Raises `ValueError`
-    for a negative ``depth``, which bounds no search.
+    for a negative ``depth`` and an ``expand`` below 1, which bound no search.
     """
+    if expand is not None and expand < 1:
+        message = f"expand is the states a search may expand, 1 or more, not {expand}"
+        raise ValueError(message)
     if depth < 0:
         message = f"depth is the calls and tests a path may take, 0 or more, not {depth}"
         raise ValueError(message)
-    return range(depth + 1)
+    return range(depth + 1), expand or -1
 
 
 def plan(
@@ -643,6 +659,7 @@ def plan(
     task: Task,
     *,
     depth: int = DEPTH,
+    expand: int | None = None,
     seed: int = 0,
     weak: bool = True,
     errors: bool = False,
@@ -655,8 +672,11 @@ def plan(
     """Search a program for ``task`` over ``contracts``: strong first, then weak if asked.
 
     A path of the program takes at most ``depth`` calls and tests, so at a ``depth`` of 0 the
-    program returns a value the task holds or there is none. With ``errors``, any tool may
-    answer with an error, and every call is retried or given a block for it, as
+    program returns a value the task holds or there is none. With ``expand``, the search toward
+    each goal the task names expands at most that many states, a count that is the same on every
+    machine: a program found before they are spent is returned, weighed against those found by
+    then, and with none found the reason says what was being searched for. With ``errors``, any
+    tool may answer with an error, and every call is retried or given a block for it, as
     `valgebra_planning.verify.verify` holds with the same flag. A call is made only where
     valgebra proves it keeps every policy away from its bad states, and a call a policy needs is
     kept even where no result of it is read, a call it names and does not need is left out; a
@@ -675,9 +695,9 @@ def plan(
     Raises `ValueError` for a task naming an input as a tool, for a tool named ``sets`` beside
     a named set, for two tools one alias spells
     (`valgebra_planning.program.aliases`), as the program written would call one for the other,
-    and for a negative ``depth``, which bounds no search.
+    and for a negative ``depth`` and an ``expand`` below 1, which bound no search.
     """
-    bounds = _bounds(depth)
+    bounds, most = _bounds(depth, expand)
     fixes(task, contracts)
     unshadowed(contracts, sets or {})
     aliases(contracts)
@@ -726,7 +746,7 @@ def plan(
         one.fixed, one.literals, one.guards = fixed, literals, guards
         one.named, one.sets = named, sets or {}
         one.fresh, one.postconditions = frozenset(task.fresh), tuple(postconditions)
-        one.mints = mints
+        one.mints, one.most = mints, most
         one.goal_values = goal
         one.given_input = min(map(Ref, task.held), key=str, default=None)
     for one, after in itertools.pairwise(searches):
@@ -810,8 +830,19 @@ def plan(
             timing=_timing(program, calls, policies, checked),
         )
 
-    found = _sought(
-        searches, start, task, bounds, weak=weak, tidied=tidied, planned=planned, checked=checked
+    found, spent = _within(
+        searches,
+        partial(
+            _sought,
+            searches,
+            start,
+            task,
+            bounds,
+            weak=weak,
+            tidied=tidied,
+            planned=planned,
+            checked=checked,
+        ),
     )
     if found is not None:
         return found
@@ -821,7 +852,8 @@ def plan(
         uncovered=(),
         abstraction=abstraction,
         expanded=sum(one.expanded for one in searches),
-        reason=_reason(
+        reason=spent
+        or _reason(
             search.cut,
             depth,
             contracts,

@@ -458,6 +458,12 @@ unasked, and is named with the code that owns it.
   say may take the place of, within eight calls and tests, it expands 97 states where ranking the
   weak programs too expands 142. A plan that finds a program toward the first goal pays for the
   union's search, up to the bound its program is in.
+- **The depth is what a search costs, and `expand` caps it.** `robot-skills`' confirmed grasp has a
+  weak program and no strong one, so each bound up to the depth is searched whole: it expands 95
+  states at a depth of 4, 337 at 5, 1,461 at 6 and 6,739 at 7. A task with a strong program stops at
+  the bound that holds it: `parcels`' settled parcel expands 30 states at a depth of 6 and of 10.
+  `plan(..., expand=N)` compares one integer a state (`_Search.most` in
+  `valgebra_planning/_search.py`).
 - **A failure is compared by the calls that may lead to a return.** Under a policy a failure
   answers a state only where the state can make no call the failure could not. A call past which no
   return fits the bound is one neither makes, so once a path was cut the two are compared by the

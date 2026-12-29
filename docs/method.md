@@ -1177,7 +1177,13 @@ minutes its state is sealed for, after which the call ends as one that answered 
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call,
   those that exchange two values of one result nothing but their names tells apart counting as one.
   `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s
-  may be 0, which plans a return of a value the task holds or no program. A plan with no program
+  may be 0, which plans a return of a value the task holds or no program. The states a search
+  expands grow with each step of the depth, about fourfold for the robot's confirmed grasp, and with
+  each tool whose result may fill an argument of another or the goal; `plan(..., expand=20_000)` stops the search toward each goal the
+  task names once it expanded that many, the same ones on every machine. A program found by then is
+  returned, and with none the reason says the states were spent and what was being sought, and
+  nothing of whether a program exists. A strong program is sought up to the whole depth before a
+  weak one is, so a smaller depth may find a weak program where a larger one spends the states. A plan with no program
   says why in `Plan.reason`, which claims no program but of those the search writes, `no program the
   search writes`, and under `weak=False` no strong one, `no strong program the search writes`: one
   looping over an array, which the search does not write, may reach the goal. Where each program
