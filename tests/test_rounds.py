@@ -19,7 +19,7 @@ from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.policy import read_policy
-from valgebra_planning.run import Refusal, Run
+from valgebra_planning.run import Refusal, RefusedResultError, Run, UnansweredError
 from valgebra_planning.servers import MAX_PAGES, Rounds, answered_by_server, run_on_server
 
 WALK = {
@@ -147,8 +147,8 @@ def _session(answers: list[Any], pages: list[Any], **client: Any) -> tuple[Any, 
     did: list[str] = []
     answered, listed = iter(answers), iter(pages)
 
-    async def call_tool(*_: Any, **__: Any) -> Any:
-        did.append("call")
+    async def call_tool(*_: Any, allow_claimed: bool, **__: Any) -> Any:
+        did.append("call" if allow_claimed is True else "call, no extension's result taken")
         answer = next(answered)
         if isinstance(answer, Exception):
             raise answer
@@ -222,6 +222,56 @@ def test_a_refusal_of_the_headers_is_raised_where_no_new_listing_answers_it(
     assert answered_by_server(raised.value, "walk")
 
 
+#: How the client refuses a result against its tool's output schema.
+REFUSED = "Invalid structured content returned by tool walk: 7"
+
+
+def test_a_listing_read_anew_is_waited_for_as_long_as_any_request() -> None:
+    client, _ = _session([STALE], [], read_timeout_seconds=0.01)
+
+    async def list_tools(**_: Any) -> None:
+        await asyncio.sleep(60)
+
+    client.list_tools = list_tools
+    with pytest.raises(MCPError) as raised:
+        asyncio.run(_driven(Rounds(client, "walk", {})))
+    assert raised.value is STALE
+
+
+@pytest.mark.parametrize(
+    ("answer", "raises", "says", "over"),
+    [
+        (MCPError(-32603, "down"), UnansweredError, "walk did not answer: down", True),
+        (
+            MCPError(types.REQUEST_TIMEOUT, "late"),
+            UnansweredError,
+            "walk did not answer: late",
+            False,
+        ),
+        (
+            _state("s", go=QUESTION),
+            UnansweredError,
+            "walk did not answer: it asked for input, which a run gives none of",
+            True,
+        ),
+        (RuntimeError(REFUSED), RefusedResultError, "walk", None),
+    ],
+    ids=["refused", "timed-out", "a-question", "a-result-refused"],
+)
+def test_a_call_a_run_makes_fails_by_what_its_server_said(
+    answer: Any, raises: type[Exception], says: str, *, over: bool | None
+) -> None:
+    async def made() -> Any:
+        client, _ = _session([answer], [])
+        caller = servers._Caller(client, asyncio.get_running_loop())
+        return await asyncio.to_thread(caller.next, Rounds(client, "walk", {}))
+
+    with pytest.raises(raises) as raised:
+        asyncio.run(made())
+    assert str(raised.value) == says
+    assert getattr(raised.value, "over", None) is over
+
+
 def test_a_call_whose_headers_are_stale_again_later_reads_the_listing_again() -> None:
     answers = [STALE, _state("s"), STALE, _result({})]
     client, did = _session(answers, [(["walk"], None)] * 2)
@@ -242,6 +292,7 @@ def test_a_result_an_extension_claims_is_finished_by_it(*, checked: bool, failed
     final = types.CallToolResult(content=[], is_error=failed)
 
     async def resolve(result: Any, context: Any) -> Any:
+        assert context.session is client.session
         seen.append((result.job, context.tool_name, context.read_timeout_seconds))
         return final
 
@@ -267,7 +318,7 @@ UNSTRUCTURED = "Tool {} has an output schema but did not return structured conte
         (MCPError(types.REQUEST_TIMEOUT, "no answer"), False),
         (MCPError(types.CONNECTION_CLOSED, "closed"), False),
         (InputRequiredRoundsExceededError(10), True),
-        (RuntimeError("Invalid structured content returned by tool walk: 7"), True),
+        (RuntimeError(REFUSED), True),
         (RuntimeError(UNSTRUCTURED.format("walk")), True),
         (RuntimeError(UNSTRUCTURED.format("stop")), False),
         (RuntimeError("not connected"), False),

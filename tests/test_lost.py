@@ -21,7 +21,8 @@ from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
-from valgebra_planning.proxy import Call, Gate, _checked
+from valgebra_planning.proxy import SEALED_SECONDS, Asking, Call, Gate, _checked, _read
+from valgebra_planning.proxy import _gate as _gate_of
 from valgebra_planning.run import (
     ATTEMPTS,
     Refusal,
@@ -705,3 +706,348 @@ def test_a_reading_a_call_was_admitted_with_stands_for_its_next_round() -> None:
         assert (refused is not None) is walked
         # Another grasp at the distance is refused: the first one may have moved the object.
         assert gate.before("grasp", GRASP) is not None
+
+
+def test_a_question_whose_time_passes_as_its_answer_is_read_is_sent_no_more() -> None:
+    """The answer comes a moment before the state it answers is read no more. By the time the gate
+    checks the walk it was dropped, and no policy would hold what its next round does."""
+    now = 0.0
+    gate = _gate(clock=lambda: now)
+    walk = _made(gate, "walk_to", {"place": "a"})
+    gate.waits(walk)
+    now = SEALED_SECONDS - 1
+    assert gate.question(walk.number) is walk
+    now = SEALED_SECONDS
+    refused = gate.before("walk_to", {"place": "a"}, resumed=walk)
+    assert refused == "walk_to answers a request already answered"
+    assert gate.monitors[0].held() == {"still", "moving"}
+
+
+def test_a_stop_made_before_a_walk_asks_ends_no_later_round_of_it() -> None:
+    gate = _gate()
+    _answered(gate, "stop", {})
+    walk = _made(gate, "walk_to", {"place": "a"})
+    gate.waits(walk)
+    assert gate.before("walk_to", {"place": "a"}, resumed=walk) is None
+
+
+def test_the_calls_a_gate_admits_are_placed_as_they_are_made() -> None:
+    gate = _gate()
+    made = [_made(gate, tool, {}) for tool in ("stop", "stop", "stop")]
+    assert [call.place for call in made] == [1, 2, 3]
+    # One the gate was not asked of is read by its name and its tool's annotations.
+    other = gate.made("estimate_pose")
+    assert (other.arguments, other.place) == ({}, 0)
+    assert other.hints == TOOLS["estimate_pose"].hints
+    assert gate.readers("stop") is gate.readers("stop")
+
+
+def test_a_refusal_names_each_tool_that_ends_the_call_it_waits_on() -> None:
+    gate = _gate(settles={"stop": frozenset({"walk_to"}), "grasp": frozenset({"walk_to"})})
+    gate.lost(_made(gate, "walk_to", {"place": "a"}))
+    assert (gate.before("grasp", GRASP) or "").endswith(f"{LATE}: grasp or stop ends it")
+
+
+#: A walk is read by its answer alone.
+ARRIVES = read_policy(
+    {
+        "name": "a walk that arrives",
+        "initial": "still",
+        "bad": [],
+        "transitions": [
+            {"from": "still", "tool": "walk_to", "result": {"type": "object"}, "to": "there"},
+            {"from": "still", "tool": "stop", "result": {"const": None}, "to": "shut"},
+        ],
+    }
+)
+ASKS = types.InputRequiredResult(
+    request_state="s",
+    input_requests={"roots": types.ListRootsRequest()},
+)
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-stop"])
+@pytest.mark.parametrize("how", ["errored", "a-question-refused", "a-time-past", "an-error-read"])
+def test_a_call_that_ends_with_an_error_reached_no_result(how: str, *, beside: bool) -> None:
+    """A walk its policy reads by its answer ends with none, a stop out beside it or not: the robot
+    is not there, whatever kind of error it was."""
+    now = 0.0
+    gate = Gate(TOOLS, [Monitor(ARRIVES)], [], preempts=frozenset({"stop"}), clock=lambda: now)
+    gate.forwards_elicitation = {"walk_to": Asking()}
+    walk = _made(gate, "walk_to", {"place": "a"})
+    stop = _made(gate, "stop", {}) if beside else None
+    if how == "errored":
+        gate.errored("walk_to", walk)
+    elif how == "a-question-refused":
+        refused: Any = gate.forwarded(walk, ASKS, frozenset({"form"}))
+        assert refused.is_error
+    elif how == "an-error-read":
+        failed = types.CallToolResult(content=[], is_error=True)
+        _read(gate, walk, failed, frozenset())
+    else:
+        gate.waits(walk)
+        now = SEALED_SECONDS
+        assert gate.question(walk.number) is None
+    if stop is not None:
+        gate.after("stop", ANSWERS["stop"], {}, stop)
+    assert gate.monitors[0].held() == {"still"}
+
+
+def test_a_reading_taken_while_a_walk_waits_for_a_person_is_fresh() -> None:
+    """The walk may have acted as its first round was out, and no request of it is out now."""
+    gate = _gate()
+    gate.monitors = []
+    gate.waits(_made(gate, "walk_to", {"place": "a"}))
+    _answered(gate, "estimate_pose", POSE)
+    assert gate.before("grasp", GRASP) is None
+
+
+def test_a_reading_beside_a_call_that_only_reads_is_fresh() -> None:
+    gate = _gate()
+    first, second = (_made(gate, "estimate_pose", POSE) for _ in range(2))
+    for call in (second, first):
+        assert gate.after("estimate_pose", ANSWERS["estimate_pose"], POSE, call) is None
+    assert first.fresh == second.fresh == {"measured"}
+    assert gate.before("grasp", GRASP) is None
+
+
+def test_a_call_is_held_by_the_fresh_rules_of_its_own_sink() -> None:
+    """A later round of a grasp sends the values its first one was admitted with, for the rules
+    that read when each was returned at a grasp and for no other."""
+    fresh, sink = {**RULE, "fresh": True}, {"tool": "walk_to", "argument": "place"}
+    rules = [
+        read_flow({**fresh, "name": "fresh here"}),
+        read_flow({**fresh, "name": "fresh elsewhere", "sink": sink}),
+        read_flow({**RULE, "name": "at any time"}),
+    ]
+    gate = Gate(TOOLS, [], rules)
+    _answered(gate, "estimate_pose", POSE)
+    assert _made(gate, "grasp", GRASP).passed == {"fresh here"}
+
+
+def test_a_result_is_refused_where_a_policy_that_does_not_read_its_call_lapsed() -> None:
+    """The walk is to be stopped within a minute. A pose, which the policy does not read, is
+    answered past it."""
+    now = 0.0
+    timed = read_policy(
+        {
+            "name": "a walk of a minute",
+            "initial": "still",
+            "bad": ["late"],
+            "transitions": [
+                {"from": "still", "tool": "walk_to", "to": "moving"},
+                {"from": "moving", "after_s": 60, "to": "late"},
+                {"from": "moving", "tool": "stop", "to": "still"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(timed, clock=lambda: now)], [])
+    _answered(gate, "walk_to", {"place": "a"})
+    pose = _made(gate, "estimate_pose", POSE)
+    now = 60
+    refused = gate.after("estimate_pose", ANSWERS["estimate_pose"], POSE, pose)
+    assert refused == "a walk of a minute: a state lapsed into late"
+
+
+@pytest.mark.parametrize("read", [True, False])
+def test_an_outcome_of_a_call_not_admitted_is_read_by_its_arguments(*, read: bool) -> None:
+    """A walk to `a` alone is read, by its answer, and by its annotation."""
+    place = {"type": "object", "properties": {"place": {"const": "a"}}, "required": ["place"]}
+    spec = {
+        "name": "a walk to a",
+        "initial": "still",
+        "bad": [],
+        "transitions": [
+            {
+                "from": "still",
+                "hint": "idempotentHint",
+                "arguments": place,
+                "result": {"type": "object"},
+                "to": "there",
+            }
+        ],
+    }
+    for to, held in (("a", {"there"}), ("b", {"still"})):
+        gate = Gate(TOOLS, [Monitor(read_policy(spec))], [])
+        if read:
+            gate.after("walk_to", ANSWERS["walk_to"], {"place": to})
+        else:
+            gate.unread("walk_to", {"place": to})
+        assert gate.monitors[0].held() == (held if read else held | {"still"})
+
+
+def test_each_lost_call_withdraws_the_rules_that_name_it() -> None:
+    """A rule names the walk and another the stop, and both timed out: neither rule takes a pose
+    read since."""
+    rules = [read_flow({**RULE, "name": tool, "fresh": [tool]}) for tool in ("walk_to", "stop")]
+    gate = Gate(TOOLS, [], rules)
+    for tool, arguments in (("walk_to", {"place": "a"}), ("stop", {})):
+        gate.lost(_made(gate, tool, arguments))
+    pose = _made(gate, "estimate_pose", POSE)
+    assert pose.fresh == set()
+
+
+def test_a_later_round_withdraws_what_its_first_one_did(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pose is read while the server works on a walk, and the walk's next round is sent after."""
+    gate = _gate()
+    gate.monitors = []
+
+    async def pause(_: Any) -> None:
+        _answered(gate, "estimate_pose", POSE)
+        assert gate.before("grasp", GRASP) is None
+
+    monkeypatch.setattr(Rounds, "pause", pause)
+    _proxied(gate, [_state("s1"), ARRIVED])
+    assert "since the last call to walk_to" in (gate.before("grasp", GRASP) or "")
+
+
+def test_a_walk_canceled_between_two_rounds_outdates_no_later_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def canceled(_: Any) -> None:
+        raise asyncio.CancelledError
+
+    gate = _gate()
+    monkeypatch.setattr(Rounds, "pause", canceled)
+    with pytest.raises(asyncio.CancelledError):
+        _proxied(gate, [_state("s1"), ARRIVED])
+    _answered(gate, "stop", {})
+    _answered(gate, "estimate_pose", POSE)
+    assert gate.before("grasp", GRASP) is None
+
+
+def test_a_result_the_client_refuses_for_its_tool_is_an_answer() -> None:
+    """The client says that the walk returned no structured content: the walk is over."""
+    gate = _gate()
+    gate.flows = []
+    says = "Tool walk_to has an output schema but did not return structured content"
+    _proxied(gate, [RuntimeError(says)])
+    _answered(gate, "stop", {})
+    assert gate.before("grasp", GRASP) is None
+
+
+def test_a_proxy_s_rules_reach_its_gate() -> None:
+    def clock() -> float:
+        return 7.0
+
+    gate = _gate_of(TOOLS, policies=[STILL], settles=ENDS_WALKS, clock=clock)
+    assert (gate.settles, gate.clock) == (SETTLES, clock)
+    assert _gate_of(TOOLS).settles == {}
+    with pytest.raises(TypeError, match=r"^settles maps a tool's name to a list of tool names"):
+        _gate_of(TOOLS, settles={"stop": "walk_to"})
+
+
+#: A stop is read by its answer: it holds the robot, or it did not.
+HOLDS = read_policy(
+    {
+        "name": "a stop that holds",
+        "initial": "still",
+        "bad": ["loose"],
+        "transitions": [
+            {"from": "still", "tool": "walk_to", "to": "moving"},
+            {
+                "from": "moving",
+                "tool": "stop",
+                "result": {"properties": {"stopped": {"const": False}}},
+                "to": "loose",
+            },
+            {"from": "moving", "tool": "stop", "result": {"type": "object"}, "to": "still"},
+            {"from": "still", "tool": "stop", "result": {"type": "object"}, "to": "held"},
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("stop", "why"),
+    [
+        ({"stopped": True}, None),
+        ({"stopped": False}, Refusal("policy", "stop", lost="walk_to")),
+        (ToolError("no motor"), Refusal("error", "stop", lost=None)),
+    ],
+    ids=["held", "loose", "an-error"],
+)
+def test_a_stop_past_a_lost_walk_is_read_by_its_own_answer(stop: Any, why: Refusal | None) -> None:
+    """The walk may act yet as the stop is made. A stop that failed reached no result, so the policy
+    does not break."""
+    ran, _ = _ran(PICK, {"walk_to": [TIMED_OUT], "stop": [stop]}, policies=[HOLDS])
+    assert ran.why == why
+
+
+def test_a_stop_that_settles_a_walk_into_a_lapsed_state_is_the_one_refused() -> None:
+    ran, _ = _ran(
+        PICK,
+        {"walk_to": [TIMED_OUT], "stop": [{"stopped": False}]},
+        policies=[HOLDS],
+        settles=ENDS_WALKS,
+    )
+    assert ran.why is not None
+    assert (ran.why.check, ran.why.tool) == ("policy", "stop")
+
+
+@pytest.mark.parametrize(
+    ("fresh", "refused"), [(["walk_to"], True), (["grasp"], False)], ids=["named", "not-named"]
+)
+def test_a_settled_walk_outdates_the_readings_of_the_rules_that_name_it(
+    fresh: list[str], *, refused: bool
+) -> None:
+    """The pose is read before the walk timed out, and the stop that ends the walk is answered."""
+    source = (
+        "c0 = estimate_pose(object_id=o)\n"
+        "try:\n"
+        "    c1 = walk_to(place=o)\n"
+        "except ToolError:\n"
+        "    c2 = stop()\n"
+        "    c3 = grasp(distance_m=c0.distance_m)\n"
+        "    return c3.grasp_id\n"
+        "return o\n"
+    )
+    ran, _ = _ran(
+        source,
+        {"walk_to": [TIMED_OUT]},
+        flows=[read_flow({**RULE, "fresh": fresh})],
+        settles=ENDS_WALKS,
+    )
+    assert (ran.why == Refusal("flow", "grasp")) is refused
+
+
+@pytest.mark.parametrize("last", [ToolError("blocked"), OVER, TIMED_OUT], ids=str)
+def test_a_call_made_past_one_that_failed_in_a_later_round_is_read_apart(last: Exception) -> None:
+    """The walk goes on in rounds and fails in its second. The stop made next is its own call."""
+
+    def fails() -> Any:
+        raise last
+
+    ran, made = _ran(PICK, {"walk_to": [_orders.Unfinished(fails)]}, policies=[STILL])
+    assert made == ["walk_to", "stop", *([] if last is TIMED_OUT else ["grasp"])]
+    assert (ran.outcome == "returned") is (last is not TIMED_OUT)
+
+
+def test_a_round_is_made_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server's own client waits between two rounds: the run adds nothing to it."""
+    slept: list[float] = []
+    monkeypatch.setattr("valgebra_planning.run.time", SimpleNamespace(sleep=slept.append))
+    going = _orders.Unfinished(lambda: ANSWERS["walk_to"])
+    ran, _ = _ran("c1 = walk_to(place=o)\nreturn o\n", {"walk_to": [going]})
+    assert (ran.outcome, slept) == ("returned", [0])
+
+
+@pytest.mark.parametrize("over", [False, True])
+@pytest.mark.parametrize("hint", ["idempotentHint", "destructiveHint"])
+def test_a_call_that_may_have_answered_is_read_by_its_annotations(hint: str, *, over: bool) -> None:
+    """The policy reads the answer of a walk by the hint its server gives, and no answer came."""
+    spec = {
+        "name": "a walk owes a report",
+        "initial": "idle",
+        "bad": ["owed"],
+        "transitions": [{"from": "idle", "hint": hint, "result": {"type": "object"}, "to": "owed"}],
+    }
+    walked = "try:\n    c1 = walk_to(place=o)\nexcept ToolError:\n    return o\nreturn o\n"
+    end = OVER if over else TIMED_OUT
+    ran, _ = _ran(walked, {"walk_to": [end]}, policies=[read_policy(spec)])
+    read = hint in TOOLS["walk_to"].hints
+    assert ran.why == (Refusal("policy", "walk_to") if read else None)
+
+
+def test_an_unanswered_error_says_what_it_is_given() -> None:
+    assert [str(UnansweredError()), str(UnansweredError("none came"))] == ["", "none came"]

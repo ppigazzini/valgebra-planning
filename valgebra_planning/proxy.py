@@ -231,6 +231,8 @@ _ASKS_BY_RESULT = "2026-07-28"
 #: What a forwarded request's message opens with: the person's client names the proxy as the
 #: server asking, and the server behind it is the one that wrote the rest.
 ASKER = "The server behind this proxy asks, through {tool}: "
+#: Why the answer to a request is not sent on: one was, or its time passed.
+ANSWERED = "{tool} answers a request already answered"
 
 
 @dataclass(slots=True, eq=False)
@@ -745,15 +747,18 @@ class Gate:
         if refused is None:
             self._admitted = call
             if resumed is not None:
-                self._asked.pop(call.number, None)
+                del self._asked[call.number]
         return refused
 
     def overruled(self, call: Call) -> str | None:
-        """Return why a preempting call made since ``call`` was sent ends it, or None.
+        """Return why the round answering what ``call`` asked is not made, or None.
 
-        The round answering what ``call`` asked would make it past the later word (`superseded`),
-        so the call ends as one that answered with an error does, acted or not.
+        One whose request is answered or past its time ended (`expire`). One a preempting call was
+        made since would be made past the later word (`superseded`), so it ends here, as one that
+        answered with an error does, acted or not.
         """
+        if call.number not in self._asked:
+            return ANSWERED.format(tool=call.tool)
         if call.tool in self.preempts:
             return None
         superseded = self.superseded(call.tool, call.arrived)
@@ -761,7 +766,7 @@ class Gate:
             self.dropped(call)
         return superseded
 
-    def stepped(self, call: Call, *, resumed: bool = False) -> str | None:
+    def stepped(self, call: Call, *, resumed: bool) -> str | None:
         """Step each policy reading ``call`` on it; return why it is refused, or None.
 
         A refused call is never made, so no policy steps on it: the session goes on as before. One
@@ -1155,7 +1160,7 @@ def _answered_input(
     minted = json.loads(params.request_state)
     call = gate.question(minted["call"])
     if call is None:
-        return _refusal(f"{params.name} answers a request already answered")
+        return _refusal(ANSWERED.format(tool=params.name))
     refused = gate.answers(params.name, params.input_responses, minted["asked"])
     return _refusal(refused) if refused is not None else (minted["state"], call)
 

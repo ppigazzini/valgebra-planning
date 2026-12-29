@@ -1003,6 +1003,24 @@ def test_run_prints_the_value_a_run_returns_and_no_cause(
     assert out[-1].startswith("returned 'lbl_")
 
 
+def test_run_holds_a_run_to_what_the_library_says_ends_a_lost_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: dict[str, Any] = {}
+    ran = servers.run_on_server
+
+    async def recorded(*args: Any, **rules: Any) -> Any:
+        held.update(rules)
+        return await ran(*args, **rules)
+
+    monkeypatch.setattr(servers, "run_on_server", recorded)
+    library = _library(tmp_path, settles={"close_case": ["open_claim"]}, preempts=["close_case"])
+    assert main(["run", library, *SETTLE, "--server", SERVER]) == 0
+    capsys.readouterr()
+    assert held["settles"] == {"close_case": {"open_claim"}}
+    assert held["preempts"] == {"close_case"}
+
+
 def test_run_prints_where_a_run_stopped_the_error_s_text_and_the_cause(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

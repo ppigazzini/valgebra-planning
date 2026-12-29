@@ -18,7 +18,7 @@ import pytest
 from reached_part import reached_part
 
 from valgebra_planning import _orders
-from valgebra_planning.contracts import read_contract
+from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import SEALED_SECONDS, Call, Gate
@@ -65,10 +65,11 @@ class Session:
     now: int = 0
     calls: list[Sent] = field(default_factory=list)
     settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    tools: Mapping[str, Contract] = field(default_factory=lambda: CONTRACTS)
 
     def __post_init__(self) -> None:
         self.gate = Gate(
-            CONTRACTS,
+            self.tools,
             [Monitor(read_policy(self.spec), clock=lambda: float(self.now))],
             [],
             preempts=frozenset({"stop", "halt"}),
@@ -232,6 +233,41 @@ class Policy:
         return spread or call.end != "out" or second < (call.rounds[0][0] or 0) or phase == 1
 
 
+class Seen:
+    """The states of the order the gate saw: each call acts as it is sent, or not at all."""
+
+    def __init__(self, policy: Policy, order: str | None) -> None:
+        self.policy, self.order = policy, order
+        self.begin({policy.initial})
+
+    def begin(self, states: set[str]) -> None:
+        """Hold ``states`` with no call out."""
+        self.live: set[tuple[frozenset[Sent], str]] = {(frozenset(), state) for state in states}
+        self.out: set[Sent] = set()
+
+    def to(self, state: str, call: Sent, read: str | None) -> str:
+        moved = self.policy.steps.get((state, call.tool, read), state)
+        return state if state in self.policy.bad else moved
+
+    def shown(self) -> bool:
+        """Return whether a bad state is held where each call out acted."""
+        return any(state in self.policy.bad and acted >= self.out for acted, state in self.live)
+
+    def read(self, call: Sent) -> None:
+        """Read that ``call`` was sent, or how it ended."""
+        if not self.policy.reads(call, self.order):
+            return
+        if call.end == "out":
+            acted = {(at | {call}, self.to(state, call, None)) for at, state in self.live}
+            self.live, self.out = self.live | acted, self.out | {call}
+            return
+        if call.end in ("yes", "no"):
+            self.live = {(at, self.to(s, call, call.end)) for at, s in self.live if call in at}
+        elif call.end != "error":
+            self.live |= {(at, self.to(s, call, r)) for at, s in self.live for r in ENDS[:2]}
+        self.live, self.out = {(at - {call}, s) for at, s in self.live}, self.out - {call}
+
+
 def drawn(rng: random.Random, *, lapses: bool, bad: bool) -> dict[str, Any]:
     """Draw a policy over the tools and the states."""
     transitions: list[dict[str, Any]] = []
@@ -265,15 +301,18 @@ def held(session: Session, policy: Policy, order: str | None) -> frozenset[str]:
     return session.gate.monitors[0].instance_held({"order": order or "z"}) - policy.bad
 
 
-def step(session: Session, policy: Policy, rng: random.Random, ends: tuple[str, ...]) -> None:
-    """Make one move of a session: a call sent, one resumed or one ended."""
+def step(
+    session: Session, policy: Policy, rng: random.Random, ends: tuple[str, ...]
+) -> Sent | None:
+    """Make one move of a session: a call sent, one resumed or one ended; return it, if made."""
     session.now += rng.randint(1, 3)
     out = [call for call in session.calls if call.end == "out"]
     asked = [call for call in session.calls if call.end == "asked"]
     can = [tool for tool in TOOLS if tool != "walk" or all(call.tool != "walk" for call in out)]
     if asked and rng.random() < 0.4:
-        session.resume(rng.choice(asked))
-    elif len(out) < 3 and (not out or rng.random() < 0.55):
+        call = rng.choice(asked)
+        return call if session.resume(call) else None
+    if len(out) < 3 and (not out or rng.random() < 0.55):
         tool, order = rng.choice(can), rng.choice(KEYS)
         orders = [order] if policy.per and order else KEYS if policy.per else [None]
         reached = {
@@ -283,8 +322,10 @@ def step(session: Session, policy: Policy, rng: random.Random, ends: tuple[str, 
         }
         admitted = session.send(tool, order)
         assert not (admitted and tool == "walk" and reached & policy.bad)
-    else:
-        session.ends(rng.choice(out), rng.choice(ends))
+        return session.calls[-1] if admitted else None
+    call = rng.choice(out)
+    session.ends(call, rng.choice(ends))
+    return call
 
 
 #: What a robot's library says its tools end: a stop the walks, and a halt the stops and itself.
@@ -331,7 +372,103 @@ def test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves(
     assert positions == 1 or 50 * more <= exact
 
 
+#: What a violation says of each way a call ends, the bad state past it.
+SAYS = {"out": "reached", "yes": "returned into", "no": "returned into"}
+
+
+@pytest.mark.parametrize(
+    ("ends", "settles"),
+    [(ENDS[:4], {}), (ENDS, {}), ((*ENDS, "lost"), SETTLES)],
+    ids=["errors", "lost", "settled"],
+)
+@pytest.mark.parametrize("positions", [10**6, 1])
+def test_a_gate_records_a_break_where_the_order_it_saw_reaches_one(
+    monkeypatch: pytest.MonkeyPatch,
+    ends: tuple[str, ...],
+    settles: Mapping[str, frozenset[str]],
+    positions: int,
+) -> None:
+    """A call that takes the order the gate saw into a bad state is named with how it ended, and
+    another is not. Once no call is out the bad state is held where that order reached it alone,
+    and where each call is answered the states held are those the orders leave. Past `POSITIONS`
+    a break may be recorded of a state no order reached."""
+    monkeypatch.setattr(_orders, "POSITIONS", positions)
+    past = 0
+    for seed in range(100):
+        rng = random.Random(seed)
+        spec = drawn(rng, lapses=False, bad=True)
+        session, policy = Session(spec, settles=settles), Policy(spec, settles)
+        monitor = session.gate.monitors[0]
+        orders = {order: Seen(policy, order) for order in (KEYS if policy.per else [None])}
+        for _ in range(8):
+            told = len(monitor.violations)
+            before = {order: seen.shown() for order, seen in orders.items()}
+            call = step(session, policy, rng, ends)
+            if call is None:
+                continue
+            for seen in orders.values():
+                seen.read(call)
+            broken = any(seen.shown() > before[order] for order, seen in orders.items())
+            said = monitor.violations[told:]
+            end = f"{call.tool} {SAYS.get(call.end, 'may have returned into')} bad"
+            assert all(text.endswith(end) for text in said), (seed, said, end)
+            assert bool(said) >= broken, (seed, json.dumps(spec), session.calls)
+            past += bool(said) > broken
+            for order, seen in orders.items():
+                left = policy.states(session.calls, order, session.now) - policy.bad
+                if ends == ENDS[:4] and positions > 1:
+                    assert held(session, policy, order) == left, (seed, order, json.dumps(spec))
+                lost = [c for c in session.calls if c.end == "lost" and policy.reads(c, order)]
+                if seen.out or lost:
+                    continue
+                held_bad = "bad" in monitor.instance_held({"order": order or "z"})
+                assert held_bad >= seen.shown(), (seed, order, json.dumps(spec), session.calls)
+                past += held_bad > seen.shown()
+                seen.begin(left | (policy.bad if seen.shown() else set()))
+    assert past == 0 or positions == 1
+
+
 YES, NO = {"const": "yes"}, {"const": "no"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "size", "ways"),
+    [
+        ([("s", "walk", "t")], 2, 2),
+        ([("s", "walk", "t", YES)], 5, 4),
+        ([("s", "walk", "t", YES), ("s", "walk", "u", NO), ("t", "walk", "u", YES)], 8, 7),
+        ([("s", "walk", "t"), ("t", "walk", "u", YES)], 5, 5),
+    ],
+    ids=["acts", "ends", "each-answer", "both"],
+)
+def test_a_call_stands_in_a_phase_for_each_answer_the_policy_tells_apart(
+    steps: list[tuple[Any, ...]], size: int, ways: int
+) -> None:
+    """Sent, acted, ended, and one for each result read out of a state beside any other. A call no
+    policy reads as it acts is never held as sent alone."""
+    policy = read_policy(_told(*steps))
+    reading = _orders.Reading.of(policy, _orders.Sent("walk", {}, frozenset()))
+    assert (reading.size, reading.ways, len(reading.others)) == (size, ways, size)
+    phases = [phase for options in reading.phases.values() for phase, _ in options]
+    assert phases == list(range(3, size))
+    assert _orders.Reading.of(policy, _orders.Sent("walk", {}, frozenset())) is reading
+
+
+def test_the_times_a_state_may_have_been_entered_in_are_one_span_where_they_meet() -> None:
+    """A state lapses four seconds after its entry, and it is ten seconds: an entry at six or
+    before is over, and what is left of two spans that meet is one."""
+    spec = _told(("s", "walk", "t"))
+    spec["transitions"] += [{"from": "t", "after_s": 4, "to": "s"}]
+    lapses = {lapse.source: lapse for lapse in read_policy(spec).lapses}
+    for spans, left in (
+        ([(1, 6)], set()),
+        ([(1, 7)], {(6, 7)}),
+        ([(7, 8), (8, 9)], {(7, 9)}),
+        ([(7, 9), (7, 8)], {(7, 9)}),
+        ([(7, 8), (9, 9)], {(7, 8), (9, 9)}),
+    ):
+        reached = _orders._Reached(lapses, {(): {"t": frozenset(spans)}}, 9, 10)
+        assert reached.held() == ({(): {"t": left}} if left else {})
 
 
 def _told(*steps: tuple[Any, ...], per: str = "", scope: str = "") -> dict[str, Any]:
@@ -588,6 +725,261 @@ def test_an_answer_after_the_order_seen_lapsed_into_a_bad_state_is_refused() -> 
         assert session.send("stop", None)
         session.now = seconds
         assert session.gate.after("walk", "yes", {}, session.calls[0].ticket) == refused
+
+
+@pytest.mark.parametrize("end", ["error", "yes"])
+def test_a_guard_reads_the_arguments_of_a_call_beside_another(end: str) -> None:
+    """The policy reads a stop for order `x` alone, and one for `x` is out beside a walk."""
+    only = {"type": "object", "properties": {"order": {"const": "x"}}, "required": ["order"]}
+    spec = _told(("still", "walk", "moved"), ("still", "stop", "shut"))
+    spec["transitions"][1]["arguments"] = only
+    session = Session(spec)
+    assert session.send("walk", None)
+    assert session.send("stop", "x")
+    session.ends(session.calls[0], "error")
+    session.ends(session.calls[1], end)
+    left = {"shut", "moved"} | ({"still"} if end == "error" else set())
+    assert session.gate.monitors[0].held() == left
+
+
+@pytest.mark.parametrize("end", ["yes", "unread"])
+def test_an_annotation_is_read_of_a_call_beside_another(end: str) -> None:
+    """The policy reads a walk by its annotation. One for `x`, which no other call steps, and one
+    for `y` beside a stop for it, are read alike."""
+    spec = _told(("still", "stop", "still", NO), ("still", "", "moved"), per="order")
+    spec["transitions"][1] = {
+        "from": "still",
+        "hint": "openWorldHint",
+        "result": YES,
+        "to": "moved",
+    }
+    walk = dataclasses.replace(CONTRACTS["walk"], hints=frozenset({"openWorldHint"}))
+    session = Session(spec, tools={**CONTRACTS, "walk": walk})
+    monitor = session.gate.monitors[0]
+    assert session.send("stop", "y")
+    for order in ("x", "y"):
+        assert session.send("walk", order)
+        session.ends(session.calls[-1], end)
+        left = {"moved"} | ({"still"} if end == "unread" else set())
+        assert monitor.instance_held({"order": order}) == left
+
+
+def test_a_bad_state_reached_where_a_stop_out_had_not_acted_refuses_no_answer() -> None:
+    """The walk's answer is bad from where the stop had not acted, and the gate saw the stop sent
+    first. The answer is passed on, and no call follows it until the stop is answered."""
+    session = Session(_told(("still", "stop", "shut"), ("still", "walk", "bad", YES)))
+    for tool in ("stop", "walk"):
+        assert session.send(tool, None)
+    stop, walk = session.calls
+    assert session.gate.after("walk", "yes", {}, walk.ticket) is None
+    assert session.gate.before("walk", {}) == "p holds bad: no call is made after it"
+    session.ends(stop, "yes")
+    assert not session.gate.monitors[0].violations
+    assert session.gate.monitors[0].held() == {"shut"}
+
+
+def test_a_bad_state_reached_where_a_lost_call_never_acted_is_recorded() -> None:
+    """A walk timed out, and the stop is bad where the walk did not act: no later answer says it
+    did, so the order the gate saw may have broken the policy."""
+    session = Session(_told(("still", "walk", "moved"), ("still", "stop", "bad")))
+    assert session.send("walk", None)
+    session.ends(session.calls[0], "lost")
+    assert session.send("stop", None)
+    assert session.gate.monitors[0].violations == ["p: stop reached bad"]
+
+
+def test_a_call_past_the_bound_is_admitted_where_it_acts_into_no_bad_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Held at no position beside a halt, the walk moves the policy to no bad state, though a stop
+    would."""
+    monkeypatch.setattr(_orders, "POSITIONS", 1)
+    steps = [("still", "walk", "moved"), ("still", "halt", "moved"), ("still", "stop", "bad")]
+    session = Session(_told(*steps))
+    assert session.send("halt", None)
+    assert session.send("walk", None)
+
+
+def test_as_many_calls_as_the_bound_admits_are_told_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two walks stand in four ways, and a third in more. A walk read by its answer alone is out as
+    one that acted, so it stands in no phase before that."""
+    monkeypatch.setattr(_orders, "POSITIONS", 4)
+    session = Session(_told(("still", "walk", "moved")))
+    for told, loose in ((1, 0), (2, 0), (2, 1)):
+        assert session.send("walk", None)
+        race = session.gate.monitors[0].race
+        assert (len(race.calls), len(race.loose)) == (told, loose) if race else told == 1
+    monkeypatch.undo()
+    session = Session(_told(("still", "walk", "moved", YES)))
+    for _ in range(2):
+        assert session.send("walk", None)
+    race = session.gate.monitors[0].race
+    assert race is not None
+    assert {phase for where in race.at for phase in where} == {1, 2, 3, 4}
+
+
+def test_a_state_two_moves_lead_to_was_entered_when_each_did() -> None:
+    """A state held since it was entered, and one a call takes to it now, are one state entered at
+    either time, whichever of the two is read first."""
+    old, now = frozenset({(1.0, 1.0)}), frozenset({(3.0, 3.0)})
+    for held in ({"s": old, "t": old}, {"t": old, "s": old}):
+        assert _orders.Race.moved(held, {"s": "t"}.get, 3.0) == {"t": old | now}
+
+
+def test_a_walk_a_person_answered_late_moves_the_policy_from_then_on() -> None:
+    """A walk asks at 2 s and is answered at 10 s: walking since 10 s at the earliest where its
+    first round did not act, it is over by 15 s at the earliest there."""
+    spec = _told(("still", "walk", "moving"), ("still", "halt", "ready"), ("ready", "walk", "on"))
+    spec["transitions"] += [{"from": "on", "after_s": 5, "to": "over"}]
+    session = Session(spec)
+    session.gate.preempts = frozenset()
+    assert session.send("walk", None)
+    session.now = 2
+    session.ends(session.calls[0], "asked")
+    session.now = 9
+    assert session.send("halt", None)
+    session.ends(session.calls[1], "yes")
+    session.now = 10
+    assert session.resume(session.calls[0])
+    monitor = session.gate.monitors[0]
+    for second, over in ((14, False), (15, True)):
+        session.now = second
+        assert ("over" in monitor.held()) == over
+
+
+def test_one_that_settles_a_lost_call_and_is_read_by_its_answer_acts_past_its_send() -> None:
+    """The walk timed out where it moved nothing. A stop that ends it is out, and may not have acted
+    yet, so a walk past the halt made since may have arrived."""
+    session = Session(
+        _told(
+            ("still", "halt", "ready"), ("ready", "walk", "moved"), ("moved", "stop", "ready", YES)
+        ),
+        settles=SETTLES,
+    )
+    assert session.send("walk", None)
+    session.ends(session.calls[0], "lost")
+    for tool in ("stop", "halt"):
+        assert session.send(tool, None)
+    assert session.gate.monitors[0].held() == {"still", "ready", "moved"}
+
+
+def test_one_that_settles_the_walks_ends_each_of_them_and_no_halt() -> None:
+    """Two walks and two halts timed out where none moved the policy, and a stop ends walks alone.
+    From where it takes the policy both halts may act, and no walk."""
+    session = Session(
+        _told(
+            ("still", "stop", "one"),
+            ("one", "halt", "two"),
+            ("two", "halt", "three"),
+            ("one", "walk", "gone"),
+            ("two", "walk", "gone"),
+        ),
+        settles={"stop": frozenset({"walk"})},
+    )
+    for tool in ("walk", "walk", "halt", "halt"):
+        assert session.send(tool, None)
+        session.ends(session.calls[-1], "lost")
+    assert session.send("stop", None)
+    monitor = session.gate.monitors[0]
+    assert monitor.held() == {"still", "one", "two", "three"}
+    session.ends(session.calls[-1], "yes")
+    assert monitor.held() == {"one", "two", "three"}
+
+
+@pytest.mark.parametrize(
+    ("positions", "left"), [(_orders.POSITIONS, {"still"}), (1, {"still", "moving"})]
+)
+def test_a_race_is_over_once_each_lost_call_is_settled(
+    monkeypatch: pytest.MonkeyPatch, positions: int, left: set[str]
+) -> None:
+    """Three walks timed out, one told apart and the others held as one, or all of them so. The
+    stop that ends walks is answered, and none is held. Past the bound the stop may have acted at
+    any time, so a walk may have moved the robot after it."""
+    monkeypatch.setattr(_orders, "POSITIONS", positions)
+    steps = [("still", "walk", "moving", YES), ("moving", "stop", "still", YES)]
+    session = Session(_told(*steps), settles=SETTLES)
+    for _ in range(3):
+        assert session.send("walk", None)
+        session.ends(session.calls[-1], "lost")
+    assert session.send("stop", None)
+    session.ends(session.calls[-1], "yes")
+    monitor = session.gate.monitors[0]
+    assert (monitor.race, monitor.out, monitor.held()) == (None, None, left)
+
+
+def test_two_lost_walks_the_policy_reads_apart_each_act_past_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A walk to `x` and one to `y` timed out, each held at no position. Once a halt has moved the
+    robot on from where both took it, the walk to `x` may act again."""
+    monkeypatch.setattr(_orders, "POSITIONS", 1)
+    spec = _told(
+        ("one", "walk", "two"),
+        ("two", "walk", "three"),
+        ("three", "halt", "four"),
+        ("four", "walk", "five"),
+    )
+    for at, order in ((0, "x"), (1, "y"), (3, "x")):
+        to = {"type": "object", "properties": {"order": {"const": order}}, "required": ["order"]}
+        spec["transitions"][at]["arguments"] = to
+    session = Session(spec)
+    for order in ("x", "y"):
+        assert session.send("walk", order)
+        session.ends(session.calls[-1], "lost")
+    assert session.send("halt", None)
+    assert session.gate.monitors[0].held() == {"one", "two", "three", "four", "five"}
+
+
+def test_no_lost_call_acts_again_in_the_order_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A walk timed out, held at no position. It acted as it was sent or not at all in the order the
+    gate saw, so the bad state a second walk would reach refuses no answer as time goes by."""
+    monkeypatch.setattr(_orders, "POSITIONS", 1)
+    spec = _told(("still", "walk", "moved"), ("moved", "walk", "bad"), ("still", "halt", "shut"))
+    spec["transitions"] += [{"from": "shut", "after_s": 5, "to": "still"}]
+    session = Session(spec)
+    assert session.send("walk", None)
+    session.ends(session.calls[0], "lost")
+    assert session.send("halt", None)
+    session.now = 9
+    halt = session.calls[1]
+    assert session.gate.after("halt", "yes", {}, halt.ticket) is None
+    assert not session.gate.monitors[0].violations
+    assert "bad" in session.gate.monitors[0].held()
+
+
+def test_an_order_no_answer_showed_is_logged_with_each_bad_state_it_reaches(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The stop is bad before the halt, and the halt before the walk, in no order the gate saw."""
+    session = Session(
+        _told(
+            ("still", "walk", "moved"),
+            ("moved", "halt", "shut"),
+            ("still", "halt", "stuck"),
+            ("moved", "stop", "limp"),
+        )
+        | {"bad": ["limp", "stuck"]}
+    )
+    for tool in ("walk", "halt", "stop"):
+        assert session.send(tool, None)
+    for call in session.calls:
+        session.ends(call, "yes")
+    said = "p may have been broken: in an order no answer rules out, calls that overlapped reached"
+    assert caplog.messages == [f"{said} limp, stuck"]
+    assert session.gate.monitors[0].held() == {"shut"}
+
+
+def test_a_value_two_calls_left_where_they_found_it_is_held_no_more() -> None:
+    """A walk for each order is out at once, and each is answered no. The next call drops the
+    instance of the last, which holds the states a new one would, and keeps none for a call out."""
+    session = Session(_told(("still", "walk", "moved", YES), per="order"))
+    monitor = session.gate.monitors[0]
+    for order in ("x", "x"):
+        assert session.send("walk", order)
+    session.ends(session.calls[0], "no")
+    assert len(monitor.instances) == 1
+    session.ends(session.calls[1], "no")
+    assert not monitor.instances
 
 
 def test_a_bad_state_reached_past_the_bound_stays(monkeypatch: pytest.MonkeyPatch) -> None:

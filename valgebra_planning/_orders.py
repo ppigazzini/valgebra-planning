@@ -273,9 +273,8 @@ class Race:
     def begun(cls, instance: Monitor, first: Sent) -> Race:
         """Return the race ``first`` opened, from the states ``instance`` held as it was sent."""
         held = {state: instance.earlier.get(state, _ALWAYS) for state in instance.before}
-        return cls(instance.policy, instance.called[0], {(): held}, {(): held}).sent(
-            first, instance.called[0]
-        )
+        now, _ = instance.called
+        return cls(instance.policy, now, {(): held}, {(): held}).sent(first, now)
 
     @property
     def over(self) -> bool:
@@ -288,11 +287,7 @@ class Race:
 
     def shown(self) -> frozenset[str]:
         """Return the bad states the order the gate saw leaves, each call out having acted."""
-        bad, found = self.policy.bad, frozenset()
-        for where, held in self.seen.items():
-            if not bad.isdisjoint(held) and _SENT not in where:
-                found |= bad & held.keys()
-        return found
+        return self.policy.bad & self.seen.get((_ACTED,) * len(self.calls), {}).keys()
 
     def reached(self, call: Sent) -> frozenset[str]:
         """Return the bad states held where ``call`` has acted: those a refusal of it averts."""
@@ -308,13 +303,13 @@ class Race:
         return frozenset().union(*acted) & self.policy.bad
 
     def lapsed(self, now: float) -> tuple[str, dict[str, frozenset[Span]]]:
-        """Return each state held as of ``now``, with its spans, one the gate saw before them."""
+        """Return each state held as of ``now``, with its spans, one the gate saw before them.
+
+        The spans are those of one position: the race that is over has no other, and nothing reads
+        them before it is.
+        """
         race = self.passed(now)
-        held: dict[str, frozenset[Span]] = {}
-        for states in race.at.values():
-            for state, spans in states.items():
-                have = held.get(state, spans)
-                held[state] = spans if have is spans else have | spans
+        held = {state: spans for states in race.at.values() for state, spans in states.items()}
         return min(min(states) for states in race.seen.values()), held
 
     def passed(self, now: float) -> Race:
@@ -326,7 +321,7 @@ class Race:
             self,
             now=now,
             at=self.closed(self.at, now, acting=True),
-            seen=self.closed(self.seen, now, acting=False),
+            seen=self.closed(self.seen, now),
         )
 
     def sent(self, call: Sent, now: float) -> Race:
@@ -423,54 +418,50 @@ class Race:
         reached no result; or ``unread``, one that may have done any of it.
         """
         race = self.passed(now)
+        read = how == "result"
         if call in race.loose:
             reading = race.loose[call]
+            taken = reading.taken(value) if read else {}
             race = replace(race, loose={k: r for k, r in race.loose.items() if k is not call})
-            race.seen = race.answered(race.seen, reading, now, how, reading.taken(value))
-            return race
-        if call not in race.calls:
-            return race
-        which = race.calls.index(call)
-        reading = race.readings[which]
-        if how == "result":
-            taken = reading.taken(value)
-            seen = _without(race.seen, which, frozenset({_ACTED}))
-            race = race.without(which, reading.ended(taken))
+        elif call in race.calls:
+            which = race.calls.index(call)
+            reading = race.readings[which]
+            taken = reading.taken(value) if read else {}
+            may = _EARLY if how == "error" else range(reading.size)
+            race = race.without(
+                which,
+                reading.ended(taken) if read else may,
+                _without(race.seen, which, frozenset({_ACTED}) if read else _EARLY),
+            )
         else:
-            taken = {}
-            seen = _without(race.seen, which, _EARLY)
-            race = race.without(which, _EARLY if how == "error" else range(reading.size))
-        race.seen = race.answered(seen, reading, now, how, taken)
+            return race
+        if taken:
+            to = {state: step.target for state, step in taken.items()}
+            race.seen = {where: self.moved(held, to.get, now) for where, held in race.seen.items()}
+        elif not read and how != "error":
+            race.seen = _imaged(race.seen, reading, now)
         return race
 
-    def without(self, which: int, phases: Iterable[int]) -> Race:
-        """Return the race with the call ``which`` out no more, ended in one of ``phases``."""
+    def without(self, which: int, phases: Iterable[int], seen: Mapping[_Where, _Held]) -> Race:
+        """Return the race with the call ``which`` out no more, ended in one of ``phases``.
+
+        ``seen`` is what the order the gate saw leaves of it.
+        """
         call = self.calls[which]
-        race = Race(
+        calls = self.calls[:which] + self.calls[which + 1 :]
+        return Race(
             self.policy,
             self.now,
             _without(self.at, which, phases),
-            self.seen,
-            self.calls[:which] + self.calls[which + 1 :],
+            seen,
+            calls,
             self.readings[:which] + self.readings[which + 1 :],
             self.paused - {call},
             self.lost - {call},
             self.loose,
             self.late,
+            self.settling and any(other.settles for other in calls),
         )
-        if call.settles:
-            # Where it acted the calls it settles made no move, and no position says so any more.
-            race.settling = any(other.settles for other in race.calls)
-            race.at = race.spread(race.at, race.onward(), race.now)
-        return race
-
-    def onward(self) -> Iterator[tuple[_Where, str, frozenset[Span] | None]]:
-        """Yield each move a call may make now, as `spread` takes them."""
-        anytime = self.anytime()
-        for where, held in self.at.items():
-            for state, spans in held.items():
-                for to, target in self.moves(where, state, anytime, range(len(where))):
-                    yield (to, state, spans) if target is None else (to, target, None)
 
     def settled(self, by: Sent) -> Race:
         """Return the race once ``by`` answered with a result: each call it settles is over.
@@ -482,9 +473,8 @@ class Race:
         race = self
         for call in [call for call in self.lost if by.settling(call.tool, call.gone)]:
             which = race.calls.index(call)
-            seen = _without(race.seen, which, _EARLY)
-            race = race.without(which, range(race.readings[which].size))
-            race.seen = seen
+            phases = range(race.readings[which].size)
+            race = race.without(which, phases, _without(race.seen, which, _EARLY))
         late = tuple(held for held in race.late if not by.settling(held[0], held[1]))
         return replace(race, late=late)
 
@@ -494,29 +484,6 @@ class Race:
             call.settling(tool, gone) and phase >= (_ACTED if reading.starts else _ENDED)
             for call, reading, phase in zip(self.calls, self.readings, where, strict=True)
         )
-
-    def answered(
-        self,
-        seen: Mapping[_Where, _Held],
-        reading: Reading,
-        now: float,
-        how: str,
-        taken: Mapping[str, Transition],
-    ) -> Mapping[_Where, _Held]:
-        """Return ``seen`` once a call read as ``reading`` ended, its result taking ``taken``."""
-        if how == "error" or not reading.ends:
-            return seen
-        if how == "result":
-            to = {state: step.target for state, step in taken.items()}
-            return {where: self.moved(held, to.get, now) for where, held in seen.items()}
-        # Any result may have come: each state one leads to is held beside those held.
-        images = (
-            (where, {step.target: frozenset({(now, now)})})
-            for where, held in seen.items()
-            for state in held
-            for step in reading.ends.get(state, ())
-        )
-        return _joined([*seen.items(), *images])
 
     def missed(self, call: Sent, now: float) -> Race:
         """Return the race once no answer will come for ``call``: it may act at any later time.
@@ -535,8 +502,7 @@ class Race:
             reading = race.readings[which]
             if any(race.readings[race.calls.index(of)] == reading for of in race.lost):
                 seen = _without(race.seen, which, _EARLY)
-                race = replace(race.without(which, range(reading.size)), seen=seen)
-                race = race.beside(call, reading)
+                race = race.without(which, range(reading.size), seen).beside(call, reading)
             else:
                 # In the order seen it acted or it did not, and no later step tells which.
                 seen = _joined(
@@ -545,7 +511,7 @@ class Race:
                 race = replace(race, seen=seen, lost=race.lost | {call})
         else:
             return race
-        race.seen = race.answered(race.seen, reading, now, "unread", {})
+        race.seen = _imaged(race.seen, reading, now)
         return race
 
     def beside(self, call: Sent, reading: Reading) -> Race:
@@ -576,7 +542,7 @@ class Race:
         return replace(race, paused=race.paused - {call}).sending(race.calls.index(call), now)
 
     def closed(
-        self, at: Mapping[_Where, _Held], until: float, *, acting: bool
+        self, at: Mapping[_Where, _Held], until: float, *, acting: bool = False
     ) -> Mapping[_Where, _Held]:
         """Return the states ``at`` leads to by ``until``, each lapse taken as it comes due.
 
@@ -705,6 +671,17 @@ def _without(
     )
 
 
+def _imaged(seen: Mapping[_Where, _Held], reading: Reading, now: float) -> Mapping[_Where, _Held]:
+    """Return ``seen`` with, beside its states, each a result of a call read so leads to at now."""
+    images = (
+        (where, {step.target: frozenset({(now, now)})})
+        for where, held in seen.items()
+        for state in held
+        for step in reading.ends.get(state, ())
+    )
+    return _joined([*seen.items(), *images])
+
+
 def _joined(found: Iterable[tuple[_Where, _Held]]) -> Mapping[_Where, _Held]:
     """Return the states of ``found`` by position, those of one position held together."""
     at: dict[_Where, _Held] = {}
@@ -734,7 +711,7 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
     ``ordered`` call breaks the policy where it reaches a bad state in some order. Any other is
     sent whatever is held, and breaks it only where the order the gate saw does.
     """
-    now, before = monitor.now()[0], len(monitor.instances)
+    (now, _), before = monitor.now(), len(monitor.instances)
     instances = monitor.stepping(call.arguments)
     made = monitor.last if len(monitor.instances) > before else None
     backs = [_states(each) for each in instances]
@@ -765,7 +742,7 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
 
 def resumed(monitor: Monitor, call: Sent) -> tuple[bool, Callable[[], None]]:
     """Step ``monitor`` on the round that answers what ``call`` asked, as `sent` steps one."""
-    now, instances = monitor.now()[0], monitor.stepping(call.arguments)
+    (now, _), instances = monitor.now(), monitor.stepping(call.arguments)
     backs = [_states(each) for each in instances]
 
     def back() -> None:
@@ -787,7 +764,7 @@ def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
 
     Return whether the order the gate saw reaches a bad state by it.
     """
-    now, instances = monitor.now()[0], monitor.stepping(call.arguments)
+    (now, _), instances = monitor.now(), monitor.stepping(call.arguments)
     alone = [each for each in instances if each.out is call]
     if how == "result":
         broken = monitor.step(call.tool, call.arguments, call.hints, value, among=alone)
@@ -810,14 +787,14 @@ def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
 
 def lost(monitor: Monitor, call: Sent) -> bool:
     """Hold ``call`` as out for good: no answer will come. Return as `ended` does."""
-    now, instances = monitor.now()[0], _holding(monitor, call)
+    (now, _), instances = monitor.now(), _holding(monitor, call)
     said = "may have returned"
     return _stepped(monitor, instances, now, said, call, lambda race: race.missed(call, now))
 
 
 def settled(monitor: Monitor, by: Sent) -> bool:
     """Read that each call ``by`` settles is over, in every instance. Return as `ended` does."""
-    now, instances = monitor.now()[0], [monitor, *monitor.instances.values()]
+    (now, _), instances = monitor.now(), [monitor, *monitor.instances.values()]
     said = "may have returned"
     return _stepped(monitor, instances, now, said, by, lambda race: race.settled(by))
 
@@ -828,7 +805,7 @@ def closing(monitor: Monitor) -> bool:
     No later call reads what the call may do, so the run breaks where any order leaves a bad state,
     as it does where one leaves an obligation (`Monitor.ended`).
     """
-    now, found = monitor.now()[0], []
+    (now, _), found = monitor.now(), []
     for each in [monitor, *monitor.instances.values()]:
         if each.race is not None:
             race = each.race.passed(now)
@@ -841,7 +818,7 @@ def closing(monitor: Monitor) -> bool:
 
 def asked(monitor: Monitor, call: Sent) -> None:
     """Hold ``call`` as waiting for a person's answer, past the round it asked in."""
-    now = monitor.now()[0]
+    now, _ = monitor.now()
     for each in _holding(monitor, call):
         if each.race is not None:
             _hold(each, each.race.asked(call, now))

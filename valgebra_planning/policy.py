@@ -825,9 +825,9 @@ class Monitor:
 
         The first state's own comes beside them, as `hold` takes the two.
         """
-        if self.race is not None:
-            return self.race.lapsed(at[0])
         soonest, latest = at
+        if self.race is not None:
+            return self.race.lapsed(soonest)
         kept: dict[str, set[Span]] = {
             state: set() for state in self.also | {self.state} if self.policy.lapse(state) is None
         }

@@ -475,8 +475,12 @@ def settles(directory: Path) -> dict[str, frozenset[str]]:
     true of a stop that ends each walk and answers once the robot stands, and never of a read
     (`valgebra_planning.policy.check_settles`).
     """
-    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("settles", {})
-    return settled_tools(named, "tools.json: 'settles'")
+    return _settled(_document(directory / "tools.json", _TOOLS_KEYS, "tools"))
+
+
+def _settled(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """Return what `settles` reads of a library's ``tools.json``."""
+    return settled_tools(document.get("settles", {}), "tools.json: 'settles'")
 
 
 def settled_tools(named: object, what: str) -> dict[str, frozenset[str]]:
@@ -755,7 +759,7 @@ def read_library(
     tools = _claimed(
         tools, _named(directory, "refuses"), document.get("mints", {}), trusted=trusted
     )
-    check_settles(settled_tools(document.get("settles", {}), "tools.json: 'settles'"), tools)
+    check_settles(_settled(document), tools)
     # A program calls a tool Python does not spell by its alias; two tools one alias spells
     # would read as one, so the library is refused naming both.
     aliases(tools)
