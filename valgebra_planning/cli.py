@@ -45,7 +45,7 @@ import os
 import sys
 from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from valgebra_planning.codemode import stubs
 from valgebra_planning.contracts import FINITE, Contract, unwritable
@@ -79,8 +79,6 @@ from valgebra_planning.vacuity import Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
 if TYPE_CHECKING:
-    import asyncio
-
     from valgebra_planning.run import Run
 
 _T = TypeVar("_T")
@@ -315,7 +313,7 @@ async def _stoppable(run: Callable[[], Coroutine[Any, Any, Run]]) -> tuple[Run, 
     from valgebra_planning.run import CanceledRunError  # noqa: PLC0415 - it imports asyncio
 
     # A coroutine runs in a task.
-    task = cast("asyncio.Task[Any]", asyncio.current_task())
+    task: Any = asyncio.current_task()
     loop = asyncio.get_running_loop()
     status = _INTERRUPTED
 
@@ -335,8 +333,8 @@ async def _stoppable(run: Callable[[], Coroutine[Any, Any, Run]]) -> tuple[Run, 
     except asyncio.CancelledError as cancel:
         # The session closes past the stop, and awaits as it does.
         task.uncancel()
-        ended = cancel if isinstance(cancel, CanceledRunError) else cancel.__cause__
-        return cast("CanceledRunError", ended).run, status
+        ended: Any = cancel if isinstance(cancel, CanceledRunError) else cancel.__cause__
+        return ended.run, status
     finally:
         if main:
             signal.signal(signal.SIGTERM, before)
@@ -654,7 +652,6 @@ def _add_server(command: argparse.ArgumentParser, *, required: bool) -> None:
     command.add_argument(
         "--server-env",
         action="append",
-        default=[],
         metavar="NAME[=VALUE]",
         help="a variable the server's command is started with; repeatable",
     )

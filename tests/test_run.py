@@ -1752,6 +1752,54 @@ def test_a_cancel_names_each_obligation_it_leaves_pending_or_none(
     assert cancel.run.stopped == f"canceled at notify: {left}"
 
 
+def test_a_cancel_a_tool_answers_ends_the_run_at_once() -> None:
+    """A tool that answers in place of raising the cancel again leaves none to raise."""
+    program = read_program("c1 = find_parcel(tracking=tracking)\nreturn c1.parcel.parcel_id\n")
+
+    async def canceled() -> bool:
+        asked = asyncio.Event()
+
+        async def find_parcel(**_: Any) -> Any:
+            asked.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return {"parcel": PARCEL}
+
+        running = asyncio.create_task(
+            arun(program, TOOLS, AN_ID, INPUTS, {"find_parcel": find_parcel})
+        )
+        await asked.wait()
+        running.cancel()
+        for _ in range(10):
+            await asyncio.sleep(0)
+        at_once = running.done()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        return at_once
+
+    assert asyncio.run(canceled())
+
+
+def test_a_run_no_task_drives_is_run_as_one_nothing_cancels() -> None:
+    program = read_program("c1 = find_parcel(tracking=tracking)\nreturn c1.parcel.parcel_id\n")
+
+    async def session() -> Run:
+        ended: asyncio.Future[Run] = asyncio.get_running_loop().create_future()
+
+        def driven() -> None:
+            drivers = {"find_parcel": lambda **_: {"parcel": PARCEL}}
+            with pytest.raises(StopIteration) as stopped:
+                arun(program, TOOLS, AN_ID, INPUTS, drivers).send(None)
+            ended.set_result(stopped.value.value)
+
+        asyncio.get_running_loop().call_soon(driven)
+        return await ended
+
+    ran = asyncio.run(session())
+    assert (ran.outcome, ran.value) == ("returned", PARCEL["parcel_id"])
+
+
 def test_a_lapse_reached_at_the_run_s_end_is_the_caller_s_timing() -> None:
     ended = Run(None, None, (), "a lapse came due", Refusal("policy", None, lapsed=True))
     assert blame(ended, TOOLS, proven=True) == (

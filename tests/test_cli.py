@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import shlex
@@ -639,6 +640,9 @@ def test_each_command_reaches_its_server_with_the_variables_and_the_token_named(
     ]
 
 
+FOR_WHICH = "error: --server-env is for a --server command, and --server-token-env for its URL\n"
+
+
 @pytest.mark.parametrize(
     ("argv", "said"),
     [
@@ -647,9 +651,9 @@ def test_each_command_reaches_its_server_with_the_variables_and_the_token_named(
         (["--server", "http://r/", "--server-token-env", "UNSET"], "--server-token-env names a "),
         (["--server", "https://r/", "--server-token-env", "EMPTY"], "--server-token-env names a "),
         (["--server", "http://r/", "--server-token-env", "T=x"], "--server-token-env names a "),
-        (["--server", "http://r/", "--server-env", "HELD"], "--server-env is for a --server "),
-        (["--server", "robot", "--server-token-env", "HELD"], "--server-env is for a --server "),
-        (["--server-env", "HELD"], "--server-env is for a --server "),
+        (["--server", "http://r/", "--server-env", "HELD"], FOR_WHICH),
+        (["--server", "robot", "--server-token-env", "HELD"], FOR_WHICH),
+        (["--server-env", "HELD"], FOR_WHICH),
     ],
 )
 def test_a_variable_not_held_or_not_read_is_refused_before_a_server_is_asked(
@@ -663,10 +667,11 @@ def test_a_variable_not_held_or_not_read_is_refused_before_a_server_is_asked(
     monkeypatch.setenv("EMPTY", "")
     monkeypatch.delenv("UNSET", raising=False)
     monkeypatch.setattr(servers, "connect", lambda *_, **__: pytest.fail("asked"))
-    with pytest.raises(SystemExit) as stopped:
-        main(["check", PARCELS, *argv])
-    assert stopped.value.code == 2
-    assert said in capsys.readouterr().err
+    for command in (["check", PARCELS], ["proxy"])[: 1 + ("--server" in argv)]:
+        with pytest.raises(SystemExit) as stopped:
+            main([*command, *argv])
+        assert stopped.value.code == 2
+        assert said in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("option", ["--timeout", "--max-timeout"])
@@ -1675,8 +1680,8 @@ def test_the_proxy_over_http_takes_its_library_s_rules_and_no_scope_or_origin_un
     argv = ["proxy", "--server", SERVER, "--library", _every_rule(tmp_path)]
     argv += ["--http", "127.0.0.1:8123", "--resource", "http://127.0.0.1:8123/mcp"]
     argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER", "--timeout", "15"]
-    assert main(argv) == 0
-    assert held.pop("timeout") == 15
+    assert main([*argv, "--max-timeout", "90"]) == 0
+    assert (held.pop("timeout"), held.pop("max_timeout_seconds")) == (15, 90)
     assert held["served"] == {
         "front": "front",
         "host": "127.0.0.1",
@@ -2060,6 +2065,11 @@ def _strict(text: str) -> Any:
         raise ValueError(message)
 
     return json.loads(text, parse_constant=refuse)
+
+
+def test_no_infinity_is_written_as_json() -> None:
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        cli._json({"x": math.inf})
 
 
 def test_a_json_document_holds_no_infinity_a_schema_lists(

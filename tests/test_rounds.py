@@ -12,15 +12,17 @@ import math
 from types import SimpleNamespace
 from typing import Any
 
+import httpx2
 import pytest
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
 from mcp.server.lowlevel import Server
+from mcp.shared.exceptions import ConnectionClosedError
 
 from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.policy import read_policy
-from valgebra_planning.run import Refusal, RefusedResultError, Run, UnansweredError
+from valgebra_planning.run import Refusal, RefusedResultError, Run, ToolError, UnansweredError
 from valgebra_planning.servers import MAX_PAGES, Rounds, answered_by_server, run_on_server
 
 WALK = {
@@ -36,6 +38,7 @@ WALK = {
         "required": ["arrived"],
     },
 }
+ARRIVES = WALK["outputSchema"]
 WALKING = {"walk": read_contract(WALK)}
 TASK = read_task("walk", {"p": {"type": "string"}}, {"type": "boolean"})
 PROGRAM = read_program("c1 = walk(place=p)\nreturn c1.arrived\n")
@@ -256,16 +259,34 @@ def test_a_listing_read_anew_is_waited_for_as_long_as_any_request() -> None:
             True,
         ),
         (RuntimeError(REFUSED), RefusedResultError, "walk", None),
+        (
+            types.CallToolResult(
+                content=[
+                    types.TextContent(text="no "),
+                    types.ImageContent(data="", mime_type="image/png"),
+                    types.TextContent(text="way"),
+                ],
+                is_error=True,
+            ),
+            ToolError,
+            "no way",
+            None,
+        ),
+        (types.CallToolResult(content=[]), RefusedResultError, "walk", None),
     ],
-    ids=["refused", "timed-out", "a-question", "a-result-refused"],
+    ids=["refused", "timed-out", "a-question", "a-result-refused", "an-error", "no-structure"],
 )
 def test_a_call_a_run_makes_fails_by_what_its_server_said(
     answer: Any, raises: type[Exception], says: str, *, over: bool | None
 ) -> None:
     async def made() -> Any:
-        client, _ = _session([answer], [])
-        contract = read_contract({"name": "walk", "inputSchema": {"type": "object"}})
-        return await servers._tool(client, "walk", contract)()
+        client, did = _session([answer], [])
+        listed = {"name": "walk", "inputSchema": {"type": "object"}, "outputSchema": ARRIVES}
+        try:
+            return await servers._tool(client, "walk", read_contract(listed))()
+        finally:
+            # No listing is read for a call whose headers no server refused.
+            assert did == ["call"]
 
     with pytest.raises(raises) as raised:
         asyncio.run(made())
@@ -285,10 +306,59 @@ def test_a_result_a_run_s_client_reads_as_another_is_refused_naming_where() -> N
         client, _ = _session([_result({"at": value})], [])
         return await servers._tool(client, "walk", read_contract(listed))()
 
+    async def worked() -> Any:
+        client, did = _session([_state("s"), _result({"at": -math.inf})], [])
+        begun = await servers._tool(client, "walk", read_contract(listed))()
+        try:
+            return await begun.again()
+        finally:
+            assert did == ["call", "call"]
+
     assert asyncio.run(made(5e-324)) == {"at": 5e-324}
+    # A later round's result is held to the same contract.
+    with pytest.raises(RefusedResultError) as raised:
+        asyncio.run(worked())
+    assert (str(raised.value), raised.value.number) == ("walk", "at: ")
     with pytest.raises(RefusedResultError) as raised:
         asyncio.run(made(-math.inf))
     assert (str(raised.value), raised.value.number) == ("walk", "at: ")
+
+
+@pytest.mark.parametrize("unopened", [True, False], ids=["not-sent", "lost"])
+def test_a_call_a_run_makes_says_whether_its_server_was_handed_it(*, unopened: bool) -> None:
+    error = ConnectionClosedError(types.CONNECTION_CLOSED, "closed")
+    error.__cause__ = httpx2.ConnectError("refused") if unopened else httpx2.ReadError("cut")
+
+    async def made() -> Any:
+        client, _ = _session([error], [])
+        return await servers._tool(client, "walk", WALKING["walk"])(place="a")
+
+    with pytest.raises(UnansweredError) as raised:
+        asyncio.run(made())
+    assert (raised.value.sent, raised.value.over) == (not unopened, False)
+
+
+def test_a_report_is_relayed_to_who_listens_and_a_number_past_the_floats_is_none() -> None:
+    told: list[float] = []
+    asked: list[Any] = []
+
+    async def heard(progress: float, _: float | None) -> None:
+        told.append(progress)
+
+    async def call_tool(*_: Any, progress_callback: Any, **__: Any) -> Any:
+        asked.append(progress_callback)
+        if progress_callback is not None:
+            for progress in (0.5, math.inf, math.nan, 0.5, 1.0):
+                await progress_callback(progress, None, "text")
+        return _result({"arrived": True})
+
+    client, _ = _session([], [])
+    client.session.call_tool = call_tool
+    asyncio.run(Rounds(client, "walk", {}, heard=heard).send())
+    assert told == [0.5, 1.0]
+    # No one listens, so the server is asked for no report.
+    asyncio.run(Rounds(client, "walk", {}).send())
+    assert asked[1:] == [None]
 
 
 def test_a_call_whose_headers_are_stale_again_later_reads_the_listing_again() -> None:

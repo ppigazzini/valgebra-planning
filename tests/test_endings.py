@@ -6,6 +6,7 @@ No gate makes the call an obligation waits for: a run that stops can only name w
 from __future__ import annotations
 
 import asyncio
+import io
 import itertools
 import json
 import shlex
@@ -27,6 +28,7 @@ from mcp.server.lowlevel import Server
 from reached_part import reached_part
 
 from valgebra_planning import cli, servers
+from valgebra_planning import run as run_module
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import read_flow
@@ -767,7 +769,68 @@ def test_a_second_termination_signal_is_the_system_s(
     monkeypatch.setattr(servers, "run_on_server", stopped)
     assert cli.main(hand[0]) == 143
     assert found == [before]
-    assert "canceled at grasp: " in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        f"canceled at grasp: {HOLDS}",
+        "cause: the run was canceled at grasp: the caller's",
+    ]
+
+
+@pytest.mark.parametrize("subclass", [True, False], ids=["3.13-on", "3.11-and-3.12"])
+def test_a_ctrl_c_ends_the_command_with_the_run_whichever_cancel_carries_it(
+    hand: tuple[list[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    subclass: bool,
+) -> None:
+    ran = servers.run_on_server
+
+    async def stopped(*args: Any, **rules: Any) -> Any:
+        signal.raise_signal(signal.SIGINT)
+        return await ran(*args, **rules)
+
+    monkeypatch.setattr(run_module, "_SUBCLASS_CANCELS", subclass)
+    monkeypatch.setattr(servers, "run_on_server", stopped)
+    assert cli.main(hand[0]) == 130
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        f"canceled at grasp: {HOLDS}",
+        "cause: the run was canceled at grasp: the caller's",
+    ]
+
+
+def test_a_run_is_begun_once_the_loop_has_read_a_signal_and_waits_for_nothing_else() -> None:
+    async def session() -> bool:
+        begun = asyncio.Event()
+
+        async def ran() -> Run:
+            begun.set()
+            return Run(1, None, ())
+
+        going = asyncio.create_task(cli._stoppable(ran))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        at_once = begun.is_set()
+        assert (await going)[1] == 0
+        return at_once
+
+    assert asyncio.run(session())
+
+
+def test_what_a_run_left_is_written_out_before_its_session_closes(
+    hand: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second signal ends the process there, with what no one flushed."""
+
+    class Out(io.StringIO):
+        written = ""
+
+        def flush(self) -> None:
+            self.written = self.getvalue()
+
+    out = Out()
+    monkeypatch.setattr(sys, "stdout", out)
+    assert cli.main([*hand[0], "--timeout", "0.5"]) == 1
+    assert f"left pending: {HOLDS}" in out.written
 
 
 def test_a_run_off_the_main_thread_takes_no_signal(

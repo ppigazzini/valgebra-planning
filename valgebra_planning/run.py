@@ -1049,7 +1049,6 @@ class _Runner:
         """
         if out or (self.late is not None and self.late.out is not None):
             _, sent = self.beside(tool, arguments)
-            sent.gone = self.made
             for monitor, _ in self.monitors:
                 _orders.lost(monitor, sent)
         ended = self.left(

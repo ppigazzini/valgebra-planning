@@ -25,6 +25,7 @@ from mcp import Client, ConnectionClosedError, MCPError, types
 from mcp.client.oauth import AuthorizationRequiredError, BearerAuth, OAuthError
 from mcp.server.lowlevel import Server
 
+from valgebra_planning import proxy as proxy_module
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.policy import Policy, read_policy
@@ -59,6 +60,24 @@ MOVING = read_policy(
             {"from": "still", "tool": "walk", "to": "walking"},
             {"from": "walking", "tool": "stop", "to": "still"},
             {"from": "walking", "tool": "grasp", "to": "fallen"},
+        ],
+    }
+)
+#: No robot grasps where it may have arrived, which the walk's result says.
+ARRIVED = read_policy(
+    {
+        "name": "no grasp once arrived",
+        "initial": "home",
+        "bad": ["fallen"],
+        "transitions": [
+            {
+                "from": "home",
+                "tool": "walk",
+                "result": {"properties": {"done": {"const": True}}},
+                "to": "there",
+            },
+            {"from": "home", "tool": "stop", "to": "home"},
+            {"from": "there", "tool": "grasp", "to": "fallen"},
         ],
     }
 )
@@ -213,6 +232,45 @@ def test_a_call_its_server_was_not_reached_for_is_over() -> None:
     assert ([stopped.is_error, grasped.is_error], made) == ([False, False], ["stop", "grasp"])
 
 
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-stop"])
+def test_a_call_not_sent_reached_no_result_a_policy_reads(
+    monkeypatch: pytest.MonkeyPatch, *, beside: bool
+) -> None:
+    """A walk that was sent and lost may have arrived. One handed to no server did not, so the
+    grasp a walk's arrival forbids is made, whether a stop was sent before the error or none."""
+    made: list[str] = []
+    unreached = ConnectionClosedError(types.CONNECTION_CLOSED, "closed")
+    unreached.__cause__ = httpx2.ConnectError("refused")
+
+    async def session(error: Exception) -> list[bool]:
+        asked, stopped = asyncio.Event(), asyncio.Event()
+        upstream = Client(_robot(made), validate_tool_results=False)
+        tools = [types.Tool.model_validate(tool) for tool in LISTING]
+        front = proxy(upstream, tools, CONTRACTS, policies=[ARRIVED], preempts=["stop"])
+        async with upstream, Client(front) as client:
+            sends = upstream.session.call_tool
+
+            async def call_tool(name: str, *args: Any, **named: Any) -> Any:
+                if name == "walk":
+                    asked.set()
+                    await stopped.wait()
+                    raise error
+                return await sends(name, *args, **named)
+
+            monkeypatch.setattr(upstream.session, "call_tool", call_tool)
+            walking = asyncio.create_task(client.call_tool("walk"))
+            await asked.wait()
+            if beside:
+                await client.call_tool("stop")
+            stopped.set()
+            return [(await walking).is_error, (await client.call_tool("grasp")).is_error]
+
+    assert asyncio.run(session(unreached)) == [True, False]
+    late = MCPError(types.REQUEST_TIMEOUT, "late")
+    assert asyncio.run(session(late)) == [True, True]
+    assert made == (["stop", "grasp", "stop"] if beside else ["grasp"])
+
+
 @pytest.mark.parametrize(
     ("error", "cause", "unsent"),
     [
@@ -304,6 +362,10 @@ def test_a_proxy_whose_client_checks_results_again_says_a_stop_waits_for_it() ->
     tools, told = [types.Tool.model_validate(tool) for tool in LISTING], "validate_tool_results"
     with pytest.warns(UserWarning, match=told) as warned:
         proxy(Client(_robot([])), tools, CONTRACTS, preempts=["stop"])
+    assert str(warned[0].message) == (
+        "a preempting call waits while the upstream client checks a result by itself: build it "
+        "with validate_tool_results=False, as servers.connect does, since the proxy checks each"
+    )
     # The caller, or the mutation tool's frame between.
     assert Path(warned[0].filename).name != "proxy.py"
     # Nothing waits for the check but a call sent at once.
@@ -311,7 +373,8 @@ def test_a_proxy_whose_client_checks_results_again_says_a_stop_waits_for_it() ->
     proxy(Client(_robot([]), validate_tool_results=False), tools, CONTRACTS, preempts=["stop"])
 
 
-def test_a_result_with_no_structured_content_a_schema_declares_is_refused() -> None:
+@pytest.mark.parametrize("policy", [MOVING, ARRIVED], ids=["as-it-is-made", "as-it-returns"])
+def test_a_result_with_no_structured_content_a_schema_declares_is_refused(policy: Policy) -> None:
     """The client's own check refused one, so the caller does: text is no value a schema bounds."""
 
     async def called(_: Any, __: Any) -> types.CallToolResult:
@@ -327,15 +390,15 @@ def test_a_result_with_no_structured_content_a_schema_declares_is_refused() -> N
     async def session() -> tuple[Any, ...]:
         async with Client(robot, validate_tool_results=False) as upstream:
             ran = await run_on_server(program, CONTRACTS, task, {}, upstream)
-            async with Client(_front(upstream)) as client:
+            async with Client(_front(upstream, [policy])) as client:
                 return ran, *[await client.call_tool(name) for name in ("walk", "grasp")]
 
     ran, walked, grasped = asyncio.run(session())
     assert ran.why == Refusal("result", "walk")
     said = "refused: walk returned no structured content, which its schema declares"
     assert (_said(walked), walked.is_error) == (said, True)
-    # The walk was made, and may have acted.
-    assert _said(grasped).startswith("refused: no grasp while walking")
+    # The walk was made: it may have acted, and returned anything.
+    assert _said(grasped).startswith(f"refused: {policy.name}")
 
 
 def _reporting(*numbers: float, every: float = 0.0, total: float | None = None) -> Any:
@@ -414,6 +477,27 @@ def test_each_report_of_progress_begins_a_call_s_time_again_up_to_a_maximum(
     answered, ran = asyncio.run(session())
     assert _said(answered) == ('{"done": true}' if said is None else f"walk did not answer: {said}")
     assert ran.why == (None if said is None else Refusal("error", "walk"))
+
+
+def test_each_way_to_serve_a_proxy_hands_on_the_longest_a_call_may_take(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    told: list[float | None] = []
+
+    def fronting(*_: Any, max_timeout_seconds: float | None = None, **__: Any) -> Any:
+        told.append(max_timeout_seconds)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(proxy_module, "proxy", fronting)
+
+    async def session() -> None:
+        async with Client(_robot([])) as upstream:
+            for made in (proxy_module.read_proxy, proxy_module.serve):
+                with pytest.raises(ConnectionRefusedError):
+                    await made(upstream, max_timeout_seconds=90)
+
+    asyncio.run(session())
+    assert told == [90, 90]
 
 
 def _rounds(call_tool: Callable[..., Any], **held: Any) -> Rounds:
@@ -544,7 +628,8 @@ def test_a_token_goes_to_no_other_host_in_the_clear() -> None:
 
 
 def test_an_environment_is_for_a_command_and_a_token_for_a_url() -> None:
-    with pytest.raises(ValueError, match=r"^env is for a server started by a command: "):
+    said = "env is for a server started by a command: a URL names one already running"
+    with pytest.raises(ValueError, match=f"^{said}$"):
         connect("http://127.0.0.1:1/mcp", env={"A": "b"})
     with pytest.raises(ValueError, match=r"^auth is for a server at a URL: "):
         connect("python -m robot", auth=BearerAuth("t"))

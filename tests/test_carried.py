@@ -192,6 +192,28 @@ def test_a_chain_of_any_length_is_read_back_from_its_sink() -> None:
     assert len(asked) < 4 * calls
 
 
+def test_a_chain_each_step_of_which_takes_another_value_is_read_back_too() -> None:
+    """Each merge takes the last one and an object of its own: every value a call took is read
+    before the call, so none is asked for from inside another's reading."""
+    calls = 510
+    taken = {"one": OBJECT, "other": OBJECT}
+    tools = {**TOOLS, "merge": _tool("merge", taken, {"object_id": OBJECT})}
+    steps = [
+        line
+        for n in range(1, calls)
+        for line in (
+            f"d{n} = detect(label=label)",
+            f"c{n + 1} = merge(one=c{n}.object_id, other=d{n}.object_id)",
+        )
+    ]
+    ends = [f"e = grasp(object_id=c{calls}.object_id)", "return e.grasp_id"]
+    program = "\n".join(["c1 = read_sign()", *steps, *ends])
+    said = "merge (read from read_sign) reaches grasp.object_id"
+    assert _refuted(program, tools, read_flow(SIGN)) == [
+        f"flow {SIGN['name']}: c{calls}.object_id from {said}",
+    ]
+
+
 def test_a_tool_that_cleans_what_it_takes_returns_a_value_of_no_source() -> None:
     rule = read_flow({**SIGN, "cleanedBy": ["estimate_pose"]})
     assert _refuted(RELAYED, TOOLS, rule) == []

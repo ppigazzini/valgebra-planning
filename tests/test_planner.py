@@ -1354,6 +1354,36 @@ def test_no_booking_is_read_back_with_a_tool_no_value_is_a_result_of() -> None:
     assert render(found.program) == _booked("    stop(parcel_id)\n")
 
 
+def test_each_call_a_search_makes_is_named_after_its_place_on_the_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The name holds whatever the call does on an error: retried, a block checking its effect or
+    planning past it, a stop, or nothing."""
+    search, met = _Search.failure, set()
+
+    def failure(self: _Search, state: _State, *args: Any, **named: Any) -> Any:
+        made, result = search(self, state, *args, **named), args[3]
+        assert result == f"c{state.fresh}"
+        if made is not None:
+            call: Call = made[0]
+            assert call.result == result
+            ends = None if call.on_error is None else type(call.on_error.end)
+            met.add("retry" if call.retry else ends)
+        return made
+
+    monkeypatch.setattr(_Search, "failure", failure)
+    tools = {name: read_contract(spec) for name, spec in BOOKING.items()}
+    post = read_postcondition(BOOKED, tools)
+    assert plan(tools, BOOK, errors=True, postconditions=[post]).program is not None
+    assert plan(tools, BOOK).program is not None
+    other = read_contract({**BOOKING["book"], "name": "reserve"})
+    assert plan({"book": tools["book"], "reserve": other}, BOOK, errors=True).program is not None
+    assert met == {"retry", Branch, Return, Stop, None}
+    # A call given nothing, on a path holding nothing: its error ends the run.
+    alone = read_contract({**BOOKING["book"], "inputSchema": {"type": "object"}})
+    assert plan({"book": alone}, read_task("t", {}, LABEL), errors=True).program is not None
+
+
 def test_a_key_of_a_result_is_tested_into_the_goal() -> None:
     # `f() -> {a?: integer}`: a test of the key is an observation splitting the belief, `a` held
     # on its `then` side, and a weak plan stops on the other, the task tolerating it.
