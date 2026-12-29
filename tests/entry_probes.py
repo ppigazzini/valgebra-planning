@@ -8,16 +8,18 @@ first fix after a release takes the place of that release's probes.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import read_program
-from valgebra_planning.planner import plan
-from valgebra_planning.policy import read_policy
-from valgebra_planning.program import render
-from valgebra_planning.verify import verify
+from mcp import Client, types
+from mcp.server.lowlevel import Server
+
+from valgebra_planning.contracts import read_contract
+from valgebra_planning.flows import Flow, read_flow
+from valgebra_planning.policy import Monitor, read_policy
+from valgebra_planning.proxy import Gate, proxy
 
 
 @dataclass(frozen=True)
@@ -40,205 +42,157 @@ class Probe:
     alike: Any
 
 
-def _lifted(tells: bool) -> str:  # noqa: FBT001 - the case a probe asks of
-    """Return the plan of a use after a lift, of a value the lift never took where ``tells``."""
-    starts = {name: {"type": "string", "pattern": f"^{name}"} for name in ("a", "b", "[ab]", "g")}
-    takes = {"lift": starts["[ab]"], "use": starts["a"]}
-    gives = {"lift": {"a": starts["a"], "b": starts["b"]}, "use": {"g": starts["g"]}}
+def _gate(*flows: Flow) -> Any:
+    """Return a gate over a walk, a stop and a read-only look, no walk following one unstopped."""
+    look: dict[str, Any] = {"name": "look", "annotations": {"readOnlyHint": True}}
+    listed = [look, *({"name": name} for name in ("walk", "stop", "grasp"))]
+    status = {"type": "object", "properties": {"status": {"type": "string"}}}
     contracts = {
-        name: read_contract(
-            {
-                "name": name,
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {"x": takes[name]},
-                    "required": ["x"],
-                },
-                "outputSchema": {
-                    "type": "object",
-                    "properties": gives[name],
-                    "required": [*gives[name]],
-                },
-            }
-        )
-        for name in takes
+        tool["name"]: read_contract({"inputSchema": status, "outputSchema": status, **tool})
+        for tool in listed
     }
-    moves = {
-        "a lifted object is not used": [("s", "lift", "up"), ("up", "use", "bad")],
-        "a use follows a lift": [("s", "lift", "one"), ("s", "use", "bad")],
+    moves = [("still", "walk", "moving"), ("moving", "stop", "still"), ("moving", "walk", "bad")]
+    policy = {
+        "name": "a walk follows a stop",
+        "initial": "still",
+        "bad": ["bad"],
+        "transitions": [{"from": a, "tool": tool, "to": b} for a, tool, b in moves],
     }
-    policies = [
-        read_policy(
-            {
-                "name": name,
-                "initial": "s",
-                "bad": ["bad"],
-                "transitions": [{"from": a, "tool": tool, "to": b} for a, tool, b in steps],
-            }
-            | ({"per": "x"} if "lifted" in name else {})
-        )
-        for name, steps in moves.items()
-        if tells or "lifted" not in name
-    ]
-    task = read_task("one used", {"p": starts["[ab]"]}, starts["g"])
-    program = plan(contracts, task, policies=policies).program
-    return "none" if program is None else render(program)
+    monitors = [] if flows else [Monitor(read_policy(policy))]
+    return Gate(contracts, monitors, list(flows), preempts=frozenset({"stop"}))
 
 
-def _opened(second: str) -> list[str]:
-    """Return each verdict on opens in a loop over ``second`` after yeses in one over `doors`."""
-    contracts = {
-        name: read_contract({"name": name, "inputSchema": {"type": "object"}})
-        for name in ("approve", "open")
+def _sent(gate: Any, tool: str) -> Any:
+    if gate.before(tool, {}) is not None:
+        raise PermissionError
+    return gate.made(tool)
+
+
+def _ended(gate: Any, tool: str, call: Any, how: str = "result") -> None:
+    """End ``call`` of ``gate``, which one release hands back and the other finds by its tool."""
+    beside = [call] if hasattr(gate, "lost") else []
+    if how == "result":
+        gate.after(tool, {"status": "done"}, {}, call)
+    elif how == "error":
+        gate.errored(tool, *beside)
+    else:
+        getattr(gate, how if beside else "unread")(tool, {}, *beside)
+    if not beside:
+        gate.landed(tool)
+
+
+def _admits(gate: Any, tool: str, arguments: dict[str, Any]) -> bool:
+    return gate.before(tool, arguments) is None
+
+
+def _stopped_twice(how: str) -> bool:
+    """Return whether a walk is admitted after one answered and two stops, both ending ``how``."""
+    gate = _gate()
+    _ended(gate, "walk", _sent(gate, "walk"))
+    for stop in [_sent(gate, "stop"), _sent(gate, "stop")]:
+        _ended(gate, "stop", stop, how)
+    return _admits(gate, "walk", {})
+
+
+def _unanswered(how: str) -> bool:
+    """Return whether a walk is admitted after one ending ``how`` and a stop answered since."""
+    gate = _gate()
+    _ended(gate, "walk", _sent(gate, "walk"), how)
+    _ended(gate, "stop", _sent(gate, "stop"))
+    return _admits(gate, "walk", {})
+
+
+def _looked(when: str) -> bool:
+    """Return whether a grasp takes what a look sent ``when`` the walk was out read."""
+    sink = {"tool": "grasp", "argument": "status"}
+    rule = {"name": "read", "sources": ["look"], "sink": sink, "only": True, "fresh": True}
+    gate = _gate(read_flow(rule))
+    walk = _sent(gate, "walk")
+    if when == "after":
+        _ended(gate, "walk", walk)
+    look = _sent(gate, "look")
+    if when == "while":
+        _ended(gate, "walk", walk)
+    _ended(gate, "look", look)
+    return _admits(gate, "grasp", {"status": "done"})
+
+
+def _answered(times: int) -> list[bool]:
+    """Return whether each of ``times`` sendings of a person's one yes is answered by the walk."""
+    form = {
+        "type": "object",
+        "properties": {"confirmed": {"type": "boolean"}},
+        "required": ["confirmed"],
     }
-    policy = read_policy(
-        {
-            "name": "an open follows a yes",
-            "initial": "shut",
-            "bad": ["violated"],
-            "transitions": [
-                {"from": "shut", "tool": "approve", "to": "approved"},
-                {"from": "shut", "tool": "open", "to": "violated"},
-            ],
-        }
-    )
-    array = {"type": "array", "items": {"type": "string"}}
-    task = read_task("doors", {"doors": array, "halls": array}, True)
-    source = (
-        f"for d in doors:\n    a = approve()\nfor e in {second}:\n    b = open()\nreturn doors\n"
-    )
-    checked = verify(read_program(source, task.held), contracts, task, policies=[policy])
-    return sorted({link.verdict for link in checked.links if link.claim.startswith("policy ")})
+    yes = {"yes": types.ElicitResult(action="accept", content={"confirmed": True})}
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool(name="walk", input_schema=OPEN)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> Any:
+        if params.input_responses is not None:
+            return types.CallToolResult(content=[])
+        asked = types.ElicitRequestFormParams(message="Walk?", requested_schema=form)
+        return types.InputRequiredResult(input_requests={"yes": types.ElicitRequest(params=asked)})
+
+    async def unasked(context: Any, params: Any) -> types.ElicitResult:  # noqa: ARG001 - its form
+        return types.ElicitResult(action="cancel")
+
+    async def session() -> list[bool]:
+        robot = Server("robot", on_list_tools=listed, on_call_tool=called)
+        async with Client(robot, elicitation_callback=unasked) as up:
+            contracts = {"walk": read_contract({"name": "walk", "inputSchema": OPEN})}
+            tools = (await up.list_tools()).tools
+            front = proxy(up, tools, contracts, forwards_elicitation={"walk": {"form": form}})
+            async with Client(front, elicitation_callback=unasked) as client:
+                call = client.session.call_tool
+                first: Any = await call("walk", {}, allow_input_required=True)
+                again: Any = {"input_responses": yes, "request_state": first.request_state}
+                sent = [
+                    await call("walk", {}, allow_input_required=True, **again) for _ in range(times)
+                ]
+                return [not result.is_error for result in sent]
+
+    return asyncio.run(session())
 
 
-def _contradicted(second: str) -> list[str]:
-    """Return each verdict on a call past a test of `p` for `a`, then one asking ``second``."""
-    taken = {"type": "object", "properties": {"x": {"const": "a"}}, "required": ["x"]}
-    contracts = {"take": read_contract({"name": "take", "inputSchema": taken})}
-    letter = {"enum": ["a", "b"]}
-    task = read_task("letters", {"p": letter, "q": letter}, letter)
-    source = f"if p == 'a':\n    if {second}:\n        c = take(x=q)\n        return p\nreturn p\n"
-    checked = verify(read_program(source, task.held), contracts, task)
-    return sorted({link.verdict for link in checked.links if link.claim.startswith("q ")})
-
-
-def _passed(second: str) -> list[str]:
-    """Return each verdict on the items of ``second`` past a loop returning at one not an `a`."""
-    taken = {"type": "object", "properties": {"x": {"const": "a"}}, "required": ["x"]}
-    contracts = {"take": read_contract({"name": "take", "inputSchema": taken})}
-    letter = {"enum": ["a", "b"]}
-    letters = {"type": "array", "items": letter}
-    task = read_task("letters", {"p": letter, "xs": letters, "ys": letters}, letter)
-    source = (
-        "for d in xs:\n    if d in take.x:\n        a = take(x=d)\n    else:\n        return p\n"
-        f"for e in {second}:\n    b = take(x=e)\nreturn p\n"
-    )
-    checked = verify(read_program(source, task.held), contracts, task)
-    return sorted({link.verdict for link in checked.links if link.claim.startswith("e ")})
-
-
-def _opened_twice(tested: str) -> list[str]:
-    """Return each verdict on opening `x` and then a `b`, where a test of ``tested`` ends a side."""
-    letter = {"enum": ["a", "b"]}
-    taken = {"type": "object", "properties": {"door": letter}, "required": ["door"]}
-    contracts = {"open": read_contract({"name": "open", "inputSchema": taken})}
-    policy = read_policy(
-        {
-            "name": "a door opens once",
-            "initial": "shut",
-            "bad": ["violated"],
-            "per": "door",
-            "transitions": [
-                {"from": "shut", "tool": "open", "to": "opened"},
-                {"from": "opened", "tool": "open", "to": "violated"},
-            ],
-        }
-    )
-    task = read_task("doors", {"x": letter, "y": {"const": "b"}, "z": letter}, letter)
-    source = (
-        f"if {tested} == 'a':\n    a = open(door={tested})\n    return x\n"
-        "b = open(door=x)\nc = open(door=y)\nreturn x\n"
-    )
-    checked = verify(read_program(source, task.held), contracts, task, policies=[policy])
-    return [link.verdict for link in checked.links if link.claim.startswith("policy ")]
-
-
-def _paid(most: int) -> list[str]:
-    """Return the verdict of paying each id of a list of ``most`` at most, read fresh."""
-    text = {"type": "string"}
-    ids = {"type": "array", "items": text, "maxItems": most}
-    contracts = {
-        name: read_contract(
-            {
-                "name": name,
-                "inputSchema": {"type": "object", "properties": takes, "required": [*takes]},
-                "outputSchema": {"type": "object", "properties": gives, "required": [*gives]},
-            }
-        )
-        for name, takes, gives in (("look", {}, {"ids": ids}), ("pay", {"id": text}, {"ok": text}))
-    }
-    task = read_task("pay", {"q": text}, text, fresh={"pay": ["id"]})
-    source = "a = look()\nfor x in a.ids:\n    b = pay(id=x)\nreturn q\n"
-    links = verify(read_program(source, task.held), contracts, task).links
-    return [link.verdict for link in links if "is read after every call" in link.claim]
-
-
-_USED = "c1 = lift(x=p)\nc2 = use(x=c1.a)\nreturn c2.g"
+OPEN = {"type": "object"}
 
 PROBES: tuple[Probe, ...] = (
     Probe(
-        entry="A loop on an array of one item at most",
-        question=_paid,
-        case=1,
-        then=["refuted"],
-        now=["proven"],
-        control=2,
-        alike=["refuted"],
+        entry="A proxy follows every order that calls out at once may act in",
+        question=_stopped_twice,
+        case="error",
+        then=True,
+        now=False,
+        control="result",
+        alike=True,
     ),
     Probe(
-        entry="A link on a side no run takes is no longer refuted",
-        question=_contradicted,
-        case="p == 'b'",
-        then=["refuted"],
-        now=["proven"],
-        control="p == 'a'",
-        alike=["refuted"],
+        entry="A call no answer came for is held as one that may act at any later time",
+        question=_unanswered,
+        case="lost",
+        then=True,
+        now=False,
+        control="result",
+        alike=True,
     ),
     Probe(
-        entry="A link past a loop that returns at the first item failing a test reads the items",
-        question=_passed,
-        case="xs",
-        then=["refuted"],
-        now=["proven"],
-        control="ys",
-        alike=["refuted"],
+        entry="An answer to a server's question makes one call",
+        question=_answered,
+        case=2,
+        then=[True, True],
+        now=[True, False],
+        control=1,
+        alike=[True],
     ),
     Probe(
-        entry="A program looping twice on one array is no longer refuted on a path no run takes",
-        question=_opened,
-        case="doors",
-        then=["proven", "refuted"],
-        now=["proven"],
-        control="halls",
-        alike=["proven", "refuted"],
-    ),
-    Probe(
-        entry="`plan` finds a program where a test tells a value a policy with `per` read",
-        question=_lifted,
-        case=True,
-        then="none",
-        now="if p in use.x:\n    stop(p)\nelse:\n"
-        + "".join(f"    {line}\n" for line in _USED.splitlines()).rstrip("\n"),
-        control=False,
-        alike=_USED,
-    ),
-    Probe(
-        entry="`verify` and `critique` read what a test shows of two values on the test's own side",
-        question=_opened_twice,
-        case="x",
-        then=["proven", "proven"],
-        now=["proven", "undecided"],
-        control="z",
-        alike=["proven", "undecided"],
+        entry="A `fresh` rule keeps no value whose reading was out beside a call that withdraws it",
+        question=_looked,
+        case="while",
+        then=True,
+        now=False,
+        control="after",
+        alike=True,
     ),
 )

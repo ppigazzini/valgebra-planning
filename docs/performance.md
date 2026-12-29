@@ -700,16 +700,31 @@ unasked, and is named with the code that owns it.
   `test_an_object_at_many_places_is_copied_once`).
 - **A call copies the one instance it moves.** A policy with `per` holds an instance for each value
   a session named, and a call carrying one steps that value's alone, so what a refusal takes back is
-  that instance, where no lapse moves the others with the time and no preempting call may step them.
-  In a session that named a thousand objects, copying every instance takes about 30 times the
+  that instance, where no lapse moves the others with the time. In a session that named a thousand objects, copying every instance takes about 30 times the
   instructions of `gate:robot-skills:9` (`Monitor.snapshot`, `Monitor.undo` and `Monitor.alone` in
   `valgebra_planning/policy.py`,
   `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
-- **A window is opened only where a call may overtake another.** It keeps the states before and
-  after the call in flight, every instance's, for the order a preempting call takes. With no tool
-  that preempts, each policy already holds what an error or an unread outcome reads (`Gate.opened`
-  in `valgebra_planning/proxy.py`,
-  `test_a_gate_holds_the_states_the_executions_of_its_calls_leave`).
+- **Orders are followed only while calls overlap.** A policy holds the states every order of the
+  calls out at once leaves, by the moment each has reached. A call alone acts in one order, so it is
+  stepped at once, and the calls out are told apart only when a second is sent beside it. A walk, a
+  stop sent past it and a second stop take 2.7 times the instructions of the same three calls one
+  after another, 2.8 under a lapse (`Gate.stepped` in `valgebra_planning/proxy.py`, `Race` in
+  `valgebra_planning/_orders.py`,
+  `test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves`).
+- **What is closed is not closed again.** The states held hold each one a call out may move another
+  to. A call sent adds what its own moves lead to, and the time that passes adds a lapse come due and
+  a later entry into a state that lapses, so each step asks those alone. Asking every move of every
+  state at each step takes 1.7 times the instructions for the three calls above (`Race.spread` and
+  `Race.closed` in `valgebra_planning/_orders.py`).
+- **How a policy reads a call is kept by the transitions the call meets.** Two calls meeting the same
+  ones are read alike, so the moves of one are looked up for the next, and a policy keeps 256 of
+  them (`Reading.of` in `valgebra_planning/_orders.py`,
+  `test_a_policy_keeps_so_many_readings_and_reads_a_call_past_them_alike`).
+- **An instance is left unread until a state of its may lapse.** Under a lapse each call moves every
+  instance by the time that passed, and an instance is as it was until the first of its states is
+  due. In a session that named 1,000 values, three calls take 0.15 of the instructions they take
+  reading each instance (`Monitor.elapse` in `valgebra_planning/policy.py`,
+  `test_an_instance_lapses_from_its_first_entry_however_many_calls_were_of_others`).
 - **What names a refusal's keyword is kept by the contract.** A refusal names the keyword each
   failure breaks, which reads a part of the schema compiled, and withholds each key the schemas do
   not declare, whose names are read off both. `Contract.refused` in
@@ -867,8 +882,7 @@ and stays out.
   meet of their sets, and an argument holding that meet and neither set alone takes it only by
   the cells.
 - **A session that names many values costs its proxy more a call.** Whether a policy holds a bad
-  state is read of each instance before a call, one state a value. A policy with `per` and a lapse,
-  and one in a proxy with a tool of `"preempts"` or `"afterViolation"`, copies every instance
-  besides.
+  state is read of each instance before a call, one state a value. A policy with `per` and a lapse
+  copies every instance besides, for the refusal that takes a call back.
 - **A run's calls are not counted here**: what one checks is a membership of its arguments, of each
   rule's guards and of its result.

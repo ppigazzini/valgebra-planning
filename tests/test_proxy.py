@@ -40,6 +40,7 @@ from valgebra_planning.library import read_library
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import (
     Asking,
+    Call,
     Gate,
     _answered_input,
     _checked,
@@ -1243,20 +1244,17 @@ class _Executions:
 def test_a_gate_holds_the_states_the_executions_of_its_calls_leave(
     preempts: frozenset[str], drawn: tuple[dict[str, Any], list[tuple[str, str | None, str]]]
 ) -> None:
-    """A gate where a call may overtake another holds them too, and may hold another beside them."""
+    """A gate with a tool that preempts holds them too, no call overlapping another."""
     spec, calls = drawn
     gate = Gate(_ORDERS, [Monitor(read_policy(spec))], [], preempts=preempts)
     monitor, executions = gate.monitors[0], _Executions(spec)
-
-    def held(states: frozenset[str], left: set[str]) -> bool:
-        return states >= left if preempts else states == left
 
     for tool, order, end in calls:
         arguments = {} if order is None else {"order": order}
         refused = gate.before(tool, arguments)
         reached = set().union(*executions.after(tool, order, "sent").values())
         assert refused is not None or "bad" not in reached
-        assert refused is None or "bad" in reached or preempts
+        assert refused is None or "bad" in reached
         if refused is None:
             if end == "error":
                 # The proxy reads no error of a call no policy reads.
@@ -1270,13 +1268,13 @@ def test_a_gate_holds_the_states_the_executions_of_its_calls_leave(
         ended = "bad" in set().union(*executions.states.values())
         if "bad" in monitor.held():
             # No call follows one that may have reached a bad state.
-            assert ended or preempts
-            assert all(gate.before(name, {}) is not None for name in _ORDERS)
+            assert ended
+            assert all(gate.before(name, {}) is not None for name in _ORDERS.keys() - preempts)
             return
         assert not ended
-        assert held(monitor.also | {monitor.state}, executions.of(None))
+        assert monitor.also | {monitor.state} == executions.of(None)
         for key in ("x", "y"):
-            assert held(monitor.instance_held({"order": key}), executions.of(key))
+            assert monitor.instance_held({"order": key}) == executions.of(key)
 
 
 def test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads() -> None:
@@ -2294,9 +2292,57 @@ def test_a_resumed_call_steps_each_policy_once_however_long_its_answer_took() ->
             assert not grasped.is_error
 
 
-def test_a_call_stepped_between_the_rounds_keeps_every_state() -> None:
-    # A look between the rounds steps the policy too, so the resumed walk's first round may still
-    # be one never completed: the grasp keeps waiting on it.
+def test_one_answer_to_a_question_makes_one_call() -> None:
+    """The client sends the person's yes twice, as one that lost the response does: the walk is made
+    once, and the second is told that its request was answered."""
+    made: list[str | None] = []
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(t) for t in ASKING_ROBOT])
+
+    async def called(
+        _: Any, params: types.CallToolRequestParams
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        if params.input_responses is None:
+            asked = types.ElicitRequest(
+                params=types.ElicitRequestFormParams(message="Walk?", requested_schema=ASKED)
+            )
+            return types.InputRequiredResult(input_requests={"yes": asked})
+        made.append(params.name)
+        return types.CallToolResult(content=[], structured_content={"arrived": True})
+
+    async def session() -> list[Any]:
+        async with _relaying(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
+            front = proxy(
+                up,
+                (await up.list_tools()).tools,
+                ASKING_TOOLS,
+                forwards_elicitation={"walk_to": {"form": ASKED}},
+            )
+            async with Client(front, elicitation_callback=_unasked) as client:
+                asked = await client.session.call_tool(*WALK, allow_input_required=True)
+                assert isinstance(asked, types.InputRequiredResult)
+                return [
+                    await client.session.call_tool(
+                        *WALK,
+                        input_responses={
+                            "yes": types.ElicitResult(action="accept", content={"confirmed": True})
+                        },
+                        request_state=asked.request_state,
+                        allow_input_required=True,
+                    )
+                    for _ in range(2)
+                ]
+
+    walked, again = asyncio.run(session())
+    assert not walked.is_error
+    assert _refused(again) == "refused: walk_to answers a request already answered"
+    assert made == ["walk_to"]
+
+
+def test_a_call_between_the_rounds_leaves_the_resumed_one_a_single_call() -> None:
+    # A look between the rounds steps the policy too, and the walk's two rounds are still one walk:
+    # answered, it is made for certain, and the grasp it must precede is admitted.
     looking = read_policy(
         {
             "name": "one walk",
@@ -2307,7 +2353,7 @@ def test_a_call_stepped_between_the_rounds_keeps_every_state() -> None:
     )
     walked, grasped = _resumed_walk("look", policy=looking)
     assert not walked.is_error
-    assert _refused(grasped).startswith("refused: one walk: grasp reached violated")
+    assert not grasped.is_error
 
 
 @pytest.mark.parametrize(
@@ -2399,7 +2445,11 @@ def test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it() 
         }
     )
     gate = Gate(tools, [Monitor(policy)], [])
-    said = [gate.before("arm", {"action": action}) for action in ("wave", "bow", "release", "bow")]
+    said = []
+    for action in ("wave", "bow", "release", "bow"):
+        said.append(gate.before("arm", {"action": action}))
+        if said[-1] is None:
+            gate.after("arm", {}, {"action": action})
     assert said == [
         None,
         (
@@ -2819,33 +2869,18 @@ def test_a_format_is_an_annotation_unless_the_caller_asks_it_asserted() -> None:
         spelled_out(_formatted("made-up"), assert_format=True)
 
 
-def test_a_call_that_may_act_is_counted_and_a_preempting_one_held_in_flight() -> None:
-    # The counts are read where a preempting call overtakes one in flight, an order no one
-    # session draws at will: each is read here as the gate keeps it.
+def test_a_preempting_call_that_may_act_is_counted_as_it_is_made() -> None:
     gate = Gate(TOOLS, [], [], preempts=frozenset({"find_parcel", "close_case"}))
-    assert gate.made("find_parcel") == (0, False)
-    assert gate.made("book_return") == (1, False)
-    assert gate.made("book_return") == (2, False)
-    assert gate.made("close_case") == (3, True)
-    assert gate.arrived() == 1
-    assert gate.made("close_case") == (4, True)
-    assert gate.arrived() == 2
-    gate.landed("close_case")
-    assert gate.made("book_return") == (5, True)
-    # A read-only preempting call never held the gate in flight, so its landing frees none.
-    gate.landed("find_parcel")
-    gate.landed("close_case")
-    ticket = gate.made("book_return")
-    assert ticket == (6, False)
-    assert gate.current(ticket)
-    gate.landed("book_return")
-    assert gate.current(ticket)
-    # A tool the proxy lacks is read as one that may act.
-    assert Gate(TOOLS, [], []).made("no_such_tool") == (1, False)
-
-
-def test_a_gate_whose_policies_read_no_clock_reads_the_time_as_zero() -> None:
-    assert Gate(TOOLS, [Monitor(FREIGHT)], []).now() == (0.0, 0.0)
+    for tool, made in (
+        ("find_parcel", 0),
+        ("book_return", 0),
+        ("close_case", 1),
+        ("close_case", 2),
+    ):
+        assert gate.made(tool).tool == tool
+        assert gate.arrived() == made
+    # A tool the proxy lacks is read as one that may act and preempts nothing.
+    assert Gate(TOOLS, [], []).made("no_such_tool").tool == "no_such_tool"
 
 
 def test_a_principal_s_policy_is_stepped_on_each_principal_s_instance_alone() -> None:
@@ -3182,12 +3217,19 @@ def test_serve_http_serves_its_proxy_on_the_host_and_port_named_to_scoped_client
     assert served == {"host": "::1", "port": 8123, "level": "warning"}
 
 
-def test_a_preempting_call_a_policy_refuses_with_no_call_in_flight_is_refused() -> None:
+def test_a_preempting_call_a_policy_forbids_is_sent_and_no_other_follows_it() -> None:
+    """With no call out the bad state is certain, so it stays, and every call but one like it is
+    refused."""
     gate = Gate(TOOLS, [Monitor(FREIGHT)], [], preempts=frozenset({"book_freight_return"}))
-    assert gate.before(*BOOKING) == (
-        "freight approved first: book_freight_return reached violated; "
-        "from start, approve_freight leads to approved"
+    assert gate.before(*BOOKING) is None
+    assert gate.monitors[0].violations == [
+        "freight approved first: book_freight_return reached violated"
+    ]
+    gate.errored("book_freight_return")
+    assert (
+        gate.before(*APPROVAL) == "freight approved first holds violated: no call is made after it"
     )
+    assert gate.before(*BOOKING) is None
 
 
 def test_a_preempting_call_s_unread_outcome_holds_every_state_its_result_may_reach() -> None:
@@ -3243,16 +3285,20 @@ SIGNING_IN = {"type": "string", "pattern": "^https://auth\\.example/login$"}
 CLOSING = ("close_case", {"parcel_id": "pcl_1", "state": "returned"})
 
 
-def test_a_forwarded_request_names_what_each_request_asked_under_and_resumes_any_round() -> None:
+def test_a_forwarded_request_names_its_call_and_what_each_request_asked_under() -> None:
     asked = types.InputRequiredResult(input_requests={"confirm": CONFIRM, "login": SIGN_IN})
     form = {"type": "object", "properties": {"confirmed": {"type": "boolean"}}}
     named = {"find_parcel": {"form": form, "url": SIGNING_IN}}
     gate = _gate(TOOLS, forwards_elicitation=named)
-    # A state no round holds, as one resumed twice, resumes a first round.
-    forwarded = gate.forwarded("find_parcel", asked, BOTH, resumed="no such round")
+    # The server gives two calls one state, and the number tells them apart.
+    for number in (1, 2):
+        forwarded = gate.forwarded(Call("find_parcel", {}, frozenset()), asked, BOTH)
+        assert isinstance(forwarded, types.InputRequiredResult)
+        assert json.loads(forwarded.request_state or "")["call"] == number
     assert isinstance(forwarded, types.InputRequiredResult)
     assert forwarded.request_state is not None
     assert json.loads(forwarded.request_state) == {
+        "call": 2,
         "state": None,
         "asked": {"confirm": form, "login": None},
     }
@@ -3272,35 +3318,9 @@ def test_a_forwarded_request_names_what_each_request_asked_under_and_resumes_any
     )
 
 
-def test_a_forwarded_call_in_flight_ends_its_window_as_an_error_does() -> None:
-    # The approval may not have acted: the stop after it steps from either state, and the
-    # order where the stop came first, which reaches the bad state, is no longer held.
-    ordered = read_policy(
-        {
-            "name": "an approval before a closing",
-            "initial": "start",
-            "bad": ["bad"],
-            "transitions": [
-                {"from": "start", "tool": "approve_freight", "to": "approved"},
-                {"from": "approved", "tool": "close_case", "to": "approved"},
-                {"from": "start", "tool": "close_case", "to": "closed"},
-                {"from": "closed", "tool": "approve_freight", "to": "bad"},
-            ],
-        }
-    )
-    gate = Gate(TOOLS, [Monitor(ordered)], [], preempts=frozenset({"close_case"}))
-    assert gate.before(*APPROVAL) is None
-    gate.made("approve_freight")
-    gate.forwarded(
-        "approve_freight", types.InputRequiredResult(input_requests={"c": CONFIRM}), BOTH
-    )
-    assert gate.before(*CLOSING) is None
-    assert gate.before(*LOOKUP) is None
-
-
 def test_a_preempting_call_overtaking_one_in_flight_is_read_by_each_tool_s_annotations() -> None:
-    # The policy reads read-only calls by their annotations, so each replay of the two orders
-    # reads the stop's annotations and those of the call in flight.
+    # The policy reads read-only calls by their annotations, so each order of the two reads the
+    # stop's annotations and those of the call in flight.
     reading = read_policy(
         {
             "name": "reads are noted",
@@ -3798,34 +3818,54 @@ def test_a_principal_s_monitor_of_a_lapsing_policy_reads_the_clock_once_when_it_
     assert all(monitor is watched[0] for monitor in watched)
 
 
-def test_a_resumed_call_whose_rounds_the_gate_holds_none_of_completes_as_nothing() -> None:
-    """A state no round of this gate minted, or one a completion read already, as a client
-    resuming one round twice sends it, leaves every policy where it is."""
-    gate = Gate(TOOLS, [Monitor(ONCE)], [])
-    state = json.dumps({"state": "s", "asked": {}})
-    gate.completed(state)
-    gate.completed(state)
-    assert gate.monitors[0].state == ONCE.initial
-
-
-def test_a_preempting_call_the_upstream_ends_unanswered_is_in_flight_no_more() -> None:
-    """`close_case` preempts and may act; the upstream ends it with an error, and a call made
-    after it overlaps no call in flight."""
-    gate = Gate(TOOLS, [], [], preempts=frozenset({"close_case"}))
+@pytest.mark.parametrize(
+    ("error", "late"),
+    [
+        (MCPError(types.INTERNAL_ERROR, "down"), False),
+        (MCPError(types.REQUEST_TIMEOUT, "no answer"), True),
+        (MCPError(types.CONNECTION_CLOSED, "closed"), True),
+        (RuntimeError("the upstream is down"), True),
+        (asyncio.CancelledError(), True),
+    ],
+    ids=["a-protocol-error", "timed-out", "closed", "a-fault", "canceled"],
+)
+def test_a_call_no_answer_came_for_may_act_later_and_one_answered_may_not(
+    error: BaseException, *, late: bool
+) -> None:
+    """The approval ends with ``error`` and its order is asked to be approved once. Answered, the
+    approval was made or not; with no answer it may be made still, so a closing beside it is held
+    before the approval and after it."""
+    ordered = read_policy(
+        {
+            "name": "an approval before a closing",
+            "initial": "open",
+            "bad": [],
+            "transitions": [
+                {"from": "open", "tool": "approve_freight", "to": "approved"},
+                {"from": "open", "tool": "close_case", "to": "closed"},
+                {"from": "closed", "tool": "approve_freight", "to": "approved late"},
+                {"from": "approved", "tool": "close_case", "to": "done"},
+            ],
+        }
+    )
+    gate = Gate(TOOLS, [Monitor(ordered)], [])
 
     class Down:
         async def call_tool(self, *_: Any, **__: Any) -> Any:
-            message = "the upstream is down"
-            raise RuntimeError(message)
+            raise error
 
-    arguments = {"parcel_id": "pcl_1", "state": "returned"}
-    params = types.CallToolRequestParams(name="close_case", arguments=arguments)
-    answer = asyncio.run(_checked(gate, cast("Any", Down()), params, BOTH))
-    assert isinstance(answer, types.CallToolResult)
-    assert answer.is_error
-    ticket = gate.made("book_return")
-    assert ticket == (2, False)
-    assert gate.current(ticket)
+    params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
+    checking = _checked(gate, cast("Any", Down()), params, BOTH)
+    if isinstance(error, Exception):
+        assert getattr(asyncio.run(checking), "is_error", False)
+    else:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(checking)
+    assert gate.monitors[0].held() == {"open", "approved"}
+    assert gate.before(*CLOSING) is None
+    assert gate.after("close_case", {"ticket_id": "tkt_1"}, CLOSING[1]) is None
+    held = {"closed", "done"}
+    assert gate.monitors[0].held() == (held | {"approved late"} if late else held)
 
 
 def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resumes() -> None:
@@ -3843,8 +3883,9 @@ def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resume
         session = Session()
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
+    asked = Call(*QUESTION, frozenset())
     asyncio.run(_made(gate, cast("Any", Upstream()), params, None, BOTH))
-    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1",), BOTH))
+    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1", asked), BOTH))
     assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
         (QUESTION[0], QUESTION[1], None),
         (QUESTION[0], QUESTION[1], "s1"),
@@ -4160,7 +4201,7 @@ def test_a_request_is_forwarded_only_inside_what_the_library_names_its_server_ma
     asking for a key beside it, and one asking for that key alone that admits no other key."""
     gate = _gate(ROBOT_TOOLS, forwards_elicitation={"confirm_with_user": named})
     asked = types.InputRequiredResult(input_requests={"q": types.ElicitRequest(params=params)})
-    forwarded = gate.forwarded("confirm_with_user", asked, BOTH)
+    forwarded = gate.forwarded(Call("confirm_with_user", {}, frozenset()), asked, BOTH)
     if refused is None:
         assert isinstance(forwarded, types.InputRequiredResult)
     else:

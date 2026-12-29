@@ -228,6 +228,9 @@ directions.
   frameworks: a cross-framework measurement study. AISec 2026.
   [arXiv:2611.03555v2](https://arxiv.org/abs/2611.03555v2), 2026. Why a proxy given a library
   lists the library's copy of each tool, words and schemas, and names where the server's differs.
+- **Tan et al. 2026.** H. Tan, Y. Wang, P. Zhang, S. Li, J. Shen. Etas: an effect-typed language
+  for agent systems. [arXiv:2607.17780v2](https://arxiv.org/abs/2607.17780v2), 2026. The words of
+  calls out at once are the shuffle of each one's, over which a policy's states are found exactly.
 - **Xiao 2026.** X. Xiao. When the gate fails: failure semantics and the limits of pre-tool
   mediation in AI agents. [arXiv:2612.16477v1](https://arxiv.org/abs/2612.16477v1), 2026. Why a
   fault of the proxy's own check blocks.

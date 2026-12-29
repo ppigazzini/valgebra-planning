@@ -6,6 +6,55 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A proxy follows every order that calls out at once may act in. With a tool of `"preempts"` or
+  `"afterViolation"`, a stop is sent while a walk is out, and neither answer says which acted first.
+  The proxy held some of those orders and lost others, so it could admit a call its policy forbids: two
+  calls that both answered with an error, a walk answered between two stops, a call no answer came for
+  that acts after the next one, and a policy with `per` or a lapse whose walk and stop overlap. A
+  policy now holds every state some order leaves, each call acting at a moment between its send and its
+  answer. A library naming neither key was open to it only through a call that timed out, was canceled
+  or whose connection closed.
+- A call no answer came for is held as one that may act at any later time. A timeout, a cancel or a
+  closed connection left the policies as though the call had ended, and a server may go on with it, so
+  the call after it was read alone. A retry is refused where the policy refuses the two together.
+- An answer to a server's question makes one call. The answer to one request for input could be sent
+  again and resume the call a second time, stepping no policy. A request is answered once, for ten
+  minutes, and the round that answers it is held to each policy beside the calls made since.
+- A `fresh` rule keeps no value whose reading was out beside a call that withdraws it, whichever was
+  sent first, and none read after such a call no answer came for.
+
+### Changed
+
+- No policy refuses a call to a tool of `"preempts"` or `"afterViolation"`, whatever state is held. A
+  stop was refused where an order of it and the walk it ends led to a bad state. Every later call is
+  refused as before once a bad state is held.
+- A result is refused where the order the proxy saw reaches a bad state by it. One only another order
+  takes there is passed on: the bad state is held until the calls are answered, each ordered call
+  refused meanwhile, and is then dropped with a warning in the log, "p may have been broken: in an
+  order no answer rules out, calls that overlapped reached bad".
+- A stop made while a person is asked ends the call that asked, which is refused when its answer
+  comes, naming the stop.
+- One `Call` stands for a call through a gate from its send to its end. `Gate.made` returns it, and
+  `Gate.after` takes it as `call`, where it took a `ticket`; `Gate.errored`, `Gate.unread` and the
+  new `Gate.lost`, for a call no answer came for, take it as `call` too, and find the last call to
+  the tool where none is given. `Gate.forwarded`, `Gate.stepped`, `Gate.stepped_on` and `Gate.landed`
+  take the `call` in place of its `tool`, `arguments`, `hints` and `resumed`, `Gate.stepped_on` the
+  `value` after it. `Gate.before` takes as `resumed` the call a round answers for, None by default.
+- `Monitor.step`, `Monitor.observe`, `Monitor.returned` and `Monitor.unread` read the time
+  themselves, and take no `at` and no `entered`.
+- A session that named many values costs a proxy less. After 1,000 values, a walk and two stops take
+  0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
+  stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
+  orders it follows, and no call that overlaps no other takes more.
+
+### Removed
+
+- `Gate.opened`, `Gate.overtaken`, `Gate.ahead`, `Gate.completed`, `Gate.current` and `Gate.now`, and
+  `Monitor.join`, `Monitor.holds`, `Monitor.imaged` and `Monitor.settle`, which held the order a
+  stop took beside one walk: a gate holds every order of its calls by itself.
+
 ## [0.0.21] - 2026-12-27
 
 A release that tells two values apart where a policy holds one rule for each value. A library says

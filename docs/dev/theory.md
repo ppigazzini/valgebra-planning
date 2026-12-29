@@ -479,13 +479,22 @@ it, refusing a call that takes any of them to a bad state. A transition may read
 result: the monitor steps it when the result arrives. An action's effect and its response travel
 apart, and a response may arrive after a later call is sent (Mansoor et al. 2026, §4.1), so the
 proxy holds a call a policy reads from its check to its result, and its monitor reads such calls
-in the order they act. A preempting call, as a robot's stop, must act while such a call is in
-flight, so it is sent at once, and the monitor holds the belief over the orders the two may take
-(Bertoli et al. 2006, §3): the stop before the call's effect, replayed from the states before
-the call, the order the gate took, and the call's outcome before the stop, replayed from the
-states once the call was sent. Where the proxy or the runner reads no outcome of a call
-made, its result refused, the call canceled or answered by no result, a timeout among them, no
-observation narrows the belief, so the monitor holds the call's whole image (Bertoli et al.
+in the order they act. Three calls are out beside others and show no order: a preempting call, as
+a robot's stop, is sent while a walk is in flight; a call no answer came for may act at any later
+time; and one whose server asks a person is out until the answer, whatever calls are made
+meanwhile. A call is then a word of three moments, sent, acted and ended in one of the results its
+policy tells apart, and calls out at once are the shuffle of their words, so the states the policy
+may hold are those its automaton reaches over the shuffle, found exactly by the asynchronous
+product of the two (Tan et al. 2026, Fig. 7, §A.4). The belief holds the states each of those
+executions leaves (Bertoli et al. 2006, §3) by the moment each call out has reached, and an answer
+keeps the executions it agrees with. Past 512 ways for the calls out to stand, one more is held as
+a call that acts at any time any number of times, whose words hold its own, so the monitor holds
+more states and never fewer. A call is refused where some order takes it to a bad state, and a
+preempting one never, since a stop refused stops nothing. A result is refused where the order the
+gate saw reaches a bad state by it. A bad state another order alone reaches is held until the calls
+are answered, every ordered call refused meanwhile, and is then dropped with a warning in the log.
+Where the proxy or the runner reads no outcome of a call that was answered, its result refused
+among them, no observation narrows the belief, so the monitor holds the call's whole image (Bertoli et al.
 2006, Def. 3.4): the states before the call and every state a transition reading its result
 reaches from the states the call left. The walk's error block holds the same, since it cannot
 tell a call no result answered from one answering with an error: a transition reading the
@@ -504,9 +513,9 @@ initial state through them, guards aside: a protocol is well formed only where e
 reachable from its first, and one that is not is rejected as it is built, naming the states
 (Sikaroudi 2026, Def. 1, §3.1). **[LOAD-BEARING: policy-automaton]**
 
-IMPLEMENTED-BY: policy.py, policy.py::Policy.step, policy.py::_refuse_unreached, policy.py::Monitor.unread, policy.py::Monitor.join, proxy.py::Gate.ahead, proxy.py::Gate.overtaken, proxy.py::proxy, verify.py::_Walk.call, verify.py::_Walk.reached, _search.py::_Search.split, _search.py::_Search.sides, run.py::UnansweredError
+IMPLEMENTED-BY: policy.py, policy.py::Policy.step, policy.py::_refuse_unreached, policy.py::Monitor.unread, _orders.py, _orders.py::Race.closed, proxy.py::proxy, verify.py::_Walk.call, verify.py::_Walk.reached, _search.py::_Search.split, _search.py::_Search.sides, run.py::UnansweredError
 
-HELD-BY: test_the_monitor_reads_a_trace_call_by_call, test_a_bad_state_is_never_left, test_a_call_that_answered_with_an_error_holds_the_policy_in_either_state, test_a_call_whose_outcome_is_not_read_holds_the_call_s_whole_image, test_a_result_the_gate_refuses_holds_every_state_a_result_may_reach, test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached, test_a_call_a_policy_reads_waits_for_the_one_in_flight, test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads, test_a_call_no_policy_reads_waits_on_none, test_the_walk_on_one_value_holds_the_monitor_s_first_match_alone, test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to, test_the_walk_on_a_call_and_its_answer_holds_the_states_the_monitor_takes_a_pair_of_them_to, test_a_call_the_earlier_guards_take_between_them_leads_nowhere_later, test_a_guard_every_pair_left_meets_takes_the_call_out_of_its_state, test_a_rule_written_first_match_is_proven_as_the_monitor_reads_it, test_a_run_refuses_the_call_an_approval_that_answered_with_an_error_would_allow, test_a_call_the_server_answers_with_an_error_leaves_the_policy_in_either_state, test_a_transition_reading_the_result_is_taken_when_the_result_arrives, test_a_walk_splits_at_a_call_a_result_guard_reads_and_refutes_the_case_it_breaks, test_a_program_moving_only_under_the_answer_its_policy_reads_is_proven, test_the_gate_reads_a_result_a_transition_waits_on, test_a_guard_the_arguments_only_overlap_leaves_the_policy_undecided, test_a_program_planned_under_the_policy_approves_first_and_is_proven, test_a_program_planned_without_the_policy_is_refuted_on_its_freight_path_alone, test_the_planner_tests_the_answer_a_result_guard_reads, test_a_call_no_result_answered_may_have_reached_any_state, test_a_call_no_result_answered_reaches_every_state_it_may_have, test_a_stop_acting_before_the_walk_it_overtakes_is_held, test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held, test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused, test_a_test_of_a_guard_is_written_where_two_steps_are_left, test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds, test_a_guard_a_policy_refuses_past_is_gone_on_from_where_it_fails, test_a_guard_of_two_fields_refused_past_is_gone_on_from_where_either_fails, test_a_call_refused_past_some_answers_is_planned_as_one_allowed_past_the_others, test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so, test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_policy_naming_a_state_no_path_reaches_is_refused_beside_the_nearest_one, test_an_initial_state_no_transition_leaves_names_each_state_it_strands, test_a_state_a_lapse_alone_reaches_or_a_transition_no_record_meets_enters_is_read, test_a_policy_s_misspelled_state_is_refused_by_check_and_by_the_proxy
+HELD-BY: test_the_monitor_reads_a_trace_call_by_call, test_a_bad_state_is_never_left, test_a_call_that_answered_with_an_error_holds_the_policy_in_either_state, test_a_call_whose_outcome_is_not_read_holds_the_call_s_whole_image, test_a_result_the_gate_refuses_holds_every_state_a_result_may_reach, test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached, test_a_call_a_policy_reads_waits_for_the_one_in_flight, test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads, test_a_call_no_policy_reads_waits_on_none, test_the_walk_on_one_value_holds_the_monitor_s_first_match_alone, test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to, test_the_walk_on_a_call_and_its_answer_holds_the_states_the_monitor_takes_a_pair_of_them_to, test_a_call_the_earlier_guards_take_between_them_leads_nowhere_later, test_a_guard_every_pair_left_meets_takes_the_call_out_of_its_state, test_a_rule_written_first_match_is_proven_as_the_monitor_reads_it, test_a_run_refuses_the_call_an_approval_that_answered_with_an_error_would_allow, test_a_call_the_server_answers_with_an_error_leaves_the_policy_in_either_state, test_a_transition_reading_the_result_is_taken_when_the_result_arrives, test_a_walk_splits_at_a_call_a_result_guard_reads_and_refutes_the_case_it_breaks, test_a_program_moving_only_under_the_answer_its_policy_reads_is_proven, test_the_gate_reads_a_result_a_transition_waits_on, test_a_guard_the_arguments_only_overlap_leaves_the_policy_undecided, test_a_program_planned_under_the_policy_approves_first_and_is_proven, test_a_program_planned_without_the_policy_is_refuted_on_its_freight_path_alone, test_the_planner_tests_the_answer_a_result_guard_reads, test_a_call_no_result_answered_may_have_reached_any_state, test_a_call_no_result_answered_reaches_every_state_it_may_have, test_a_stop_acting_before_the_walk_it_overtakes_is_held, test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held, test_a_result_only_the_other_order_takes_to_a_bad_state_is_passed_on, test_a_test_of_a_guard_is_written_where_two_steps_are_left, test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds, test_a_guard_a_policy_refuses_past_is_gone_on_from_where_it_fails, test_a_guard_of_two_fields_refused_past_is_gone_on_from_where_either_fails, test_a_call_refused_past_some_answers_is_planned_as_one_allowed_past_the_others, test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so, test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_policy_naming_a_state_no_path_reaches_is_refused_beside_the_nearest_one, test_an_initial_state_no_transition_leaves_names_each_state_it_strands, test_a_state_a_lapse_alone_reaches_or_a_transition_no_record_meets_enters_is_read, test_a_policy_s_misspelled_state_is_refused_by_check_and_by_the_proxy
 
 **A gate that gives no verdict blocks.** A check is software that may fail, and whether the call
 it was asked of then goes on is a property of what asks it, apart from the policy (Xiao 2026,
@@ -547,16 +556,16 @@ the past alone: a monitor that keeps when each state it holds was entered decide
 with no clock predicting one. A state a transition enters is entered anew, one it was in among them,
 as its event's clock is reset; a target is entered when the lapse came due, so a chain of them is
 read in its order; and where a result is not read, the time it arrived is known to lie between two,
-and each state it may leave held is held. A preempting call leaves the order open too: an outcome
-that came before it came between the call and it, and a call that acts after it enters its state at
-a time with no end until the call's outcome is read. A timed word's times are the events' own, so
+and each state it may leave held is held. Calls out at once leave
+the order open too, so a state one of them enters is held with every time it may have entered it at,
+from the call's send to its answer, and each lapse on the way is taken as it comes due. A timed word's times are the events' own, so
 the clock a monitor is given none of counts the time its host is suspended, where the platform has
 such a clock: one that stops in a sleep reads a yes held an hour asleep as held for none of it.
 **[LOAD-BEARING: timed-policies]**
 
 IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved, policy.py::_counting_suspend
 
-HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
+HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_calls_answered_together_acted_at_any_time_since_each_was_sent, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
 
 **The walk of a program reads no time.** A program is read before it runs, its events with no
 times, and a finite timed word whose continuations' times decide a property is read as neither true
@@ -609,8 +618,8 @@ of the greatest one inside it below it (Roşu and Chen 2012, Cor. 4), so an inst
 those states is dropped as the next call is read, its own call's error or unread result read by
 then: the two monitors answer every call alike. An event moves each instance it reaches, and a
 violation names the first breaking the policy by its value's JSON text, which no drop reorders.
-Under a lapse none is dropped, an unread result of a call a preempting one overtook reading when
-that call was made. A refusal names the calls that move on the
+Under a lapse none is dropped, an instance holding when it entered each state, and neither is one
+a call still out steps. A refusal names the calls that move on the
 instance it was refused in, or, for a value no call has carried, the states a new instance
 starts in, so an agent is not told the way out of another object's state. A proxy reads a policy or a flow rule of
 `"scope": "principal"` the same way with the principal a call's token names as the parameter,
@@ -840,7 +849,9 @@ came from, so where a task's label and a detected object both fill a grasp, the 
 rule too, and grasps the object detected at every bound. With `fresh`, a value its
 sources returned before a call that may act reaches the sink no more, an action changing what a
 reading before it reported (Mansoor et al. 2026, §4.1), or before a call the rule names where it
-lists the calls that withdraw it, an assumption each link it decides names; with `key`, a value reaches the sink only
+lists the calls that withdraw it, an assumption each link it decides names; a proxy keeps no
+value whose reading was out beside a call that withdraws it, since either may have come first, and
+none read after such a call that no answer came for, which may act yet; with `key`, a value reaches the sink only
 from a source call that took at that argument the value the sink's call takes, the trace sliced
 by the key's value (Roşu and Chen 2012, Def. 11). **[LOAD-BEARING: grounded-identifiers]**
 

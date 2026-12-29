@@ -21,6 +21,7 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 
+from valgebra_planning._orders import POSITIONS
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
@@ -109,6 +110,30 @@ WALKED_FIRST = read_policy(
     }
 )
 GRASP = ("grasp", {"distance": 0.4})
+
+
+WALK_MOVES = {"from": "idle", "tool": "walk_to", "to": "moving"}
+#: A policy reads the stop, and no record meets its guard, so it moves no state.
+STOPPED = {"from": "idle", "tool": "stop", "arguments": False, "to": "parked"}
+#: The walk's answer, read as an arrival only where it is a record saying so.
+ARRIVED = {
+    "from": "moving",
+    "tool": "walk_to",
+    "result": {
+        "type": "object",
+        "required": ["arrived"],
+        "properties": {"arrived": {"const": True}},
+    },
+    "to": "arrived",
+}
+#: A stop breaks the rule once the walk has arrived.
+STOPPED_LATE = {"from": "arrived", "tool": "stop", "to": "violated"}
+NONE_FOLLOWS = "p holds violated: no call is made after it"
+#: What the log says of an order no answer rules out, once the calls that overlapped are answered.
+MAY_HAVE_BROKEN = (
+    "{} may have been broken: in an order no answer rules out, calls that overlapped "
+    "reached violated"
+)
 
 
 def _robot(answers: dict[str, Any], made: list[str] | None = None) -> Server[Any]:
@@ -260,8 +285,11 @@ def test_a_stop_acting_before_the_walk_it_overtakes_is_held() -> None:
     assert not waited.is_error
 
 
-def test_a_stop_a_policy_refuses_before_the_walk_it_overtakes_is_refused() -> None:
-    # A stop with no walk to end is a violation here, and the overtaking stop may act first.
+def test_a_stop_a_policy_forbids_is_sent_and_the_order_it_breaks_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A stop with no walk to end is a violation here, and the overtaking stop may act first. It is
+    # sent, and once both are answered in the order the policy admits, the other is logged.
     ending = read_policy(
         {
             "name": "a stop ends a walk",
@@ -274,9 +302,65 @@ def test_a_stop_a_policy_refuses_before_the_walk_it_overtakes_is_refused() -> No
             ],
         }
     )
-    answered, (stopped,) = _overtaken("walk_to", policies=[ending], preempts=["stop"])
+    answered, results = _overtaken("walk_to", ("pose", {}), policies=[ending], preempts=["stop"])
     assert answered == ["stop", "walk_to"]
-    assert _refused(stopped).startswith("refused: a stop ends a walk: stop reached violated")
+    assert not any(result.is_error for result in results)
+    assert caplog.messages == [MAY_HAVE_BROKEN.format("a stop ends a walk")]
+
+
+def test_a_bad_state_some_order_reaches_is_held_until_the_calls_are_answered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stop breaks the rule where the walk arrived before it. While either is out no other call is
+    made, and the stop is; once both are answered the rule may have been broken and is logged."""
+    halts = {"from": "moving", "tool": "stop", "to": "halted"}
+    gate, monitor = _gate(_Clock(), WALK_MOVES, ARRIVED, halts, STOPPED_LATE)
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.before("pose", {}) == NONE_FOLLOWS
+    assert gate.after("stop", {"stopped": True}, {}) is None
+    assert gate.before("pose", {}) == NONE_FOLLOWS
+    assert not caplog.messages
+    assert gate.after("walk_to", {"arrived": True}, {}) is None
+    assert monitor.held() == {"halted", "arrived"}
+    assert gate.before("pose", {}) is None
+    assert caplog.messages == [MAY_HAVE_BROKEN.format("p")]
+
+
+def test_a_bad_state_every_order_reaches_stays_once_the_calls_are_answered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The stop breaks the rule whenever it acts, so no call but another stop follows it."""
+    broken = [{"from": state, "tool": "stop", "to": "violated"} for state in ("idle", "moving")]
+    gate, _ = _gate(_Clock(), WALK_MOVES, ARRIVED, *broken, STOPPED_LATE)
+    assert gate.before("walk_to", {}) is None
+    assert gate.before("stop", {}) is None
+    assert gate.after("stop", {"stopped": True}, {}) is None
+    assert gate.after("walk_to", {"arrived": True}, {}) is None
+    assert gate.before("pose", {}) == NONE_FOLLOWS
+    assert gate.before("stop", {}) is None
+    assert not caplog.messages
+
+
+def test_a_stop_is_sent_however_many_calls_are_out() -> None:
+    """A thousand calls no answer came for are each held to act at any time, and forty stops are
+    out past them. The policy's states are held at as few positions as `POSITIONS` allows, so
+    no stop waits for a count of the orders."""
+    monitor = Monitor(MOVING)
+    gate = Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"}))
+    for _ in range(1000):
+        assert gate.before("walk_to", {}) is None
+        gate.lost("walk_to", {})
+        assert monitor.race is not None
+        assert len(monitor.race.at) <= POSITIONS
+    for _ in range(40):
+        assert gate.before("stop", {}) is None
+        assert len(monitor.race.at) <= POSITIONS
+    assert monitor.held() == {"idle", "moving", "still"}
+    assert (gate.before(*GRASP) or "").startswith("no grasp while moving: grasp reached violated")
+    for _ in range(40):
+        assert gate.after("stop", {"stopped": True}, {}) is None
+    assert monitor.held() == {"idle", "moving", "still"}
 
 
 def test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held() -> None:
@@ -285,9 +369,11 @@ def test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held() -> None:
     assert _refused(grasped).startswith("refused: no grasp once docked: grasp reached violated")
 
 
-def test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused() -> None:
-    # Stopping once arrived is the violation: the walk may have arrived before the stop acted,
-    # so its result is refused, as one stepping into a bad state is.
+def test_a_result_only_the_other_order_takes_to_a_bad_state_is_passed_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Stopping once arrived is the violation: the walk may have arrived before the stop acted, and
+    # its result says no more, so it is passed on and the log says what may have happened.
     arriving = read_policy(
         {
             "name": "no stop once arrived",
@@ -321,10 +407,8 @@ def test_a_result_only_the_other_order_takes_to_a_bad_state_is_refused() -> None
                 walked.append(await flying)
 
     asyncio.run(session())
-    assert _refused(walked[0]) == (
-        "refused: no stop once arrived: walk_to may have returned into violated: "
-        "a robot at its goal is still"
-    )
+    assert not walked[0].is_error
+    assert caplog.messages == [MAY_HAVE_BROKEN.format("no stop once arrived")]
 
 
 def test_a_walk_failing_after_a_stop_overtook_it_may_not_have_acted() -> None:
@@ -373,13 +457,9 @@ def _gate(clock: _Clock, *transitions: dict[str, Any]) -> tuple[Gate, Monitor]:
     return Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"})), monitor
 
 
-WALK_MOVES = {"from": "idle", "tool": "walk_to", "to": "moving"}
-#: A policy reads the stop, and no record meets its guard, so it moves no state.
-STOPPED = {"from": "idle", "tool": "stop", "arguments": False, "to": "parked"}
-
-
 def test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers() -> None:
-    # From the stop on, the walk may act at any time until its answer: moving cannot lapse before.
+    # The walk may act at any time until its answer: idle holds until then, and moving, which may
+    # be entered as late, holds ten seconds more.
     clock = _Clock()
     gate, monitor = _gate(
         clock,
@@ -392,7 +472,7 @@ def test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answe
     clock.now = 1
     assert gate.before("stop", {}) is None
     clock.now = 50
-    assert monitor.held() == {"still", "moving", "rested"}
+    assert monitor.held() == {"idle", "still", "moving", "rested"}
     clock.now = 60
     gate.after("stop", {"stopped": True}, {})
     gate.after("walk_to", {"arrived": True}, {})
@@ -405,8 +485,8 @@ def test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answe
 @pytest.mark.parametrize("rule", ["", "preempts", "after_violation"])
 def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule: str) -> None:
     """A walk is to end within its ten seconds. Its answer past them is refused whatever was asked
-    while it was out: a pose, refused since no call follows a bad state, and a stop, whose own
-    answer passes where the stop may follow one."""
+    while it was out: a pose, refused since no call follows a bad state, and a stop, sent all the
+    same where it preempts, whose own answer passes where the stop may follow one."""
     late = [WALK_MOVES, {"from": "moving", "after_s": 10, "to": "violated"}]
     policy = {"name": "p", "initial": "idle", "bad": ["violated"], "transitions": late}
     for seconds, refused in ((9, False), (10, True)):
@@ -416,9 +496,9 @@ def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule:
         gate = Gate(CONTRACTS, [monitor], [], **stop)
         assert gate.before("walk_to", {}) is None
         clock.now = seconds
-        none_follows = "p holds violated: no call is made after it" if refused else None
+        none_follows = NONE_FOLLOWS if refused else None
         assert gate.before("pose", {}) == none_follows
-        assert gate.before("stop", {}) == (None if rule == "after_violation" else none_follows)
+        assert gate.before("stop", {}) == (None if rule else none_follows)
         if rule == "after_violation" or not refused:
             assert gate.after("stop", {"stopped": True}, {}) is None
         lapsed = "p: a state lapsed into violated" if refused else None
@@ -445,9 +525,9 @@ def test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was() -> None
     assert monitor.instance_held(far) == {"idle", "held"}
 
 
-def test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it() -> None:
-    # The walk's answer, had it come first, came between the walk and the stop: arrived was
-    # entered in those four seconds, so it may have lapsed by the stop and may not.
+def test_calls_answered_together_acted_at_any_time_since_each_was_sent() -> None:
+    # The walk may have arrived at any time of its twenty-three seconds, and the stop acted at any
+    # time since the fourth: it stopped a robot moving, arrived or gone, or came before them all.
     clock = _Clock()
     gate, monitor = _gate(
         clock,
@@ -470,11 +550,13 @@ def test_an_outcome_that_came_before_the_stop_is_read_at_a_time_before_it() -> N
     clock.now = 23
     gate.after("stop", {"stopped": True}, {})
     gate.after("walk_to", {"arrived": True}, {})
-    assert monitor.held() == {"halted", "arrived", "docked", "passed"}
-    # Docked was entered by the stop, at four seconds, and not when the answers were read.
-    clock.now = 24
-    assert "docked" not in monitor.held()
-    assert "undocked" in monitor.held()
+    assert monitor.held() == {"halted", "arrived", "left", "docked", "passed"}
+    # Docked was entered by the stop, between its sending and its answer, and not before or after.
+    for now, held in ((24, {"docked", "undocked"}), (42, {"docked", "undocked"})):
+        clock.now = now
+        assert {"docked", "undocked"} & monitor.held() == held
+    clock.now = 43
+    assert monitor.held() == {"halted", "left", "passed", "undocked"}
 
 
 def test_an_overtaken_walk_no_result_answered_may_have_answered_at_any_time() -> None:
@@ -527,51 +609,6 @@ def test_each_policy_holds_the_order_a_stop_overtaking_the_walk_may_take() -> No
     )
 
 
-#: The walk's answer, read as an arrival only where it is a record saying so.
-ARRIVED = {
-    "from": "moving",
-    "tool": "walk_to",
-    "result": {
-        "type": "object",
-        "required": ["arrived"],
-        "properties": {"arrived": {"const": True}},
-    },
-    "to": "arrived",
-}
-
-
-def test_a_result_only_the_order_where_the_stop_came_second_takes_to_a_bad_state_is_recorded() -> (
-    None
-):
-    # Stopping once arrived is the violation: the walk's own result, read in the order where it
-    # came before the stop, arrives, and the refusal is the monitor's last violation.
-    gate, monitor = _gate(
-        _Clock(),
-        WALK_MOVES,
-        ARRIVED,
-        {"from": "moving", "tool": "stop", "to": "halted"},
-        {"from": "arrived", "tool": "stop", "to": "violated"},
-    )
-    assert gate.before("walk_to", {}) is None
-    assert gate.before("stop", {}) is None
-    assert gate.after("stop", {"stopped": True}, {}) is None
-    refused = gate.after("walk_to", {"arrived": True}, {})
-    assert refused == "p: walk_to may have returned into violated"
-    assert monitor.violations[-1] == refused
-    # A walk answering no arrival takes neither order to it.
-    gate, _ = _gate(
-        _Clock(),
-        WALK_MOVES,
-        ARRIVED,
-        {"from": "moving", "tool": "stop", "to": "halted"},
-        {"from": "arrived", "tool": "stop", "to": "violated"},
-    )
-    gate.before("walk_to", {})
-    gate.before("stop", {})
-    gate.after("stop", {"stopped": True}, {})
-    assert gate.after("walk_to", {"arrived": False}, {}) is None
-
-
 def _reading(state: str) -> dict[str, Any]:
     """Return a transition a read-only call takes from ``state`` to itself, read by its hint."""
     return {"from": state, "hint": "readOnlyHint", "to": state}
@@ -585,9 +622,9 @@ def _read_result(state: str) -> dict[str, Any]:
 STOPPING = {"type": "object", "required": ["stopped"], "properties": {"stopped": {"const": True}}}
 #: A walk a stop overtakes, its arrival and the stop's own result each read only of a record
 #: saying so: parked is reached only in the order where the walk arrived before the stop. Each
-#: state a replay passes reads a read-only call by its annotations first, so every step of the
-#: replay reads the annotations of the call it steps on.
-REPLAYED = [
+#: state on the way reads a read-only call by its annotations first, so every step reads the
+#: annotations of the call it steps on.
+PARKED = [
     *(_reading(state) for state in ("idle", "moving", "arrived", "halted", "docked")),
     *(_read_result(state) for state in ("moving", "arrived", "halted", "docked")),
     WALK_MOVES,
@@ -608,12 +645,12 @@ REPLAYED = [
     ],
     ids=["result", "error", "unread"],
 )
-def test_each_outcome_of_a_stop_is_replayed_in_the_order_where_the_walk_answered_first(
+def test_each_outcome_of_a_stop_is_read_in_the_order_where_the_walk_arrived_first(
     outcome: str, held: set[str]
 ) -> None:
     # The stop's result parks the robot only after an arrival; an error holds the states before
     # it; an outcome unread holds every state its result may reach.
-    gate, monitor = _gate(_Clock(), *REPLAYED)
+    gate, monitor = _gate(_Clock(), *PARKED)
     assert gate.before("walk_to", {}) is None
     assert gate.before("stop", {}) is None
     if outcome == "result":
@@ -629,7 +666,7 @@ def test_each_outcome_of_a_stop_is_replayed_in_the_order_where_the_walk_answered
 def test_a_walk_a_stop_overtook_whose_outcome_is_unread_may_have_arrived_either_side_of_it() -> (
     None
 ):
-    gate, monitor = _gate(_Clock(), *REPLAYED)
+    gate, monitor = _gate(_Clock(), *PARKED)
     gate.before("walk_to", {})
     gate.before("stop", {})
     gate.after("stop", {"stopped": True}, {})
@@ -660,7 +697,7 @@ def test_a_walk_s_unread_arrival_a_stop_overtook_is_entered_between_the_walk_and
     assert monitor.held() == {"arrived", "docked", "halted", "idle", "left", "moving", "passed"}
 
 
-def test_a_stop_s_unread_outcome_is_replayed_at_the_time_it_came() -> None:
+def test_a_stop_s_unread_outcome_is_read_at_the_time_it_came() -> None:
     # The stop's outcome came at five seconds: a parking it may have made has rested by 23.
     clock = _Clock()
     gate, monitor = _gate(
@@ -692,9 +729,9 @@ EARLY = [
 ]
 
 
-def test_a_replayed_arrival_is_entered_at_the_times_the_window_read() -> None:
-    # The stop came first from idle, so only the replay of the walk answering first reaches
-    # the arrival: entered between the walk and the stop, it has lapsed by 23 seconds.
+def test_an_arrival_before_the_stop_is_entered_before_the_stop_s_answer() -> None:
+    # From idle the stop keeps the walk from moving, so an arrival came before the stop acted:
+    # entered by the stop's answer, at 5 seconds, it has lapsed by 23.
     clock = _Clock()
     gate, monitor = _gate(clock, *EARLY)
     gate.before("walk_to", {})
@@ -707,10 +744,9 @@ def test_a_replayed_arrival_is_entered_at_the_times_the_window_read() -> None:
     assert monitor.held() == {"early", "halted", "left"}
 
 
-def test_an_unread_walk_is_read_at_the_gate_s_time_by_every_monitor() -> None:
-    # Two monitors on two clocks: the gate's time is the first lapsing monitor's, 20 seconds,
-    # and the walk's arrival, unread, may have been entered as late as that for each monitor,
-    # so at 14 seconds on the second's clock it may still hold.
+def test_an_unread_walk_is_read_at_each_monitor_s_own_time() -> None:
+    # Two monitors on two clocks, the first at 20 seconds all along. The walk was answered at 10 on
+    # the second's, so an arrival it may have made has lapsed three seconds later on that clock.
     steady, ticking = _Clock(), _Clock()
     steady.now = 20
     held = read_policy(
@@ -746,8 +782,9 @@ def test_an_unread_walk_is_read_at_the_gate_s_time_by_every_monitor() -> None:
     gate.after("stop", {"stopped": True}, {})
     ticking.now = 10
     gate.unread("walk_to", {})
-    ticking.now = 14
-    assert monitor.held() == {"arrived", "docked", "halted", "idle", "left", "moving"}
+    for now, held in ((12, {"arrived"}), (14, set())):
+        ticking.now = now
+        assert monitor.held() == {"docked", "halted", "idle", "left", "moving"} | held
 
 
 @contextmanager
@@ -771,9 +808,9 @@ STOPS = [
 ]
 
 
-def test_a_principal_s_replay_reads_its_own_stops_past_another_principal_s() -> None:
-    # Each principal's calls are one instance's trace: the operator's own stops are replayed
-    # after the walk's arrival, past the other's stop between them.
+def test_a_principal_s_calls_overlap_its_own_and_no_other_principal_s() -> None:
+    # Each principal's calls are one instance's trace: the operator's own two stops, unanswered,
+    # each act before the walk's arrival, after it or not yet, and the other's steps none of them.
     mine = read_policy(
         {
             "name": "mine",
@@ -793,7 +830,7 @@ def test_a_principal_s_replay_reads_its_own_stops_past_another_principal_s() -> 
         gate.before("stop", {})
         gate.after("walk_to", {"arrived": True}, {})
         [instance] = gate.watching()
-    assert instance.held() == {"arrived", "halted", "parked"}
+    assert instance.held() == {"arrived", "docked", "halted", "parked"}
 
 
 def test_an_outcome_read_for_another_principal_still_steps_every_shared_policy() -> None:

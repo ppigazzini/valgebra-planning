@@ -190,8 +190,8 @@ run ended, the text of an error no block handled where it lies in the set `"erro
 the tool, as a proxy passes one on, and the cause of a break (the server, an assumption, or the
 program), and exits 1 unless it returned a value with no break. With `--timeout`, `run` and `proxy`
 give each call that many seconds to be answered, after which it fails as a tool error, one no
-result answered, so each policy holds every state the call may have reached; with none, a call
-waits for its answer. A call a policy reads holds the proxy's gate until it is answered or fails, so the
+result answered, so each policy of a run holds every state the call may have reached, and each of a
+proxy holds it as one that may act at any later time; with none, a call waits for its answer. A call a policy reads holds the proxy's gate until it is answered or fails, so the
 timeout bounds how long it keeps the next such call waiting. `--depth` sets the calls and tests a path of the planned program may take, as for
 `plan`. A canceled run sends no call after the cancel. `tests/parcel_server.py` serves the example's
 tools over stdio.
@@ -258,12 +258,12 @@ and a person's answer holding one is refused: `move refuses its arguments (speed
 server reads as null)`.
 A refused call leaves every policy
 where it was, and a call the server answers with an error leaves each in the states before and
-after it, since the call may have acted or not. A call whose outcome the gate does not read, any
-way a sent call ends but a result read: its result refused, the call canceled or answered by no
-result, an exception the client raises, or a fault of the gate itself as it reads the result, such
-as no memory left, leaves each in every state it may have reached, a
-transition reading its result taken possibly, before the call is answered with a fixed text
-naming the tool or a cancel is raised again. A transition reading the result steps when the
+after it, since the call may have acted or not. A call answered whose outcome the gate does not
+read, its result refused or a fault of the gate itself met as it reads it, such as no memory left,
+leaves each in every state it may have reached, a transition reading its result taken possibly. One no
+answer came for, timed out, canceled or ended by an exception the client raises, may still act, so
+each policy holds from then on every state it may reach. Either is answered with a fixed text naming
+the tool, or a cancel raised again, once the policies hold those states. A transition reading the result steps when the
 result arrives; once a result takes a policy to a bad state, the call having been made, every
 later call is refused but one to a tool `tools.json` names under `"afterViolation"`, which no
 policy may read. A flow rule reads provenance from values: an argument equal to a value a source
@@ -280,8 +280,7 @@ the person. A forwarded request's message opens with `The server behind this pro
 confirm_with_user: `, since the person's client names the proxy as the server asking. Its state
 is sealed by the mcp SDK's request-state boundary, bound to the call and the principal its token
 names, and the answers that resume it reach the server only inside the schema each form asked
-under, read closed, its `format` asserted, a decline or a cancel carrying no content, the resumed
-call stepping each policy no second time. A server asks only a client that declares it can be asked
+under, read closed, its `format` asserted, a decline or a cancel carrying no content, the rounds one call to each policy, out until its result. A server asks only a client that declares it can be asked
 (MCP 2026-07-28, Basic), so each call to such a tool declares the modes, form or URL, that the
 library names and the agent's client declares, and a request of a mode that client leaves out is
 answered with error `-32021`, naming it. No one is asked through a client or a server of an older

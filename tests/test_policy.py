@@ -1584,6 +1584,50 @@ def test_a_yes_lapses_once_it_was_held_its_seconds(seconds: float, held: str) ->
     assert monitor.held() == {held}
 
 
+def _asked_each(*steps: tuple[str, str, str]) -> Policy:
+    """Return a policy per value of `k` whose yes, asked for anywhere, is gone in ten seconds."""
+    asks = [(one, "ask", "yes") for one in ("start", "yes", "gone")]
+    return read_policy(
+        {
+            "name": "each asked",
+            "initial": "start",
+            "bad": ["bad"],
+            "per": "k",
+            "transitions": [
+                *({"from": one, "tool": tool, "to": to} for one, tool, to in (*asks, *steps)),
+                {"from": "yes", "after_s": 10, "to": "gone"},
+            ],
+        }
+    )
+
+
+def test_an_instance_lapses_from_its_first_entry_however_many_calls_were_of_others() -> None:
+    """Asked at 0 s and at 5 s, the second ask answered with an error, `a` holds a yes of either
+    time. The calls for `b` leave it unread, and at 12 s the first yes is gone."""
+    clock = _Clock()
+    monitor = Monitor(_asked_each(("gone", "walk", "bad")), clock=clock)
+    for now, value in ((0, "a"), (5, "a"), (6, "b")):
+        clock.now = now
+        assert not monitor.observe("ask", {"k": value})
+        if now == 5:
+            monitor.errored()
+    clock.now = 12
+    assert monitor.observe("walk", {"k": "a"})
+
+
+def test_a_refused_call_taken_back_leaves_a_yes_to_lapse_again() -> None:
+    """The yes every value holds is gone at 12 s, where a walk for `a` is refused and taken back. A
+    walk for `b` is refused too."""
+    clock = _Clock()
+    monitor = Monitor(_asked_each(("gone", "walk", "bad")), clock=clock)
+    assert not monitor.observe("ask", {})
+    clock.now = 12
+    for value in ("a", "b"):
+        before = monitor.snapshot({"k": value})
+        assert monitor.observe("walk", {"k": value})
+        monitor.undo({"k": value}, before)
+
+
 def test_a_yes_given_again_is_held_from_the_last_one() -> None:
     clock = _Clock()
     monitor = _consented(clock)
@@ -2520,83 +2564,6 @@ def test_a_refused_call_under_a_lapse_takes_back_every_instance() -> None:
     assert monitor.instance_held({"object_id": "cup"}) == {"unasked"}
     monitor.undo(mug, kept)
     assert monitor.snapshot() == kept
-
-
-def test_a_join_holds_each_instance_s_states_of_either_order() -> None:
-    # The cup is asked in one order and held in the other, and only the other order asked the mug:
-    # the join holds both of the cup's states, and the mug asked and unasked, whichever of the two
-    # holds no instance for it.
-    yes = {"status": "yes"}
-    mug, cup = {"object_id": "mug"}, {"object_id": "cup"}
-    one, other = Monitor(HELD_APART), Monitor(HELD_APART)
-    for monitor, objects in ((one, [cup]), (other, [cup, mug])):
-        for asked in objects:
-            monitor.observe("confirm", asked)
-            monitor.returned("confirm", asked, yes)
-    other.observe("grasp", cup)
-    alone = one.snapshot()
-    one.join(other.snapshot())
-    other.join(alone)
-    for joined in (one, other):
-        assert joined.instance_held(cup) == {"asked", "held"}
-        assert joined.instance_held(mug) == {"asked", "unasked"}
-        assert joined.instance_held({"object_id": "pen"}) == {"unasked"}
-        assert joined.observe("walk", cup)
-
-
-def test_a_join_holds_an_instance_in_every_state_the_other_order_may_start_it_in() -> None:
-    # One order's asking answered with an error, so a cup it never saw is asked or not.
-    asking = {
-        "name": "asked",
-        "per": "object_id",
-        "initial": "unasked",
-        "bad": [],
-        "transitions": [
-            {"from": "unasked", "tool": "ask", "to": "asked"},
-            {"from": "asked", "tool": "hold", "to": "held"},
-        ],
-    }
-    cup = {"object_id": "cup"}
-    unsure, holding = Monitor(read_policy(asking)), Monitor(read_policy(asking))
-    for order in (unsure, holding):
-        order.observe("ask", {})
-    unsure.errored()
-    holding.observe("hold", cup)
-    alone = unsure.snapshot()
-    unsure.join(holding.snapshot())
-    holding.join(alone)
-    for joined in (unsure, holding):
-        assert joined.instance_held(cup) == {"asked", "held", "unasked"}
-
-
-def test_a_join_holds_when_each_state_an_instance_starts_in_was_entered() -> None:
-    # Neither order asked the same cup, and each was asked for all at a time of its own: a value
-    # only one of them holds is in either's state, and it lapses with each.
-    clock = _Clock()
-    lapsing = {
-        "name": "asked of late",
-        "per": "object_id",
-        "initial": "unasked",
-        "bad": [],
-        "transitions": [
-            {"from": "unasked", "tool": "ask", "to": "asked"},
-            {"from": "asked", "tool": "hold", "to": "held"},
-            {"from": "asked", "after_s": 10, "to": "unasked"},
-        ],
-    }
-    cup = {"object_id": "cup"}
-    for holder in (0, 1):
-        orders = [Monitor(read_policy(lapsing), clock=clock) for _ in range(2)]
-        for at, order in enumerate(orders):
-            clock.now = 4 * at
-            order.observe("ask", {})
-        orders[holder].observe("hold", cup)
-        orders[0].join(orders[1].snapshot())
-        other = 4 * (1 - holder)
-        clock.now = other + 9
-        assert orders[0].instance_held(cup) == {"asked", "held"}
-        clock.now = other + 10
-        assert orders[0].instance_held(cup) == {"unasked", "held"}
 
 
 def test_a_way_out_two_transitions_name_alike_is_named_once() -> None:
@@ -3636,8 +3603,7 @@ def test_a_call_sent_under_a_policy_per_value_is_any_value_s_event() -> None:
     assert answering.answered(frozenset({"s"}), "t", record, result=given) == {"s", "b"}
 
 
-@pytest.mark.parametrize("reading", ["imaged", "unread"])
-def test_a_lapse_into_a_bad_state_before_an_unread_result_is_flagged(reading: str) -> None:
+def test_a_lapse_into_a_bad_state_before_an_unread_result_is_flagged() -> None:
     """`s` lapses into `bad` five seconds after it is entered, and the call's result is not
     read ten seconds on: the lapse came due first, and the reading flags it."""
     policy = read_policy(
@@ -3654,7 +3620,7 @@ def test_a_lapse_into_a_bad_state_before_an_unread_result_is_flagged(reading: st
     clock = [0.0]
     monitor = Monitor(policy, clock=lambda: clock[0])
     clock[0] = 10.0
-    assert getattr(monitor, reading)("t", {}, frozenset())
+    assert monitor.unread("t", {}, frozenset())
     assert (monitor.violations, monitor.held()) == (["p: a state lapsed into bad"], {"bad"})
 
 
@@ -3676,8 +3642,7 @@ def test_a_policy_with_a_lapse_steps_a_call_by_its_hint() -> None:
     assert (monitor.violations, monitor.held()) == (["p: t reached bad"], {"bad"})
 
 
-@pytest.mark.parametrize("reading", ["imaged", "unread"])
-def test_an_unread_result_steps_the_instance_of_the_value_its_call_carries(reading: str) -> None:
+def test_an_unread_result_steps_the_instance_of_the_value_its_call_carries() -> None:
     """The call carries `x` 1, so the instance of 1 is made and may hold `r`, the state its
     result may reach; the policy's own instance stays in `s`."""
     policy = read_policy(
@@ -3690,7 +3655,7 @@ def test_an_unread_result_steps_the_instance_of_the_value_its_call_carries(readi
         }
     )
     monitor = Monitor(policy)
-    assert not getattr(monitor, reading)("t", {"x": 1}, frozenset())
+    assert not monitor.unread("t", {"x": 1}, frozenset())
     assert (monitor.held(), list(monitor.instances)) == ({"s", "r"}, [json_key(1)])
 
 
@@ -3765,30 +3730,6 @@ def test_a_value_s_instance_starts_in_every_state_the_policy_may_hold() -> None:
     assert monitor.held() == {"s", "r"}
     assert monitor.observe("t", {"x": 1}, frozenset())
     assert monitor.violations == ["q for x 1: t reached bad"]
-
-
-@pytest.mark.parametrize(
-    ("called", "within", "at"),
-    [((10.0, 12.0), (5.0, 20.0), 126.0), ((0.0, 10.0), (5.0, 20.0), 124.0)],
-    ids=["the window opening first", "the call made first"],
-)
-def test_a_state_a_result_not_read_enters_lapses_from_the_earlier_of_call_and_window(
-    called: tuple[float, float], within: tuple[float, float], at: float
-) -> None:
-    """A yes lapses into `expired` after 120 seconds. The confirm is made within `called` and
-    its result, not read, may have arrived within `within`: the yes it may enter was entered
-    as early as the earlier of the two starts, so 120 seconds past that `expired` may be
-    held."""
-    spec = _lapsing(
-        {"from": "yes", "after_s": 120, "to": "expired"},
-        {"from": "expired", "tool": "walk", "to": "violated"},
-    )
-    clock = _Clock(within[1])
-    monitor = Monitor(read_policy(spec), clock=clock)
-    assert not monitor.observe("confirm", {}, at=called)
-    assert not monitor.imaged("confirm", {}, frozenset(), within)
-    clock.now = at
-    assert "expired" in monitor.held()
 
 
 def test_a_result_guard_an_earlier_one_leaves_nothing_to_is_never_taken() -> None:

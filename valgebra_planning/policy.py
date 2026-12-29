@@ -55,7 +55,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from types import GenericAlias
-from typing import Any, Literal, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
@@ -77,6 +77,10 @@ from valgebra_planning.contracts import (
     scope_of,
 )
 from valgebra_planning.program import quoted, spelled
+
+if TYPE_CHECKING:
+    from valgebra_planning._orders import Race, Reading
+    from valgebra_planning.proxy import Call
 
 __all__ = [
     "Lapse",
@@ -216,6 +220,10 @@ class Policy:
     lapses: tuple[Lapse, ...] = ()
     #: Why the policy holds, in its author's words, which a refusal under it carries.
     reason: str = ""
+    #: How it reads a call beside others, by the transitions reading the call (`_orders`).
+    readings: dict[tuple[int, ...], Reading] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def refused(self, message: str) -> str:
         """Return a refusal under the policy, its ``reason`` after it: what an agent reads."""
@@ -731,6 +739,13 @@ class Monitor:
     entered: dict[str, frozenset[Span]] = field(default_factory=dict, repr=False)
     earlier: dict[str, frozenset[Span]] = field(default_factory=dict, init=False, repr=False)
     called: Span = field(default=(0.0, 0.0), init=False, repr=False)
+    #: The first time a state held may lapse, no time where it is not known: until then an
+    #: instance is as it was, and `elapse` leaves it unread.
+    wakes: float = field(default=-math.inf, init=False, repr=False, compare=False)
+    #: The states every order of the calls out leaves this instance in, where several step it at
+    #: once, and the one call out where one does beside calls on other instances (`_orders`).
+    race: Race | None = field(default=None, init=False, repr=False)
+    out: Call | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.state = self.state or self.policy.initial
@@ -781,9 +796,19 @@ class Monitor:
             return False
         found = []
         for instance in [self, *self.instances.values()]:
+            if at[1] < instance.wakes or instance.race is not None:
+                continue
             before = instance.also | {instance.state}
             first, moved = instance.lapsed(at)
             instance.hold(first, moved)
+            instance.wakes = min(
+                (
+                    low + lapse.seconds
+                    for lapse in self.policy.lapses
+                    for low, _ in instance.entered.get(lapse.source, ())
+                ),
+                default=math.inf,
+            )
             if bad := sorted((moved.keys() - before) & self.policy.bad):
                 found.append((instance, bad[0]))
         if not found:
@@ -791,11 +816,13 @@ class Monitor:
         self.broken(found, "a state lapsed into")
         return True
 
-    def lapsed(self, at: Span) -> tuple[str, dict[str, set[Span]]]:
+    def lapsed(self, at: Span) -> tuple[str, Mapping[str, Iterable[Span]]]:
         """Return this instance's own states past their lapses, as of ``at``, each with its entry.
 
         The first state's own comes beside them, as `hold` takes the two.
         """
+        if self.race is not None:
+            return self.race.lapsed(at[0])
         soonest, latest = at
         kept: dict[str, set[Span]] = {
             state: set() for state in self.also | {self.state} if self.policy.lapse(state) is None
@@ -817,19 +844,9 @@ class Monitor:
             first = lapse.target
         return first, kept
 
-    def settle(self, at: Span) -> None:
-        """Read every state held as entered by ``at``: no call that may enter one is in flight."""
-        if not self.policy.lapses:
-            return
-        for instance in [self, *self.instances.values()]:
-            instance.entered = {
-                state: frozenset((low, min(high, at[1])) for low, high in spans)
-                for state, spans in instance.entered.items()
-            }
-
     def hold(self, state: str, held: Mapping[str, Iterable[Span]]) -> None:
         """Hold ``state`` and beside it every other of ``held``, entered when it says."""
-        self.state, self.also = state, frozenset(held) - {state}
+        self.state, self.also, self.wakes = state, frozenset(held) - {state}, -math.inf
         self.entered = {
             name: frozenset(spans)
             for name, spans in held.items()
@@ -879,39 +896,10 @@ class Monitor:
         monitor.restore(snapshot)
         return monitor
 
-    def holds(self, snapshot: Snapshot) -> bool:
-        """Return whether these are the states ``snapshot`` held, as time has moved them since."""
-        at = self.now()
-        other = Monitor.at(self.policy, snapshot, self.clock)
-        other.elapse(at)
-        self.elapse(at)
-        return self.snapshot() == other.snapshot()
-
-    def join(self, snapshot: Snapshot) -> None:
-        """Hold beside these states every one ``snapshot`` holds, every instance's among them.
-
-        Two orders the same calls may have taken are two executions the run may be on, so the
-        belief holds the states each leaves (Bertoli et al. 2006, §3). A value only one of the two
-        holds an instance for is, in the other, where the calls carrying no value left the policy,
-        as an instance starts there (`stepping`).
-        """
-        own, entered = self.also | {self.state}, self.entered
-        other = snapshot.also | {snapshot.state}
-        self.add(other, snapshot.entered)
-        for key, instance in self.instances.items():
-            if key not in snapshot.instances:
-                instance.add(other, snapshot.entered)
-        for key, held in snapshot.instances.items():
-            if key in self.instances:
-                self.instances[key].join(held)
-            else:
-                self.instances[key] = Monitor.at(self.policy, held, self.clock)
-                self.instances[key].add(own, entered)
-
     def restore(self, snapshot: Snapshot) -> None:
         """Return to the states `snapshot` holds, every instance's among them."""
         self.state, self.also, self.before = snapshot.state, snapshot.also, snapshot.before
-        self.entered, self.earlier = snapshot.entered, snapshot.earlier
+        self.entered, self.earlier, self.wakes = snapshot.entered, snapshot.earlier, -math.inf
         self.value, self.called = snapshot.value, snapshot.called
         self.instances = {
             key: Monitor.at(self.policy, held, self.clock)
@@ -1002,6 +990,11 @@ class Monitor:
                 clock=self.clock,
                 entered=self.entered,
             )
+            if self.race is not None or self.out is not None:
+                # The calls out that carry no value step this instance too.
+                instance.race, instance.out = self.race, self.out
+                instance.before, instance.earlier = self.before, self.earlier
+                instance.called = self.called
             self.instances[key] = instance
         return [instance]
 
@@ -1046,27 +1039,27 @@ class Monitor:
         tool: str,
         arguments: Mapping[str, Any],
         hints: frozenset[str],
-        result: Any,
-        at: Span | None = None,
-        entered: Span | None = None,
+        result: Any = _UNRETURNED,
+        among: list[Monitor] | None = None,
     ) -> bool:
         """Step every instance a call reaches; record a bad state one reaches, by `broken`.
 
-        The states past their lapses are moved first, as of ``at``, the time now where it is
-        None; a state the step enters is entered at ``entered``, at ``at`` where it is None.
+        The states past their lapses are moved first, and a state the step enters is entered now.
+        ``among`` is the instances to step, where a call out beside this one steps the others.
         """
-        at = self.now() if at is None else at
+        at = self.now()
         if self.policy.lapses and self.elapse(at):
             return True
+        if among is None:
+            if result is _UNRETURNED:
+                self.forget()
+            among = self.stepping(arguments)
         if result is _UNRETURNED:
-            self.forget()
-        stepped = self.stepping(arguments)
-        if result is _UNRETURNED:
-            self.touched = stepped
+            self.touched = among
         found = [
             (instance, reached[0])
-            for instance in stepped
-            if (reached := instance.moved(tool, arguments, hints, result, entered or at))
+            for instance in among
+            if (reached := instance.moved(tool, arguments, hints, result, at))
         ]
         if not found:
             return False
@@ -1095,9 +1088,8 @@ class Monitor:
         carrying no value stepping both and one carrying its value starting a new instance there,
         so a value asked of and answered no leaves none. It is dropped as the next call is read,
         once the outcome of its own is: an error, or a result left unread, holds the states it
-        held before that call (`errored`). Under a lapse none is dropped: an unread result of a
-        call a preempting call overtook is read after that one, from when its own call was made,
-        which a new instance does not hold (`reach`).
+        held before that call (`errored`). Under a lapse none is dropped, since one holds when it
+        entered each state, and neither is one a call still out steps (`_orders`).
         """
         if self.policy.lapses or not self.instances:
             return
@@ -1107,11 +1099,21 @@ class Monitor:
             # which took a gate's session of 2,000 new objects 2.5 M instructions more, its
             # collector run more often over the instances it holds.
             each = self.instances.get(last)
-            if each is not None and each.state == state and each.also == also:
+            if (
+                each is not None
+                and each.state == state
+                and each.also == also
+                and each.race is None
+                and each.out is None
+            ):
                 del self.instances[last]
             return
         items = self.instances.items()
-        for key in [key for key, each in items if each.state == state and each.also == also]:
+        for key in [
+            key
+            for key, each in items
+            if each.state == state and each.also == also and each.race is None and each.out is None
+        ]:
             del self.instances[key]
 
     def named(self, instance: Monitor) -> str:
@@ -1124,11 +1126,9 @@ class Monitor:
         tool: str,
         arguments: Mapping[str, Any],
         hints: frozenset[str] = frozenset(),
-        at: Span | None = None,
-        entered: Span | None = None,
     ) -> bool:
         """Step on one call; return whether it may reach a bad state, which is never left."""
-        return self.step(tool, arguments, hints, _UNRETURNED, at, entered)
+        return self.step(tool, arguments, hints)
 
     def returned(
         self,
@@ -1136,10 +1136,9 @@ class Monitor:
         arguments: Mapping[str, Any],
         result: Any,
         hints: frozenset[str] = frozenset(),
-        at: Span | None = None,
     ) -> bool:
         """Step on a call's result; return whether it may reach a bad state, never left."""
-        return self.step(tool, arguments, hints, result, at)
+        return self.step(tool, arguments, hints, result)
 
     def ways_out(
         self,
@@ -1263,9 +1262,12 @@ class Monitor:
                 return into_bad
         return False
 
-    def errored(self) -> None:
-        """Hold the states before the call observed last too: it answered with an error."""
-        for instance in self.touched or [self]:
+    def errored(self, among: list[Monitor] | None = None) -> None:
+        """Hold the states before the call observed last too: it answered with an error.
+
+        ``among`` is the instances it stepped, where a call was observed since.
+        """
+        for instance in (self.touched or [self]) if among is None else among:
             instance.add(instance.before, instance.earlier)
 
     def unread(
@@ -1273,7 +1275,7 @@ class Monitor:
         tool: str,
         arguments: Mapping[str, Any],
         hints: frozenset[str],
-        at: Span | None = None,
+        among: list[Monitor] | None = None,
     ) -> bool:
         """Hold every state the call observed last may have reached, its outcome unread.
 
@@ -1282,36 +1284,16 @@ class Monitor:
         result no guard reads is no observation, so the run may be anywhere in the call's image
         (Bertoli et al. 2006, Def. 3.4): beside the states before the call, every state a
         transition reading its result reaches from the states the call left. Return whether a
-        bad state may now be held, recording it.
+        bad state may now be held, recording it. ``among`` is as in `errored`.
         """
-        at = self.now() if at is None else at
+        at = self.now()
         lapsed = self.elapse(at)
         left = [
-            (instance, instance.also | {instance.state}) for instance in self.stepping(arguments)
+            (instance, instance.also | {instance.state})
+            for instance in (self.stepping(arguments) if among is None else among)
         ]
-        self.errored()
+        self.errored(among)
         lapsed = self.elapse(at) or lapsed
-        return self.reach(tool, arguments, hints, left, at) or lapsed
-
-    def imaged(
-        self,
-        tool: str,
-        arguments: Mapping[str, Any],
-        hints: frozenset[str],
-        within: Span | None = None,
-    ) -> bool:
-        """Hold every state a transition reading the call's result reaches beside those held.
-
-        The call was made and stepped, and its result is not read: this is `unread` with the
-        states before the call left out, for a call known to have been made. ``within`` is when
-        the result may have arrived, between the call and now where it is None. Return whether a
-        bad state may now be held, recording it.
-        """
-        at = self.now() if within is None else within
-        lapsed = self.elapse(at)
-        left = [
-            (instance, instance.also | {instance.state}) for instance in self.stepping(arguments)
-        ]
         return self.reach(tool, arguments, hints, left, at) or lapsed
 
     def reach(

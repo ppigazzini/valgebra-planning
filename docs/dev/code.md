@@ -10,6 +10,9 @@ A public module holds what [the API page](../api.md) lists for it, each name def
 `tests/test_api.py` holds; `tools/api_changes.py` reads a module's API from those definitions. A
 module whose name begins with an underscore serves the others and is not public.
 
+`_orders.py` holds the states a policy may be in while calls overlap, for the gate in `proxy.py`,
+which sends the calls and reads the clock.
+
 The planner is cut by what each part does with a search:
 
 | module | what it holds |

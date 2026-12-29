@@ -803,10 +803,17 @@ a person's answer holding one is refused, so a server and an agent read only val
 checks. A call a policy reads holds the gate from its check to its
 result, so each policy reads such calls in the order they act, and a call no policy reads waits on
 none. A call to a tool of `"preempts"` or `"afterViolation"`, as a robot's stop, is sent at once,
-past that order, since it must act while the call it ends is in flight, and each policy holds
-every order the two may take: the stop acting before the call's effect, from the states before
-the call, the order the gate took, and the call answering before the stop acts. A refusal in any
-of them refuses the stop, and a bad state only one reaches refuses the call's result. A state that
+past that order, since it must act while the call it ends is in flight, and no policy refuses it: a
+stop refused stops nothing. A policy that reads both holds every state some order of the two
+leaves, each call acting at a moment between its send and its answer, its result reached after it
+(`valgebra_planning/_orders.py`). It does so wherever calls are out at once: a call no answer came
+for, one that timed out, was canceled or whose connection closed, may act at any later time, and one
+whose server asks a person is out until the answer. A call sent in order is refused where one of
+those orders takes it to a bad state, or while one is held. A result is refused where the order the
+gate saw, each call acting as it was sent, reaches a bad state by it. A bad state another order alone
+reaches refuses no result: it is held until the calls are answered, and then dropped with a warning
+in the log, `sequence may have been broken: in an order no answer rules out, calls that overlapped
+reached bad`. A state that
 lapses into a bad one while a call is out refuses the call's result, as a run refuses it, and not that
 of a tool of `"afterViolation"`, which no policy reads. A call that
 may act and waited in that order while a preempting call was made is refused, not made: it was
@@ -814,12 +821,13 @@ sent before the stop, which is the later word on it, as a robot's action server 
 accepted at or before a cancel's stamp
 ([ROS 2, `action_msgs/srv/CancelGoal`](https://github.com/ros2/rcl_interfaces/blob/rolling/action_msgs/srv/CancelGoal.srv)),
 and the refusal says to send it again if it is still wanted; a read-only call is made. A fresh rule
-keeps no value its source returned while a preempting call that may act was in flight. A refused call steps no policy, a call the server answers with
-an error leaves each policy in the states before and after it, and a call made whose outcome the
-gate does not read, any way a sent call ends but a result read, its result refused, the call
-canceled or answered by no result, or an exception the client raises, leaves each in every state
-the call may have reached, a transition reading its result taken possibly, before anything else
-reads the call. A flow rule reads a value's
+keeps no value whose reading was out beside a call that withdraws it, and none read after such a
+call no answer came for. A refused call steps no policy, a call the server answers with
+an error leaves each policy in the states before and after it, and one answered whose outcome the
+gate does not read, its result refused or a fault met as it is read, leaves each in every state the
+call may have reached, a transition reading its result taken possibly, before anything else reads the
+call. One no answer came for leaves each there from then on, since it may act yet, and a call one
+of those states would take to a bad one is refused. A flow rule reads a value's
 source from equality with what a source tool returned, an assumption. With `only` that is the
 grounding gate of Sah et al. 2026: an argument equal to no value its sources returned is refused,
 and a value from a task input with it, since a proxy sees no task. An `only` rule with `fresh`
@@ -1040,8 +1048,7 @@ difference.
   No option names another clock: a host's others count less of the world's time, or jump. A
   proxy's clock is its process's, so one started again holds no state of the last; a lapse is
   read at each call, and
-  one that comes due while a call is under way withdraws nothing from it; and where a call that
-  overtakes another leaves open when a state was entered, every state it may leave held is held.
+  one that comes due while a call is under way withdraws nothing from it; and where calls out at once leave open when a state was entered, every state they may leave held is held.
 - **A call is given no input, and a person's answer is forwarded only where a library says.** A
   server may answer a call by asking for input: an elicitation, a sampling, its roots, or an
   interaction it waits on, MCP 2026-07-28's `input_required`. The runner gives none, so the call
@@ -1069,11 +1076,12 @@ difference.
   which the mcp SDK's request-state boundary seals under a key the process alone holds and binds
   to the call, the principal the token names, its client, issuer and subject, and an expiry; and
   the answers that resume it reach the server only inside the schema each form asked under, read
-  closed, its `format` asserted, and a decline or a cancel only with no content. The
-  resumed call retries the request its first round made (MCP 2026-07-28), so it is held to the
-  contract and the flow rules and steps no policy again, and once it is answered with a result
-  each policy no other call stepped meanwhile leaves the states before it, the one call having
-  been made, before the result steps it. Any other request is answered with a tool
+  closed, its `format` asserted, and a decline or a cancel only with no content. The round that resumes it retries the request its first round made (MCP 2026-07-28), so the
+rounds are one call to every policy, out from the first to its result. Asking, it held no result, and
+it acts no more until the round that answers is sent, so each policy holds every order it may take
+beside the calls made since. That round is held to the contract, the flow rules and those orders, and
+it is refused past a stop made since, which ends the call. A request is answered once, within the ten
+minutes its state is sealed for, after which the call ends as one that answered with an error. Any other request is answered with a tool
   error. A form's answer is the client's to give, and no text of MCP keeps a client's model from
   giving it; a URL keeps the answer off the client and the proxy alike, so a consent no steered
   model may give is asked by URL.
