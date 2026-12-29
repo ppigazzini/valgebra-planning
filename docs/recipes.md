@@ -188,11 +188,11 @@ print(blame(ended, contracts, proven=checked.accepted))
 
 ```text
 True None
-find_order returned a value outside its contract (status: enum)
+find_order returned a value outside its contract (status: enum ["open", "paid", "shipped"])
 find_order broke the output schema its server declares
 ```
 
-The refusal names the field and valgebra's code, never the value: a result outside its contract
+The refusal names the field, the keyword it breaks and what the keyword asks for, never the value: a result outside its contract
 reaches no reader through the message that refuses it.
 
 A proven program breaks at run time only where something it rests on fails, here the server's
@@ -1253,7 +1253,7 @@ True
 uncovered: c3.answer (at then.else); the task tolerates it
 uncovered: c2.distance (at else); the task tolerates it
 assumed: the annotation hints policy a destructive call follows a confirmation reads
-estimate_pose returned a value outside its contract (distance.unit: const; distance.value: maximum)
+estimate_pose returned a value outside its contract (distance.unit: const "m"; distance.value: maximum 20)
 ```
 
 Over the contracts alone, the program filling the answer with the task's `name` is verified:

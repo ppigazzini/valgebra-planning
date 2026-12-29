@@ -147,6 +147,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- A refusal under a contract says what the contract asks for: `days: maximum 31`, `status: enum
+  ["open", "paid"]`, `run_id: type string`, where it named the keyword alone. A bound, a type, a format,
+  a `const` and an `enum` are written, up to 80 characters, a pattern is not, and no value of the call
+  is. `Failure.bound` holds it. A refusal under a policy or a flow rule names no value the rule admits.
 - No policy refuses a call to a tool of `"preempts"` or `"afterViolation"`, whatever state is held. A
   stop was refused where an order of it and the walk it ends led to a bad state. Every later call is
   refused as before once a bad state is held.

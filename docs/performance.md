@@ -820,7 +820,10 @@ unasked, and is named with the code that owns it.
   `valgebra_planning/contracts.py` keeps the names, and the compiler for the next refusal of the
   arguments or of the result. A compiler answers one thread at a time, so a refusal beside one
   under way takes another, and a contract holds as many as it refused at once
-  (`test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords`). Over 5 against 15
+  (`test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords`). What a keyword asks for
+  is kept beside the compiler by its location, 64 of them, since a recursive schema has no end of
+  locations: written anew at each refusal it takes 8% of one
+  (`test_a_contract_keeps_what_its_keywords_ask_for_and_so_many_of_a_recursive_schema`). Over 5 against 15
   calls, `refused:parcels:0` takes 0.43 of the instructions it takes reading both afresh and
   `refused:robot-skills:9` 0.61, and a first refusal 1.02 of either. Over 66,000 refusals of
   values each its own, a contract grows by at most 3 kB.

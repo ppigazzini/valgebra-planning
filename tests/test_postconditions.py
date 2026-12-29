@@ -1384,7 +1384,7 @@ def test_a_read_is_held_to_the_postcondition_its_values_pair_past_one_they_do_no
     inputs = {"name": "cup", "s": "left"}
     ran = run(read_program(source), tools, task, inputs, answers, postconditions=[crossed, paired])
     assert ran.refused == (
-        "pose returned a value outside the postcondition of walk_to on pose (distance: maximum)"
+        "pose returned a value outside the postcondition of walk_to on pose (distance: maximum 0.6)"
     )
 
 
@@ -1419,7 +1419,7 @@ def test_a_run_holds_a_read_to_its_postcondition_past_one_not_covering_it(
     inputs = {"name": "cup", "names": [], "objects": []}
     tools = _tools(arrived=True, distance=5.0)
     far = run(read_program(DIRECT), TOOLS, TASK, inputs, tools, postconditions=[first, POST])
-    assert far.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum)"
+    assert far.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum 0.6)"
 
 
 def test_a_run_names_the_format_an_asserted_postcondition_finds_broken() -> None:
@@ -1451,8 +1451,8 @@ def test_a_run_names_the_format_an_asserted_postcondition_finds_broken() -> None
         read_program(source), tools, task, {"object_id": "obj_1"}, answers, postconditions=[post]
     )
     assert (
-        ran.refused
-        == "label returned a value outside the postcondition of walk_to on label (label: format)"
+        ran.refused == "label returned a value outside the postcondition of walk_to on label "
+        "(label: format email)"
     )
 
 
@@ -1481,7 +1481,7 @@ def test_a_read_only_call_s_error_leaves_the_walk_a_postcondition_covers() -> No
     tools = {**_tools(arrived=True, distance=5.0), "detect_object": detect}
     inputs = {"name": "cup", "names": [], "objects": []}
     ran = run(read_program(source), TOOLS, TASK, inputs, tools, postconditions=[POST])
-    assert ran.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum)"
+    assert ran.refused == f"estimate_pose returned a value outside {NAMED} (distance: maximum 0.6)"
 
 
 def test_a_run_holds_no_read_to_a_postcondition_pairing_a_value_the_walk_was_not_given() -> None:

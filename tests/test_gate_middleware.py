@@ -168,7 +168,7 @@ def test_each_check_of_the_proxy_holds_inside_a_server_and_a_refused_call_reache
         ("look", {"floor": 1}),
         ("mail", {"body": "hello"}),
     )
-    assert _said(high) == "refused: look refuses its arguments (floor: maximum)"
+    assert _said(high) == "refused: look refuses its arguments (floor: maximum 9)"
     assert "mail.body holds a value read from note" in _said(leaked)
     assert _said(late).startswith("refused: no mail after a look: mail reached broken")
     assert [answer.is_error for answer in (high, read, leaked, mailed, looked, late)] == [

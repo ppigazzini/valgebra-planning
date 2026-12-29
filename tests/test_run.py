@@ -1437,7 +1437,7 @@ def test_a_run_not_enforced_records_each_bad_input_and_ends_reading_one_not_give
     ran = run(program, TOOLS, task, {"note": 5}, tools, enforce=False)
     assert ran.broken == (
         "the input tracking the task names is not given",
-        "the input note lies outside the task's (type)",
+        "the input note lies outside the task's (type string)",
         "tracking is no value the run holds",
     )
     assert (ran.refused, ran.why, made) == (
@@ -1530,7 +1530,7 @@ def test_a_read_outside_what_a_postcondition_shows_is_recorded(*, enforce: bool)
     tools = {name: (lambda name=name, **_: answers[name]) for name in answers}
     rules: RunRules = {"postconditions": [REACHED], "enforce": enforce}
     ran = run(program, ARRIVING, task, {"object_id": "mug"}, tools, **rules)
-    broken = f"pose returned a value outside {REACHED.name} (distance: maximum)"
+    broken = f"pose returned a value outside {REACHED.name} (distance: maximum 0.6)"
     assert ran.broken == (broken,)
     if enforce:
         assert (ran.refused, ran.why) == (broken, Refusal("postcondition", "pose"))
@@ -1577,10 +1577,10 @@ def test_a_canceled_run_raises_the_cancel_its_interpreter_s_timeouts_read(
 @pytest.mark.parametrize(
     ("goal", "asserted", "keywords"),
     [
-        ({"enum": ["abc"]}, False, "enum"),
-        ({"type": "string", "pattern": "^a", "minLength": 5}, False, "minLength; pattern"),
-        ({"type": "string", "format": "email"}, True, "format"),
-        ({"type": "string", "format": "uri"}, True, "format"),
+        ({"enum": ["abc"]}, False, 'enum ["abc"]'),
+        ({"type": "string", "pattern": "^a", "minLength": 5}, False, "minLength 5; pattern"),
+        ({"type": "string", "format": "email"}, True, "format email"),
+        ({"type": "string", "format": "uri"}, True, "format uri"),
     ],
     ids=["enum", "length-and-pattern", "format-asserted", "uri-asserted"],
 )
@@ -1596,9 +1596,9 @@ def test_a_value_returned_outside_the_goal_is_refused_by_each_keyword_it_fails(
 @pytest.mark.parametrize(
     ("result", "detail"),
     [
-        ({"v": 5}, "v: type"),
+        ({"v": 5}, "v: type string"),
         ({"w": "x"}, "v: required; *: additionalProperties"),
-        (7, "type"),
+        (7, "type object"),
     ],
     ids=["a-field-of-another-type", "a-key-it-closes-out", "no-record"],
 )
@@ -1635,9 +1635,13 @@ def test_a_fresh_rule_naming_what_withdraws_names_it_in_its_refusal() -> None:
 @pytest.mark.parametrize(
     ("inputs", "asserted", "refused"),
     [
-        ({"a": {"k": "x"}, "b": "s"}, False, "the input a lies outside the task's (k: type)"),
-        ({"a": "not-mail", "b": "s"}, True, "the input a lies outside the task's (format)"),
-        ({"a": {"k": 1}, "b": 5}, False, "the input b lies outside the task's (type)"),
+        (
+            {"a": {"k": "x"}, "b": "s"},
+            False,
+            "the input a lies outside the task's (k: type integer)",
+        ),
+        ({"a": "not-mail", "b": "s"}, True, "the input a lies outside the task's (format email)"),
+        ({"a": {"k": 1}, "b": 5}, False, "the input b lies outside the task's (type string)"),
     ],
     ids=["a-field-of-another-type", "a-format-asserted", "past-an-input-inside"],
 )
@@ -1892,7 +1896,7 @@ def test_a_run_names_the_format_an_argument_breaks_where_its_contract_asserts_fo
     task = read_task("send", {"to": {"type": "string"}}, {"type": "boolean"})
     program = read_program("c1 = send(to=to)\nreturn c1.ok\n")
     ended = run(program, {"send": send}, task, {"to": "plain"}, {"send": lambda **_: {"ok": True}})
-    assert ended.refused == "send refuses its arguments (to: format)"
+    assert ended.refused == "send refuses its arguments (to: format email)"
     assert ended.why == Refusal("arguments", "send")
 
 
@@ -1924,7 +1928,7 @@ def test_a_result_breaking_a_format_its_contract_asserts_is_refused_by_that_form
     task = read_task("act", {}, {"type": "string"})
     program = read_program("c1 = act()\nreturn c1.to\n")
     ended = run(program, _act(asserted=True), task, {}, {"act": lambda **_: {"to": "plain"}})
-    assert ended.refused == "act returned a value outside its contract (to: format)"
+    assert ended.refused == "act returned a value outside its contract (to: format email)"
 
 
 @pytest.mark.parametrize("answered", [True, False], ids=["returned", "unanswered"])
@@ -2013,7 +2017,7 @@ def test_a_return_outside_the_goal_names_the_key_its_goal_declares() -> None:
     task = read_task("read", {}, goal)
     program = read_program("c1 = read()\nreturn c1\n")
     ended = run(program, {"read": read}, task, {}, {"read": lambda **_: {"k": "x"}})
-    assert ended.refused == "returned a value outside the goal (k: type)"
+    assert ended.refused == "returned a value outside the goal (k: type integer)"
 
 
 def test_a_return_is_read_from_an_input_through_each_call_that_read_it() -> None:

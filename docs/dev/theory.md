@@ -597,6 +597,19 @@ IMPLEMENTED-BY: policy.py::Monitor.ways_out, policy.py::Policy.ways
 
 HELD-BY: test_a_policy_names_each_way_to_where_a_call_keeps_it, test_a_policy_names_each_way_out_of_a_pending_state, test_a_way_out_is_a_call_the_policy_takes_there, test_each_call_leading_out_of_a_refusal_is_named_and_no_other_is, test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it, test_a_way_out_leads_on_to_where_the_refused_call_is_made, test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one, test_a_refusal_no_call_lifts_names_none, test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call, test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named, test_a_refusal_names_no_way_out_the_refused_call_itself_takes
 
+**A refusal names what a contract asks for, and no value a rule admits.** Over 130 faults put into a
+gate's policies, refusals that named the value permitted had honest agents execute a wrong one in 83
+trials, and in one where they named the argument alone (Zhou 2026, §4.2). A rule may be wrong of the
+value, and its text then moves an agent onto it, so a policy's refusal names its states and calls, and a
+flow rule's its sink and sources. What a contract asks for is no such value: the listing shows it to the
+agent that makes the call, and every caller is held to it. So a failure of a contract is named with the
+keyword's own value where it is a bound, a type, a format or a short list, and two values refused at one
+place by one keyword are refused in one text. **[LOAD-BEARING: refusals-name-the-contract-s-bounds]**
+
+IMPLEMENTED-BY: contracts.py::failures
+
+HELD-BY: test_a_refusal_s_bound_is_the_contract_s_whatever_value_it_refuses, test_no_refusal_under_a_policy_or_a_flow_rule_names_a_value_the_rule_admits, test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value
+
 **A broken policy names the call that broke it.** A bad state is never left, so the path to an end
 that breaks a policy holds one call where it was first entered, and every end past that call breaks
 the policy by it. The walk keeps the calls of each path as the path is taken, one record of each,

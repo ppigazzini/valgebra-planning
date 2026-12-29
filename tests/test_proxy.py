@@ -379,7 +379,7 @@ def test_a_refusal_names_each_failure_and_never_the_value() -> None:
         == "get_run refuses its arguments (*: additionalProperties)"
     )
     assert gate.after("get_run", {"ok": "SECRET-token"}) == (
-        "get_run returned a value outside its contract (ok: type)"
+        "get_run returned a value outside its contract (ok: type boolean)"
     )
 
 
@@ -2555,7 +2555,7 @@ def test_a_stop_overtaking_no_call_holds_every_state_its_refused_result_may_reac
     assert gate.before("stop", {}) is None
     assert monitor.held() == {"stopping"}
     assert gate.after("stop", {"stopped": "yes"}, {}) == (
-        "stop returned a value outside its contract (stopped: type)"
+        "stop returned a value outside its contract (stopped: type boolean)"
     )
     assert monitor.held() == {"idle", "stopping", "still"}
 
@@ -3012,10 +3012,42 @@ def test_a_refusal_names_a_format_a_contract_asserts() -> None:
         assert_format=True,
     )
     gate = Gate({"mail": mail}, [], [])
-    assert gate.before("mail", {"to": "nobody"}) == "mail refuses its arguments (to: format)"
+    assert gate.before("mail", {"to": "nobody"}) == "mail refuses its arguments (to: format email)"
     assert gate.after("mail", {"to": "nobody"}) == (
-        "mail returned a value outside its contract (to: format)"
+        "mail returned a value outside its contract (to: format email)"
     )
+
+
+def test_no_refusal_under_a_policy_or_a_flow_rule_names_a_value_the_rule_admits() -> None:
+    """The listing shows no such value, and a rule may be wrong of it: a contract's own is named."""
+    admitted = "ops@parcels.example"
+    policy = read_policy(
+        {
+            "name": "the desk alone is told",
+            "initial": "open",
+            "bad": ["told"],
+            "transitions": [
+                {
+                    "from": "open",
+                    "to": "told",
+                    "tool": "notify",
+                    "arguments": {"properties": {"email": {"not": {"const": admitted}}}},
+                }
+            ],
+        }
+    )
+    rule = {
+        "name": "the desk alone",
+        "sources": ["find_parcel"],
+        "sink": {"tool": "notify", "argument": "email"},
+        "only": True,
+        "endorsed": {"const": admitted},
+    }
+    for gate in (Gate(TOOLS, [Monitor(policy)], []), Gate(TOOLS, [], [read_flow(rule)])):
+        refused = gate.before("notify", ELSEWHERE)
+        assert refused is not None
+        assert admitted not in refused
+        assert gate.before("notify", {"email": admitted}) is None
 
 
 def test_a_policy_reads_a_call_by_its_tool_or_its_annotations_and_no_tool_the_proxy_lacks() -> None:
@@ -3112,7 +3144,7 @@ def test_serve_reads_and_lists_each_tool_and_holds_each_rule_it_is_given(
     assert "enum" in read["state"]
     assert _texts([read["found"], read["mailed"], read["approved"]]) == [
         "refused: find_parcel returned a key its output schema does not declare, read closed",
-        "refused: mail refuses its arguments (to: format)",
+        "refused: mail refuses its arguments (to: format email)",
         "refused: no idempotent call: approve_freight reached violated",
     ]
 
@@ -3874,9 +3906,9 @@ def test_a_proxy_given_a_library_lists_and_holds_its_tools_and_names_where_the_s
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True
     )
     assert [_refused(result) for result in results] == [
-        "refused: walk refuses its arguments (speed: maximum)",
+        "refused: walk refuses its arguments (speed: maximum 0.5)",
         "refused: erase is no tool the proxy holds",
-        "refused: walk returned a value outside its contract (status: enum)",
+        'refused: walk returned a value outside its contract (status: enum ["arrived", "blocked"])',
     ]
     assert made == ["walk"]
 

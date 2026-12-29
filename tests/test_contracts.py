@@ -1269,7 +1269,8 @@ def test_a_refusal_of_a_value_failing_everywhere_lists_three_failures() -> None:
     rows = [{"name": f"t{n}", "balance": 5000} for n in range(1800)]
     named = SEARCH.names()
     assert failures(SEARCH.accepts, {"rows": rows}, named, SEARCH.schemas[0]) == (
-        "rows[0].balance: maximum; rows[1].balance: maximum; rows[2].balance: maximum"
+        "rows[0].balance: maximum 1000; rows[1].balance: maximum 1000; "
+        "rows[2].balance: maximum 1000"
     )
     two = [*rows[:2], {"name": "t", "balance": 0}]
     assert failures(SEARCH.accepts, {"rows": two}, named) == (
@@ -1285,28 +1286,47 @@ RUNS = {
 }
 
 
+def _of(**properties: Any) -> dict[str, Any]:
+    """Return a schema of arguments whose ``properties`` may point at a month's days."""
+    month = {"type": "integer", "maximum": 31}
+    return {"type": "object", "properties": properties, "$defs": {"month": month}}
+
+
+_SEVENS = "days: multipleOf 7"
+
+
 @pytest.mark.parametrize(
     ("schema", "arguments", "named"),
     [
-        (RUNS, {"limit": 0}, "limit: minimum"),
-        (RUNS, {"kind": "void"}, "kind: enum"),
-        (RUNS, {"limit": 0, "kind": "void"}, "kind: enum; limit: minimum"),
+        (RUNS, {"limit": 0}, "limit: minimum 1"),
+        (RUNS, {"kind": "void"}, 'kind: enum ["open", "paid"]'),
+        (RUNS, {"limit": 0, "kind": "void"}, 'kind: enum ["open", "paid"]; limit: minimum 1'),
         (RUNS, {"limit": 2, "secret": "s3cr3t"}, "*: additionalProperties"),
         (
             {**RUNS, "$schema": "http://json-schema.org/draft-07/schema#"},
             {"limit": 0},
-            "limit: minimum",
+            "limit: minimum 1",
         ),
         (
             {"type": "object", "properties": {"runs": {"type": "array", "items": RUNS}}},
             {"runs": [{"limit": 1}, {"limit": 0}]},
-            "runs[1].limit: minimum",
+            "runs[1].limit: minimum 1",
         ),
         (
             {"type": "object", "properties": {"kind": {"const": {"limit": 1}}}},
             {"kind": {"limit": 0}},
-            "kind.*: const",
+            'kind.*: const {"limit": 1}',
         ),
+        (_of(days={"type": ["integer", "null"]}), {"days": "x"}, 'days: type ["integer", "null"]'),
+        (_of(days={"$ref": "#/$defs/month"}), {"days": 40}, "days: maximum 31"),
+        (_of(days={"allOf": [{"minimum": 1}, {"multipleOf": 7}]}), {"days": 8}, _SEVENS),
+        (_of(to={"pattern": "^a"}), {"to": "b"}, "to: pattern"),
+        (_of(to={"not": {"type": "string"}}), {"to": "b"}, "to: not"),
+        (_of(to={"enum": ["x" * 76]}), {"to": "b"}, f'to: enum ["{"x" * 76}"]'),
+        (_of(to={"enum": ["x" * 77]}), {"to": "b"}, "to: enum"),
+        (_of(to={"const": "caf\u00e9 \ud800"}), {"to": "b"}, r'to: const "caf\u00e9 \ud800"'),
+        (_of(to={"type": "array", "minItems": 1}), {"to": []}, "to: minItems 1"),
+        (_of(to={"const": None}), {"to": 0}, "to: const null"),
     ],
 )
 def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
@@ -1319,6 +1339,40 @@ def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
     written = contract.refused(arguments)
     assert written == named
     assert not {"void", "s3cr3t", "secret"} & set(re.split(r"[^a-z0-9]+", written))
+
+
+#: A keyword of each kind a refusal names the value of, and a value outside every set it draws.
+_ASKED = (
+    st.builds(lambda n: {"maximum": n}, st.integers(-9, 9) | st.floats(-9, 9))
+    | st.builds(lambda n: {"type": "array", "minItems": n}, st.integers(1, 9))
+    | st.builds(lambda n: {"type": "array", "maxItems": 0, "minItems": n}, st.just(0))
+    | st.builds(lambda text: {"const": text}, st.text(max_size=90))
+    | st.builds(lambda texts: {"enum": texts}, st.lists(st.text(max_size=20), min_size=1))
+    | st.sampled_from([{"type": "boolean"}, {"type": ["null", "boolean"]}])
+)
+
+
+@given(asked=_ASKED, one=st.integers(10, 10**6), other=st.integers(10, 10**6))
+@settings(deadline=None)
+def test_a_refusal_s_bound_is_the_contract_s_whatever_value_it_refuses(
+    asked: dict[str, Any], one: int, other: int
+) -> None:
+    """Two values refused at one place by one keyword are refused in one text."""
+    contract = read_contract({"name": "put", "inputSchema": _of(v=asked)})
+    values: list[Any] = [one, other]
+    if "maxItems" in asked:
+        values = [[one], [other, other]]
+    written, again = (contract.refused({"v": value}) for value in values)
+    assert written == again
+    (failure,) = failed(
+        contract.accepts, {"v": values[0]}, contract.names(), contract.schemas[False]
+    )
+    keyword = failure.keyword
+    assert keyword is not None
+    told = json.dumps(asked[keyword])
+    told = told[1:-1] if keyword == "type" and isinstance(asked["type"], str) else told
+    assert failure.bound == (told if len(told) <= 80 else None)
+    assert written == f"v: {keyword}" + ("" if failure.bound is None else f" {failure.bound}")
 
 
 @given(
@@ -1565,10 +1619,10 @@ def test_a_refusal_names_each_line_once_and_gives_each_failure_by_its_parts() ->
     values = compile_schema(schema)
     value = {"x": 1, "y": 2, "run_id": 3}
     named = frozenset({"run_id"})
-    assert failures(values, value, named, schema) == "run_id: type; *: additionalProperties"
+    assert failures(values, value, named, schema) == "run_id: type string; *: additionalProperties"
     extra = Failure((None,), "additionalProperties", "/additionalProperties", "extra_forbidden")
     assert list(failed(values, value, named, schema)) == [
-        Failure(("run_id",), "type", "/properties/run_id/type", "string_type"),
+        Failure(("run_id",), "type", "/properties/run_id/type", "string_type", "string"),
         extra,
         extra,
     ]
@@ -3233,7 +3287,7 @@ def test_an_input_schema_of_an_older_draft_is_read_as_that_draft() -> None:
 def test_a_failure_below_an_item_is_written_from_the_item_s_index() -> None:
     schema = {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}
     values = compile_schema(schema)
-    assert failures(values, [{"a": 1}], frozenset({"a"}), schema) == "[0].a: type"
+    assert failures(values, [{"a": 1}], frozenset({"a"}), schema) == "[0].a: type string"
 
 
 #: An address record whose field is defined once and referred to.
@@ -3386,10 +3440,10 @@ def test_a_failure_is_named_by_the_keyword_as_its_set_reads_formats_and_by_code_
     code = "string_pattern_mismatch"
     assert list(failed(addressed, plain, names, keyed)) == [Failure(("to",), None, None, code)]
     assert list(failed(addressed, plain, names, keyed, asserted=True)) == [
-        Failure(("to",), "format", "/properties/to/format", code)
+        Failure(("to",), "format", "/properties/to/format", code, "uuid")
     ]
     assert failures(addressed, plain, names, keyed) == f"to: {code}"
-    assert failures(addressed, plain, names, keyed, asserted=True) == "to: format"
+    assert failures(addressed, plain, names, keyed, asserted=True) == "to: format uuid"
 
 
 def test_a_tool_listing_no_output_schema_shows_no_value_it_may_return() -> None:
@@ -3432,11 +3486,11 @@ def test_a_refusal_writes_each_path_apart_and_a_withheld_key_apart_from_all() ->
     given = [{"": "x"}, {'[""]': "x"}, {"a.b": "x"}, {"a": {"b": "x"}}, {"*": "x"}, {"k": 1}]
     written = [failures(values, value, names, schema) for value in given]
     assert written == [
-        '[""]: type',
-        '["[\\"\\"]"]: type',
-        '["a.b"]: type',
-        "a.b: type",
-        '["*"]: type',
+        '[""]: type integer',
+        '["[\\"\\"]"]: type integer',
+        '["a.b"]: type integer',
+        "a.b: type integer",
+        '["*"]: type integer',
         "*: additionalProperties",
     ]
 
@@ -3541,8 +3595,8 @@ def test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords(
     )
     monkeypatch.setattr(contracts_module, "Compiler", Counted)
     for speed in range(2, 9):
-        assert contract.refused({"speed": speed}) == "speed: maximum"
-        assert contract.refused({"at": f"{speed}"}, result=True) == "at: format"
+        assert contract.refused({"speed": speed}) == "speed: maximum 1"
+        assert contract.refused({"at": f"{speed}"}, result=True) == "at: format date"
     given, returned = ((schema, {"assert_format": True}) for schema in contract.schemas)
     assert made == [given, returned]
     (kept,) = contract._locators[0]
@@ -3557,15 +3611,50 @@ def test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords(
         return located(self, failure, value)
 
     monkeypatch.setattr(contracts_module.Compiler, "located", asked)
-    assert contract.refused({"speed": 2}) == "speed: maximum"
-    assert beside == ["speed: maximum"]
+    assert contract.refused({"speed": 2}) == "speed: maximum 1"
+    assert beside == ["speed: maximum 1"]
     assert made == [given, returned, given]
     assert kept in contract._locators[0]
     assert len(contract._locators[0]) == 2
     assert contract.names() is contract.names()
 
 
+def test_a_contract_keeps_what_its_keywords_ask_for_and_so_many_of_a_recursive_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A location is as deep as the value refused, where a schema names itself."""
+    looked: list[str] = []
+    at = contracts_module.Compiler.at
+
+    def counted(self: Any, location: str) -> object:
+        looked.append(location)
+        return at(self, location)
+
+    monkeypatch.setattr(contracts_module.Compiler, "at", counted)
+    below = {"$ref": "#/$defs/node"}
+    node = {"type": "object", "properties": {"n": {"maximum": 1}, "at": below}}
+    tree = {"type": "object", "properties": {"at": below}, "$defs": {"node": node}}
+    contract = read_contract({"name": "put", "inputSchema": tree})
+
+    def deep(steps: int) -> dict[str, Any]:
+        value: dict[str, Any] = {"n": 2}
+        for _ in range(steps):
+            value = {"at": value}
+        return value
+
+    for steps in [*range(1, 65), *range(1, 65)]:
+        assert contract.refused(deep(steps)) == f"{'.'.join(['at'] * steps)}.n: maximum 1"
+    assert len(looked) == len(set(looked)) == 64
+    ((_, kept),) = contract._locators[0]
+    assert len(kept) == 64
+    assert contract.refused(deep(65)).endswith(".n: maximum 1")
+    assert len(kept) == 1
+    assert contract.refused({"at": 1}) == "at: type object"
+    assert contract.refused({"at": {"n": 2}, "x": 1}) == "at.n: maximum 1"
+
+
 def test_a_refusal_of_a_tool_with_no_output_schema_names_what_is_no_json_value() -> None:
     contract = read_contract({"name": "say", "inputSchema": {"type": "object"}})
-    assert contract.refused({1, 2}, result=True) == failures(ANY_JSON, {1, 2}, frozenset())
-    assert contract._locators == ([], [])
+    for _ in range(2):
+        assert contract.refused({1, 2}, result=True) == failures(ANY_JSON, {1, 2}, frozenset())
+    assert [len(kept) for kept in contract._locators] == [0, 1]

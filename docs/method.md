@@ -858,7 +858,8 @@ counting the time the host is suspended where the platform has one. A lying anno
 a wrong mined type break no check a run can see. `valgebra_planning/proxy.py` holds the same checks
 as an MCP server in front of another, for an agent no program governs: each call is answered with a
 tool error naming the check it breaks, a policy's refusal with the calls that move it on from where
-it leaves the run, and the paths and codes of the value's first three failures, at most, but never
+it leaves the run, and the paths of the value's first three failures, at most, each with the keyword it
+breaks and what the contract asks for there, but never
 the value or a key the schemas do not declare, so a refused result reaches the agent through no
 error. A result that passes is answered with the checked value as its text, its JSON where the
 server answered with structured content, and with a block other than text only for a tool

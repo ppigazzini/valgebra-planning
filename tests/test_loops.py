@@ -2704,7 +2704,8 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
     found = {"count": 0, "entities": [{"name": "a"}]}
     calls = {"search": lambda **_: found, "alert": dict, "notify": lambda **_: {"sent": True}}
     ran = run(read_program(ALERTED), TOOLS, TASK, {"query": "q"}, calls)
-    assert (ran.outcome, ran.refused) == ("refused", "alert refuses its arguments (message: type)")
+    refused = "alert refuses its arguments (message: type string)"
+    assert (ran.outcome, ran.refused) == ("refused", refused)
 
 
 @pytest.mark.parametrize(

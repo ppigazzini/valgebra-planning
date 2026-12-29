@@ -378,7 +378,7 @@ class Contract:
         default=(), init=False, repr=False, compare=False
     )
     #: The compilers of the input schema, and of the output schema, that no refusal is asking.
-    _locators: tuple[list[Compiler], list[Compiler]] = field(
+    _locators: tuple[list[_Locator], list[_Locator]] = field(
         default_factory=lambda: ([], []), init=False, repr=False, compare=False
     )
     #: Whether a value may pass every test at some paths and fail others (`carries`), by the tests
@@ -480,15 +480,13 @@ class Contract:
         """
         returns = ANY_JSON if self.returns is None else self.returns
         values, schema = returns if result else self.accepts, self.schemas[result]
-        if schema is None:
-            return failures(values, value, self.names())
         free = self._locators[result]
         try:
-            compiler = free.pop()
+            locator = free.pop()
         except IndexError:
-            compiler = _reader(schema, asserted=self.asserted)
-        written = _written(_failed(values, value, self.names(), compiler))
-        free.append(compiler)
+            locator = _reading(schema, asserted=self.asserted), {}
+        written = _written(_failed(values, value, self.names(), locator))
+        free.append(locator)
         return written
 
     def empty(self) -> bool:
@@ -937,7 +935,12 @@ def _root(schema: object) -> object:
 
 def _reader(schema: object, *, asserted: bool) -> Compiler:
     """Return a compiler of ``schema`` as `_root` reads it, the document it reads its ``root``."""
-    compiler = Compiler(_root(schema), assert_format=asserted)
+    return _reading(_root(schema), asserted=asserted)
+
+
+def _reading(root: object, *, asserted: bool) -> Compiler:
+    """Return a compiler of a document `_root` returned, None one of the schema any value meets."""
+    compiler = Compiler(True if root is None else root, assert_format=asserted)
     # Told that `upgrade` walked the document, a compiler does not walk it for a draft again.
     compiler.nesting_read = True
     return compiler
@@ -2494,6 +2497,48 @@ class Failure(NamedTuple):
     location: str | None
     #: Valgebra's code for the failure.
     code: str
+    #: What the keyword asks for, as the schema writes it, where it is one of `_BOUNDS` and short.
+    bound: str | None = None
+
+
+#: The keywords a refusal names with their own value: a bound, a type, a format, the values listed.
+#: Any other holds a schema, or a `pattern`, a program to read.
+_BOUNDS = frozenset(
+    {
+        *("type", "format", "const", "enum", "multipleOf"),
+        *("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"),
+        *("minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"),
+    }
+)
+#: The most characters of a keyword's value a refusal writes.
+_BOUND_SHOWN = 80
+
+
+#: The most keywords' values kept beside a compiler: a recursive schema has no end of locations.
+_BOUNDS_KEPT = 64
+#: What names the keyword a failure breaks, and what the keywords found ask for, by location.
+_Locator = tuple[Compiler, dict[str, str | None]]
+
+
+def _bound(locator: _Locator, keyword: str | None, location: Any) -> str | None:
+    """Return the value of the keyword at ``location`` as JSON, a type or a format as its name.
+
+    It is the contract's, which the tool's listing shows whoever makes the call, and nothing of the
+    call, so it is kept by its location. One longer than `_BOUND_SHOWN` is left to the listing.
+    """
+    if keyword not in _BOUNDS:
+        return None
+    compiler, bounds = locator
+    if location not in bounds:
+        if len(bounds) == _BOUNDS_KEPT:
+            bounds.clear()
+        # A keyword stands in the schema object its location names.
+        holder: Any = compiler.at(location)
+        value = holder[keyword]
+        named = keyword in ("type", "format") and isinstance(value, str)
+        written = value if named else json.dumps(value)
+        bounds[location] = written if len(written) <= _BOUND_SHOWN else None
+    return bounds[location]
 
 
 def failed(
@@ -2513,32 +2558,28 @@ def failed(
     reads it, that refuses the value at its path, and that keyword's location, as a
     validator's output names an error (JSON Schema 2020-12 Core, §12.3) and valgebra-jsonschema's
     ``located`` finds it, ``asserted`` reading ``format`` as ``values`` does; and by valgebra's
-    code, the only name where none is found or no ``schema`` is given. An integer's bound fails
-    in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The
+    code, the only name where none is found, as with no ``schema``. An integer's bound
+    fails in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The
     value is never given, nor a key ``names`` does not hold, which the path holds as None: a
     refusal reaches whoever made the call, and a value outside its contract, or a key it chose,
     would reach them through it.
     """
-    compiler = None if schema is None else _reader(schema, asserted=asserted)
-    return _failed(values, value, names, compiler)
+    return _failed(values, value, names, (_reader(schema, asserted=asserted), {}))
 
 
 def _failed(
-    values: Validator[Any], value: object, names: frozenset[str], compiler: Compiler | None
+    values: Validator[Any], value: object, names: frozenset[str], locator: _Locator
 ) -> Iterator[Failure]:
-    """Yield `failed`'s failures, each keyword named by ``compiler`` where there is one."""
+    """Yield `failed`'s failures, each keyword named by ``locator``."""
     try:
         values.validate(value, limit=_FAILURES_SHOWN)
     except ValidationError as error:
         for failure in error.errors:
-            found = {} if compiler is None else compiler.located(failure, value)
+            found: Any = locator[0].located(failure, value)
             keyword, location = found.get("keyword"), found.get("keywordLocation")
-            yield Failure(
-                _named(failure["path"], names),
-                keyword if isinstance(keyword, str) else None,
-                location if isinstance(location, str) else None,
-                str(failure["code"]),
-            )
+            bound = _bound(locator, keyword, location)
+            path = _named(failure["path"], names)
+            yield Failure(path, keyword, location, str(failure["code"]), bound)
 
 
 def failures(
@@ -2552,9 +2593,10 @@ def failures(
     """Return where ``value`` lies outside ``values``, each of `failed`'s lines once.
 
     A line is a failure's path and its keyword, or valgebra's code where none is found, as
-    ``items[0].*: type``. Each step is written as a program reads it
-    (`valgebra_planning.program.member`), an index as ``[0]``, and a withheld key as a bare
-    ``*``, as python-jsonschema writes a path, quoting each step that is no identifier
+    ``items[0].*: type string``. A bound, a type, a format and the values listed follow their
+    keyword, the contract's own and no value a rule admits (Zhou 2026, §4.2). Each step is written
+    as a program reads it (`valgebra_planning.program.member`), an index as ``[0]``, and a withheld
+    key as a bare ``*``, as python-jsonschema writes a path, quoting each step that is no identifier
     (`ValidationError.json_path`): ``a.b``, ``["a.b"]``, ``[""]`` and ``["*"]`` are four paths,
     and a withheld key is none of them. Two failures that read alike, as two keys withheld, are
     one line.
@@ -2564,7 +2606,10 @@ def failures(
 
 def _written(found: Iterator[Failure]) -> str:
     """Return the line `failures` writes of the failures ``found``."""
-    lines = (f"{_where(one.path)}{one.keyword or one.code}" for one in found)
+    lines = (
+        f"{_where(one.path)}{one.keyword or one.code}{'' if one.bound is None else f' {one.bound}'}"
+        for one in found
+    )
     return "; ".join(dict.fromkeys(lines)) or "no failure valgebra names"
 
 
@@ -2572,15 +2617,19 @@ def _named(path: object, names: frozenset[str]) -> tuple[str | int | None, ...]:
     """Return a failure's ``path``, each key ``names`` does not hold None."""
     steps = path if isinstance(path, tuple) else ()
     return tuple(
-        step if isinstance(step, int) or (isinstance(step, str) and step in names) else None
-        for step in steps
+        [
+            step if isinstance(step, int) or (isinstance(step, str) and step in names) else None
+            for step in steps
+        ]
     )
 
 
 def _where(path: tuple[str | int | None, ...]) -> str:
     """Return a failure's path written for a refusal, a colon after it where it is not empty."""
     written = "".join(
-        f"[{step}]" if isinstance(step, int) else ".*" if step is None else member(step)
-        for step in path
+        [
+            f"[{step}]" if isinstance(step, int) else ".*" if step is None else member(step)
+            for step in path
+        ]
     )
     return f"{written.removeprefix('.')}: " if written else ""

@@ -456,7 +456,7 @@ asyncio.run(session())
 ```
 
 ```text
-read_fleet refused: read_fleet refuses its arguments (days: type)
+read_fleet refused: read_fleet refuses its arguments (days: type integer)
 send_mail {"done": true}
 read_fleet {"done": true}
 send_mail refused: nothing is sent after a read: send_mail reached sent

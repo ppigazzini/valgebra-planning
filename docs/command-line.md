@@ -270,12 +270,15 @@ as a JSON pointer, `walk is left out: its input schema holds a number the wire w
 /properties/speed/maximum`. The error names the
 path of the value's first three failures, at most, each with the JSON Schema keyword that
 refuses the value there, as `run_id: pattern`, or valgebra's code where no keyword is found, each
-line once, and never the value. A path writes each name as a program writes it, quoted where it
+line once, and never the value. A bound, a type, a format, a `const` and an `enum` follow their keyword
+where they take 80 characters or fewer, `days: maximum 31`, `status: enum ["open", "paid"]`, so an agent
+mends its call without the listing. They are the tool's own, which the proxy lists, and a refusal under
+a policy or a flow rule names no value the rule admits. A path writes each name as a program writes it, quoted where it
 is no identifier, as python-jsonschema writes one: `["a.b"]`, `[""]` and `["*"]` are three
 names, `a.b` two. A key the tool's schemas do not declare is a bare `*`, apart from every name,
 so no part of a refused result reaches the agent through the error. `contracts.failed` gives
-each failure apart, its path, a withheld key there None, its keyword, the keyword's location
-and valgebra's code, for a caller writing its own.
+each failure apart, its path, a withheld key there None, its keyword, the keyword's location,
+valgebra's code and the keyword's own value, for a caller writing its own.
 A policy's lapses are read at each call by a clock that counts the time the host is suspended,
 where the platform has one, so a yes held for two minutes admits no call after them, a lid closed
 over them included, and a proxy started again holds none of it.
