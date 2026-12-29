@@ -233,6 +233,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `check` ends on a tool list whose references double at each level. Two properties naming one schema at
   each of 14 levels took it 11 s, and each level more twice that. Past 8,192 places it says so of the
   tool and reads the others.
+- `check` notes a policy's guard an answer meets for lacking its key. A guard on `"yes": {"const": true}`
+  alone holds of `{"note": "nobody spoke"}` too, so an answer with no yes in it let the robot walk. It
+  says `a result of ask may leave out yes, and meets its guard on it without it`, and what to add.
+- `check` notes a state no transition leaves whose name is one letter from another's. A walk that led
+  back to `unaskd` for `unasked` left the policy refusing nothing, so one yes admitted every later walk.
+- `check` notes a tool of a policy that does not take its `per`. A question that names its object `target`
+  steps the policy of every `object_id`, so a yes for one object let another be grasped.
 - A task whose `stops` names neither a tool nor an input is refused as its library is read. It tolerated
   nothing, so a right program was read as leaving a value uncovered. `plan` still takes such a task over
   fewer tools than the library's, which asks whether a program needs the one left out.

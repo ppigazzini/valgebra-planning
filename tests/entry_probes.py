@@ -780,6 +780,41 @@ def _doubling(levels: int) -> int:
     return len(_noted({"$ref": "#/$defs/d0", "$defs": defs, "type": "object"}, returned=True))
 
 
+def _ruled(change: str) -> int:
+    """Return how many notes `check` has on a policy holding a walk to a yes, ``change`` in it."""
+    text = {"type": "string"}
+    flag = {"type": "boolean"}
+    asked = "target" if change == "another name" else "object"
+    shut = {"type": "object", "additionalProperties": False}
+    walk = shut | {"properties": {"object": text}, "required": ["object"]}
+    tools: list[dict[str, Any]] = [
+        {
+            "name": "ask",
+            "inputSchema": shut | {"properties": {asked: text}, "required": [asked]},
+            "outputSchema": shut | {"properties": {"yes": flag, "note": text}},
+        },
+        {"name": "walk", "inputSchema": walk, "outputSchema": shut},
+    ]
+    guard: dict[str, Any] = {"properties": {"yes": {"const": True}}}
+    if change != "no required":
+        guard["required"] = ["yes"]
+    back = "unaskd" if change == "misspelled" else "unasked"
+    spec = {
+        "name": "p",
+        "initial": "unasked",
+        "bad": ["refused"],
+        "per": "object",
+        "transitions": [
+            {"from": "unasked", "tool": "ask", "result": guard, "to": "asked"},
+            {"from": "unasked", "tool": "walk", "to": "refused"},
+            {"from": "asked", "tool": "walk", "to": back},
+        ],
+    }
+    held = {tool["name"]: read_contract(tool) for tool in tools}
+    found = findings(Library(held, (), {"p": read_policy(spec)}))
+    return len([one for one in found if one.where.startswith("policy")])
+
+
 def _widened(priority: float) -> int:
     """Return how a rule forbidding `x` at ``priority``, before one allowing it at 2, compares."""
     named = {"n": {"const": "x"}}
@@ -1112,6 +1147,33 @@ PROBES: tuple[Probe, ...] = (
         now=1,
         control=2,
         alike=4,
+    ),
+    Probe(
+        entry="`check` notes a policy's guard an answer meets for lacking its key",
+        question=_ruled,
+        case="no required",
+        then=0,
+        now=1,
+        control="",
+        alike=0,
+    ),
+    Probe(
+        entry="`check` notes a state no transition leaves whose name is one letter from another's",
+        question=_ruled,
+        case="misspelled",
+        then=0,
+        now=1,
+        control="",
+        alike=0,
+    ),
+    Probe(
+        entry="`check` notes a tool of a policy that does not take its `per`",
+        question=_ruled,
+        case="another name",
+        then=0,
+        now=1,
+        control="",
+        alike=0,
     ),
     Probe(
         entry="A task whose `stops` names neither a tool nor an input",

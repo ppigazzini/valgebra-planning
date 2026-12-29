@@ -77,6 +77,7 @@ from valgebra_planning._valgebra import (
     Validator,
     closed,
     compile_schema,
+    complement,
     ignored_keywords,
     intersection,
     interval,
@@ -96,8 +97,8 @@ from valgebra_planning.contracts import (
     sides,
 )
 from valgebra_planning.library import Library, Written
-from valgebra_planning.policy import Transition
-from valgebra_planning.program import Ref, member, place
+from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.program import Ref, member, place, quoted
 from valgebra_planning.vacuity import Certainty, Finding, likened, unnamed
 
 __all__ = ["findings"]
@@ -1185,7 +1186,9 @@ def findings(library: Library) -> list[Finding]:
         + _unlisted(library)
         + _discharged(library)
         + _unsliced(library)
-        + _undeclared_guards(library)
+        + _unkeyed(library)
+        + _left(library)
+        + _guards(library)
         + _given_back(library)
     )
 
@@ -1234,7 +1237,7 @@ def _misread(
 
     A record lacking a key meets a `properties` naming it (JSON Schema 2020-12 Core, §10.3.2.1),
     so `distnce_m` capped caps no distance, and none meets a `required` naming it. A guard of a
-    policy is read against its own tool (`_undeclared_guards`), and a task's inputs name their own
+    policy is read against its own tool (`_guards`), and a task's inputs name their own
     keys. Where a tool declares no result, its results may hold the key, and it is noted only
     beside one a schema lists that it resembles.
     """
@@ -1285,19 +1288,114 @@ def _closed_guard(
     return None if none is None else ("no", none)
 
 
-def _undeclared_guards(library: Library) -> list[Finding]:
-    """Return each guard of a policy on a record read as declared that only undeclared keys part."""
-    return [
-        finding
-        for name, policy in sorted(library.policies.items())
-        for at, transition in enumerate(policy.transitions)
-        if (contract := library.tools.get(transition.tool)) is not None
-        for finding in _guard_notes(
-            f"policy {name}, transition {at} ({transition.source} -> {transition.target})",
-            transition,
-            contract,
+def _guards(library: Library) -> list[Finding]:
+    """Return the notes on each guard of a policy: on what alone it turns, and what it passes."""
+    found = []
+    for name, policy in sorted(library.policies.items()):
+        for at, transition in enumerate(policy.transitions):
+            contract = library.tools.get(transition.tool)
+            if contract is None:
+                continue
+            where = f"policy {name}, transition {at} ({transition.source} -> {transition.target})"
+            found += _guard_notes(where, transition, contract)
+            if _opens(policy, transition):
+                found += _unasked(where, transition, contract)
+    return found
+
+
+def _opens(policy: Policy, transition: Transition) -> bool:
+    """Return whether ``transition`` ends an obligation, or nears a call its source refuses.
+
+    It nears one where fewer calls are left to a state that takes it. A guard that also holds of a
+    record lacking its key is then met by an answer that says nothing; into any other state it
+    holds a run to as much, or to more.
+    """
+    if transition.target in policy.bad:
+        return False
+    if transition.source in policy.pending and transition.target not in policy.pending:
+        return True
+    refusing: dict[str, set[str]] = {}
+    steps = []
+    for step in policy.transitions:
+        if step.target in policy.bad:
+            refusing.setdefault(step.tool or step.hint, set()).add(step.source)
+        else:
+            steps.append((step.source, step.target))
+    states = {at for step in steps for at in step}
+    for sources in refusing.values():
+        near = states - sources
+        while transition.source not in near:
+            if transition.target in near:
+                return True
+            more = {source for source, target in steps if target in near} - near
+            if not more:
+                break
+            near |= more
+    return False
+
+
+def _unasked(where: str, transition: Transition, contract: Contract) -> Iterator[Finding]:
+    """Yield each key a guard names that its tool may leave out, the guard met without it.
+
+    `properties` holds of a record lacking the key (JSON Schema 2020-12 Core, §10.3.2.1), so a
+    guard on `yes` alone passes `{"note": "nobody spoke"}`. A key the tool's own schema requires, or
+    none of its schemas lists, is not noted here: the first is always there, and a guard on the
+    second decides nothing (`_guard_notes`).
+    """
+    tool = transition.tool
+    asked = [
+        (
+            (f"a call to {tool}", "its guard"),
+            (contract.accepts, contract.schemas[0], {slot.path[0] for slot in contract.arguments}),
+            (transition.guard, transition.guard_schema),
         )
     ]
+    if transition.result is not None and contract.returns is not None:
+        whole = contract.result()
+        asked.append(
+            (
+                (f"a result of {tool}", "its guard on it"),
+                (contract.returns, whole.schema, {*whole.declared()}),
+                (transition.result, transition.result_schema),
+            )
+        )
+    for (record, its), (records, schema, names), (guard, wrote) in asked:
+        if not isinstance(wrote, dict) or not isinstance(schema, dict):
+            continue
+        held = {*(wrote.get("required") or ()), *(schema.get("required") or ())}
+        read = wrote.get("properties") or {}
+        for key in sorted(read.keys() & names - held):
+            alone = {name: wrote[name] for name in _SHARED if name in wrote}
+            try:
+                turning = compile_schema(
+                    alone | {"properties": {key: read[key]}}, assert_format=contract.asserted
+                )
+            except Unsupported:
+                turning = guard
+            if _met_without(key, records, guard, turning):
+                said = (
+                    f"{record} may leave out {key}, and meets {its} without it: "
+                    f'`"required": [{quoted(key)}]` in the guard asks for it'
+                )
+                yield Finding(where, said, "proven")
+
+
+#: The keywords a schema's references are resolved by, which one of its keys read alone keeps.
+_SHARED = ("$schema", "$id", "$defs", "definitions")
+
+
+def _met_without(
+    key: str, records: Validator[Any], guard: Validator[Any], turning: Validator[Any]
+) -> bool:
+    """Return whether valgebra proves some of ``records`` meet ``guard`` for lacking ``key``.
+
+    One lacking it is met, and one holding it lies outside ``turning``, what the guard says of the
+    key alone.
+    """
+    holding: Validator[Any] = compile_schema({"required": [key]})
+    if meet(intersection(records, guard), complement(holding)) != "not_subset":
+        return False
+    return inside(intersection(records, holding), turning) == "not_subset"
 
 
 def _guard_notes(where: str, transition: Transition, contract: Contract) -> list[Finding]:
@@ -1372,13 +1470,75 @@ def _unsliced(library: Library) -> list[Finding]:
                 taking.setdefault(argument, []).append(tool)
         for argument, tools in sorted(taking.items()):
             if len(tools) > 1:
-                named = f"{', '.join(tools[:-1])} and {tools[-1]}"
                 said = (
-                    f"{named} take {argument}, and it names no `per`: a call on one {argument}"
-                    " steps it for a call on any other"
+                    f"{_listed(tools)} take {argument}, and it names no `per`: a call on one "
+                    f"{argument} steps it for a call on any other"
                 )
                 found.append(Finding(f"policy {name}", said, "proven"))
     return found
+
+
+def _unkeyed(library: Library) -> list[Finding]:
+    """Return each policy a tool of which takes no argument of the name its `per` gives.
+
+    A call that carries no value of the parameter is an event of every instance (Roşu and Chen
+    2012, Def. 11), so a yes asked for a `target` steps the policy of every object, and one object's
+    grasp passes on another's. A stop that withdraws every yes is read so too, and is meant.
+    """
+    found = []
+    for name, policy in sorted(library.policies.items()):
+        lacking = [
+            tool
+            for tool in sorted(policy.tools())
+            if policy.per
+            and (contract := library.tools.get(tool)) is not None
+            and policy.per not in {slot.path[0] for slot in contract.arguments}
+        ]
+        if lacking:
+            said = (
+                f"{_listed(lacking)} take{'s' * (len(lacking) == 1)} no {policy.per}, its `per`: a "
+                f"call to {'it' if len(lacking) == 1 else 'one'} steps it for every {policy.per}"
+            )
+            found.append(Finding(f"policy {name}", said, "proven"))
+    return found
+
+
+def _left(library: Library) -> list[Finding]:
+    """Return each state of a policy that nothing leaves, its name a slip from one that is left.
+
+    Every call is allowed past a state no transition leaves, unless it is bad, and a path may end
+    there, unless it is pending. A state may stand for a yes given once and for good, so `asked`
+    beside `unasked`, or a last `step3`, is its author's (`_slip`).
+    """
+    found = []
+    for name, policy in sorted(library.policies.items()):
+        steps = [*policy.transitions, *policy.lapses]
+        states = {at for step in steps for at in (step.source, step.target)}
+        kept = {step.source for step in steps} | policy.bad | policy.pending
+        for state in sorted(states - kept):
+            near = next((other for other in sorted(kept) if _slip(state, other)), None)
+            if near:
+                said = f"no transition leaves {state} ({near}?): past it the policy refuses nothing"
+                found.append(Finding(f"policy {name}", said, "proven"))
+    return found
+
+
+def _slip(word: str, other: str) -> bool:
+    """Return whether one letter added, left out, changed or exchanged makes ``word`` ``other``.
+
+    A digit numbers a name, and one of three letters or fewer is too short to tell.
+    """
+    shorter = min(len(word), len(other))
+    at = next((at for at in range(shorter) if word[at] != other[at]), shorter)
+    here, there = word[at:], other[at:]
+    if shorter <= _SHORTEST or f"{here[:1]}{there[:1]}".isdigit():
+        return False
+    exchanged = here[:2] == there[:2][::-1] and here[2:] == there[2:]
+    return exchanged or there[1:] in {here, here[1:]} or here[1:] == there
+
+
+#: The letters of a name past which one letter's difference reads as a slip.
+_SHORTEST = 3
 
 
 def _given_back(library: Library) -> list[Finding]:

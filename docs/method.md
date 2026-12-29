@@ -429,8 +429,8 @@ verifier, which adds a link for it.
   is reached from its initial state by some path of them, guards aside, as a protocol is well
   formed (Sikaroudi 2026, Def. 1): the reader names each it does not reach beside the nearest it
   does, `'refusd' ('refused'?)`, so a misspelled state is refused by every command, the proxy
-  among them, which runs no `check`, and one reached only past a guard no record meets is
-  `check`'s to name. A state's
+  among them, which runs no `check`. One a transition leads to is reached, misspelled or not, and
+  one reached only past a guard no record meets is reached by no run: both are `check`'s to name. A state's
   transitions on one call are read in file order, the first whose guards hold taken, before the
   run as at it: a transition is read on what the earlier ones leave, of the records and, for one
   reading the result, of the pairs of a record and a result, and one they leave no record for is
@@ -438,7 +438,7 @@ verifier, which adds a link for it.
   those on its result from the state they leave: beside a plain `empty -> tried` on a grasp, one on
   the grasp's result from `empty` is read for none, and is reported so. The results the first leaves
   are written as a guard of the second, `"result": {"not": ...}`. A guard's `properties` holds of a key only where the record carries it
-  (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard; a guard into
+  (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard, and an answer `{"note": "nobody spoke"}` is read as a yes; a guard into
   a state that allows a call fails closed with the key in `required` too, as the robot example's
   `{"properties": {"confirmed": {"const": true}}, "required": ["confirmed"]}`, and one into a bad
   state fails closed without it. A loop's body may
@@ -740,7 +740,13 @@ fail, and every value or none read closed: only a key the schema does not declar
 `statu` for `status` over an open result; and a policy naming no `per` two of whose tools take an
 argument of one name, which is one instance, so a call on one value of the argument steps it for
 a call on any other, as the parcels' freight approval of one parcel admits the booking of another
-(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a task's input that
+(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a tool of a policy that does
+not take the policy's `per`, a call to which is an event of every instance (Roşu and Chen 2012, Def. 11),
+as a stop that withdraws every yes is meant to be and a question that names its object otherwise is
+not; and a state no transition leaves whose name is one letter from that of a state one does, past
+which the policy refuses nothing, as a walk that leads back to `unaskd`; and a guard met by a record
+that lacks its key, where the tool's schema leaves the key optional and the guard leads nearer to a
+state that takes a refused call, or out of a pending one; and a task's input that
 lies outside the goal and that a test of it for an argument leaves inside, which a program may
 return where no tool returned it. A tool's places are read up to 8,192, past which `check` says so
 of the tool and notes none of them. A note decides nothing: the plan, the proof and the run read the
