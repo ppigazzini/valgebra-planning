@@ -19,7 +19,6 @@ from typing import Any, cast
 import anyio
 import httpx2
 import pytest
-import uvicorn
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from mcp import Client, MCPError, types
@@ -27,7 +26,9 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.lowlevel import Server
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.memory import create_client_server_memory_streams
 from pydantic import TypeAdapter
 from reached_part import reached_part
@@ -47,11 +48,9 @@ from valgebra_planning.proxy import (
     _checked,
     _gate,
     _made,
-    http_app,
     proxy,
     read_proxy,
     serve,
-    serve_http,
     spelled_out,
 )
 from valgebra_planning.servers import declaring
@@ -600,8 +599,15 @@ TOKENS = _Tokens(
 
 def _authenticated(front: Server[Any], origins: tuple[str, ...] = ()) -> Any:
     """Return the app serving ``front`` to holders of `TOKENS`, and a client factory into it."""
-    app = http_app(
-        front, resource=RESOURCE, issuer=ISSUER, verifier=TOKENS, scopes=["tools"], origins=origins
+    auth = {"issuer_url": ISSUER, "resource_server_url": RESOURCE, "required_scopes": ["tools"]}
+    app = front.streamable_http_app(
+        auth=AuthSettings.model_validate(auth | {"validate_token_resource": True}),
+        token_verifier=TOKENS,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=["127.0.0.1:8000"],
+            allowed_origins=list(origins),
+        ),
     )
 
     def client(
@@ -706,11 +712,6 @@ def test_every_authenticated_client_of_one_proxy_calls_through_its_one_gate() ->
     assert not approved.is_error
     assert not booked.is_error
     assert made == ["approve_freight", "book_freight_return"]
-
-
-def test_a_proxy_s_resource_is_an_http_url() -> None:
-    with pytest.raises(ValueError, match="resource is an HTTP URL"):
-        http_app(Server("x"), resource="robot", issuer=ISSUER, verifier=TOKENS)
 
 
 POSE = {
@@ -2840,43 +2841,6 @@ def test_a_proxy_served_over_stdio_answers_its_client_there(
     assert answer["result"]["serverInfo"]["name"] == "valgebra-planning proxy"
 
 
-def test_a_proxy_served_over_http_serves_the_app_http_app_builds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The server uvicorn would run binds the port; the one here keeps the config it is handed,
-    # whose app is read through an ASGI transport, so no socket is opened.
-    configs: list[Any] = []
-
-    class _Kept:
-        def __init__(self, config: Any) -> None:
-            self.config = config
-
-        async def serve(self) -> None:
-            configs.append(self.config)
-
-    monkeypatch.setattr("uvicorn.Server", _Kept)
-
-    async def session() -> Any:
-        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
-            front = await read_proxy(upstream)
-            await serve_http(
-                front,
-                host="127.0.0.1",
-                port=8000,
-                resource=RESOURCE,
-                issuer=ISSUER,
-                verifier=TOKENS,
-                scopes=["tools"],
-            )
-            (config,) = configs
-            assert (config.host, config.port, config.log_level) == ("127.0.0.1", 8000, "warning")
-            return await _async_post(config.app, {})
-
-    bare = asyncio.run(session())
-    assert bare.status_code == 401
-    assert f'resource_metadata="{METADATA}"' in bare.headers["www-authenticate"]
-
-
 def _formatted(format_name: str) -> types.Tool:
     """Return a tool whose one argument is a string of ``format_name`` with a ``pattern``."""
     argument = {"type": "string", "format": format_name, "pattern": "^a"}
@@ -3144,108 +3108,6 @@ def test_serve_reads_and_lists_each_tool_and_holds_each_rule_it_is_given(
         "refused: mail refuses its arguments (to: format)",
         "refused: no idempotent call: approve_freight reached violated",
     ]
-
-
-def test_a_proxy_s_resource_is_an_http_or_https_url_with_a_host() -> None:
-    with pytest.raises(
-        ValueError, match=r"resource is an HTTP URL, not 'ftp://proxy\.example/mcp'"
-    ):
-        http_app(Server("x"), resource="ftp://proxy.example/mcp", issuer=ISSUER, verifier=TOKENS)
-    with pytest.raises(ValueError, match="resource is an HTTP URL, not 'https:///mcp'"):
-        http_app(Server("x"), resource="https:///mcp", issuer=ISSUER, verifier=TOKENS)
-    assert http_app(
-        Server("x"), resource="https://proxy.example/mcp", issuer=ISSUER, verifier=TOKENS
-    )
-
-
-@pytest.mark.parametrize("path", ["/parcels", ""], ids=["a-path", "no-path"])
-def test_a_proxy_over_http_serves_its_resource_s_path_to_its_host_and_origins_alone(
-    path: str,
-) -> None:
-    # Outside localhost, mcp guards no host of its own: the host and the origins are the
-    # proxy's settings alone.
-    resource = f"https://proxy.example{path}"
-    tokens = _Tokens({"agent": _issued("agent", resource)})
-
-    async def session() -> list[int]:
-        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
-            front = await read_proxy(upstream)
-            app = http_app(
-                front,
-                resource=resource,
-                issuer=ISSUER,
-                verifier=tokens,
-                origins=["https://console.example"],
-            )
-            held = {"Authorization": "Bearer agent"}
-            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-
-            async def posted(base: str, **headers: str) -> int:
-                transport = httpx2.ASGITransport(app)
-                async with httpx2.AsyncClient(transport=transport, base_url=base) as http:
-                    answer = await http.post(path or "/", json=body, headers=held | headers)
-                    return answer.status_code
-
-            async with app.router.lifespan_context(app):
-                return [
-                    await posted("https://proxy.example"),
-                    await posted("https://proxy.example", Origin="https://console.example"),
-                    await posted("https://elsewhere.example"),
-                    await posted("https://proxy.example", Origin="https://elsewhere.example"),
-                ]
-
-    served, allowed, host, origin = asyncio.run(session())
-    assert served not in (401, 403, 404, 421)
-    assert allowed not in (401, 403, 404, 421)
-    assert (host, origin) == (421, 403)
-
-
-def test_serve_http_serves_its_proxy_on_the_host_and_port_named_to_scoped_clients(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # uvicorn's server is read in place, so the app it is given is called as a client would.
-    served: dict[str, Any] = {}
-
-    class Serving:
-        def __init__(self, config: uvicorn.Config) -> None:
-            served.update(host=config.host, port=config.port, level=config.log_level)
-            self.app: Any = config.app
-
-        async def serve(self) -> None:
-            app = self.app
-            async with app.router.lifespan_context(app):
-                served["statuses"] = [
-                    (
-                        await _async_post(app, {"Authorization": f"Bearer {token}"} | origin)
-                    ).status_code
-                    for token, origin in (
-                        ("unscoped", {}),
-                        ("agent", {"Origin": "http://localhost:3000"}),
-                        ("agent", {"Origin": "http://evil.example"}),
-                    )
-                ]
-
-    monkeypatch.setattr(uvicorn, "Server", Serving)
-
-    async def session() -> None:
-        async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
-            front = await read_proxy(upstream)
-            await serve_http(
-                front,
-                host="::1",
-                port=8123,
-                resource=RESOURCE,
-                issuer=ISSUER,
-                verifier=TOKENS,
-                scopes=["tools"],
-                origins=["http://localhost:3000"],
-            )
-
-    asyncio.run(session())
-    unscoped, allowed, origin = served.pop("statuses")
-    assert (unscoped, origin) == (403, 403)
-    assert allowed not in (401, 403, 421)
-    assert served == {"host": "::1", "port": 8123, "level": "warning"}
 
 
 def test_a_preempting_call_a_policy_forbids_is_sent_and_no_other_follows_it() -> None:

@@ -207,9 +207,8 @@ each call as it comes. What it holds is of two kinds.
   A flow rule is a guarantee over a program the critic checked, where provenance is a
   reference, and a heuristic in the proxy.
 
-**One gate, whatever reaches it.** `proxy()` returns an MCP server, and `http_app()` serves it
-over Streamable HTTP to every client holding a token issued for it, as `proxy --http` does.
-Every client of one proxy calls through its one gate: a policy reads the calls of all of them in order, and a flow rule takes a
+**One gate, whatever reaches it.** `proxy()` returns an MCP server, which the mcp SDK serves over
+stdio or [over HTTP](#the-proxy-over-http). Every client of one proxy calls through its one gate: a policy reads the calls of all of them in order, and a flow rule takes a
 value any of them was returned as returned. A call a policy reads holds the gate from its check to
 its result, so a second one waits for the first's result before it is checked; a call no policy
 reads waits on none, and a call to a tool `tools.json` names under `"preempts"` or
@@ -235,6 +234,114 @@ of `"scope": "principal"` reads it, refusing a value another principal was retur
 server answers by asking for input is answered with a tool error, but a request for a person's
 answer within what its library names under `"forwardsElicitation"`, from a client that declares it
 takes one ([limits](method.md#limits)).
+
+## The proxy over HTTP
+
+`read_proxy` returns a server of the mcp SDK, and `streamable_http_app` serves it. Tokens, hosts and
+origins are that app's settings, and three of them are yours to give:
+
+- `validate_token_resource=True` refuses a token issued for another server. Left out, the SDK
+  warns and admits it.
+- The verifier refuses a token that states no expiry. The app reads an `expires_at` of None or of 0 as
+  no expiry, and admits the token for good.
+- `allowed_hosts` names the host clients call. Without `transport_security` the app admits the names of
+  this host alone, and given another `host` it checks none.
+
+```python
+import asyncio
+import time
+
+import httpx2
+from mcp import Client, types
+from mcp.client.streamable_http import streamable_http_client
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.lowlevel import Server
+from mcp.server.transport_security import TransportSecuritySettings
+
+from valgebra_planning.proxy import read_proxy
+
+URL = "https://fleet.example/mcp"
+LOOK = types.Tool(
+    name="look",
+    input_schema={"type": "object", "additionalProperties": False},
+    output_schema={"type": "object", "properties": {"clear": {"type": "boolean"}}},
+)
+
+
+def issued(name, expires_at, resource=URL):
+    held = {"client_id": "console", "subject": "ada", "scopes": [], "resource": resource}
+    return AccessToken(token=name, expires_at=expires_at, **held)
+
+
+class Tokens:
+    """Reads a token as your authorization server's keys do; here, from a table."""
+
+    table = {
+        "good": issued("good", int(time.time()) + 600),
+        "endless": issued("endless", 0),
+        "elsewhere": issued("elsewhere", int(time.time()) + 600, "https://other.example/mcp"),
+    }
+
+    async def verify_token(self, token):
+        read = self.table.get(token)
+        return read if read is not None and read.expires_at else None
+
+
+async def listed(context, params):
+    return types.ListToolsResult(tools=[LOOK])
+
+
+async def called(context, params):
+    return types.CallToolResult(content=[], structured_content={"clear": True})
+
+
+async def session():
+    async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as robot:
+        app = (await read_proxy(robot)).streamable_http_app(
+            auth=AuthSettings(
+                issuer_url="https://login.example",
+                resource_server_url=URL,
+                validate_token_resource=True,
+            ),
+            token_verifier=Tokens(),
+            transport_security=TransportSecuritySettings(allowed_hosts=["fleet.example"]),
+        )
+        async with app.router.lifespan_context(app):
+            for host, token in [
+                ("fleet.example", "endless"),
+                ("fleet.example", "elsewhere"),
+                ("other.example", "good"),
+                ("fleet.example", "good"),
+            ]:
+                http = httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app),
+                    base_url=f"https://{host}",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+                answer = await http.post("/mcp", json=body)
+                if answer.status_code in (401, 421):
+                    print(host, token, answer.status_code)
+                    continue
+                async with Client(streamable_http_client(URL, http_client=http)) as client:
+                    print(host, token, (await client.call_tool("look", {})).structured_content)
+
+
+asyncio.run(session())
+```
+
+```text
+fleet.example endless 401
+fleet.example elsewhere 401
+other.example good 421
+fleet.example good {'clear': True}
+```
+
+`uvicorn.run(app, host="0.0.0.0", port=8000)` serves the app on a port, with its lifespan. The proxy
+reaches its server on a connection of its own, so no client's token goes there. Under a rule of
+`"scope": "principal"` the verifier also returns whom the token acts for, as the `subject` or the claim
+`sub`: a call whose token names no one is refused.
 
 ## Limits
 

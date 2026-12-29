@@ -3,26 +3,22 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-import os
 import re
 import shlex
 import shutil
-import socket
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import asking_server
-import httpx2
 import pytest
 from mcp import Client, MCPError, StdioServerParameters, types
-from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 
 from valgebra_planning import cli, meaning, proxy, servers
 from valgebra_planning import run as run_module
-from valgebra_planning.cli import _address, _text, _verifier, main
+from valgebra_planning.cli import _text, main
 from valgebra_planning.library import (
     after_violation,
     error_texts,
@@ -766,83 +762,6 @@ def test_the_proxy_lists_its_server_s_tools_spelled_out_on_request(*, spelling: 
     assert ("enum" in state) is spelling
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["--http", "127.0.0.1:8000"],
-        ["--http", "127.0.0.1:8000", "--resource", "http://127.0.0.1:8000/mcp"],
-        ["--resource", "http://127.0.0.1:8000/mcp"],
-        ["--origin", "http://localhost:3000"],
-    ],
-    ids=["http-alone", "http-without-issuer", "resource-without-http", "origin-without-http"],
-)
-def test_the_proxy_serves_http_to_authenticated_clients_alone(
-    argv: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        main(["proxy", "--server", "unused", *argv])
-    assert stopped.value.code == 2
-    assert capsys.readouterr().err.splitlines()[-1] == (
-        "valgebra-planning proxy: error: --http serves authenticated clients alone, and takes"
-        " --resource, --issuer and --verifier, which, with --scope and --origin, serve --http alone"
-    )
-
-
-def test_an_address_and_a_verifier_are_read_as_named() -> None:
-    assert _address("127.0.0.1:8000") == ("127.0.0.1", 8000)
-    assert _address("[::1]:8000") == ("::1", 8000)
-    with pytest.raises(ValueError, match="names `HOST:PORT`"):
-        _address("8000")
-    with pytest.raises(ValueError, match="names `module:name`"):
-        _verifier("tokens")
-    with pytest.raises(TypeError, match="is no token verifier"):
-        _verifier("json:loads")
-
-
-def test_the_proxy_serves_http_to_a_client_holding_a_token_issued_for_it() -> None:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    resource = f"http://127.0.0.1:{port}/mcp"
-    entry = "from valgebra_planning.cli import main; raise SystemExit(main())"
-    argv = ["proxy", "--server", SERVER, "--http", f"127.0.0.1:{port}", "--resource", resource]
-    argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER"]
-
-    async def session() -> tuple[int, Any]:
-        served = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-c",
-            entry,
-            *argv,
-            cwd=Path(__file__).parent,
-            env={**os.environ, "PROXY_RESOURCE": resource},
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        try:
-            async with httpx2.AsyncClient() as bare:
-                for _ in range(200):
-                    try:
-                        status = (await bare.post(resource, json={})).status_code
-                        break
-                    except httpx2.TransportError:
-                        await asyncio.sleep(0.1)
-            held = {"Authorization": "Bearer agent"}
-            async with (
-                httpx2.AsyncClient(headers=held) as http,
-                Client(streamable_http_client(resource, http_client=http)) as client,
-            ):
-                found = await client.call_tool("find_parcel", {"tracking": "AB123456789IT"})
-        finally:
-            served.terminate()
-            await served.wait()
-        return status, found
-
-    status, found = asyncio.run(session())
-    assert status == 401
-    assert not found.is_error
-
-
 def test_a_library_names_a_refusal_text_only_for_a_tool_it_lists_refusing(tmp_path: Path) -> None:
     texts = {"get_params": {"const": "no refund"}}
     tools = tmp_path / "tools.json"
@@ -1054,28 +973,6 @@ def test_privileges_names_a_policy_holding_a_pattern_it_cannot_read_and_exits_2(
     assert said in printed.err
 
 
-def test_a_verifier_is_found_from_the_working_directory_put_on_the_import_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "issued_tokens.py").write_text(
-        "class Issued:\n    async def verify_token(self, token):\n        return None\n\n"
-        "VERIFIER = Issued()\n",
-        encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
-    here = str(Path.cwd())
-    # Neither the directory nor the working directory's empty entry is on the path.
-    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry not in ("", here)])
-    try:
-        found = _verifier("issued_tokens:VERIFIER")
-        assert type(found).__name__ == "Issued"
-        assert sys.path[0] == here
-        assert _verifier("issued_tokens:VERIFIER") is found
-        assert sys.path.count(here) == 1
-    finally:
-        sys.modules.pop("issued_tokens", None)
-
-
 def _library(tmp_path: Path, **listed: Any) -> str:
     """Return a copy of the parcels, its listing given the keys ``listed`` names."""
     library = tmp_path / "library"
@@ -1248,36 +1145,6 @@ def test_the_proxy_serves_over_stdio_a_front_held_to_its_library_s_rules(
     assert "enum" not in held["listed"]["open_claim"].input_schema["properties"]["state"]
 
 
-def test_the_proxy_serves_over_http_a_front_held_to_its_library_s_rules_as_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The front is served in memory in place of the port, which serves until its process ends.
-    held: dict[str, Any] = {}
-
-    async def serving(front: Server[Any], **named: Any) -> None:
-        held.update(named, **await _called(front))
-
-    monkeypatch.setattr(proxy, "serve_http", serving)
-    monkeypatch.chdir(Path(__file__).parent)
-    argv = ["proxy", "--server", SERVER, "--library", _violating(tmp_path), "--spell-out"]
-    argv += ["--http", "[::1]:8123", "--resource", "http://[::1]:8123/mcp"]
-    argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER"]
-    argv += ["--scope", "parcels", "--scope", "claims", "--origin", "http://localhost:3000"]
-    assert main(argv) == 0
-    assert {key: held[key] for key in ("host", "port", "resource", "issuer")} == {
-        "host": "::1",
-        "port": 8123,
-        "resource": "http://[::1]:8123/mcp",
-        "issuer": "https://auth.example",
-    }
-    assert held["verifier"] is sys.modules["tokens"].VERIFIER
-    assert held["scopes"] == ["parcels", "claims"]
-    assert held["origins"] == ["http://localhost:3000"]
-    assert held["approved"].is_error
-    assert not held["found"].is_error
-    assert "enum" in held["listed"]["open_claim"].input_schema["properties"]["state"]
-
-
 #: What each command's help names, as `--help` prints it, its spaces folded: the prog, the
 #: commands and their summaries, and each option with its metavar and its help.
 HELP: dict[tuple[str, ...], list[str]] = {
@@ -1322,12 +1189,6 @@ HELP: dict[tuple[str, ...], list[str]] = {
     ("proxy",): [
         "--library LIBRARY a library whose policies and flows hold",
         "--spell-out list each const and pattern spelled out for a model, where proven equal",
-        "--http HOST:PORT serve Streamable HTTP, every client authenticated",
-        "--resource RESOURCE the proxy's URL, the audience of its tokens",
-        "--issuer ISSUER the URL of the authorization server issuing them",
-        "--verifier MODULE:NAME the token verifier, found from this directory",
-        "--scope SCOPE a scope every token holds; repeatable",
-        "--origin ORIGIN an Origin a client may send; repeatable",
         "--server SERVER a URL or a command",
         "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
         "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
@@ -1604,20 +1465,6 @@ def test_privileges_prints_a_line_for_each_tool_and_indented_json(
     assert out == json.dumps(json.loads(out), indent=2) + "\n"
 
 
-def test_an_address_and_a_verifier_missing_a_part_are_refused() -> None:
-    for given in (":8000", "localhost:", "localhost:http"):
-        with pytest.raises(ValueError, match="names `HOST:PORT`"):
-            _address(given)
-    for named in (":VERIFIER", "tokens:"):
-        with pytest.raises(ValueError, match="names `module:name`"):
-            _verifier(named)
-    # The module is named up to the first colon, and the rest is one dotted attribute path.
-    with pytest.raises(AttributeError, match="'loads:x'"):
-        _verifier("json:loads:x")
-    with pytest.raises(TypeError, match=r"json:decoder\.JSONDecoder has no `verify_token`"):
-        _verifier("json:decoder.JSONDecoder")
-
-
 def _every_rule(tmp_path: Path) -> str:
     """Return the parcels whose listing sets every key a proxy reads from a library."""
     return _library(
@@ -1684,44 +1531,6 @@ def test_the_proxy_without_a_library_holds_no_rule_and_reads_each_tool_as_publis
     }
     assert not held["approved"].is_error
     assert not held["found"].is_error
-
-
-def test_the_proxy_over_http_takes_its_library_s_rules_and_no_scope_or_origin_unnamed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    held: dict[str, Any] = {}
-
-    async def reading(upstream: Client, **rules: Any) -> str:
-        held.update(rules, timeout=upstream.read_timeout_seconds)
-        return "front"
-
-    async def serving(front: str, **named: Any) -> None:
-        held["served"] = {"front": front, **named}
-
-    monkeypatch.setattr(proxy, "read_proxy", reading)
-    monkeypatch.setattr(proxy, "serve_http", serving)
-    monkeypatch.chdir(Path(__file__).parent)
-    argv = ["proxy", "--server", SERVER, "--library", _every_rule(tmp_path)]
-    argv += ["--http", "127.0.0.1:8123", "--resource", "http://127.0.0.1:8123/mcp"]
-    argv += ["--issuer", "https://auth.example", "--verifier", "tokens:VERIFIER", "--timeout", "15"]
-    assert main([*argv, "--max-timeout", "90"]) == 0
-    assert (held.pop("timeout"), held.pop("max_timeout_seconds")) == (15, 90)
-    assert held["served"] == {
-        "front": "front",
-        "host": "127.0.0.1",
-        "port": 8123,
-        "resource": "http://127.0.0.1:8123/mcp",
-        "issuer": "https://auth.example",
-        "verifier": sys.modules["tokens"].VERIFIER,
-        "scopes": [],
-        "origins": [],
-    }
-    assert {key: held[key] for key in ("assert_format", "closed_results", "spell_out")} == {
-        "assert_format": True,
-        "closed_results": True,
-        "spell_out": False,
-    }
-    assert held["after_violation"] == {"find_parcel"}
 
 
 def test_run_prints_one_indented_json_document(

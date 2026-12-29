@@ -19,11 +19,11 @@ assumptions: a value equal by chance to an untrusted one is refused with it, and
 chance to a retrieved one passes, and a value the agent transforms, upper-cased, encoded or cut,
 equals none it was returned and passes: a flow rule here holds against no attacker that adapts,
 where the contract and policy checks hold against any. A proxy sees no task, so a value from a
-task input is from elsewhere. The proxy serves the agent that starts it over stdio, or, through
-`http_app`, every client holding a token issued for it over Streamable HTTP, all of them through
-its one gate, a policy or a flow rule of ``scope`` ``"principal"`` holding each principal its
-tokens name apart, and a call a policy reads holds the gate from its check to its result, so each
-policy reads such calls in the order they act. Where calls overlap, a stop sent past a walk or a
+task input is from elsewhere. The proxy serves the agent that starts it over stdio. It is a server
+of the mcp SDK, whose app serves it over HTTP, and every client of one proxy calls through its one
+gate, a policy or a flow rule of ``scope`` ``"principal"`` holding each principal its tokens name
+apart, and a call a policy reads holds the gate from its check to its result, so each policy
+reads such calls in the order they act. Where calls overlap, a stop sent past a walk or a
 question a person has not answered, each policy holds every state some order of them leaves
 (`valgebra_planning._orders`). MCP 2026-07-28 has no session a client ends, so a
 policy's pending states are not read there. A call the upstream answers with a protocol error,
@@ -45,18 +45,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from itertools import islice
-from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, Unpack
-from urllib.parse import urlsplit
+from typing import Any, NamedTuple, TypedDict, Unpack
 
-import uvicorn
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
 from mcp.server import ServerRequestContext
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import TokenVerifier, principal_components
-from mcp.server.auth.settings import AuthSettings
+from mcp.server.auth.provider import principal_components
 from mcp.server.lowlevel import Server
 from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
-from mcp.server.transport_security import TransportSecuritySettings
 
 from valgebra_planning import _orders
 from valgebra_planning._provenance import Provenance, read_out
@@ -105,20 +101,15 @@ from valgebra_planning.servers import (
     refused_by_client,
 )
 
-if TYPE_CHECKING:
-    from starlette.applications import Starlette
-
 __all__ = [
     "ASKER",
     "Asking",
     "Call",
     "Gate",
     "ProxyRules",
-    "http_app",
     "proxy",
     "read_proxy",
     "serve",
-    "serve_http",
     "spelled_out",
 ]
 
@@ -1680,77 +1671,3 @@ async def serve(
     )
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
-
-
-def http_app(
-    server: Server[Any],
-    *,
-    resource: str,
-    issuer: str,
-    verifier: TokenVerifier,
-    scopes: Sequence[str] = (),
-    origins: Sequence[str] = (),
-) -> Starlette:
-    """Return an ASGI app serving ``server`` over Streamable HTTP to authenticated clients alone.
-
-    The app is an OAuth 2.1 resource server, as MCP 2026-07-28 has an HTTP server authorize:
-    every request carries a bearer token, which ``verifier`` reads, issued for ``resource``, the
-    proxy's canonical URL, as its audience, holding every scope of ``scopes``, and not past the
-    ``expires_at`` the verifier gives it. A token given none is admitted for as long as the
-    verifier admits it: an introspection response may leave ``exp`` out (RFC 7662, §2.2), and
-    refusing a JWT access token without one, where it is required (RFC 9068, §2.2), is the
-    verifier's. Any other request is answered 401, or 403 where a scope is missing, naming the
-    protected resource metadata that points the client at ``issuer``, the authorization server. A
-    request whose Host is not the resource's is answered 421, and one carrying an Origin not among
-    ``origins`` 403, the check MCP asks of every connection against DNS rebinding. A token reaches
-    no upstream: the proxy reaches its server on a connection of its own. Every client calls
-    through the one gate ``server`` holds, and a rule of ``scope`` ``"principal"`` there reads each
-    token's principal apart.
-    Raises `ValueError` for a resource that is no HTTP URL.
-    """
-    where = urlsplit(resource)
-    if where.scheme not in {"http", "https"} or not where.hostname:
-        msg = f"the proxy's resource is an HTTP URL, not {resource!r}"
-        raise ValueError(msg)
-    security = TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=[where.netloc],
-        allowed_origins=list(origins),
-    )
-    auth = AuthSettings.model_validate(
-        {
-            "issuer_url": issuer,
-            "resource_server_url": resource,
-            "required_scopes": list(scopes) or None,
-            "validate_token_resource": True,
-        }
-    )
-    # No `host`: mcp reads it only to guard a localhost app given no `transport_security`, and
-    # this app is given its own.
-    return server.streamable_http_app(
-        streamable_http_path=where.path or "/",
-        transport_security=security,
-        auth=auth,
-        token_verifier=verifier,
-    )
-
-
-async def serve_http(
-    server: Server[Any],
-    *,
-    host: str,
-    port: int,
-    resource: str,
-    issuer: str,
-    verifier: TokenVerifier,
-    scopes: Sequence[str] = (),
-    origins: Sequence[str] = (),
-) -> None:
-    """Serve ``server``, a proxy `read_proxy` returns, on ``host`` and ``port`` as `http_app` does.
-
-    It serves until its process is stopped.
-    """
-    app = http_app(
-        server, resource=resource, issuer=issuer, verifier=verifier, scopes=scopes, origins=origins
-    )
-    await uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning")).serve()

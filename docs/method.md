@@ -1177,10 +1177,10 @@ minutes its state is sealed for, after which the call ends as one that answered 
   would let a listing read at the start, the thing a rug pull changes, shape what the gate
   admits. The proxy names each such tool when it starts, with a value the server's listing
   refuses, and so does `check --server`.
-- **A proxy over HTTP is one gate for every client holding a token.** `valgebra-planning proxy`
-  serves the agent that starts it over stdio, and with `--http` every client holding a token
-  issued for it over Streamable HTTP, through one gate: a policy reads the calls of all of them,
-  and a flow rule pools what each was returned
+- **A gate served to many clients is one gate.** `valgebra-planning proxy` serves the agent that
+  starts it over stdio. The mcp SDK serves the same proxy over HTTP to every client its settings
+  admit ([the proxy over HTTP](code-mode.md#the-proxy-over-http)), through one gate: a policy reads
+  the calls of all of them, and a flow rule pools what each was returned
   ([one gate](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)). A policy or a flow
   rule naming `"scope": "principal"` holds each principal apart, the client, issuer and subject
   its token names as the mcp SDK reads them, a subject among its claims read there: two operators'
@@ -1194,16 +1194,11 @@ minutes its state is sealed for, after which the call ends as one that answered 
   reach the one server, so a bad state any principal's instance holds still stops every call, and
   a call that may act withdraws every principal's fresh values. No session keys
   either: MCP 2026-07-28 leaves state across calls to handles a server mints as tool arguments,
-  which would change the signatures the proxy lists. A gate served to any client is moved by any
-  client, so the proxy serves HTTP only as an OAuth 2.1 resource server, as MCP 2026-07-28 has
-  an HTTP server authorize: a request carries a bearer token issued for the proxy's URL as its
-  audience, holding the scopes asked and not past the expiry its verifier gives it, or is answered
-  401, or 403 where a scope is missing; a Host other than the
-  URL's is answered 421 and an Origin not listed 403. Reading a token is the verifier's the
-  deployment names, and so is refusing one that states no expiry, which the proxy admits, and
-  issuing one its authorization server's; the proxy reaches its server on
-  a connection of its own, so no client's token goes upstream. Which client holds a value is
-  read by no rule, so a value one client was returned grounds another's call.
+  which would change the signatures the proxy lists. A gate lives in one process, and its rules read
+  the calls made there, so a server run as several processes sends one principal's calls to one of
+  them. Authorization is the server's that serves the proxy, as MCP 2026-07-28 has an HTTP server
+  authorize: a token's audience and expiry, and the Host and the Origin of a request. Which client
+  holds a value is read by no rule, so a value one client was returned grounds another's call.
 - **Search bounds.** Six calls and tests a path by default, and the first 16 bindings of a call,
   those that exchange two values of one result nothing but their names tells apart counting as one.
   `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s

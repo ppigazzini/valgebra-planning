@@ -8,8 +8,6 @@
     valgebra-planning privileges OLD NEW [--library LIBRARY] [--json]
     valgebra-planning stubs LIBRARY [--server SERVER]
     valgebra-planning proxy --server SERVER [--library LIBRARY] [--timeout S] [--max-timeout S]
-        [--http HOST:PORT --resource URL --issuer URL --verifier MODULE:NAME [--scope S]...
-        [--origin ORIGIN]...]
 
 ``LIBRARY`` is a directory `valgebra_planning.library.read_library` reads. ``plan`` prints each
 task's program and its verification; it exits 1 when a task gets no program. ``critique`` reads a
@@ -22,9 +20,7 @@ live server, failing closed; it exits 1 when the run does not return a value ins
 narrows the old for every tool it names; it notes each call the new one allows that its author
 likely does not mean, with ``--library`` reading what the library's tools take. ``proxy``
 serves an MCP server over stdio in front of ``SERVER``, holding every call to the contracts and
-to the library's policies and flow rules; with ``--http`` it serves Streamable HTTP to every
-client holding a token issued for ``--resource`` by ``--issuer``, which the verifier
-``MODULE:NAME`` reads.
+to the library's policies and flow rules.
 ``stubs`` prints the tools as typed Python stubs, their schemas in their docstrings, for a model
 to write a program against.
 ``SERVER`` is a URL or a command starting a stdio server; its tools replace ``tools.json``, and
@@ -38,7 +34,6 @@ each prints one JSON document. A command Ctrl-C stops exits 130.
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import math
 import os
@@ -518,37 +513,6 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
     return 0 if all(u.change == "narrowing" for u in found) else 1
 
 
-def _verifier(named: str) -> Any:
-    """Return the token verifier ``module:name`` names, its module found from the working directory.
-
-    A verifier is an object with ``verify_token``, mcp's ``TokenVerifier``; reading a token
-    issued by the deployment's authorization server is its own.
-    """
-    module, colon, attribute = named.partition(":")
-    if not colon or not module or not attribute:
-        msg = f"--verifier names `module:name`, not {named!r}"
-        raise ValueError(msg)
-    here = str(Path.cwd())
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    found: Any = importlib.import_module(module)
-    for part in attribute.split("."):
-        found = getattr(found, part)
-    if not callable(getattr(found, "verify_token", None)):
-        msg = f"--verifier {named} has no `verify_token`: it is no token verifier"
-        raise TypeError(msg)
-    return found
-
-
-def _address(given: str) -> tuple[str, int]:
-    """Return the host and the port ``HOST:PORT`` names, a bracketed IPv6 host unbracketed."""
-    host, colon, port = given.rpartition(":")
-    if not colon or not host or not port.isdigit():
-        msg = f"--http names `HOST:PORT`, not {given!r}"
-        raise ValueError(msg)
-    return host.removeprefix("[").removesuffix("]"), int(port)
-
-
 def _held(directory: Path | None) -> dict[str, Any]:
     """Return what a proxy takes from a library: its contracts, rules and reading of tools.
 
@@ -591,14 +555,12 @@ def _on_rules(library: Library) -> list[str]:
 def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     """Serve a proxy in front of a server, holding calls to a library's rules.
 
-    It serves the agent starting it over stdio, or every client holding a token over HTTP. What
-    `check` finds on a rule is printed first to the standard error, since stdio serves on the
-    standard output, and stops no proxy.
+    It serves the agent starting it over stdio. What `check` finds on a rule is printed first to
+    the standard error, since stdio serves on the standard output, and stops no proxy.
     """
-    from valgebra_planning.proxy import read_proxy, serve, serve_http  # noqa: PLC0415 - the mcp extra
+    from valgebra_planning.proxy import serve  # noqa: PLC0415 - the mcp extra
     from valgebra_planning.servers import connect  # noqa: PLC0415 - the mcp extra
 
-    http = None if args.http is None else (_address(args.http), _verifier(args.verifier))
     try:
         held = _held(args.library)
     except (TypeError, ValueError) as refused:
@@ -612,22 +574,12 @@ def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
             forwards_elicitation=bool(held.get("forwards_elicitation")),
             **reached,
         )
-        timed = {"max_timeout_seconds": args.max_timeout}
         async with upstream_client as upstream:
-            if http is None:
-                await serve(upstream, spell_out=args.spell_out, **timed, **held)
-                return
-            front = await read_proxy(upstream, spell_out=args.spell_out, **timed, **held)
-            (host, port), verifier = http
-            await serve_http(
-                front,
-                host=host,
-                port=port,
-                resource=args.resource,
-                issuer=args.issuer,
-                verifier=verifier,
-                scopes=args.scope,
-                origins=args.origin,
+            await serve(
+                upstream,
+                spell_out=args.spell_out,
+                max_timeout_seconds=args.max_timeout,
+                **held,
             )
 
     _ended(served())
@@ -642,20 +594,6 @@ def _proxy_parser(commands: Any) -> argparse.ArgumentParser:
         "--spell-out",
         action="store_true",
         help="list each const and pattern spelled out for a model, where proven equal",
-    )
-    proxied.add_argument(
-        "--http", metavar="HOST:PORT", help="serve Streamable HTTP, every client authenticated"
-    )
-    proxied.add_argument("--resource", help="the proxy's URL, the audience of its tokens")
-    proxied.add_argument("--issuer", help="the URL of the authorization server issuing them")
-    proxied.add_argument(
-        "--verifier", metavar="MODULE:NAME", help="the token verifier, found from this directory"
-    )
-    proxied.add_argument(
-        "--scope", action="append", default=[], help="a scope every token holds; repeatable"
-    )
-    proxied.add_argument(
-        "--origin", action="append", default=[], help="an Origin a client may send; repeatable"
     )
     return proxied
 
@@ -747,13 +685,6 @@ def _main(argv: Sequence[str] | None) -> int:
     if args.command == "privileges":
         return _privileges(args.old, args.new, args.library, as_json=args.json)
     if args.command == "proxy":
-        authority = (args.resource, args.issuer, args.verifier)
-        given = any(authority) or args.scope or args.origin
-        if (args.http is None and given) or (args.http is not None and not all(authority)):
-            proxied.error(
-                "--http serves authenticated clients alone, and takes --resource, --issuer and"
-                " --verifier, which, with --scope and --origin, serve --http alone"
-            )
         return _proxy(args, _reached(args, proxied))
     reached = _reached(args, parser)
     try:

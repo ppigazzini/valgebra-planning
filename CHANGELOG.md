@@ -178,6 +178,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Removed
 
+- `http_app` and `serve_http` of `valgebra_planning.proxy`, and `--http`, `--resource`, `--issuer`,
+  `--verifier`, `--scope` and `--origin` of `valgebra-planning proxy`. The proxy `read_proxy` returns is a
+  server of the mcp SDK, whose `streamable_http_app` serves it over HTTP: the page on code mode names the
+  three settings that are yours to give, a verifier that refuses a token with no expiry among them.
 - `Monitor.leads`: `Policy.leads` answers for a policy's transition, with no monitor.
 - `Gate.opened`, `Gate.overtaken`, `Gate.ahead`, `Gate.completed`, `Gate.current` and `Gate.now`, and
   `Monitor.join`, `Monitor.holds`, `Monitor.imaged` and `Monitor.settle`, which held the order a
