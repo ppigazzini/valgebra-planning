@@ -2,23 +2,24 @@
 
 A goal no value meets makes every task over it unsolvable, and one every value meets makes any
 program a solution. A policy transition never fires whose guard no argument record of its tool
-meets, or whose guard on the result no result of it does; nor does one the transitions before it
-from its state take every value of, the first whose guards hold being taken, or one from a bad
-state, which is never left, or from a state none that can fire reaches. A guard every argument
-record of its tool meets, or every result, is the other constant: the transition takes every call
-of its tool, or every result, as one with no guard does, so the guard tests none of what it was
-written to, and it is named beside them. A policy whose bad and
-pending states no transition that can fire reaches is never violated, and no program goes through a
-pending state nothing leads on from to one a run may end in. A flow rule whose endorsed set misses
-the sink's argument lets nothing through, and one that holds it refuses nothing; a postcondition
-whose condition meets no result of its call covers no read, and one whose read's set meets no
-result, or holds every one, says nothing possible or nothing at all. Each is a specification
-satisfied vacuously (Kupferman and Vardi 1999, Def. 2), a check that passes without testing what
-its author meant, and each is a set question valgebra decides: emptiness, inclusion, a meet.
+meets, or whose guard on the result no result of it does; nor does one the transitions taken before
+it from its state take every value of, the first whose guards hold being taken and those on a call
+before those on its result, or one from a bad state, which is never left, or from a state none that
+can fire reaches. A guard every argument record of its tool meets, or every result, is the other
+constant: the transition takes every call of its tool, or every result, as one with no guard does,
+so the guard tests none of what it was written to, and it is named beside them. A policy whose bad
+and pending states no transition that can fire reaches is never violated, and no program goes
+through a pending state nothing leads on from to one a run may end in. A flow rule whose endorsed
+set misses the sink's argument lets nothing through, and one that holds it refuses nothing; a
+postcondition whose condition meets no result of its call covers no read, and one whose read's set
+meets no result, or holds every one, says nothing possible or nothing at all. Each is a
+specification satisfied vacuously (Kupferman and Vardi 1999, Def. 2), a check that passes without
+testing what its author meant, and each is a set question valgebra decides: emptiness, inclusion, a
+meet.
 
-The cheap question is asked first: values drawn from a schema are tried for membership, and a
-member found is a proof the set is inhabited, so valgebra is asked only where none is. A question
-valgebra leaves undecided is reported as undecided, never as vacuous.
+The cheap question is asked first: values drawn from a schema are tried for membership, and a member
+found is a proof the set is inhabited, so valgebra is asked only where none is. A question valgebra
+leaves undecided is reported as undecided, never as vacuous.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
+from types import GenericAlias
 from typing import Any, Literal
 
 from valgebra_planning._valgebra import (
@@ -47,6 +49,9 @@ from valgebra_planning.policy import Policy, Transition
 __all__ = ["Certainty", "Finding", "vacuities"]
 
 Certainty = Literal["proven", "undecided"]
+
+#: What `check` says of one transition, each with its certainty.
+_Said = list[tuple[str, Certainty]]
 
 #: How many values are drawn from a schema to look for a member before valgebra is asked.
 DRAWS = 24
@@ -129,25 +134,22 @@ def unnamed(schema: object, names: Sequence[str], where: str) -> str:
     )
 
 
-def _unrestricted(step: str, transition: Transition, contract: Contract) -> list[Finding]:
+def _unrestricted(transition: Transition, contract: Contract) -> _Said:
     """Return each guard of a transition that every value its tool's contract admits meets."""
-    tool, found = transition.tool, []
+    tool, said = transition.tool, _Said()
     every = _every(contract.accepts, transition.guard, _records(contract))
     if every is not None:
         names = [slot.path[0] for slot in contract.arguments]
-        where = f"{tool}'s input schema"
-        said = f"every argument record of {tool} meets its guard"
-        found.append(Finding(step, said + unnamed(transition.guard_schema, names, where), every))
+        unread = unnamed(transition.guard_schema, names, f"{tool}'s input schema")
+        said.append((f"every argument record of {tool} meets its guard{unread}", every))
     if transition.result is None or contract.returns is None:
-        return found
+        return said
     whole = contract.result()
     every = _every(contract.returns, transition.result, _drawn(whole.schema, whole.root))
     if every is not None:
-        where = f"{tool}'s output schema"
-        said = f"every result of {tool} meets its guard on it"
-        unread = unnamed(transition.result_schema, whole.declared(), where)
-        found.append(Finding(step, said + unread, every))
-    return found
+        unread = unnamed(transition.result_schema, whole.declared(), f"{tool}'s output schema")
+        said.append((f"every result of {tool} meets its guard on it{unread}", every))
+    return said
 
 
 def _found(where: str, finding: str, certainty: Certainty | None) -> list[Finding]:
@@ -190,40 +192,87 @@ def _reached(policy: Policy, live: list[Transition], start: str) -> set[str]:
     return reached
 
 
-def _shadowed(policy: Policy, at: int, contract: Contract) -> Certainty | None:
-    """Return whether the transitions before the one at ``at`` take every value it reads.
+def _shadowed(
+    policy: Policy, at: int, contracts: Iterable[Contract]
+) -> tuple[str, Certainty] | None:
+    """Return why the transition at ``at`` never fires on a call to ``contracts``, or None.
 
-    A state's transitions on one call are taken first in file order, so one is read on what the
-    earlier ones leave: on the call, the records outside each earlier guard on the call; on the
-    result, the results outside each earlier guard on the result whose guard on the call holds
-    of every record this one reads. Where nothing is left, it never fires.
+    A state's transitions on one call are taken first in file order, and those on the call before
+    those on its result (`Policy.step`), so one is read on what these leave: on the call, the
+    records outside each earlier guard on the call; on the result, the pairs of a record whose
+    call leaves the state held (`_staying`) and a result, outside each earlier pair of guards.
+    Where nothing is left of any contract's, it never fires.
     """
-    transition = policy.transitions[at]
-    reading = transition.result is not None
-    earlier = [
-        before
-        for before in policy.transitions[:at]
-        if before.source == transition.source
-        and before.reads(contract.name, contract.hints)
-        and (before.result is not None) == reading
-    ]
-    if not reading:
-        taken = [before.guard for before in earlier]
-        read = intersection(contract.accepts, transition.guard)
-        candidates = _records(contract)
-    else:
-        record = intersection(contract.accepts, transition.guard)
-        taken = [
-            before.result
-            for before in earlier
-            if before.result is not None and record.relation_to(before.guard) == "subset"
+    transition, why = policy.transitions[at], None
+    source, reading = transition.source, transition.result is not None
+    for contract in contracts:
+        beside = [
+            (other.result is not None, place < at, other)
+            for place, other in enumerate(policy.transitions)
+            if other.source == source and other.reads(contract.name, contract.hints)
         ]
-        results = contract.returns if contract.returns is not None else anything
-        read = intersection(results, transition.result)
-        candidates = []
-    if not taken:
-        return None
-    return _empty(intersection(read, complement(union(*taken))), candidates)
+        earlier = [other for on_result, before, other in beside if before and on_result == reading]
+        leaving = reading and any(not on_result for on_result, _, _ in beside)
+        if not earlier and not leaving:
+            return None
+        record, candidates = intersection(contract.accepts, transition.guard), _records(contract)
+        said = f"the transitions on the call from {source} take every call it reads"
+        certainty = None
+        if leaving:
+            record = _staying(policy, source, contract, record)
+            certainty = _empty(record, candidates)
+        if certainty is None and earlier:
+            what, taken = "argument record", [other.guard for other in earlier]
+            if transition.result is not None:
+                what, candidates = "result", []
+                record = _answered(record, contract, transition.result)
+                taken = [_pair(o.guard, o.result) for o in earlier if o.result is not None]
+            said = f"the transitions before it from {source} take every {what} it reads"
+            certainty = _empty(intersection(record, complement(union(*taken))), candidates)
+        if certainty is None:
+            return None
+        if why is None or certainty == "undecided":
+            why = said, certainty
+    return why
+
+
+def _pair(record: Validator[Any], result: Validator[Any]) -> Validator[Any]:
+    """Return the pairs of a call's argument record and its result, each in its set."""
+    return Validator(GenericAlias(tuple, (record, result)))
+
+
+def _answered(record: Validator[Any], contract: Contract, result: Any) -> Validator[Any]:
+    """Return the pairs of a record in ``record`` and a result of the tool in ``result``."""
+    returned = contract.returns if contract.returns is not None else anything
+    return _pair(record, intersection(returned, result))
+
+
+def _staying(
+    policy: Policy, source: str, contract: Contract, record: Validator[Any]
+) -> Validator[Any]:
+    """Return the records of ``record`` whose result may be read from the state ``source``.
+
+    The transitions on the call are taken when it is made, wherever the file lists them, so a
+    record one of them takes elsewhere has its result read from there. A record is read from
+    ``source`` where its call is made there and leaves it held, where it leads into it from
+    another state, and where a lapse does while the call is out.
+    """
+    moves = [
+        move
+        for move in policy.transitions
+        if move.result is None and move.reads(contract.name, contract.hints)
+    ]
+    kept: list[Validator[Any]] = []
+    for state in dict.fromkeys(step.source for step in (*policy.transitions, *policy.lapses)):
+        rest = record
+        for move in moves:
+            if move.source == state and state not in policy.bad:
+                if source in policy.due(frozenset({move.target})):
+                    kept.append(intersection(rest, move.guard))
+                rest = intersection(rest, complement(move.guard))
+        if source in policy.due(frozenset({state})):
+            kept.append(rest)
+    return union(*kept)
 
 
 def _unmet(transition: Transition, contract: Contract) -> Certainty | None:
@@ -272,49 +321,49 @@ def _policy(policy: Policy, tools: dict[str, Contract]) -> list[Finding]:
     live: list[tuple[str, Transition]] = []
     for at, transition in enumerate(policy.transitions):
         step = f"policy {policy.name}, transition {at} ({transition.source} -> {transition.target})"
-        if transition.hint:
-            if any(transition.hint in c.hints for c in tools.values()):
-                live.append((step, transition))
-            else:
-                found.append(
-                    Finding(step, f"reads {transition.hint}, which no tool sets", "proven")
-                )
-            continue
-        contract = tools.get(transition.tool)
-        if contract is None:
-            found.append(Finding(step, f"names {transition.tool}, no tool", "proven"))
-            continue
-        tool = transition.tool
-        dead = _empty(intersection(contract.accepts, transition.guard), _records(contract))
-        if dead is not None:
-            names = [slot.path[0] for slot in contract.arguments]
-            unread = unnamed(transition.guard_schema, names, f"{tool}'s input schema")
-            found.append(
-                Finding(step, f"no argument record of {tool} meets its guard{unread}", dead)
-            )
-        unmet = None if dead == "proven" else _unmet(transition, contract)
-        if unmet is not None:
-            unread = (
-                ""
-                if contract.returns is None
-                else unnamed(
-                    transition.result_schema,
-                    contract.result().declared(),
-                    f"{tool}'s output schema",
-                )
-            )
-            found.append(Finding(step, f"no result of {tool} meets its guard on it{unread}", unmet))
-        shadowed = None if "proven" in (dead, unmet) else _shadowed(policy, at, contract)
-        found += _found(
-            step,
-            f"the transitions before it from {transition.source} take every "
-            f"{'result' if transition.result is not None else 'argument record'} it reads",
-            shadowed,
-        )
-        if "proven" not in (dead, unmet, shadowed):
-            found += _unrestricted(step, transition, contract)
+        said, fires = (_on_hint if transition.hint else _on_tool)(policy, at, tools)
+        found += [Finding(step, *one) for one in said]
+        if fires:
             live.append((step, transition))
     return found + _moves(policy, live)
+
+
+def _on_hint(policy: Policy, at: int, tools: dict[str, Contract]) -> tuple[_Said, bool]:
+    """Return what holds vacuously of a transition on a hint, and whether it may fire."""
+    hint = policy.transitions[at].hint
+    setting = [contract for contract in tools.values() if hint in contract.hints]
+    if not setting:
+        return [(f"reads {hint}, which no tool sets", "proven")], False
+    why = _shadowed(policy, at, setting)
+    return ([] if why is None else [why]), why is None or why[1] != "proven"
+
+
+def _on_tool(policy: Policy, at: int, tools: dict[str, Contract]) -> tuple[_Said, bool]:
+    """Return what holds vacuously of a transition on a tool, and whether it may fire."""
+    transition, said = policy.transitions[at], _Said()
+    tool, contract = transition.tool, tools.get(transition.tool)
+    if contract is None:
+        return [(f"names {tool}, no tool", "proven")], False
+    dead = _empty(intersection(contract.accepts, transition.guard), _records(contract))
+    if dead is not None:
+        names = [slot.path[0] for slot in contract.arguments]
+        unread = unnamed(transition.guard_schema, names, f"{tool}'s input schema")
+        said.append((f"no argument record of {tool} meets its guard{unread}", dead))
+    unmet = None if dead == "proven" else _unmet(transition, contract)
+    if unmet is not None:
+        unread = ""
+        if contract.returns is not None:
+            names = contract.result().declared()
+            unread = unnamed(transition.result_schema, names, f"{tool}'s output schema")
+        said.append((f"no result of {tool} meets its guard on it{unread}", unmet))
+    if "proven" in (dead, unmet):
+        return said, False
+    why = _shadowed(policy, at, [contract])
+    if why is not None:
+        said.append(why)
+        if why[1] == "proven":
+            return said, False
+    return said + _unrestricted(transition, contract), True
 
 
 def _flow(flow: Flow, tools: dict[str, Contract], inputs: set[str]) -> list[Finding]:

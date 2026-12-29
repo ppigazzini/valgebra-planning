@@ -720,6 +720,21 @@ def _sliced(per: str) -> int:
     return _checked(policies={"policies": [policy]}, tasks={"tasks": [task]})
 
 
+def _holding(others: str) -> int:
+    """Return the status over a policy a grasp's yes moves, any other grasp moved as ``others``."""
+    yes = {"const": "held"}
+    steps: list[dict[str, Any]] = [
+        {"from": "empty", "tool": "take", "result": yes, "to": "holding"},
+        {"from": "empty", "tool": "take", "to": "tried"},
+        {"from": "holding", "tool": "ask", "to": "bad"},
+    ]
+    if others == "by their results":
+        steps[1]["result"] = {"not": yes}
+    policy = {"name": "p", "initial": "empty", "bad": ["bad"], "per": None, "transitions": steps}
+    task = _TASK | {"policies": ["p"]}
+    return _checked(policies={"policies": [policy]}, tasks={"tasks": [task]})
+
+
 def _widened(priority: float) -> int:
     """Return how a rule forbidding `x` at ``priority``, before one allowing it at 2, compares."""
     named = {"n": {"const": "x"}}
@@ -988,6 +1003,15 @@ PROBES: tuple[Probe, ...] = (
         then=0,
         now=2,
         control=1,
+        alike=0,
+    ),
+    Probe(
+        entry="`check` names a guard on a result that is never read",
+        question=_holding,
+        case="by the call",
+        then=0,
+        now=1,
+        control="by their results",
         alike=0,
     ),
     Probe(

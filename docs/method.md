@@ -434,7 +434,10 @@ verifier, which adds a link for it.
   transitions on one call are read in file order, the first whose guards hold taken, before the
   run as at it: a transition is read on what the earlier ones leave, of the records and, for one
   reading the result, of the pairs of a record and a result, and one they leave no record for is
-  reported vacuous. A guard's `properties` holds of a key only where the record carries it
+  reported vacuous. Those on the call are taken as it is made, wherever the file lists them, and
+  those on its result from the state they leave: beside a plain `empty -> tried` on a grasp, one on
+  the grasp's result from `empty` is read for none, and is reported so. The results the first leaves
+  are written as a guard of the second, `"result": {"not": ...}`. A guard's `properties` holds of a key only where the record carries it
   (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard; a guard into
   a state that allows a call fails closed with the key in `required` too, as the robot example's
   `{"properties": {"confirmed": {"const": true}}, "required": ["confirmed"]}`, and one into a bad
@@ -659,7 +662,8 @@ a goal or a named set no value meets or every value meets; an input, an argument
 meets, a result the closed reading empties named as such; a policy transition naming no tool, or
 whose guard no argument record of its tool meets or whose guard on the result no result of it does,
 or every one does where some JSON value fails it, each naming a key the guard reads that the
-schema's `properties` do not list, beside the nearest they do, as `statu (status?)`, or from a state no transition that can fire reaches, as one entered only past a guard no record meets, or from a bad one; a policy
+schema's `properties` do not list, beside the nearest they do, as `statu (status?)`, or that the
+transitions taken before it leave nothing of, or from a state no transition that can fire reaches, as one entered only past a guard no record meets, or from a bad one; a policy
 no transition that can fire takes to a bad state, and a pending state nothing leads on from to one
 a run may end in, which no program may enter; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition

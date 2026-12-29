@@ -81,6 +81,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `privileges` refuses a rule whose priority is no integer, and one whose effect is neither 0 nor 1. A
   priority of 1.5 was cut to 1, its rule tried before one it stands past, so a policy that allows more
   read as a narrowing.
+- `check` names a guard on a result that is never read, and exits 1. A transition on a call is taken as the
+  call is made, so beside a plain `empty -> tried` on a grasp, `empty -> holding` on the grasp's result never
+  fired, and a walk with the mug held was proven, made and admitted. The plain one is written as the results
+  the first leaves, `"result": {"not": ...}`.
 
 ### Added
 

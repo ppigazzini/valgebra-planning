@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import itertools
 import json
+import random
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +13,7 @@ from open_sets import SPARSE, UNMET
 
 from valgebra_planning import vacuity
 from valgebra_planning._valgebra import compile_schema
+from valgebra_planning.cli import main
 from valgebra_planning.contracts import Contract, read_contract, read_postcondition, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, read_library
@@ -280,6 +283,17 @@ def test_a_tool_with_no_output_schema_is_read_for_its_arguments_alone(tmp_path: 
     }
 
 
+def test_a_guard_no_result_of_a_tool_with_no_output_schema_meets_is_found(tmp_path: Path) -> None:
+    """Such a tool may return anything, so the guard alone is empty, and no key is told of."""
+    asked = {"name": "ask", "inputSchema": {"type": "object"}}
+    never = {"type": "object", "properties": {"yes": {"not": {}}}, "required": ["yes"]}
+    step = {"from": "in", "tool": "ask", "result": never, "to": "out"}
+    policy = {"name": "p", "initial": "in", "bad": ["out"], "transitions": [step]}
+    written = _written(tmp_path, tools={"tools": [asked]}, policies={"policies": [policy]})
+    where = "policy p, transition 0 (in -> out)"
+    assert (where, "no result of ask meets its guard on it", "proven") in _found(written)
+
+
 def test_a_tool_whose_root_no_object_meets_lists_no_argument_and_its_record_is_found(
     tmp_path: Path,
 ) -> None:
@@ -341,11 +355,11 @@ def test_a_sink_the_sampler_cannot_draw_from_is_asked_of_valgebra_alone() -> Non
 
 
 def test_a_transition_on_a_result_the_ones_before_it_take_never_fires(tmp_path: Path) -> None:
-    # Taken when the result arrives, a transition reads the results the earlier ones on the
-    # result leave, of those whose guard on the call holds of every record it reads.
+    # Taken when the result arrives, a transition reads the pairs of a call and its result the
+    # earlier ones on the result leave, no transition on the call taking the call elsewhere.
     def reading(guard: dict[str, Any]) -> Any:
         def change(policies: Any) -> Any:
-            policies["policies"][0]["transitions"][:0] = [
+            policies["policies"][0]["transitions"][:1] = [
                 {
                     "from": "start",
                     "tool": "approve_freight",
@@ -373,6 +387,163 @@ def test_a_transition_on_a_result_the_ones_before_it_take_never_fires(tmp_path: 
     narrower = {"properties": {"parcel_id": {"pattern": "^pcl_1"}}}
     found = _found(_planted(tmp_path / "narrower", "policies.json", reading(narrower)))
     assert not any("take every" in finding for _, finding, _ in found)
+
+
+#: A grasp that says it holds leads to `holding` and any other to `tried`, as a file may list it.
+_TRIED = [
+    {"from": "empty", "tool": "grasp", "result": {"const": "held"}, "to": "holding"},
+    {"from": "empty", "tool": "grasp", "to": "tried"},
+    {"from": "tried", "tool": "grasp", "to": "tried"},
+    {"from": "holding", "tool": "walk_to", "to": "refused"},
+]
+
+
+def test_check_names_a_guard_on_a_result_whose_call_leaves_its_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plain transition is taken as the grasp is sent, so its answer is read from `tried`, no
+    walk is refused, and the file reads as though the first guard came first."""
+    named = {"type": "object", "properties": {"id": {"type": "string"}}}
+    tools = [{"name": name, "inputSchema": named} for name in ("grasp", "walk_to")]
+
+    def checked(transitions: list[dict[str, Any]]) -> tuple[int, list[str]]:
+        policy = {"name": "p", "initial": "empty", "bad": ["refused"], "transitions": transitions}
+        task = {"name": "t", "inputs": {}, "goal": {"type": "string"}, "policies": ["p"]}
+        for name, held in (
+            ("tools", {"tools": tools}),
+            ("policies", {"policies": [policy]}),
+            ("tasks", {"tasks": [task]}),
+        ):
+            (tmp_path / f"{name}.json").write_text(json.dumps(held), encoding="utf-8")
+        exits = main(["check", str(tmp_path)])
+        return exits, [line for line in capsys.readouterr().out.splitlines() if "policy p" in line]
+
+    exits, said = checked(_TRIED)
+    assert exits == 1
+    assert said[0].endswith(
+        "policy p, transition 0 (empty -> holding): the transitions on the call from empty take "
+        "every call it reads"
+    )
+    # Written as the results it is not, the other grasps leave the first guard its own.
+    other = {"from": "empty", "tool": "grasp", "result": {"not": {"const": "held"}}, "to": "tried"}
+    assert checked([_TRIED[0], other, *_TRIED[2:]])[0] == 0
+
+
+_X = read_contract(
+    {
+        "name": "t",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"x": {"enum": [1, 2]}},
+            "required": ["x"],
+        },
+        "outputSchema": {"enum": [3, 4]},
+    }
+)
+
+
+def _fires(steps: list[dict[str, Any]], step: dict[str, Any], bad: str) -> bool:
+    """Return whether some call from some state takes ``step``, each read as the method says."""
+    lapses = {one["from"]: one["to"] for one in steps if "after_s" in one}
+
+    def first(state: str, x: int, answer: int | None) -> dict[str, Any] | None:
+        for one in steps:
+            on_result = "result" in one
+            if (
+                one["from"] == state != bad
+                and "after_s" not in one
+                and on_result == (answer is not None)
+                and x in one["arguments"]["properties"]["x"]["enum"]
+                and (not on_result or answer in one["result"]["enum"])
+            ):
+                return one
+        return None
+
+    for state, x, answer in itertools.product("sa", (1, 2), (3, 4)):
+        taken = first(state, x, None)
+        if taken is step:
+            return True
+        at = state if taken is None else taken["to"]
+        for _ in range(2):
+            if first(at, x, answer) is step:
+                return True
+            at = lapses.get(at, at)
+    return False
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_transition_is_found_dead_exactly_where_no_call_takes_it(seed: int) -> None:
+    """Over drawn policies of two states and a bad one, some with a lapse: the calls a transition
+    on the call takes, from any state, leave a guard on the result what its state still holds."""
+    drawn, held, dead = random.Random(seed), 0, 0
+    while held < 120:
+        steps: list[dict[str, Any]] = []
+        for _ in range(drawn.randint(2, 5)):
+            step: dict[str, Any] = {"from": drawn.choice("sasab"), "to": drawn.choice("sab")}
+            step["tool"] = "t"
+            step["arguments"] = {"properties": {"x": {"enum": drawn.choice([[1], [2], [1, 2]])}}}
+            if drawn.random() < 0.6:
+                step["result"] = {"enum": drawn.choice([[3], [4], [3, 4]])}
+            steps.append(step)
+        if drawn.random() < 0.3:
+            steps.append(drawn.choice([_WAITS_IN_S, _WAITS_IN_A]))
+        try:
+            policy = read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+        except ValueError:
+            continue  # A state no path of the transitions reaches.
+        held += 1
+        for at, step in enumerate(one for one in steps if "after_s" not in one):
+            if step["from"] == "b":
+                continue  # A bad state is never left, which `check` says apart.
+            found = vacuity._shadowed(policy, at, [_X])
+            assert (found is None) == _fires(steps, step, "b"), (steps, at)
+            assert found is None or found[1] == "proven"
+            dead += found is not None
+    assert dead > 40
+
+
+_WAITS_IN_S = {"from": "s", "to": "a", "after_s": 5}
+_WAITS_IN_A = {"from": "a", "to": "s", "after_s": 5}
+
+
+def test_a_transition_on_a_hint_is_dead_where_it_is_for_each_tool_setting_it() -> None:
+    """The first tool's calls alone are taken before it, and then those of both."""
+    tools = {
+        name: _guarded(name, [1, 2], destructiveHint=True, idempotentHint=name == "u")
+        for name in ("t", "u")
+    }
+    on_hint = {"from": "s", "hint": "destructiveHint", "to": "b"}
+
+    def found(*before: dict[str, Any]) -> list[str]:
+        steps = [*({"from": "s", "to": "a", **one} for one in before), on_hint]
+        policy = read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+        return [f.finding for f in vacuity._policy(policy, tools) if "take every" in f.finding]
+
+    shadowed = "the transitions before it from s take every argument record it reads"
+    assert found({"tool": "t"}) == []
+    assert found({"tool": "t"}, {"tool": "u"}) == [shadowed]
+    assert found({"hint": "destructiveHint"}) == [shadowed]
+
+
+@pytest.mark.parametrize("order", ["tu", "ut"])
+def test_a_transition_dead_for_one_tool_and_left_open_for_another_is_undecided(order: str) -> None:
+    """`t` takes no call it reads past the first two, and whether `u` takes one is left open."""
+    tools = {}
+    for name in order:
+        x = {"enum": [1, 2]} if name == "t" else {"type": "number"}
+        schema = {"type": "object", "properties": {"x": x}, "required": ["x"]}
+        tools[name] = read_contract({"name": name, "inputSchema": schema})
+    first = {"properties": {"x": {"const": 1}}, "required": ["x"]}
+    unmet = {"properties": {"x": UNMET}, "required": ["x"]}
+    steps = [
+        {"from": "s", "tool": "t", "arguments": first, "to": "a"},
+        {"from": "s", "tool": "u", "arguments": first, "to": "a"},
+        {"from": "s", "hint": "destructiveHint", "arguments": unmet, "to": "b"},
+    ]
+    policy = read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+    assert (vacuity._shadowed(policy, 2, [tools["t"]]) or ("", ""))[1] == "proven"
+    _, certainty = vacuity._shadowed(policy, 2, tools.values()) or ("", "")
+    assert certainty == "undecided"
 
 
 def test_a_transition_on_a_hint_no_tool_sets_never_fires(tmp_path: Path) -> None:
@@ -566,7 +737,9 @@ def test_a_transition_the_ones_before_it_leave_nothing_of_never_fires(
 ) -> None:
     """Of the records the tool accepts and its guard reads, or the results it reads, the
     transitions before it, by name or by hint, leave none."""
-    assert vacuity._shadowed(policy, 1, contract) == "proven"
+    said, certainty = vacuity._shadowed(policy, 1, [contract]) or ("", "")
+    assert said.startswith("the transitions before it from s take every ")
+    assert certainty == "proven"
 
 
 @pytest.mark.parametrize("declared", [True, False], ids=["declared-results", "no-output-schema"])
