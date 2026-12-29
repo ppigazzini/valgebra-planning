@@ -43,6 +43,7 @@ from valgebra_planning.proxy import (
     Call,
     Gate,
     _answered_input,
+    _Caller,
     _checked,
     _gate,
     _made,
@@ -965,7 +966,8 @@ def test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached(
 
 def _client(call_tool: Callable[..., Any]) -> Any:
     """Return a client whose session makes each round of a call by ``call_tool``."""
-    return SimpleNamespace(session=SimpleNamespace(call_tool=call_tool))
+    session = SimpleNamespace(call_tool=call_tool)
+    return SimpleNamespace(session=session, read_timeout_seconds=None)
 
 
 def test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread() -> None:
@@ -1023,12 +1025,12 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     with monkeypatch.context() as broken:
         broken.setattr(Gate, at, failing)
         if isinstance(fault, Exception):
-            answer = asyncio.run(_checked(gate, _client(answering), params, BOTH))
+            answer = asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
             assert _refused(answer) == "approve_freight did not answer: its result was not read"
         else:
             with pytest.raises(asyncio.CancelledError):
-                asyncio.run(_checked(gate, _client(answering), params, BOTH))
-    second = asyncio.run(_checked(gate, _client(answering), params, BOTH))
+                asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
+    second = asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
     assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
     assert made == ["approve_freight"]
 
@@ -1043,7 +1045,7 @@ def test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it() -> None:
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_checked(gate, _client(canceling), params, BOTH))
+        asyncio.run(_checked(gate, _client(canceling), params, _Caller(BOTH)))
     assert gate.before(*APPROVAL) == (
         f"one granted approval: approve_freight reached violated; {LATE_APPROVAL}"
     )
@@ -1317,7 +1319,8 @@ def test_a_tool_named_for_it_is_called_after_a_violation() -> None:
     made: list[str] = []
 
     async def session() -> list[Any]:
-        async with Client(_upstream(made, answers, LISTING)) as upstream:
+        robot = _upstream(made, answers, LISTING)
+        async with Client(robot, validate_tool_results=False) as upstream:
             front = proxy(
                 upstream,
                 (await upstream.list_tools()).tools,
@@ -3844,7 +3847,7 @@ def test_a_call_no_answer_came_for_may_act_later_and_one_answered_may_not(
         raise error
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
-    checking = _checked(gate, _client(down), params, BOTH)
+    checking = _checked(gate, _client(down), params, _Caller(BOTH))
     if isinstance(error, Exception):
         assert getattr(asyncio.run(checking), "is_error", False)
     else:
@@ -3869,8 +3872,8 @@ def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resume
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
     asked = Call(*QUESTION, frozenset())
-    asyncio.run(_made(gate, _client(answering), params, asked, None, BOTH))
-    asyncio.run(_made(gate, _client(answering), params, asked, "s1", BOTH))
+    asyncio.run(_made(gate, _client(answering), params, asked, None, _Caller(BOTH)))
+    asyncio.run(_made(gate, _client(answering), params, asked, "s1", _Caller(BOTH)))
     assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
         (QUESTION[0], QUESTION[1], None),
         (QUESTION[0], QUESTION[1], "s1"),
@@ -4307,7 +4310,7 @@ def test_a_proxy_refuses_a_rule_of_another_form_as_a_library_s_reader_does(
 
 def test_a_proxy_takes_its_rules_in_any_collection_and_refuses_an_unknown_block() -> None:
     held = {"stop": read_contract({"name": "stop", "inputSchema": {"type": "object"}})}
-    upstream = _relaying(Server("none"))
+    upstream = Client(Server("none"), middleware=[declaring], validate_tool_results=False)
     asking = MappingProxyType(
         {"stop": MappingProxyType({"form": {"type": "object"}, "url": False})}
     )

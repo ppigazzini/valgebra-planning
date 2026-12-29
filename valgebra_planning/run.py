@@ -126,12 +126,13 @@ class UnansweredError(ToolError):
     possibly (`valgebra_planning.policy.Monitor.unread`), where an error the tool answered with
     reaches none. A call that timed out may still be running, so it is held from then on as one
     that acts at any later time, until a call that ``settles`` it is answered (`RunRules`); one
-    that is ``over``, the server having answered with a protocol error, acts no more.
+    that is ``over``, the server having answered with a protocol error, acts no more. One that was
+    not ``sent``, no connection having been opened to its server, is held as an error is.
     """
 
-    def __init__(self, message: str = "", *, over: bool = False) -> None:
+    def __init__(self, message: str = "", *, over: bool = False, sent: bool = True) -> None:
         super().__init__(message)
-        self.over = over
+        self.over, self.sent = over, sent
 
 
 class UnsentCallError(Exception):
@@ -1000,7 +1001,7 @@ class _Runner:
 
         An attempt no answer came for may act yet, whatever a later one that failed is answered.
         """
-        if how == "lost" or not isinstance(error, UnansweredError):
+        if how == "lost" or not isinstance(error, UnansweredError) or not error.sent:
             return how
         return "unread" if error.over else "lost"
 

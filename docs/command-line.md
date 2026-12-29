@@ -172,6 +172,19 @@ HTTP, anything else is a command starting a server over stdio. The command is sp
 shell splits it, on Windows as well: a backslash escapes the character after it, so a path
 holding one, or a space, goes in single quotes, as `shlex.quote` writes it.
 
+A command is started with the few variables the mcp client passes on, `PATH` and `HOME` among them,
+and no other of the shell's. `--server-env NAME` passes one on and `--server-env NAME=VALUE` sets
+one, each repeatable: a ROS 2 server started without `ROS_DOMAIN_ID` joins domain 0, another robot's
+perhaps, and tells no one. A URL is asked with the bearer token the variable `--server-token-env`
+names holds, since every user of a host reads its command lines. The token goes over HTTPS, or to
+this host. A variable named and not set stops the command before it asks the server. Each command
+that takes `--server` takes both.
+
+```bash
+uv run valgebra-planning proxy --server "ros2 run arm mcp_server" --server-env ROS_DOMAIN_ID
+uv run valgebra-planning proxy --server https://robot.example/mcp --server-token-env ROBOT_TOKEN
+```
+
 ```bash
 uv run valgebra-planning plan examples/parcels --task "return a parcel" \
   --server "uv run python tests/parcel_server.py"
@@ -196,7 +209,13 @@ holding`, and exits 130 or 143. A second signal ends the process at once. With `
 give each call that many seconds to be answered, after which it fails as a tool error, one no
 result answered, so each policy of a run holds every state the call may have reached, and each of a
 proxy holds it as one that may act at any later time; with none, a call waits for its answer. A call a policy reads holds the proxy's gate until it is answered or fails, so the
-timeout bounds how long it keeps the next such call waiting. `--depth` sets the calls and tests a path of the planned program may take, as for
+timeout bounds how long it keeps the next such call waiting. With `--max-timeout` too, each report of
+progress the server makes begins the `--timeout` again, up to that many seconds in all: `--timeout 10
+--max-timeout 600` waits ten minutes for a walk that reports, and ten seconds for a server gone
+silent (MCP 2026-07-28, cancellation, Timeouts). A report counts where its number is greater than the
+last. A call whose server was not reached, or that took no token the command holds, was not sent, so
+it is held as one that answered with an error, and one whose connection closed after it was sent as
+one no answer came for. No call is sent again, and the next one opens another connection. `--depth` sets the calls and tests a path of the planned program may take, as for
 `plan`. A canceled run sends no call after the cancel, and `--json` holds what it left pending under
 `pending`. `tests/parcel_server.py` serves the example's
 tools over stdio.
@@ -255,8 +274,13 @@ template, which may drop a `const` or a `pattern`: each `const` is written as it
 upstream description kept before it. A tool is listed so only where valgebra proves the
 arguments the spelling admits equal, both ways, to the published ones; any other is listed as
 published, and a warning names it. The gate holds every call to the published schemas.
-A result the proxy's client refuses against the output schema the server declares is refused
-naming the tool alone, since the client's own message holds the value. The SDK reads `1e999` as
+The client the command builds checks no result against the schema its server lists: the proxy holds
+each to its contract, in time linear in its text, and the server's own pattern, as `^(a+)+$`, could
+keep a backtracking engine at a label for hours, no stop sent meanwhile. A result with no
+structured content where the tool declares an output schema is refused, and one a caller's own client
+refuses is refused naming the tool alone, since that client's message holds the value.
+A client that asks for a call's progress is told its numbers, as the server reports them, and never
+the server's message, text no contract bounds. The SDK reads `1e999` as
 an infinity, which a schema's `number` holds, and writes it as `null`, so a call whose arguments
 hold one never reaches the server, a result holding one is refused as one the gate does not read,
 and a person's answer holding one is refused: `move refuses its arguments (speed: a number its
@@ -317,6 +341,9 @@ answered 421, and one carrying an Origin no `--origin` lists 403.
 
 ## Limits
 
+- The proxy holds the calls made through it. A server that answers whoever reaches its port is
+  called past it, so a robot's server listens where the proxy alone reaches it, over stdio or on
+  this host, or takes a token the proxy alone holds.
 - With `--server`, the tasks, policies, flow rules and observed calls are still the library's files,
   and so are `trusted`, `assertFormat` and `closedResults`: the server's tools are read with them.
   For `plan` and `run`, a `tools.json` holding those alone needs no listing. `proxy` reads its

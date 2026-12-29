@@ -15,6 +15,7 @@ import json
 import math
 import shlex
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -27,6 +28,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import holding_server
+import uvicorn
 from holding_server import LISTING, PLACED
 from mcp import Client, types
 from mcp.server.lowlevel import Server
@@ -38,7 +40,7 @@ from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
 from valgebra_planning.run import ToolError, UnansweredError, arun, run
-from valgebra_planning.servers import run_on_server
+from valgebra_planning.servers import connect, run_on_server
 from valgebra_planning.verify import verify
 
 
@@ -162,7 +164,8 @@ def _worked(stops: int) -> bool:
                 return types.InputRequiredResult(request_state="walking")
             return types.CallToolResult(content=[], structured_content={"status": "done"})
 
-        async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
+        robot = Server("robot", on_list_tools=listed, on_call_tool=called)
+        async with Client(robot, validate_tool_results=False) as up:
             tools = (await up.list_tools()).tools
             contracts = {name: held.contracts[name] for name in ("walk", "stop")}
             policies = [monitor.policy for monitor in held.monitors]
@@ -454,13 +457,105 @@ def _caught(times: int) -> int:
     return len(made)
 
 
+#: A hand over stdio whose grasp answers the text it is given, whatever its listing says of it.
+HAND = """
+import anyio, sys
+from mcp import types
+from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
+
+GRIP = {"type": "object", "properties": {"grip": {"type": "string", "pattern": "^g_"}}}
+
+async def listed(_, __):
+    tool = types.Tool(name="grasp", input_schema={"type": "object"}, output_schema=GRIP)
+    return types.ListToolsResult(tools=[tool])
+
+async def called(_, __):
+    return types.CallToolResult(content=[], structured_content={"grip": sys.argv[1]})
+
+async def main():
+    server = Server("hand", on_list_tools=listed, on_call_tool=called)
+    async with stdio_server() as (read, write):
+        await server.run(read, write, server.create_initialization_options())
+
+anyio.run(main)
+"""
+
+
+def _handed(grip: str) -> bool:
+    """Return whether the client `connect` builds hands on ``grip``, whatever the schema."""
+
+    async def asked() -> bool:
+        async with connect(shlex.join([sys.executable, "-c", HAND, grip])) as client:
+            try:
+                answered = await client.call_tool("grasp")
+            except RuntimeError:
+                return False
+            return answered.structured_content == {"grip": grip}
+
+    return asyncio.run(asked())
+
+
+def _dropping(port: int, ends: list[asyncio.StreamWriter]) -> Any:
+    """Return a relay to ``port`` that closes the connection a walk is asked over."""
+
+    async def pumped(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
+        while (data := await source.read(65536)) and b'"walk"' not in data:
+            sink.write(data)
+        sink.close()
+
+    async def carry(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        onward, back = await asyncio.open_connection("127.0.0.1", port)
+        ends.extend((writer, back))
+        await asyncio.gather(pumped(reader, back), pumped(onward, writer))
+
+    return asyncio.start_server(carry, "127.0.0.1", 0)
+
+
+def _after_a_drop(drops: int) -> bool:
+    """Return whether a stop is sent after a walk whose connection closed, ``drops`` times."""
+    made: list[str] = []
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool(name="stop", input_schema=OPEN)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        made.append(params.name)
+        return types.CallToolResult(content=[])
+
+    robot = Server("robot", on_list_tools=listed, on_call_tool=called)
+    ends: list[asyncio.StreamWriter] = []
+
+    async def asked() -> None:
+        config = uvicorn.Config(robot.streamable_http_app(host="127.0.0.1"), log_level="critical")
+        served, held = uvicorn.Server(config), socket.socket()
+        held.bind(("127.0.0.1", 0))
+        serving = asyncio.create_task(served.serve([held]))
+        while not served.started:  # noqa: ASYNC110 - uvicorn states no event
+            await asyncio.sleep(0.01)
+        relay = await _dropping(held.getsockname()[1], ends)
+        host, port = relay.sockets[0].getsockname()
+        async with connect(f"http://{host}:{port}/mcp") as client:
+            for name in (*["walk"] * drops, "stop"):
+                with contextlib.suppress(Exception):
+                    await client.call_tool(name)
+        for end in ends:
+            end.close()
+        relay.close()
+        served.should_exit = True
+        await serving
+
+    asyncio.run(asked())
+    return made == ["stop"]
+
+
 def _past(at: float) -> bool:
     """Return whether a run takes ``at``, as Python reads it off a server's text."""
 
     async def call_tool(*_: Any, **__: Any) -> types.CallToolResult:
         return types.CallToolResult(content=[], structured_content={"at": at})
 
-    client: Any = SimpleNamespace(call_tool=call_tool)
+    client: Any = SimpleNamespace(call_tool=call_tool, read_timeout_seconds=None)
     client.session = client
     tools, task = {"walk_to": read_contract(WALKS)}, read_task("walk", {}, {"type": "number"})
     return asyncio.run(run_on_server(TWO_WALKS, tools, task, {}, client)).ok
@@ -635,6 +730,24 @@ PROBES: tuple[Probe, ...] = (
         then=False,
         now=True,
         control=False,
+        alike=True,
+    ),
+    Probe(
+        entry="No schema a server lists keeps a proxy or a run",
+        question=_handed,
+        case="x_1",
+        then=False,
+        now=True,
+        control="g_1",
+        alike=True,
+    ),
+    Probe(
+        entry="One dropped connection ends no proxy and no run's client",
+        question=_after_a_drop,
+        case=1,
+        then="raises ExceptionGroup",
+        now=True,
+        control=0,
         alike=True,
     ),
     Probe(

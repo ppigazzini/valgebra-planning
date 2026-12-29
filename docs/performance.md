@@ -776,6 +776,11 @@ unasked, and is named with the code that owns it.
   instructions more, its collector run more often over the instances it holds (`Monitor.forget`
   in `valgebra_planning/policy.py`,
   `test_a_value_answered_no_leaves_no_instance_past_the_next_call`).
+- **A result is held to one schema.** The SDK's client checks each result against the schema its
+  server lists, before a run or a proxy holds it to the contract, and on the loop that sends a stop.
+  `connect` in `valgebra_planning/servers.py` builds a client that makes no such check: a result of
+  40,000 points of three numbers holds the loop 43 ms, and 575 ms with the SDK's check beside the
+  contract's (`test_a_stop_is_sent_while_a_result_a_server_s_pattern_backtracks_over_is_read`).
 - **A number the wire writes as null is found in valgebra's algebra.** The gate holds each call's
   arguments, each result and each person's answer to the JSON values whose every number is
   finite, written as valgebra-jsonschema writes its JSON values, each float bounded: a record of

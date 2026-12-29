@@ -599,6 +599,88 @@ def test_the_proxy_s_client_declares_elicitation_only_for_a_library_forwarding_i
     assert made == [("robot", {"read_timeout_seconds": 2.0, "forwards_elicitation": forwards})]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["plan", PARCELS],
+        ["check", PARCELS],
+        ["stubs", PARCELS],
+        ["critique", PARCELS, "--task", "x", "program.py"],
+        ["run", PARCELS, "--task", "x", "--inputs", "{}"],
+        ["proxy"],
+    ],
+    ids=lambda command: command[0],
+)
+def test_each_command_reaches_its_server_with_the_variables_and_the_token_named(
+    command: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[Any] = []
+
+    def connected(_: str, **reached: Any) -> Any:
+        made.append({name: reached[name] for name in ("env", "auth") if name in reached})
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(servers, "connect", connected)
+    monkeypatch.setenv("ROBOT_DOMAIN", "42")
+    monkeypatch.setenv("ROBOT_TOKEN", "secret")
+    monkeypatch.setattr("mcp.client.oauth.BearerAuth", lambda token: f"auth of {token}")
+    command_of = ["--server-env", "ROBOT_DOMAIN", "--server-env", "MODE=a=b", "--server-env", "E="]
+    for asked in (
+        ["--server", "robot", *command_of],
+        ["--server", "https://robot.example/mcp", "--server-token-env", "ROBOT_TOKEN"],
+        ["--server", "robot"],
+    ):
+        with pytest.raises(ConnectionRefusedError):
+            main([*command, *asked])
+    assert made == [
+        {"env": {"ROBOT_DOMAIN": "42", "MODE": "a=b", "E": ""}},
+        {"auth": "auth of secret"},
+        {},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        (["--server", "robot", "--server-env", "UNSET"], "--server-env names a variable this "),
+        (["--server", "robot", "--server-env", "=x"], "--server-env names a variable this "),
+        (["--server", "http://r/", "--server-token-env", "UNSET"], "--server-token-env names a "),
+        (["--server", "https://r/", "--server-token-env", "EMPTY"], "--server-token-env names a "),
+        (["--server", "http://r/", "--server-token-env", "T=x"], "--server-token-env names a "),
+        (["--server", "http://r/", "--server-env", "HELD"], "--server-env is for a --server "),
+        (["--server", "robot", "--server-token-env", "HELD"], "--server-env is for a --server "),
+        (["--server-env", "HELD"], "--server-env is for a --server "),
+    ],
+)
+def test_a_variable_not_held_or_not_read_is_refused_before_a_server_is_asked(
+    argv: list[str],
+    said: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A server left without its variable joins the robot its default names, and tells no one."""
+    monkeypatch.setenv("HELD", "x")
+    monkeypatch.setenv("EMPTY", "")
+    monkeypatch.delenv("UNSET", raising=False)
+    monkeypatch.setattr(servers, "connect", lambda *_, **__: pytest.fail("asked"))
+    with pytest.raises(SystemExit) as stopped:
+        main(["check", PARCELS, *argv])
+    assert stopped.value.code == 2
+    assert said in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--timeout", "--max-timeout"])
+@pytest.mark.parametrize("seconds", ["0", "-1", "nan", "inf", "soon"])
+def test_a_wait_of_no_length_is_refused(
+    option: str, seconds: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["proxy", "--server", "robot", f"{option}={seconds}"])
+    assert stopped.value.code == 2
+    said = f"argument {option}: a positive number of seconds, not {seconds}"
+    assert said in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("declares", [True, False], ids=["a-client-asking", "a-client-alone"])
 def test_the_proxy_asks_a_person_through_the_agent_s_client_where_it_declares_it(
     tmp_path: Path, *, declares: bool
@@ -1200,8 +1282,13 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "--server SERVER a URL or a command",
         "--depth DEPTH calls and tests a path may take; the task's, else 6",
         "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+        "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
     ],
-    ("check",): ["--server SERVER a URL or a command"],
+    ("check",): [
+        "--server SERVER a URL or a command",
+        "--server-env NAME[=VALUE] a variable the server's command is started with; repeatable",
+        "--server-token-env NAME the variable holding the token of its URL",
+    ],
     ("stubs",): ["--server SERVER a URL or a command"],
     ("proxy",): [
         "--library LIBRARY a library whose policies and flows hold",
@@ -1214,6 +1301,7 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "--origin ORIGIN an Origin a client may send; repeatable",
         "--server SERVER a URL or a command",
         "--timeout TIMEOUT seconds a call waits for its answer; no limit by default",
+        "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
     ],
 }
 
@@ -1530,13 +1618,15 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
 
     monkeypatch.setattr(proxy, "serve", serving)
     library = _every_rule(tmp_path)
-    assert main(["proxy", "--server", SERVER, "--library", library]) == 0
+    argv = ["proxy", "--server", SERVER, "--library", library, "--max-timeout", "600"]
+    assert main(argv) == 0
     read = read_library(Path(library))
     assert [p.name for p in held.pop("policies")] == [p.name for p in read.policies.values()]
     assert [f.name for f in held.pop("flows")] == [f.name for f in read.flows.values()]
     assert held.pop("library") == read.tools
     assert held == {
         "timeout": None,
+        "max_timeout_seconds": 600,
         "spell_out": False,
         "assert_format": True,
         "closed_results": True,
@@ -1560,7 +1650,8 @@ def test_the_proxy_without_a_library_holds_no_rule_and_reads_each_tool_as_publis
     monkeypatch.setattr(proxy, "serve", serving)
     assert main(["proxy", "--server", SERVER]) == 0
     assert {key: held[key] for key in held if key not in ("listed", "approved", "found")} == {
-        "spell_out": False
+        "spell_out": False,
+        "max_timeout_seconds": None,
     }
     assert not held["approved"].is_error
     assert not held["found"].is_error
@@ -1625,15 +1716,15 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
     ran = servers.run_on_server
 
     async def running(*args: Any, **named: Any) -> Any:
-        waited.append(args[4].read_timeout_seconds)
+        waited.extend((args[4].read_timeout_seconds, named["max_timeout_seconds"]))
         held.append([*named["sets"]])
         return await ran(*args, **named)
 
     monkeypatch.setattr(servers, "run_on_server", running)
     argv = ["run", library, *SETTLE, "--server", SERVER, "--timeout", "30", "--json"]
-    assert main(argv) == 0
+    assert main([*argv, "--max-timeout", "90.5"]) == 0
     assert json.loads(capsys.readouterr().out)["value"].startswith("lbl_")
-    assert waited == [30]
+    assert waited == [30, 90.5]
     assert held == [["label"]]
     assert main(["plan", library, "--task", "settle a parcel", "--server", SERVER, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["strong"] is True

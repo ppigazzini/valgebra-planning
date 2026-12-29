@@ -3,11 +3,11 @@
     valgebra-planning plan LIBRARY [--task NAME] [--depth N] [--server SERVER] [--json]
     valgebra-planning critique LIBRARY --task NAME PROGRAM [--server SERVER] [--json]
     valgebra-planning run LIBRARY --task NAME --inputs JSON --server SERVER [--depth N]
-        [--timeout S] [--json]
+        [--timeout S] [--max-timeout S] [--json]
     valgebra-planning check LIBRARY [--server SERVER] [--json]
     valgebra-planning privileges OLD NEW [--library LIBRARY] [--json]
     valgebra-planning stubs LIBRARY [--server SERVER]
-    valgebra-planning proxy --server SERVER [--library LIBRARY] [--timeout S]
+    valgebra-planning proxy --server SERVER [--library LIBRARY] [--timeout S] [--max-timeout S]
         [--http HOST:PORT --resource URL --issuer URL --verifier MODULE:NAME [--scope S]...
         [--origin ORIGIN]...]
 
@@ -29,8 +29,10 @@ client holding a token issued for ``--resource`` by ``--issuer``, which the veri
 to write a program against.
 ``SERVER`` is a URL or a command starting a stdio server; its tools replace ``tools.json``, and
 it needs the ``mcp`` extra. A command is split as a POSIX shell splits it, on Windows as well, so
-a path holding a backslash or a space is quoted. With ``--json`` each prints one JSON document.
-A command Ctrl-C stops exits 130.
+a path holding a backslash or a space is quoted. Each command that takes it takes ``--server-env
+NAME[=VALUE]``, repeatable, a variable of the environment a command is started with, and
+``--server-token-env NAME``, the variable holding the token a URL is asked with. With ``--json``
+each prints one JSON document. A command Ctrl-C stops exits 130.
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
+import os
 import sys
 from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -243,7 +247,46 @@ def _ended(session: Coroutine[Any, Any, _T]) -> _T:
     return asyncio.run(session)
 
 
-def _served(server: str, directory: Path) -> Mapping[str, Contract]:
+def _reached(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[str, Any]:
+    """Return how `valgebra_planning.servers.connect` reaches ``--server``, past its address.
+
+    A variable is refused where the command's own environment holds none of its name: a server
+    left without one joins the robot its default names. A token is named by its variable, since a
+    command line is read by every user of the host.
+    """
+    named, token = args.server_env, args.server_token_env
+    if not named and token is None:
+        return {}
+    if args.server is None or args.server.startswith(("http://", "https://")) != bool(token):
+        parser.error("--server-env is for a --server command, and --server-token-env for its URL")
+    env = {}
+    for each in named if token is None else [token]:
+        name, given, value = each.partition("=")
+        held = value if given else os.environ.get(name)
+        if not name or held is None or (token is not None and (given or not held)):
+            option = "--server-env" if token is None else "--server-token-env"
+            parser.error(f"{option} names a variable this command was given, not {name!r}")
+        env[name] = held
+    if token is None:
+        return {"env": env}
+    from mcp.client.oauth import BearerAuth  # noqa: PLC0415 - the mcp extra
+
+    return {"auth": BearerAuth(env[token])}
+
+
+def _seconds(text: str) -> float:
+    """Return the seconds ``text`` names, a positive number: a wait of none answers no call."""
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = math.nan
+    if not 0 < seconds < math.inf:
+        message = f"a positive number of seconds, not {text}"
+        raise argparse.ArgumentTypeError(message)
+    return seconds
+
+
+def _served(server: str, reached: Mapping[str, Any], directory: Path) -> Mapping[str, Contract]:
     """Return the contracts of a live server's tools, read as the library reads its own."""
     from valgebra_planning.servers import connect, read_server  # noqa: PLC0415 - the mcp extra
 
@@ -251,7 +294,7 @@ def _served(server: str, directory: Path) -> Mapping[str, Contract]:
     asserted, closing = asserts_format(directory), reads_closed(directory)
 
     async def listed() -> dict[str, Contract]:
-        async with connect(server) as client:
+        async with connect(server, **reached) as client:
             return await read_server(client, assert_format=asserted, closed_results=closing)
 
     return _ended(listed())
@@ -305,11 +348,15 @@ def _run(
     inputs: dict[str, Any],
     server: str,
     *,
+    reached: Mapping[str, Any],
     depth: int | None,
-    timeout: float | None,
+    timeouts: tuple[float | None, float | None],
     as_json: bool,
 ) -> int:
-    """Plan a task over a live server's tools and run the program against it, in one session."""
+    """Plan a task over a live server's tools and run the program against it, in one session.
+
+    ``timeouts`` are the seconds a call may be silent, and those it may take in all.
+    """
     from valgebra_planning.run import blame  # noqa: PLC0415 - it imports asyncio
     from valgebra_planning.servers import (  # noqa: PLC0415 - the mcp extra
         connect,
@@ -322,9 +369,10 @@ def _run(
         msg = f"--inputs: {unwritable(inputs, frozenset(inputs))}a number past the float range"
         raise ValueError(msg)
     asserted, closing = asserts_format(directory), reads_closed(directory)
+    silence, longest = timeouts
 
     async def ran() -> int | Exception:
-        async with connect(server, read_timeout_seconds=timeout) as client:
+        async with connect(server, read_timeout_seconds=silence, **reached) as client:
             # A refusal raised in the session reaches `main` inside the exception groups its
             # task groups raise, which `main` does not read: it is raised once the session ends.
             try:
@@ -343,6 +391,7 @@ def _run(
                         problem.task,
                         inputs,
                         client,
+                        max_timeout_seconds=longest,
                         policies=problem.policies,
                         postconditions=problem.postconditions,
                         sets=library.sets,
@@ -529,7 +578,7 @@ def _held(directory: Path | None) -> dict[str, Any]:
     }
 
 
-def _proxy(args: argparse.Namespace) -> int:
+def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     """Serve a proxy in front of a server, holding calls to a library's rules.
 
     It serves the agent starting it over stdio, or every client holding a token over HTTP.
@@ -549,12 +598,14 @@ def _proxy(args: argparse.Namespace) -> int:
             args.server,
             read_timeout_seconds=args.timeout,
             forwards_elicitation=bool(held.get("forwards_elicitation")),
+            **reached,
         )
+        timed = {"max_timeout_seconds": args.max_timeout}
         async with upstream_client as upstream:
             if http is None:
-                await serve(upstream, spell_out=args.spell_out, **held)
+                await serve(upstream, spell_out=args.spell_out, **timed, **held)
                 return
-            front = await read_proxy(upstream, spell_out=args.spell_out, **held)
+            front = await read_proxy(upstream, spell_out=args.spell_out, **timed, **held)
             (host, port), verifier = http
             await serve_http(
                 front,
@@ -595,6 +646,35 @@ def _proxy_parser(commands: Any) -> argparse.ArgumentParser:
         "--origin", action="append", default=[], help="an Origin a client may send; repeatable"
     )
     return proxied
+
+
+def _add_server(command: argparse.ArgumentParser, *, required: bool) -> None:
+    """Add the server a command asks, and how it is reached (`_reached`)."""
+    command.add_argument("--server", required=required, help="a URL or a command")
+    command.add_argument(
+        "--server-env",
+        action="append",
+        default=[],
+        metavar="NAME[=VALUE]",
+        help="a variable the server's command is started with; repeatable",
+    )
+    command.add_argument(
+        "--server-token-env", metavar="NAME", help="the variable holding the token of its URL"
+    )
+
+
+def _add_timeouts(command: argparse.ArgumentParser) -> None:
+    """Add how long a command that makes calls waits for each."""
+    command.add_argument(
+        "--timeout",
+        type=_seconds,
+        help="seconds a call waits for its answer; no limit by default",
+    )
+    command.add_argument(
+        "--max-timeout",
+        type=_seconds,
+        help="the same, begun again by each report of progress, in all",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -640,16 +720,13 @@ def _main(argv: Sequence[str] | None) -> int:
     stubbed.add_argument("library", type=Path)
     proxied = _proxy_parser(commands)
     for command in (planning, critic, running, checking, stubbed, proxied):
-        required = command in (running, proxied)
-        command.add_argument("--server", required=required, help="a URL or a command")
+        _add_server(command, required=command in (running, proxied))
     for command in (planning, running):
         command.add_argument(
             "--depth", type=int, help=f"calls and tests a path may take; the task's, else {DEPTH}"
         )
     for command in (running, proxied):
-        command.add_argument(
-            "--timeout", type=float, help="seconds a call waits for its answer; no limit by default"
-        )
+        _add_timeouts(command)
     args = parser.parse_args(argv)
     # A depth of 0 would read as none given, and the task's or the default would plan.
     if args.command in {"plan", "run"} and args.depth is not None and args.depth < 1:
@@ -666,9 +743,10 @@ def _main(argv: Sequence[str] | None) -> int:
                 "--http serves authenticated clients alone, and takes --resource, --issuer and"
                 " --verifier, which, with --scope and --origin, serve --http alone"
             )
-        return _proxy(args)
+        return _proxy(args, _reached(args, proxied))
+    reached = _reached(args, parser)
     try:
-        return _on_library(args)
+        return _on_library(args, reached)
     except KeyError as missing:
         print(f"{args.library}: no task named {missing}", file=sys.stderr)
         return 2
@@ -677,7 +755,7 @@ def _main(argv: Sequence[str] | None) -> int:
         return 2
 
 
-def _on_library(args: argparse.Namespace) -> int:
+def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     """Run a command that reads a library, and return its exit status."""
     if args.command == "run":
         return _run(
@@ -685,11 +763,12 @@ def _on_library(args: argparse.Namespace) -> int:
             args.task,
             args.inputs,
             args.server,
+            reached=reached,
             depth=args.depth,
-            timeout=args.timeout,
+            timeouts=(args.timeout, args.max_timeout),
             as_json=args.json,
         )
-    tools = None if args.server is None else _served(args.server, args.library)
+    tools = None if args.server is None else _served(args.server, reached, args.library)
     library = read_library(args.library, tools)
     if args.command == "plan":
         return _plan(library, args.task, args.depth, as_json=args.json)

@@ -5,10 +5,10 @@
 program with `valgebra_planning.run.arun`, each call a ``tools/call`` through the client: the
 result's ``structuredContent`` is the value a call returns, an ``isError`` result is a
 `valgebra_planning.run.ToolError`, and a tool returning no structured content returns the text
-of its content blocks. A result the mcp client refuses against the output schema the server
-declares ends the run on the `result` check, naming the tool and never the value, and one
-holding a number past the float range ends it on `finite`, as the proxy refuses it. A call the
-server answers with a protocol error is a tool error too, and
+of its content blocks. A result with no structured content where the tool declares an output schema
+ends the run on the `result` check, naming the tool and never the value, as one a client refuses by
+itself does, and one holding a number past the float range ends it on `finite`, as the proxy refuses
+it. A call the server answers with a protocol error is a tool error too, and
 so is one asking for input (MCP 2026-07-28's ``input_required``: a sampling, an elicitation, the
 roots, or an interaction it waits on): the client gives none, so no value a program did not hold
 reaches a call.
@@ -20,16 +20,27 @@ flight and sends no call after it, and the cancel names what the run leaves, as 
 from __future__ import annotations
 
 import asyncio
+import math
 import shlex
 import warnings
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import TYPE_CHECKING, Any, TypeAlias, Unpack
 
-from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
+import httpx2
+from mcp import (
+    Client,
+    ConnectionClosedError,
+    InputRequiredRoundsExceededError,
+    MCPError,
+    RequestTimeoutError,
+    StdioServerParameters,
+    types,
+)
 from mcp.client import ClaimContext
+from mcp.client.oauth import OAuthError
 
 from valgebra_planning._orders import Unfinished
 from valgebra_planning._valgebra import Unsupported
@@ -78,6 +89,11 @@ _NAMES_HEADERS = "2026-07-28"
 #: the refusal is read here and its text is never passed on.
 _CLIENT_REFUSALS = ("Invalid structured content returned by tool ", "Invalid schema for tool ")
 
+#: What a tool that declares an output schema answers with no structured content: no JSON value.
+UNSTRUCTURED = object()
+#: Who is told how far a call has come: its progress, and the total where the server gives one.
+Heard: TypeAlias = Callable[[float, float | None], Awaitable[None]]
+
 #: The modes of elicitation, ``form`` and ``url``, declared by the call this task is sending, as
 #: `declaring` writes them; None where the client's own declaration stands.
 DECLARED: ContextVar[frozenset[str] | None] = ContextVar("DECLARED", default=None)
@@ -105,24 +121,49 @@ def connect(
     *,
     read_timeout_seconds: float | None = None,
     forwards_elicitation: bool = False,
+    env: Mapping[str, str] | None = None,
+    auth: httpx2.Auth | None = None,
 ) -> Client:
     """Return a client for a server: a URL is Streamable HTTP, anything else a stdio command.
 
     The command is split as a POSIX shell splits it (``shlex.split``), on Windows as well: a
     backslash escapes the character after it, so a Windows path is passed quoted, as
     ``shlex.quote`` quotes it, the way pre-commit quotes the interpreter in a hook's ``entry``.
+    A command is started with the few variables the mcp client passes on, ``PATH`` and ``HOME``
+    among them, and with ``env``: a server that finds its robot by a variable is given it there. A
+    URL is asked with ``auth``, as mcp's ``BearerAuth(token)``, which sends no token in the clear
+    past this host. Raises `ValueError` for ``env`` with a URL and ``auth`` with a command.
+
     With ``read_timeout_seconds``, a request the server has not answered by then fails as a
-    protocol error, so a call fails as a tool error; with none, a request waits for its answer.
+    protocol error, so a call fails as a tool error; with none, a request waits for its answer. A
+    network error fails the calls it met and leaves the client open, so the next call, as a robot's
+    stop, is sent over another connection; no call is sent again. The client holds no result to
+    the server's schemas: a run and a proxy hold each to its contract, in time linear in its text,
+    where the client's own check backtracks over a pattern the server wrote and keeps every other
+    call waiting meanwhile.
     With ``forwards_elicitation``, a call declares what `DECLARED` holds as it is sent, as a
     proxy's call declares the modes its library forwards and the agent's client takes; with none,
     a server is told the client asks no person.
     """
+    remote = server.startswith(("http://", "https://"))
+    if remote and env:
+        msg = "env is for a server started by a command: a URL names one already running"
+        raise ValueError(msg)
+    if auth is not None and not remote:
+        msg = "auth is for a server at a URL: one started by a command takes its secrets in env"
+        raise ValueError(msg)
     where: Any = server
-    if not server.startswith(("http://", "https://")):
+    if not remote:
         command, *arguments = shlex.split(server)
-        where = StdioServerParameters(command=command, args=arguments)
-    layers = [declaring] if forwards_elicitation else None
-    return Client(where, read_timeout_seconds=read_timeout_seconds, middleware=layers)
+        where = StdioServerParameters(command=command, args=arguments, env=dict(env or {}) or None)
+    return Client(
+        where,
+        read_timeout_seconds=read_timeout_seconds,
+        middleware=[declaring] if forwards_elicitation else None,
+        validate_tool_results=False,
+        keep_open_on_network_error=remote,
+        auth=auth,
+    )
 
 
 async def read_listing(client: Client) -> list[types.Tool]:
@@ -209,12 +250,17 @@ async def read_server(
     return contracts
 
 
-def _value(result: Any) -> Any:
-    """Return what a ``tools/call`` result answers: its structured content, else its text."""
-    text = "".join(getattr(block, "text", "") for block in result.content)
-    if result.is_error:
-        raise ToolError(text)
-    return text if result.structured_content is None else result.structured_content
+def answered_value(result: types.CallToolResult, contract: Contract) -> Any:
+    """Return what a ``tools/call`` result answers: its structured content, else its text.
+
+    A tool that declares an output schema answers with structured content (MCP 2026-07-28, Tools), a
+    null among them, so one of its results holding none answers `UNSTRUCTURED`, no JSON value.
+    """
+    if result.structured_content is not None or "structured_content" in result.model_fields_set:
+        return result.structured_content
+    if contract.returns is not None:
+        return UNSTRUCTURED
+    return "".join(getattr(block, "text", "") for block in result.content)
 
 
 def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
@@ -244,9 +290,14 @@ class Rounds:
         arguments: dict[str, Any],
         responses: types.InputResponses | None = None,
         state: str | None = None,
+        *,
+        longest: float | None = None,
+        heard: Heard | None = None,
     ) -> None:
         self.client, self.name, self.arguments = client, name, arguments
         self.responses, self.state = responses, state
+        #: The seconds a round may take that reports progress, and who is told of each report.
+        self.longest, self.heard, self.told = longest, heard, -math.inf
         #: How many rounds were answered with a state alone, and the wait before the next.
         self.waited, self.wait = 0, _FIRST_WAIT
         #: The server's refusal of the last round for its headers, stale with the listing.
@@ -260,14 +311,7 @@ class Rounds:
         the one, and once for the other, as the SDK's client makes them.
         """
         try:
-            result = await self.client.session.call_tool(
-                self.name,
-                self.arguments,
-                input_responses=self.responses,
-                request_state=self.state,
-                allow_input_required=True,
-                allow_claimed=True,
-            )
+            result = await self.answer()
         except MCPError as error:
             named = error.code == types.HEADER_MISMATCH
             if self.stale or not named or self.client.protocol_version < _NAMES_HEADERS:
@@ -286,6 +330,65 @@ class Rounds:
             raise InputRequiredRoundsExceededError(self.client.input_required_max_rounds)
         self.responses, self.state = None, result.request_state
         return None
+
+    async def answer(self) -> types.Result:
+        """Make one request of the call, its time begun again by each report of progress.
+
+        A report implies that the server works, and a time past which no report counts limits a
+        server that misbehaves (MCP 2026-07-28, cancellation, Timeouts): the request fails where
+        it is silent for as long as the client waits, or, reporting, past ``longest``.
+        """
+        silence, longest = self.client.read_timeout_seconds, self.longest
+        if silence is None or longest is None:
+            return await self.request(None)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + longest
+
+        def renew() -> None:
+            if not clock.expired():
+                clock.reschedule(min(loop.time() + silence, end))
+
+        try:
+            async with asyncio.timeout(silence) as clock:
+                return await self.request(renew)
+        except TimeoutError:
+            message = f"{self.name} neither answered nor reported progress for {silence} seconds"
+            raise RequestTimeoutError(types.REQUEST_TIMEOUT, message) from None
+
+    async def request(self, renew: Callable[[], None] | None) -> types.Result:
+        """Send the call, ``renew`` called and ``heard`` told at each report before its answer.
+
+        Progress increases each time some is made (MCP 2026-07-28, `ProgressNotificationParams`),
+        so a number no greater than the last is no report.
+        """
+        reached = -math.inf
+
+        async def reported(progress: float, total: float | None, message: str | None) -> None:
+            nonlocal reached
+            # Text no contract bounds: who hears of the call is told the numbers alone.
+            del message
+            if not reached < progress < math.inf:
+                return
+            reached = progress
+            if renew is not None:
+                renew()
+            if self.heard is not None and progress > self.told:
+                self.told = progress
+                await self.heard(progress, total if FINITE.is_valid(total) else None)
+
+        try:
+            return await self.client.session.call_tool(
+                self.name,
+                self.arguments,
+                read_timeout_seconds=self.longest,
+                progress_callback=None if renew is None and self.heard is None else reported,
+                input_responses=self.responses,
+                request_state=self.state,
+                allow_input_required=True,
+                allow_claimed=True,
+            )
+        finally:
+            reached = math.inf
 
     async def pause(self) -> None:
         """Wait before the next round, or read the listing anew where its headers were refused."""
@@ -342,12 +445,25 @@ def answered_by_server(error: BaseException, tool: str) -> bool:
     )
 
 
-def _tool(client: Client, name: str, contract: Contract) -> Callable[..., Any]:
+def never_sent(error: BaseException) -> bool:
+    """Return whether ``error`` says that the server was handed no call: it cannot have acted.
+
+    No connection was opened to it, or the token the client holds is none it takes.
+    """
+    unopened = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
+    return isinstance(error, OAuthError) or (
+        isinstance(error, ConnectionClosedError) and isinstance(error.__cause__, unopened)
+    )
+
+
+def _tool(
+    client: Client, name: str, contract: Contract, longest: float | None = None
+) -> Callable[..., Any]:
     """Return the tool a run calls by ``name``: the first round of a call through ``client``."""
 
     async def call(**arguments: Any) -> Any:
         _carried(arguments, contract)
-        return await _round(Rounds(client, name, arguments), contract)
+        return await _round(Rounds(client, name, arguments, longest=longest), contract)
 
     return call
 
@@ -360,12 +476,12 @@ async def _round(rounds: Rounds, contract: Contract) -> Any:
         if result is None:
             await rounds.pause()
             return Unfinished(lambda: _round(rounds, contract))
-    except (MCPError, InputRequiredRoundsExceededError) as error:
+    except (MCPError, InputRequiredRoundsExceededError, OAuthError) as error:
         # Fail the call, as an error block or a refusal reads it: a raise would end the
         # run with no record of which call broke and why. No result answered it, so it
-        # may have acted and returned anything.
-        message = f"{name} did not answer: {error}"
-        raise UnansweredError(message, over=answered_by_server(error, name)) from error
+        # may have acted and returned anything, unless it was not sent.
+        message, over = f"{name} did not answer: {error}", answered_by_server(error, name)
+        raise UnansweredError(message, over=over, sent=not never_sent(error)) from error
     except RuntimeError as error:
         if not refused_by_client(error, name):
             raise
@@ -374,7 +490,11 @@ async def _round(rounds: Rounds, contract: Contract) -> Any:
     if isinstance(result, types.InputRequiredResult):
         message = f"{name} did not answer: it asked for input, which a run gives none of"
         raise UnansweredError(message, over=True)
-    value = _value(result)
+    if result.is_error:
+        raise ToolError("".join(getattr(block, "text", "") for block in result.content))
+    value = answered_value(result, contract)
+    if value is UNSTRUCTURED:
+        raise RefusedResultError(name)
     if not FINITE.is_valid(value):
         raise RefusedResultError(name, number=unwritable(value, contract.names()))
     return value
@@ -386,6 +506,8 @@ async def run_on_server(
     task: Task,
     inputs: Mapping[str, Any],
     client: Client,
+    *,
+    max_timeout_seconds: float | None = None,
     **rules: Unpack[RunRules],
 ) -> Run:
     """Run ``program`` against the server ``client`` is connected to, failing closed.
@@ -394,8 +516,14 @@ async def run_on_server(
     them, a policy's lapses read by ``clock``, and an error's text is kept in `Run.error` inside
     the set ``error_texts`` gives. A server that answers a call with its state alone is sent the
     call again (MCP 2026-07-28, the multi round-trip pattern), each round once each policy admits
-    it as it admitted the first. Canceling the task that awaits it cancels the call in flight and
-    sends no call after it, and the cancel raised is `arun`'s, naming what the run leaves.
+    it as it admitted the first. With ``max_timeout_seconds``, each report of progress begins the
+    client's ``read_timeout_seconds`` again, up to that many seconds in all, so a long walk that
+    reports is waited for and a silent server is not. Canceling the task that awaits it cancels the
+    call in flight and sends no call after it, and the cancel raised is `arun`'s, naming what the
+    run leaves.
     """
-    tools = {name: _tool(client, name, contract) for name, contract in contracts.items()}
+    tools = {
+        name: _tool(client, name, contract, max_timeout_seconds)
+        for name, contract in contracts.items()
+    }
     return await arun(program, contracts, task, inputs, tools, **rules)

@@ -44,7 +44,7 @@ import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, Unpack
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -91,9 +91,13 @@ from valgebra_planning.policy import (
 )
 from valgebra_planning.servers import (
     DECLARED,
+    UNSTRUCTURED,
+    Heard,
     Rounds,
     answered_by_server,
+    answered_value,
     declaring,
+    never_sent,
     read_listing,
     read_server,
     refused_by_client,
@@ -1169,25 +1173,44 @@ class _WithdrawnError(Exception):
     """A later round of a call its checks no longer admit; its text is the reason."""
 
 
+class _Caller(NamedTuple):
+    """The agent's side of one call: the modes of elicitation its client declares, and its patience.
+
+    ``heard`` is told the call's progress, and a round reporting it may take ``longest`` seconds.
+    """
+
+    modes: frozenset[str]
+    heard: Heard | None = None
+    longest: float | None = None
+
+
 async def _made(
     gate: Gate,
     upstream: Client,
     params: types.CallToolRequestParams,
     call: Call,
     state: str | None,
-    modes: frozenset[str],
+    caller: _Caller,
 ) -> types.CallToolResult | types.InputRequiredResult:
     """Make a checked call through ``upstream``, each of its rounds held to the gate as the first.
 
     One a round is refused raises `_WithdrawnError`: a stop made since, or a policy's state lapsed
     while the server worked, holds for the next round as for any call. A call to a tool the
-    library forwards questions of declares the modes it forwards among ``modes``, those the
-    agent's client declares, so a server that asks no client it may not learns so before it acts.
+    library forwards questions of declares the modes it forwards among those the agent's client
+    declares, so a server that asks no client it may not learns so before it acts.
     """
     arguments = dict(params.arguments or {})
     asking = gate.forwards_elicitation.get(params.name)
-    declared = DECLARED.set(DECLARED.get() if asking is None else asking.modes & modes)
-    rounds = Rounds(upstream, params.name, arguments, params.input_responses, state)
+    declared = DECLARED.set(DECLARED.get() if asking is None else asking.modes & caller.modes)
+    rounds = Rounds(
+        upstream,
+        params.name,
+        arguments,
+        params.input_responses,
+        state,
+        longest=caller.longest,
+        heard=caller.heard,
+    )
     try:
         while (result := await rounds.send()) is None:
             gate.waits(call)
@@ -1216,9 +1239,10 @@ def _read(
     if result.is_error:
         gate.ends(call, "error")
         return gate.erred(call.tool, result)
-    value = result.structured_content
-    if value is None:
-        value = "".join(getattr(block, "text", "") for block in result.content)
+    value = answered_value(result, gate.contracts[call.tool])
+    if value is UNSTRUCTURED:
+        gate.ends(call, "unread")
+        return _refusal(f"{call.tool} returned no structured content, which its schema declares")
     beside = gate.beside(call.tool, result)
     refused = gate.after(call.tool, value, call.arguments, call, beside)
     if refused is not None:
@@ -1227,12 +1251,12 @@ def _read(
 
 
 async def _checked(
-    gate: Gate, upstream: Client, params: types.CallToolRequestParams, modes: frozenset[str]
+    gate: Gate, upstream: Client, params: types.CallToolRequestParams, caller: _Caller
 ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
     """Check a call, make it through ``upstream`` and check its result: the proxy's answer.
 
-    ``modes`` are those of the elicitation the agent's client declares. An error is one the
-    server raises, a mode a request needs and that client does not declare (`_undeclared`).
+    An error is one the server raises, a mode of elicitation a request needs and the agent's
+    client does not declare (`_undeclared`).
     A fault of the gate itself gives no verdict, and blocks (Xiao 2026, Def. 3): one before the
     call is sent makes none, and one while its result is read leaves an outcome unread, the call's
     whole image held (Bertoli et al. 2006, Def. 3.4). One between two rounds ends the call as an
@@ -1248,9 +1272,9 @@ async def _checked(
         return _refusal(refused)
     call, answered = gate.made(params.name), False
     try:
-        result = await _made(gate, upstream, params, call, state, modes)
+        result = await _made(gate, upstream, params, call, state, caller)
         answered = True
-        return _read(gate, call, result, modes)
+        return _read(gate, call, result, caller.modes)
     except _WithdrawnError as refused_since:
         gate.dropped(call)
         return _refusal(str(refused_since))
@@ -1258,28 +1282,35 @@ async def _checked(
         # Once the call is sent, every way it ends but a result read is an outcome unread, the
         # gate's own fault reading one among them: the call may have acted and returned anything,
         # so the gate holds every state it may have reached before anything else reads it. One no
-        # answer came for may act yet. A cancel, an exit or a group of them reaches the server's
-        # task as itself, after the gate holds them.
+        # answer came for may act yet, unless its server was handed none. A cancel, an exit or a
+        # group of them reaches the server's task as itself, after the gate holds them.
         if answered or answered_by_server(error, params.name):
             gate.ends(call, "unread")
         elif not gate.dropped(call):
-            gate.lost(call)
+            if never_sent(error):
+                gate.ends(call, "error")
+            else:
+                gate.lost(call)
         if not isinstance(error, Exception):
             raise
         lacked = _required(error)
-        if lacked - modes and lacked <= gate.asking(params.name).modes:
-            return _undeclared(params.name, lacked - modes)
-        return _unanswered(params.name, error)
+        if lacked - caller.modes and lacked <= gate.asking(params.name).modes:
+            return _undeclared(params.name, lacked - caller.modes)
+        return _unanswered(params.name, error, again=bool(call.number))
 
 
-def _unanswered(tool: str, error: Exception) -> types.CallToolResult:
+def _unanswered(tool: str, error: Exception, *, again: bool) -> types.CallToolResult:
     """Return the answer to a call that ended with ``error`` instead of a result read.
 
     Its message is the server's, the client's or one a value is written in, text no contract
     bounds, so the answer names the tool and what kind of end it was: a protocol error by its
-    code, a call not done in the rounds the client makes, a result the client refused, or one not
-    read.
+    code, a call not done in the rounds the client makes, one not sent, or not ``again`` where a
+    round of it was, a result the client refused, or one not read.
     """
+    if never_sent(error):
+        why = "its server was not reached, or took no token the proxy holds"
+        text = types.TextContent(text=f"{tool} was not sent{' again' if again else ''}: {why}")
+        return types.CallToolResult(content=[text], is_error=True)
     if isinstance(error, RuntimeError) and refused_by_client(error, tool):
         # The client's text holds the value, so the refusal names the tool alone.
         return _refusal(f"{tool} returned a value outside its contract, refused by the client")
@@ -1345,6 +1376,8 @@ def proxy(
     upstream: Client,
     listing: Sequence[types.Tool],
     contracts: Mapping[str, Contract],
+    *,
+    max_timeout_seconds: float | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return an MCP server answering ``listing`` through ``upstream``, every call checked.
@@ -1354,7 +1387,9 @@ def proxy(
     al. 2026, §4.1), so of two calls out at once no answer says which acted first. Each policy
     reads such calls in the order they act. A call no policy reads waits on none. A call holds
     the gate while the upstream holds it, so ``upstream`` is a client with a read timeout, as
-    `valgebra_planning.servers.connect` takes one. A call that timed out may act yet, so each
+    `valgebra_planning.servers.connect` takes one. With ``max_timeout_seconds``, each report of
+    progress the server makes begins that time again, up to so many seconds in all; a client that
+    asks for a call's progress is told its numbers. A call that timed out may act yet, so each
     policy holds it as one that acts at any later time (`Gate.lost`).
 
     Once a result takes a policy to a bad state every later call is refused but one to a tool of
@@ -1393,29 +1428,37 @@ def proxy(
             "holds servers.declaring"
         )
         raise ValueError(message)
+    if gate.preempts and upstream.validate_tool_results:
+        message = (
+            "a preempting call waits while the upstream client checks a result by itself: build it "
+            "with validate_tool_results=False, as servers.connect does, since the proxy checks each"
+        )
+        warnings.warn(message, stacklevel=2)
     held = asyncio.Lock()
 
     async def listed(_: Any, __: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=list(listing))
 
     async def checked(
-        params: types.CallToolRequestParams, modes: frozenset[str]
+        params: types.CallToolRequestParams, caller: _Caller
     ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
         # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
         # call held in order is in flight, and the gate reads it in either order (`Gate.stepped`).
         if params.name in gate.preempts or not gate.ordered(params.name):
-            return await _checked(gate, upstream, params, modes)
+            return await _checked(gate, upstream, params, caller)
         arrived = gate.arrived()
         async with held:
             superseded = gate.superseded(params.name, arrived)
             if superseded is not None:
                 return _refusal(superseded)
-            return await _checked(gate, upstream, params, modes)
+            return await _checked(gate, upstream, params, caller)
 
     async def called(
         context: ServerRequestContext[Any, Any], params: types.CallToolRequestParams
     ) -> types.CallToolResult | types.InputRequiredResult:
-        answer = await checked(params, _askable(context))
+        # A report reaches a client that asked for the call's progress, and no other.
+        heard = context.session.report_progress
+        answer = await checked(params, _Caller(_askable(context), heard, max_timeout_seconds))
         if isinstance(answer, MCPError):
             raise answer
         return answer
@@ -1433,6 +1476,7 @@ async def read_proxy(
     closed_results: bool = False,
     spell_out: bool = False,
     library: Mapping[str, Contract] | None = None,
+    max_timeout_seconds: float | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return the proxy in front of the server ``upstream`` is connected to, its listing read once.
@@ -1447,7 +1491,8 @@ async def read_proxy(
     `spelled_out` returns it, and one it returns None for is listed as published, with a
     `UserWarning` naming it; spelling out changes no set the gate holds. A tool
     `read_server` leaves out, its schemas unread, is not listed, and a call to it is refused
-    as one to no tool the proxy holds. The ``rules`` are `proxy`'s (`ProxyRules`).
+    as one to no tool the proxy holds. ``max_timeout_seconds`` and the ``rules`` are `proxy`'s
+    (`ProxyRules`).
 
     Given ``library``, a library's contracts by tool, the gate holds them in place of the
     listing's, as every plan and check over the library was made against them: each tool the
@@ -1480,7 +1525,7 @@ async def read_proxy(
         ]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
-    return proxy(upstream, listing, contracts, **rules)
+    return proxy(upstream, listing, contracts, max_timeout_seconds=max_timeout_seconds, **rules)
 
 
 def _unwritten(contract: Contract) -> str | None:
@@ -1531,13 +1576,14 @@ async def serve(
     closed_results: bool = False,
     spell_out: bool = False,
     library: Mapping[str, Contract] | None = None,
+    max_timeout_seconds: float | None = None,
     **rules: Unpack[ProxyRules],
 ) -> None:
     """Serve the proxy over stdio in front of the server ``upstream`` is connected to.
 
     The proxy is `read_proxy`'s, its tools read with ``assert_format`` and ``closed_results``,
     listed spelled out with ``spell_out``, held to ``library``'s contracts where it is given, and
-    to ``rules`` (`ProxyRules`).
+    to ``rules`` (`ProxyRules`), its calls timed by ``max_timeout_seconds`` as `proxy` reads it.
     """
     from mcp.server.stdio import stdio_server  # noqa: PLC0415 - only a served proxy needs it
 
@@ -1547,6 +1593,7 @@ async def serve(
         closed_results=closed_results,
         spell_out=spell_out,
         library=library,
+        max_timeout_seconds=max_timeout_seconds,
         **rules,
     )
     async with stdio_server() as (read, write):

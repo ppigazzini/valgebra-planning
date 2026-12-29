@@ -28,6 +28,8 @@ from valgebra_planning.program import Block
 from valgebra_planning.run import Refusal, blame
 from valgebra_planning.servers import (
     MAX_PAGES,
+    UNSTRUCTURED,
+    answered_value,
     connect,
     read_listing,
     read_server,
@@ -679,12 +681,17 @@ def test_anything_but_a_url_is_a_stdio_command_split_as_a_shell_splits_it() -> N
 
 
 def test_an_answer_is_read_as_its_structured_content_or_its_text_blocks_joined() -> None:
+    declaring = read_contract(LISTING[0])
+    plain = read_contract({key: held for key, held in LISTING[0].items() if key != "outputSchema"})
     image = types.ImageContent(type="image", data="aGVsbG8=", mime_type="image/png")
     texts = [types.TextContent(type="text", text="pcl_"), types.TextContent(type="text", text="1")]
     answered = types.CallToolResult(content=[texts[0], image, texts[1]])
-    assert servers._value(answered) == "pcl_1"
-    structured = types.CallToolResult(content=texts, structured_content={"id": "pcl_1"})
-    assert servers._value(structured) == {"id": "pcl_1"}
+    assert answered_value(answered, plain) == "pcl_1"
+    # A tool that declares an output schema answers with structured content, a null among them.
+    assert answered_value(answered, declaring) is UNSTRUCTURED
+    for value in ({"id": "pcl_1"}, None):
+        structured = types.CallToolResult(content=texts, structured_content=value)
+        assert answered_value(structured, declaring) == value
 
 
 def test_a_result_in_text_alone_for_an_output_schema_is_refused_by_its_caller() -> None:

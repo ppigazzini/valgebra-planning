@@ -22,7 +22,7 @@ from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
-from valgebra_planning.proxy import SEALED_SECONDS, Asking, Call, Gate, _checked, _read
+from valgebra_planning.proxy import SEALED_SECONDS, Asking, Call, Gate, _Caller, _checked, _read
 from valgebra_planning.proxy import _gate as _gate_of
 from valgebra_planning.run import (
     ATTEMPTS,
@@ -591,10 +591,12 @@ def _proxied(
         return answer
 
     client: Any = SimpleNamespace(
-        session=SimpleNamespace(call_tool=call_tool), input_required_max_rounds=10
+        session=SimpleNamespace(call_tool=call_tool),
+        input_required_max_rounds=10,
+        read_timeout_seconds=None,
     )
     params = types.CallToolRequestParams(name="walk_to", arguments={"place": "a"})
-    return asyncio.run(_checked(gate, client, params, frozenset())), sent
+    return asyncio.run(_checked(gate, client, params, _Caller(frozenset()))), sent
 
 
 def _state(name: str) -> types.InputRequiredResult:

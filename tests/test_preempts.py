@@ -171,7 +171,7 @@ def _overtaken(
     answers[first] = (ANSWERS[first] if slow is None else slow, 0.3)
 
     async def session() -> list[Any]:
-        async with Client(_robot(answers)) as upstream:
+        async with Client(_robot(answers), validate_tool_results=False) as upstream:
             front = proxy(upstream, (await upstream.list_tools()).tools, CONTRACTS, **rules)
             async with Client(front) as client:
 
@@ -213,7 +213,7 @@ def _queued(waiting: tuple[str, dict[str, Any]], *, stop: bool = True) -> tuple[
     answers["walk_to"] = (ANSWERS["walk_to"], 0.3)
 
     async def session() -> Any:
-        async with Client(_robot(answers, made)) as upstream:
+        async with Client(_robot(answers, made), validate_tool_results=False) as upstream:
             listing = (await upstream.list_tools()).tools
             front = proxy(upstream, listing, CONTRACTS, policies=[IN_ORDER], preempts=["stop"])
             async with Client(front) as client:
@@ -397,7 +397,7 @@ def test_a_result_only_the_other_order_takes_to_a_bad_state_is_passed_on(
 
     async def session() -> None:
         answers = {n: (v, 0.3 if n == "walk_to" else 0.0) for n, v in ANSWERS.items()}
-        async with Client(_robot(answers)) as upstream:
+        async with Client(_robot(answers), validate_tool_results=False) as upstream:
             listing = (await upstream.list_tools()).tools
             front = proxy(upstream, listing, CONTRACTS, policies=[arriving], preempts=["stop"])
             async with Client(front) as client:

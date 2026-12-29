@@ -32,6 +32,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - An answer to a server's question makes one call. The answer to one request for input could be sent
   again and resume the call a second time, stepping no policy. A request is answered once, for ten
   minutes, and the round that answers it is held to each policy beside the calls made since.
+- No schema a server lists keeps a proxy or a run from sending a stop. The mcp client checked each result
+  against the server's own schema with a backtracking engine, on the loop that sends the next call: 24
+  characters under `^(a+)+$` held it 0.5 s, each one more doubling that, and 40,000 points 0.6 s.
+  `servers.connect` builds a client that makes no such check, and each result is held to its contract, those
+  points in 43 ms. A `Client` of your own takes `validate_tool_results=False` for the same, and `proxy`
+  warns where one that checks serves a tool of `"preempts"`.
 - A `fresh` rule keeps no value whose reading was out beside a call that withdraws it, whichever was
   sent first, and none read after such a call no answer came for.
 - A flow rule follows an untrusted value through the tools it is handed to. An object a sign named was
@@ -83,6 +89,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A link proven past an error on a policy the failed call moves, or on a value it may outdate, names
   what it rests on: "the run gets an answer to each call to walk_to". `Plan.timing` lists it.
 
+- `--server-env NAME` and `--server-env NAME=VALUE` start a server's command with a variable, and
+  `--server-token-env NAME` asks a URL with the token that variable holds, on every command that takes
+  `--server`. `servers.connect` takes them as `env` and `auth`. A variable that is not set stops the command.
+- `--max-timeout`, and `max_timeout_seconds` of `proxy`, `read_proxy`, `serve` and `run_on_server`: each report of
+  progress a server makes begins `--timeout` again, up to that many seconds in all.
+- A proxy tells a client that asks how far a call has come, in the server's numbers and never its words.
+
 ### Changed
 
 - No policy refuses a call to a tool of `"preempts"` or `"afterViolation"`, whatever state is held. A
@@ -108,7 +121,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   orders it follows, and no call that overlaps no other takes more.
 
 - `UnansweredError` takes `over`, true where the server answered the call and its outcome is not read.
-  Without it the call may act yet, and a run holds it so.
+  Without it the call may act yet, and a run holds it so. It takes `sent`, false where no connection to
+  the server was opened, or it took no token: a run and a proxy hold such a call as one that answered
+  with an error, and a proxy answers that it "was not sent".
+- `--timeout` takes a positive number of seconds, where 0 or `nan` answered no call.
 - `Refusal.lost` names the call no answer came for that may act yet, where a run is refused for a
   policy, a flow rule or a task's fresh argument while one may. `blame` lays such a break of a proven
   program on the server.
@@ -137,6 +153,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- One dropped connection ends no proxy and no run's client. The mcp client closed at the first network error,
+  so the stop after a walk whose connection dropped was never sent, nor any call after it. The next call opens
+  another connection, no call is sent again, and the walk is held as one that may act yet.
 - `valgebra-planning run` stopped by Ctrl-C or SIGTERM says what the run left. It printed a traceback
   naming no call and no policy, or nothing, with the robot holding what it grasped. It prints the run as
   any other, `canceled at place: a grasp is released may hold holding`, with `--json` too, and exits 130
