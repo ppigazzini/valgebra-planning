@@ -690,6 +690,71 @@ def _nested(loops: int) -> bool:
 
 OPEN = {"type": "object"}
 
+
+def _checked(**files: Any) -> int:
+    """Return the status ``check`` ends with over a library of the tools of `_LISTED`."""
+    held: dict[str, Any] = {"tools": {"tools": _LISTED}} | files
+    with tempfile.TemporaryDirectory() as where:
+        for name, document in held.items():
+            (Path(where) / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return cli.main(["check", where])
+
+
+_NAMED = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+_LISTED = [{"name": name, "inputSchema": _NAMED} for name in ("ask", "take", "stop")]
+
+
+def _sliced(per: str) -> int:
+    """Return the status over a policy that a yes for an object is spent by one take of it."""
+    steps = [
+        {"from": "no", "tool": "ask", "to": "yes"},
+        {"from": "no", "tool": "take", "to": "bad"},
+        {"from": "yes", "tool": "take", "to": "no"},
+    ]
+    policy = {"name": "p", "initial": "no", "bad": ["bad"], "per": per, "transitions": steps}
+    task = _TASK | {"policies": ["p"]}
+    return _checked(policies={"policies": [policy]}, tasks={"tasks": [task]})
+
+
+def _widened(priority: float) -> int:
+    """Return how a rule forbidding `x` at ``priority``, before one allowing it at 2, compares."""
+    named = {"n": {"const": "x"}}
+    old = {"pay": [[1, 1, named, 0], [2, 0, {}, 0]]}
+    new = {"pay": [[priority, 1, named, 0], [1, 0, {}, 0]]}
+    with tempfile.TemporaryDirectory() as where:
+        paths = [Path(where) / name for name in ("old", "new")]
+        for path, held in zip(paths, (old, new), strict=True):
+            path.write_text(json.dumps(held), encoding="utf-8")
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return cli.main(["privileges", *map(str, paths)])
+
+
+def _stopping(tool: str) -> int:
+    return _checked(tools={"tools": _LISTED, "afterViolation": [tool]})
+
+
+def _tolerating(origin: str) -> int:
+    return _checked(tasks={"tasks": [_TASK | {"stops": {origin: True}}]})
+
+
+def _copied(name: str) -> int:
+    return _checked(tasks={"tasks": [_TASK, _TASK | {"name": name}]})
+
+
+def _saved(key: str) -> int:
+    return _checked(tools={"tools": _LISTED, key: None})
+
+
+_TASK = {"name": "t", "inputs": {"id": {"type": "string"}}, "goal": {"type": "string"}}
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A proxy follows every order that calls out at once may act in",
@@ -906,5 +971,59 @@ PROBES: tuple[Probe, ...] = (
         now=False,
         control=0,
         alike=False,
+    ),
+    Probe(
+        entry="A policy's `per` naming an argument no tool it reads takes",
+        question=_sliced,
+        case="ids",
+        then=0,
+        now=2,
+        control="id",
+        alike=0,
+    ),
+    Probe(
+        entry="`privileges` refuses a rule whose priority is no integer",
+        question=_widened,
+        case=1.5,
+        then=0,
+        now=2,
+        control=1,
+        alike=0,
+    ),
+    Probe(
+        entry="`check`, and each command that reads a library, refuses",
+        question=_stopping,
+        case="stpo",
+        then=0,
+        now=2,
+        control="stop",
+        alike=0,
+    ),
+    Probe(
+        entry="A task whose `stops` names neither a tool nor an input",
+        question=_tolerating,
+        case="tkae",
+        then=0,
+        now=2,
+        control="take",
+        alike=0,
+    ),
+    Probe(
+        entry="Two tasks of one name are refused",
+        question=_copied,
+        case="t",
+        then=0,
+        now=2,
+        control="u",
+        alike=0,
+    ),
+    Probe(
+        entry="A server's `tools/list` result, saved as it came",
+        question=_saved,
+        case="ttlMs",
+        then=2,
+        now=0,
+        control="ttl",
+        alike=2,
     ),
 )

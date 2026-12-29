@@ -85,6 +85,14 @@ def test_a_string_restriction_that_is_no_pattern_alone_is_refused(
         read_rules([[1, 0, {"to": restriction}, 0]])
 
 
+@pytest.mark.parametrize("rule", [[1.5, 1], [True, 1], ["1", 0], [1, 2], [1, True], [1, 0.0]])
+def test_a_rule_of_no_whole_priority_or_no_known_effect_is_refused(rule: list[Any]) -> None:
+    """Cut to 1, a priority of 1.5 tries the rule before one it stands past."""
+    said = f"a rule's priority is an integer and its effect 0 or 1, not {rule!r}"
+    with pytest.raises(ValueError, match=re.escape(said)):
+        read_rules([[1, 0, {}, 0], [*rule, {}, 0]])
+
+
 def test_a_program_is_held_to_a_privilege_policy_before_it_runs() -> None:
     tools = {
         "send_slack_msg": read_contract(

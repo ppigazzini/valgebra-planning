@@ -1808,7 +1808,9 @@ def unclashed(
 def fixes(task: Task, contracts: Mapping[str, object]) -> None:
     """Raise `ValueError` where ``task`` fixes an argument of a tool ``contracts`` does not list.
 
-    `unclashed` reads each constant against the tools it is given, which may be some of them.
+    `unclashed` reads each constant against the tools it is given, which may be some of them. A
+    stop on a tool not listed is no fault here: it tolerates what no program over these tools
+    meets, as where the task is planned without a tool to learn whether it needs it.
     """
     if missing := sorted({tool for tool, _, _ in task.constants} - set(contracts)):
         msg = f"task {task.name!r} fixes an argument of a tool not listed: {', '.join(missing)}"

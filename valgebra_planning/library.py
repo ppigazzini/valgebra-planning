@@ -33,13 +33,19 @@ from __future__ import annotations
 import functools
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple, TypeVar
 
-from valgebra_planning._valgebra import ValidationError, Validator, closed, compile_schema
+from valgebra_planning._valgebra import (
+    Unsupported,
+    ValidationError,
+    Validator,
+    closed,
+    compile_schema,
+)
 from valgebra_planning.contracts import (
     Contract,
     Postcondition,
@@ -59,7 +65,13 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow, check_flow, read_flow
 from valgebra_planning.mining import Types, infer_outputs, mine
-from valgebra_planning.policy import Policy, check_policy, check_settles, read_policy
+from valgebra_planning.policy import (
+    Policy,
+    check_after_violation,
+    check_policy,
+    check_settles,
+    read_policy,
+)
 from valgebra_planning.program import SETS, aliases
 
 __all__ = [
@@ -366,6 +378,11 @@ def _document(
     except ValidationError as failed:
         message = f"{path.name}: {failed.message}"
         raise (ValueError if failed.code == "missing_key" else TypeError)(message) from None
+    if shape == "tools":
+        if document.get("nextCursor") is not None:
+            message = f"{path.name}: 'nextCursor' names a page more: the listing holds a part"
+            raise ValueError(message)
+        document = {key: value for key, value in document.items() if key not in _LISTED_KEYS}
     keys_read(document, keys, path.name)
     return document
 
@@ -400,6 +417,9 @@ _TOOLS_KEYS = frozenset(
         "idempotencyKeys",
     }
 )
+#: The keys MCP gives a ``tools/list`` result beside ``tools`` (MCP 2026-07-28, `ListToolsResult`):
+#: a server's own answer, saved as it came, is a listing, and says nothing of a rule.
+_LISTED_KEYS = frozenset({"_meta", "cacheScope", "nextCursor", "resultType", "ttlMs"})
 
 
 def asserts_format(directory: Path) -> bool:
@@ -613,10 +633,14 @@ def refusal_texts(directory: Path) -> dict[str, Any]:
     `valgebra_planning.run.run` takes a refusal text for no other; a name there is otherwise a
     `ValueError`.
     """
-    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
-    named = document.get("refusalTexts", {})
-    texts = tool_schemas(named, "tools.json: 'refusalTexts'")
-    if unknown := sorted(set(texts) - _named(directory, "refuses")):
+    return _refused_texts(_document(directory / "tools.json", _TOOLS_KEYS, "tools"))
+
+
+def _refused_texts(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Return what `refusal_texts` reads of a library's ``tools.json``."""
+    texts = tool_schemas(document.get("refusalTexts", {}), "tools.json: 'refusalTexts'")
+    refuses = tool_names(document.get("refuses", []), "tools.json: 'refuses'")
+    if unknown := sorted(set(texts) - refuses):
         message = f"tools.json: 'refusalTexts' names a tool 'refuses' does not: {unknown}"
         raise ValueError(message)
     return texts
@@ -673,8 +697,13 @@ def _held_tasks(specs: list[Any]) -> list[Any]:
     """Return the tasks ``tasks.json`` lists, each held to the keys a task is read by.
 
     A key no reader reads is a `ValueError`, and so are a task lacking its name or its inputs,
-    which it is read by, and a depth that is no positive integer.
+    which it is read by, and a depth that is no positive integer; two tasks of one name are one
+    too, since a program is held to the rules of the task it is named for.
     """
+    counts = Counter(spec.get("name") for spec in specs)
+    if twice := sorted(name for name, count in counts.items() if name is not None and count > 1):
+        message = f"tasks.json lists two tasks named {', '.join(map(repr, twice))}"
+        raise ValueError(message)
     for spec in specs:
         where = f"task {spec.get('name')!r}"
         keys_read(spec, _TASK_KEYS, where)
@@ -804,10 +833,15 @@ def read_library(
         check_policy(policy, tools)
     for flow in flows.values():
         check_flow(flow, tools, inputs)
+    _check_answering(document, tools, policies.values())
     problems = []
     for spec, task in zip(specs, tasks, strict=True):
         log = spec.get("types")
         fixes(task, tools)
+        if unknown := sorted({origin for origin, _ in task.stops} - set(tools) - set(task.held)):
+            # It tolerates nothing, so a right program is read as leaving values uncovered.
+            msg = f"task {task.name!r} stops on {', '.join(unknown)}, neither a tool nor an input"
+            raise ValueError(msg)
         problems.append(
             Problem(
                 task=task,
@@ -821,6 +855,53 @@ def read_library(
         )
     entries = _Entries(named, tuple(declared), tuple(held), tuple(guarded), tuple(specs))
     return Library(tools, tuple(problems), policies, flows, postconditions, sets, asserted, entries)
+
+
+def _known(key: str, names: Iterable[str], tools: Mapping[str, Contract]) -> None:
+    """Refuse a name ``tools.json`` lists under ``key`` that is no tool."""
+    if unknown := sorted(set(names) - tools.keys()):
+        message = f"tools.json: {key!r} names no tool: {', '.join(map(repr, unknown))}"
+        raise ValueError(message)
+
+
+def _check_answering(
+    document: Mapping[str, Any], tools: Mapping[str, Contract], policies: Iterable[Policy]
+) -> None:
+    """Refuse what a proxy or a run over the library would of how it answers and orders calls.
+
+    Either refuses a name that is no tool, a schema valgebra does not read and a tool called after
+    a violation that a policy reads, where the robot starts; the library is refused so as it is
+    read, where its author reads it.
+    """
+
+    def names(key: str) -> frozenset[str]:
+        return tool_names(document.get(key, []), f"tools.json: {key!r}")
+
+    texts = tool_schemas(document.get("errorTexts", {}), "tools.json: 'errorTexts'")
+    asked = askings(document.get("forwardsElicitation", {}), "tools.json: 'forwardsElicitation'")
+    passed = passed_blocks(document.get("nonTextBlocks", []), "tools.json: 'nonTextBlocks'")
+    after = names("afterViolation")
+    for key, named in (
+        ("afterViolation", after),
+        ("preempts", names("preempts")),
+        ("nonTextBlocks", passed),
+        ("errorTexts", texts),
+        ("forwardsElicitation", asked),
+    ):
+        _known(key, named, tools)
+    reading: tuple[tuple[str, Mapping[str, Any], Callable[[Any], object]], ...] = (
+        ("errorTexts", texts, compile_schema),
+        ("refusalTexts", _refused_texts(document), compile_schema),
+        ("forwardsElicitation", asked, asked_sets),
+    )
+    for key, schemas, read in reading:
+        for tool, schema in schemas.items():
+            try:
+                read(schema)
+            except Unsupported as error:
+                message = f"tools.json: {key!r}: {tool}: {error}"
+                raise Unsupported(message) from error
+    check_after_violation(after, policies, tools)
 
 
 def _claimed(
@@ -837,9 +918,7 @@ def _claimed(
         ("mints", mints.keys()),
         ("idempotencyKeys", keys.keys()),
     ):
-        if unknown := sorted(names - tools.keys()):
-            message = f"tools.json: {key!r} names no tool: {', '.join(map(repr, unknown))}"
-            raise ValueError(message)
+        _known(key, names, tools)
     found = {}
     for name, contract in tools.items():
         read = "mints"

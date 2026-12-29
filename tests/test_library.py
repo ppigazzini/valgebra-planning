@@ -586,6 +586,29 @@ def test_two_flows_of_one_name_are_refused_naming_it(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("key", "said"),
+    [
+        ("errorTexts", "maps a tool's name to a JSON Schema"),
+        (
+            "forwardsElicitation",
+            "maps a tool's name to the JSON Schema of its 'form', its 'url' or both",
+        ),
+        ("nonTextBlocks", "is a list of tool names or maps a tool's name to block types"),
+        ("refusalTexts", "maps a tool's name to a JSON Schema"),
+        ("refuses", "is a list of tool names"),
+        ("afterViolation", "is a list of tool names"),
+        ("preempts", "is a list of tool names"),
+    ],
+)
+def test_a_rule_on_answers_of_a_wrong_form_is_refused_naming_its_file_and_key(
+    tmp_path: Path, key: str, said: str
+) -> None:
+    with pytest.raises(TypeError) as raised:
+        read_library(_library(tmp_path, tools=_listing(**{key: "find_parcel"})))
+    assert str(raised.value) == f"tools.json: {key!r} {said}, not 'find_parcel'"
+
+
 def test_a_list_of_block_types_that_is_neither_is_refused_whole(tmp_path: Path) -> None:
     library = _library(tmp_path, tools=_listing(nonTextBlocks="camera"))
     with pytest.raises(TypeError) as raised:

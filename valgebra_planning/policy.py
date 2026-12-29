@@ -1396,11 +1396,14 @@ class Monitor:
 def check_policy(policy: Policy, contracts: Mapping[str, Contract]) -> None:
     """Refuse a policy naming a tool the listing lacks, or a hint no tool can set.
 
-    A transition on a tool no server lists, or on a hint that is none of MCP's and that no
-    listed tool sets, reads no call, so the policy holds nothing it seems to: a misspelled
-    ``walk`` for ``walk_to`` or ``destructivehint`` for ``destructiveHint`` would leave the
-    motion it names unguarded. Progent warns on a tool or an argument its policy names and no
-    server offers (``policy_type_check.py``); a rule here is refused naming it, a `ValueError`.
+    A transition on a tool no server lists, or on a hint that is none of MCP's and that no listed
+    tool sets, reads no call, so the policy holds nothing it seems to: a misspelled ``walk`` for
+    ``walk_to`` or ``destructivehint`` for ``destructiveHint`` would leave the motion it names
+    unguarded. Nor is a ``per`` any tool the policy reads takes: each call then carries no value of
+    it and is read as a call on every one, so ``object`` for ``object_id`` makes one rule of the
+    rules it states, and a yes for one object admits a grasp of another. Progent warns on a tool or
+    an argument its policy names and no server offers (``policy_type_check.py``); a rule here is
+    refused naming it, a `ValueError`.
     """
     hints = MCP_HINTS.union(*(contract.hints for contract in contracts.values()))
     for transition in policy.transitions:
@@ -1416,6 +1419,42 @@ def check_policy(policy: Policy, contracts: Mapping[str, Contract]) -> None:
                 "listed is it"
             )
             raise ValueError(message)
+    _check_per(policy, contracts)
+
+
+def _check_per(policy: Policy, contracts: Mapping[str, Contract]) -> None:
+    """Refuse a ``per`` that no tool a policy's transitions read takes, where they read one."""
+    taken = [
+        {slot.path[0] for slot in contract.arguments}
+        for tool, contract in contracts.items()
+        if any(transition.reads(tool, contract.hints) for transition in policy.transitions)
+    ]
+    if policy.per and taken and not any(policy.per in names for names in taken):
+        near = get_close_matches(policy.per, sorted(set[str]().union(*taken)))
+        message = (
+            f"policy {policy.name!r}: 'per' names {policy.per!r}, an argument no tool its "
+            f"transitions read takes{f' ({near[0]}?)' if near else ''}"
+        )
+        raise ValueError(message)
+
+
+def check_after_violation(
+    tools: Iterable[str], policies: Iterable[Policy], contracts: Mapping[str, Contract]
+) -> None:
+    """Refuse a tool called after a violation that a policy reads, a `ValueError` naming both.
+
+    A session that broke a policy moves no more, and a call the policy reads would move it.
+    """
+    read = [(policy, policy.transitions) for policy in policies]
+    for tool in sorted(tools):
+        hints = contracts[tool].hints
+        for policy, transitions in read:
+            if any(transition.reads(tool, hints) for transition in transitions):
+                message = (
+                    f"{tool} is called after a violation, and {policy.name} reads it: "
+                    "a tool a policy reads would move it after the session stopped"
+                )
+                raise ValueError(message)
 
 
 def check_settles(

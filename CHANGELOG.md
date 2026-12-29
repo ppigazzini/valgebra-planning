@@ -75,6 +75,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   through one client were one principal where neither token named them, so a yes one gave admitted the
   other's walk, and a value one read grounded the other's call. A subject a verifier returns in the claim
   `sub` alone is read there, and a call whose token names none is refused.
+- A policy's `per` naming an argument no tool it reads takes is refused. `object` for `object_id` made
+  one rule of every object, so a yes for the mug admitted a grasp of the knife in the critic, a run and
+  the proxy. The refusal names the argument it resembles, `(object_id?)`.
+- `privileges` refuses a rule whose priority is no integer, and one whose effect is neither 0 nor 1. A
+  priority of 1.5 was cut to 1, its rule tried before one it stands past, so a policy that allows more
+  read as a narrowing.
 
 ### Added
 
@@ -201,6 +207,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - The note on a task's input that a `fresh` rule finds stale asks for no second reading of it. "Read
   distance_m again" is an edit no program can make, since an input is read once. The note names the tools
   the rule takes a reading from, and the call the sink has to come before.
+- `check`, and each command that reads a library, refuses what its proxy would refuse at its start: a name
+  that is no tool under `"afterViolation"`, `"preempts"`, `"nonTextBlocks"`, `"errorTexts"` or
+  `"forwardsElicitation"`, a schema there that valgebra does not read, and a tool called after a violation
+  that a policy reads. A misspelled stop was found where the robot starts.
+- A task whose `stops` names neither a tool nor an input is refused as its library is read. It tolerated
+  nothing, so a right program was read as leaving a value uncovered. `plan` still takes such a task over
+  fewer tools than the library's, which asks whether a program needs the one left out.
+- Two tasks of one name are refused. `critique --task` held a program to the first in the file, which may
+  be the copy held to fewer rules.
+- A server's `tools/list` result, saved as it came, is a `tools.json`. MCP's own keys beside `tools`, such
+  as `ttlMs`, were refused. One that names a `nextCursor` holds a part of the tools, and is refused.
 
 ## [0.0.21] - 2026-12-27
 

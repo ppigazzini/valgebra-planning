@@ -87,6 +87,7 @@ from valgebra_planning.policy import (
     LAPSE_CLOCK,
     Monitor,
     Policy,
+    check_after_violation,
     check_policy,
     check_settles,
 )
@@ -381,15 +382,9 @@ class Gate:
         check_settles(self.settles, self.contracts)
         self._provenance = Provenance(self.flows, self.contracts)
         self.preempts |= self.after_violation
-        for tool in sorted(self.after_violation):
-            hints = self.contracts[tool].hints
-            for monitor in self.monitors:
-                if any(t.reads(tool, hints) for t in monitor.policy.transitions):
-                    msg = (
-                        f"{tool} is called after a violation, and {monitor.policy.name} reads it: "
-                        "a tool a policy reads would move it after the session stopped"
-                    )
-                    raise ValueError(msg)
+        check_after_violation(
+            self.after_violation, [monitor.policy for monitor in self.monitors], self.contracts
+        )
 
     def readers(self, tool: str) -> tuple[int, ...]:
         """Return the index of each policy reading a call to ``tool``, by its name or its hints."""

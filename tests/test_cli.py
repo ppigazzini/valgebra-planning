@@ -831,6 +831,9 @@ def test_a_library_names_a_refusal_text_only_for_a_tool_it_lists_refusing(tmp_pa
     listed = {"tools": [], "refuses": ["get_params"], "refusalTexts": texts}
     tools.write_text(json.dumps(listed), encoding="utf-8")
     assert refusal_texts(tmp_path) == texts
+    tools.write_text(json.dumps(listed | {"refuses": "get_params"}), encoding="utf-8")
+    with pytest.raises(TypeError, match=r"^tools\.json: 'refuses' is a list of tool names"):
+        refusal_texts(tmp_path)
     tools.write_text(json.dumps({"tools": [], "refusalTexts": ["x"]}), encoding="utf-8")
     with pytest.raises(TypeError, match="'refusalTexts' maps a tool's name to a JSON Schema"):
         refusal_texts(tmp_path)
@@ -2052,7 +2055,8 @@ def test_the_proxy_serves_no_call_over_a_library_naming_a_format_valgebra_does_n
     library = _library(tmp_path, forwardsElicitation=anywhere)
     assert main(["proxy", "--server", SERVER, "--library", library]) == 2
     assert capsys.readouterr().err == (
-        f"{library}: keyword 'format' holds 'made-up', which is not asserted here\n"
+        f"{library}: tools.json: 'forwardsElicitation': open_claim: keyword 'format' holds "
+        "'made-up', which is not asserted here\n"
     )
     assert served == []
 

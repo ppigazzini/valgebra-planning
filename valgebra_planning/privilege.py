@@ -98,10 +98,20 @@ def _restriction(restriction: object) -> object:
 
 
 def read_rules(rules: Iterable[Sequence[Any]]) -> tuple[Rule, ...]:
-    """Read a tool's rules in the order they are tried: by priority, forbidding first."""
+    """Read a tool's rules in the order they are tried: by priority, forbidding first.
+
+    A priority that is no integer and an effect that is neither 0, which allows, nor 1, which
+    forbids, are a `ValueError`: 1.5 cut to 1 tries a rule before one it stands past, and a policy
+    that allows more then reads as a narrowing.
+    """
+    rules = list(rules)
+    for rule in rules:
+        if type(rule[0]) is not int or type(rule[1]) is not int or rule[1] not in (0, 1):
+            message = f"a rule's priority is an integer and its effect 0 or 1, not {rule[:2]!r}"
+            raise ValueError(message)
     read = [
         Rule(
-            int(rule[0]),
+            rule[0],
             rule[1] == 0,
             {
                 "type": "object",

@@ -834,7 +834,8 @@ def test_a_task_s_goals_are_read_in_the_order_it_prefers_them(tmp_path: Path) ->
 def test_a_task_s_depth_is_read_with_the_task(tmp_path: Path) -> None:
     (tmp_path / "tools.json").write_text(json.dumps({"tools": [LOOKUP]}), encoding="utf-8")
     (tmp_path / "tasks.json").write_text(
-        json.dumps({"tasks": [{**ASKED, "depth": 9}, ASKED]}), encoding="utf-8"
+        json.dumps({"tasks": [{**ASKED, "depth": 9}, {**ASKED, "name": "undeclared"}]}),
+        encoding="utf-8",
     )
     first, second = read_library(tmp_path).problems
     assert (first.depth, second.depth) == (9, None)
