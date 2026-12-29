@@ -15,7 +15,8 @@
 task's program and its verification; it exits 1 when a task gets no program. ``critique`` reads a
 program written in Python, verifies it under the task's rules and prints what is not proven; it
 exits 1 when the program is not accepted. ``run`` plans a task and runs the program against a
-live server, failing closed; it exits 1 when the run does not return a value inside the goal.
+live server, failing closed; it exits 1 when the run does not return a value inside the goal, and
+130 or 143 when Ctrl-C or a termination signal stopped it, what the run left pending printed.
 ``check`` lists every specification that holds vacuously and exits 1 when it finds one.
 ``privileges`` compares two privilege policies in Progent's format and exits 1 unless the new one
 narrows the old for every tool it names; it notes each call the new one allows that its author
@@ -29,6 +30,7 @@ to write a program against.
 ``SERVER`` is a URL or a command starting a stdio server; its tools replace ``tools.json``, and
 it needs the ``mcp`` extra. A command is split as a POSIX shell splits it, on Windows as well, so
 a path holding a backslash or a space is quoted. With ``--json`` each prints one JSON document.
+A command Ctrl-C stops exits 130.
 """
 
 from __future__ import annotations
@@ -37,12 +39,12 @@ import argparse
 import importlib
 import json
 import sys
-from collections.abc import Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from valgebra_planning.codemode import stubs
-from valgebra_planning.contracts import Contract
+from valgebra_planning.contracts import FINITE, Contract, unwritable
 from valgebra_planning.critic import ProgramError, critique
 from valgebra_planning.library import (
     Library,
@@ -72,7 +74,26 @@ from valgebra_planning.program import render
 from valgebra_planning.vacuity import Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
+if TYPE_CHECKING:
+    import asyncio
+
+    from valgebra_planning.run import Run
+
 _T = TypeVar("_T")
+
+#: The exit statuses of a command Ctrl-C stopped and of a run SIGTERM did, as a shell reads each:
+#: 128 and the signal's number, 2 and 15.
+_INTERRUPTED, _TERMINATED = 130, 143
+
+
+def _json(rows: Any) -> str:
+    """Return ``rows`` as JSON text, which writes no infinity (RFC 8259, §6)."""
+    return json.dumps(rows, indent=2, allow_nan=False)
+
+
+def _written(values: Iterable[Any]) -> list[Any]:
+    """Return the values JSON text writes: a schema may list an infinity, which it does not."""
+    return [value for value in values if FINITE.is_valid(value)]
 
 
 def _links(checked: Verification) -> list[dict[str, Any]]:
@@ -81,7 +102,7 @@ def _links(checked: Verification) -> list[dict[str, Any]]:
             "where": link.where,
             "claim": link.claim,
             "verdict": link.verdict,
-            "counterexample": list(link.counterexample),
+            "counterexample": _written(link.counterexample),
             "assumed": list(link.assumed),
         }
         for link in checked.links
@@ -129,7 +150,7 @@ def _planned(
         "proven": checked.proven,
         "links": _links(checked),
         "uncovered": [
-            {"where": u.where, "ref": u.ref, "examples": list(u.examples), "lacks": u.lacks}
+            {"where": u.where, "ref": u.ref, "examples": _written(u.examples), "lacks": u.lacks}
             for u in found.uncovered
         ],
         "assumed": list(found.assumed),
@@ -172,7 +193,7 @@ def _plan(
 ) -> int:
     problems = [library.problem(name) for name in names] if names else list(library.problems)
     rows = [_planned(library, problem, depth)[0] for problem in problems]
-    print(json.dumps(rows, indent=2) if as_json else "\n\n".join(map(_text, rows)))
+    print(_json(rows) if as_json else "\n\n".join(map(_text, rows)))
     return 0 if all(row["program"] is not None for row in rows) else 1
 
 
@@ -195,14 +216,13 @@ def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> in
         return 2
     if as_json:
         print(
-            json.dumps(
+            _json(
                 {
                     "task": name,
                     "accepted": checked.accepted,
                     "links": _links(checked.verification),
                     "notes": list(checked.notes),
-                },
-                indent=2,
+                }
             )
         )
     else:
@@ -237,6 +257,48 @@ def _served(server: str, directory: Path) -> Mapping[str, Contract]:
     return _ended(listed())
 
 
+async def _stoppable(run: Callable[[], Coroutine[Any, Any, Run]]) -> tuple[Run, int]:
+    """Return what a run ended in, and the exit status of the signal that stopped it, or 0.
+
+    `asyncio.run` makes the first Ctrl-C a cancel of this task. SIGTERM ends a process with no
+    word of what its robot holds, so while the run goes on the first is made a cancel too. A
+    second of either ends the process as it would any other.
+    """
+    # A command asking no server uses none of the three, and `import` finds them loaded here.
+    import asyncio  # noqa: PLC0415
+    import signal  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    from valgebra_planning.run import CanceledRunError  # noqa: PLC0415 - it imports asyncio
+
+    # A coroutine runs in a task.
+    task = cast("asyncio.Task[Any]", asyncio.current_task())
+    loop = asyncio.get_running_loop()
+    status = _INTERRUPTED
+
+    def stop(*_: object) -> None:
+        nonlocal status
+        status = _TERMINATED
+        signal.signal(signal.SIGTERM, before)
+        loop.call_soon_threadsafe(task.cancel)
+
+    # Ctrl-C while the plan was made: it is raised here, before the first call.
+    await asyncio.sleep(0)
+    # Python takes a signal in the main thread alone, and sets a handler there alone.
+    main = threading.current_thread() is threading.main_thread()
+    before = signal.signal(signal.SIGTERM, stop) if main else None
+    try:
+        return await run(), 0
+    except asyncio.CancelledError as cancel:
+        # The session closes past the stop, and awaits as it does.
+        task.uncancel()
+        ended = cancel if isinstance(cancel, CanceledRunError) else cancel.__cause__
+        return cast("CanceledRunError", ended).run, status
+    finally:
+        if main:
+            signal.signal(signal.SIGTERM, before)
+
+
 def _run(
     directory: Path,
     name: str,
@@ -255,9 +317,13 @@ def _run(
         run_on_server,
     )
 
+    if not FINITE.is_valid(inputs):
+        # Python reads `1e999` and `Infinity` as a number no JSON text of a call writes.
+        msg = f"--inputs: {unwritable(inputs, frozenset(inputs))}a number past the float range"
+        raise ValueError(msg)
     asserted, closing = asserts_format(directory), reads_closed(directory)
 
-    async def ran() -> dict[str, Any] | Exception:
+    async def ran() -> int | Exception:
         async with connect(server, read_timeout_seconds=timeout) as client:
             # A refusal raised in the session reaches `main` inside the exception groups its
             # task groups raise, which `main` does not read: it is raised once the session ends.
@@ -266,55 +332,65 @@ def _run(
                 library = read_library(directory, served)
                 problem = library.problem(name)
                 row, found = _planned(library, problem, depth)
-                if found.program is None:
-                    return row
-                result = await run_on_server(
-                    found.program,
-                    library.tools,
-                    problem.task,
-                    inputs,
-                    client,
-                    policies=problem.policies,
-                    postconditions=problem.postconditions,
-                    sets=library.sets,
-                    flows=problem.flows,
-                    error_texts=error_texts(directory),
-                    refusal_texts=refusal_texts(directory),
-                    settles=settles(directory),
-                    preempts=preempts(directory),
+                program = found.program
+                if program is None:
+                    print(_json(row) if as_json else _text(row))
+                    return 1
+                result, stopped = await _stoppable(
+                    lambda: run_on_server(
+                        program,
+                        library.tools,
+                        problem.task,
+                        inputs,
+                        client,
+                        policies=problem.policies,
+                        postconditions=problem.postconditions,
+                        sets=library.sets,
+                        flows=problem.flows,
+                        error_texts=error_texts(directory),
+                        refusal_texts=refusal_texts(directory),
+                        settles=settles(directory),
+                        preempts=preempts(directory),
+                    )
                 )
-                return row | {
-                    "outcome": result.outcome,
-                    "ok": result.ok,
-                    "value": result.value,
-                    "stopped": result.stopped,
-                    "refused": result.refused,
-                    "error": result.error,
-                    "broken": list(result.broken),
-                    "blame": blame(result, library.tools, proven=row["proven"]),
-                }
             except (KeyError, TypeError, ValueError) as refused:
                 return refused
+            row |= {
+                "outcome": result.outcome,
+                "ok": result.ok,
+                "value": result.value,
+                "stopped": result.stopped,
+                "refused": result.refused,
+                "error": result.error,
+                "broken": list(result.broken),
+                "pending": list(result.pending),
+                "blame": blame(result, library.tools, proven=row["proven"]),
+            }
+            # Printed before the session closes, which a second signal or a dead server may break.
+            print(_json(row) if as_json else _ending(row), flush=True)
+            return stopped or int(not result.ok)
 
-    row = _ended(ran())
-    if isinstance(row, Exception):
-        raise row
-    if as_json:
-        print(json.dumps(row, indent=2))
-    elif row["program"] is None:
-        print(_text(row))
+    ended = _ended(ran())
+    if isinstance(ended, Exception):
+        raise ended
+    return ended
+
+
+def _ending(row: dict[str, Any]) -> str:
+    """Return a run's row as text: its plan, how it ended, what it left pending, and the cause."""
+    if row["refused"]:
+        ended = f"refused: {row['refused']}"
+    elif row["outcome"] == "canceled":
+        # What it left pending is in the text.
+        ended = row["stopped"]
+    elif row["stopped"]:
+        ended = f"stopped on {row['stopped']}"
     else:
-        ended = (
-            f"refused: {row['refused']}"
-            if row["refused"]
-            else (
-                f"stopped on {row['stopped']}" if row["stopped"] else f"returned {row['value']!r}"
-            )
-        )
-        cause = [f"cause: {row['blame']}"] if row["blame"] else []
-        said = [f"its error: {row['error']}"] if row["error"] else []
-        print("\n".join([_text(row), "", ended, *row["broken"], *said, *cause]))
-    return 0 if row.get("ok") else 1
+        ended = f"returned {row['value']!r}"
+    left = [] if row["outcome"] == "canceled" else [f"left pending: {o}" for o in row["pending"]]
+    said = [f"its error: {row['error']}"] if row["error"] else []
+    cause = [f"cause: {row['blame']}"] if row["blame"] else []
+    return "\n".join([_text(row), "", ended, *row["broken"], *left, *said, *cause])
 
 
 def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) -> int:
@@ -327,13 +403,12 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
     wide = findings(library)
     if as_json:
         print(
-            json.dumps(
+            _json(
                 [
                     {"where": f.where, "finding": f.finding, "certainty": f.certainty, "kind": kind}
                     for kind, listed in (("vacuous", found), ("wide", wide), ("drift", drifted))
                     for f in listed
-                ],
-                indent=2,
+                ]
             )
         )
     else:
@@ -392,7 +467,7 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
             }
             for u in found
         ]
-        print(json.dumps(rows, indent=2))
+        print(_json(rows))
     else:
         print("\n".join([*map(describe, found), *(f"note: {n.where}: {n.finding}" for n in noted)]))
     return 0 if all(u.change == "narrowing" for u in found) else 1
@@ -524,6 +599,15 @@ def _proxy_parser(commands: Any) -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command the arguments name and return its exit status."""
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return _INTERRUPTED
+
+
+def _main(argv: Sequence[str] | None) -> int:
+    """Read the arguments, run the command they name, and return its exit status."""
     parser = argparse.ArgumentParser(prog="valgebra-planning", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     planning = commands.add_parser("plan", help="plan and verify a library's tasks")

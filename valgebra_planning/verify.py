@@ -358,7 +358,8 @@ def _ref(variable: str, path: tuple[str, ...] = ()) -> Ref:
     return Ref(variable, path)
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+# A walk builds one at each call that may act: a frozen class sets each field through `object`.
+@dataclass(slots=True, eq=False)
 class _Attempt:
     """A call on the path that answered with an error and may have acted.
 

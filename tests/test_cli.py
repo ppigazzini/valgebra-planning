@@ -1959,3 +1959,86 @@ def test_the_proxy_serves_no_call_over_a_library_naming_a_format_valgebra_does_n
         f"{library}: keyword 'format' holds 'made-up', which is not asserted here\n"
     )
     assert served == []
+
+
+def _strict(text: str) -> Any:
+    """Read JSON text, and refuse the ``Infinity`` and ``NaN`` Python reads and JSON lacks."""
+
+    def refuse(word: str) -> Any:
+        message = f"{word} is no JSON"
+        raise ValueError(message)
+
+    return json.loads(text, parse_constant=refuse)
+
+
+def test_a_json_document_holds_no_infinity_a_schema_lists(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A listing may hold `1e999`, which Python reads as an infinity: the document leaves it out as
+    a counterexample and as an example of a stop, and the text says what the program may hold."""
+
+    def tool(name: str, given: object, returned: object) -> dict[str, Any]:
+        fields = {"inputSchema": given, "outputSchema": returned}
+        return {
+            "name": name,
+            **{
+                key: {"type": "object", "properties": {"x": held}, "required": ["x"]}
+                for key, held in fields.items()
+            },
+        }
+
+    listing = {
+        "tools": [
+            tool("read", {"type": "string"}, {"enum": [1, "far"]}),
+            tool("walk", {"type": "number", "maximum": 5}, {"type": "boolean"}),
+        ]
+    }
+    (tmp_path / "tools.json").write_text(
+        json.dumps(listing).replace('"far"', "1e999"), encoding="utf-8"
+    )
+    task = {"name": "walk", "inputs": {"o": {"type": "string"}}, "goal": {"type": "boolean"}}
+    (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+    program = tmp_path / "program.py"
+    program.write_text("c1 = read(x=o)\nc2 = walk(x=c1.x)\nreturn c2.x\n", encoding="utf-8")
+    argv = ["critique", str(tmp_path), "--task", "walk", str(program)]
+    assert main([*argv, "--json"]) == 1
+    document = _strict(capsys.readouterr().out)
+    [link] = [link for link in document["links"] if link["verdict"] == "refuted"]
+    assert (link["claim"], link["counterexample"]) == ("c1.x <= walk.x", [])
+    assert any("inf lies outside" in note for note in document["notes"])
+    assert main(["plan", str(tmp_path), "--json"]) == 0
+    [row] = _strict(capsys.readouterr().out)
+    assert row["strong"] is False
+    assert [stop["examples"] for stop in row["uncovered"]] == [[]]
+
+
+@pytest.mark.parametrize(
+    ("condition", "witness"),
+    [
+        ({"type": "number"}, sys.float_info.max),
+        ({"enum": [1003, 1e999]}, 1003),
+    ],
+    ids=["unbounded", "listed"],
+)
+def test_a_wider_privilege_is_shown_by_a_call_json_writes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], condition: object, witness: object
+) -> None:
+    for name, held in (("old", {"type": "number", "maximum": 1000}), ("new", condition)):
+        (tmp_path / name).write_text(
+            json.dumps({"pay": [[1, 0, {"amount": held}, 0]]}), encoding="utf-8"
+        )
+    argv = ["privileges", str(tmp_path / "old"), str(tmp_path / "new"), "--json"]
+    assert main(argv) == 1
+    [row] = _strict(capsys.readouterr().out)
+    assert row["witness"] == [{"amount": witness}]
+
+
+def test_a_command_stopped_at_the_keyboard_says_so_and_exits_as_a_shell_reads_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def stopped(*_: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "read_library", stopped)
+    assert main(["plan", PARCELS]) == 130
+    assert capsys.readouterr() == ("", "interrupted\n")

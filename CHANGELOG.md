@@ -61,10 +61,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- `Run.pending` holds each obligation a policy may leave open where a run ended short of its return, as `a
+  grasp is released may hold holding`. A run an error, a refusal or a broken check ended named the call
+  alone, and only a canceled one named what was left to do. `valgebra-planning run` prints it.
 - `"cleanedBy"` in a flow rule, `Flow.cleaned_by`, names the tools whose results are trusted whatever they
   were handed, as one returning only addresses in the shop's own records. A name no tool has is refused,
   and so are a source and a rule with `only`, which reads the returning tool alone.
-
 - `"idempotencyKeys"` in `tools.json` names the argument for each value of which a tool's server acts
   once, as `{"pay": "order"}`: the attempts of a `retry` of it are one call to a policy and to a `fresh`
   rule, each still held to a lapse. `read_contract` takes it as `idempotency_key`, `read_server` as
@@ -113,7 +115,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A call a proxy's client makes that its server has not done in as many rounds as the client makes is
   answered "it was not done in as many rounds as the client makes", and one that asks a person
   through a tool the library names no asking for, that it asked and that the library names none.
-- Over tools that answer at once, a run takes 0.93 to 0.95 of the instructions.
+- Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
+  `run_on_server` 0.4 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not
   from find_parcel, or what verify_contact returns for it". It said to pass a value from a source the rule
   trusts, and to test it into an endorsed set where the rule has none.
@@ -134,6 +137,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `valgebra-planning run` stopped by Ctrl-C or SIGTERM says what the run left. It printed a traceback
+  naming no call and no policy, or nothing, with the robot holding what it grasped. It prints the run as
+  any other, `canceled at place: a grasp is released may hold holding`, with `--json` too, and exits 130
+  or 143. Any other command Ctrl-C stops prints one line and exits 130.
+- `run_on_server` raises the cancel `arun` does. It raised a bare one, with nothing of the run, and a cancel
+  in the wait before a retry left no record in `arun` either. It awaits each call on the caller's event
+  loop, where it ran the program on a thread.
+- A tool that catches a cancel and answers it no longer keeps the run going. `arun` read the answer and made
+  every call left.
+- A run refuses a server's number past the float range. The proxy refused `1e999`, which Python reads as an
+  infinity and JSON writes as `null`, and `run_on_server` returned it. `Refusal.check` is then `finite`.
+- No command prints `Infinity` in its JSON, which is no JSON text. `run` printed one its server returned,
+  `privileges` one as the call an update newly allows, where it now shows a number JSON writes, and `plan`
+  and `critique` one a schema lists. `run` refuses `--inputs` holding one.
 - A call in an error block on another value than the failed call took is no retry. Past a test of the hand
   the first grasp used, made in the block, a grasp by the other hand was refuted, and proven where the
   same test came before the first grasp. The note on a call made again says what tells the two apart,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from types import SimpleNamespace
 from typing import Any
 
@@ -263,13 +264,31 @@ def test_a_call_a_run_makes_fails_by_what_its_server_said(
 ) -> None:
     async def made() -> Any:
         client, _ = _session([answer], [])
-        caller = servers._Caller(client, asyncio.get_running_loop())
-        return await asyncio.to_thread(caller.next, Rounds(client, "walk", {}))
+        contract = read_contract({"name": "walk", "inputSchema": {"type": "object"}})
+        return await servers._tool(client, "walk", contract)()
 
     with pytest.raises(raises) as raised:
         asyncio.run(made())
     assert str(raised.value) == says
     assert getattr(raised.value, "over", None) is over
+
+
+def test_a_result_a_run_s_client_reads_as_another_is_refused_naming_where() -> None:
+    """Python reads `1e999` as an infinity, which JSON writes as null: the proxy refuses it too."""
+    listed = {
+        "name": "walk",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"type": "object", "properties": {"at": {"type": "number"}}},
+    }
+
+    async def made(value: Any) -> Any:
+        client, _ = _session([_result({"at": value})], [])
+        return await servers._tool(client, "walk", read_contract(listed))()
+
+    assert asyncio.run(made(5e-324)) == {"at": 5e-324}
+    with pytest.raises(RefusedResultError) as raised:
+        asyncio.run(made(-math.inf))
+    assert (str(raised.value), raised.value.number) == ("walk", "at: ")
 
 
 def test_a_call_whose_headers_are_stale_again_later_reads_the_listing_again() -> None:

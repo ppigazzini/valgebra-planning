@@ -232,7 +232,7 @@ unasked, and is named with the code that owns it.
   the stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract`).
 - **A path is built by its place.** A call leaves two paths, one past its result and one past its
-  error, and each is written `_Path(...)`: `_replace` maps every field through a dictionary, and a
+  error, and each is written `_Path(...)`: a named tuple's own replacing maps every field through a dictionary, and a
   function closing over the call makes each read of it go through a cell. Written so,
   `verify:parcels:3` takes 1.04 of the instructions. A third path, a retried call's past an attempt
   that may have acted, is built only where a flow rule, a fresh argument or a postcondition reads one,
@@ -582,6 +582,13 @@ unasked, and is named with the code that owns it.
   in `valgebra_planning/program.py`, `test_a_reference_is_hashed_and_compared_as_a_tuple`). A named
   tuple's field read by its name takes more steps than a dataclass slot, so `Ref.__str__` reads
   both off the tuple at once, and the text of each path is kept (`_written`).
+- **A record a hot path builds is no frozen dataclass.** A frozen class sets each field through
+  `object.__setattr__`, so one of four fields takes 3.7 times the instructions of the same class left
+  open and twice those of a named tuple. Where a value came from in a run is a named tuple, and a call
+  that may act again in a walk is an open class compared by identity, which a set of them needs. Frozen,
+  `run:bookings:0` takes 1.06 of the instructions and `verify:bookings:0` 1.01 (`_Origin` in
+  `valgebra_planning/run.py`, `_Attempt` in `valgebra_planning/verify.py`). A public record stays frozen,
+  since a caller holds it.
 - **A state holds what a rule reads.** Which values a call that may act makes stale, and which a rule
   withdraws, are found from every value a state holds, so they are found only in a search under a rule
   that reads one (`_Search.after` in `valgebra_planning/_search.py`). Found in every search,

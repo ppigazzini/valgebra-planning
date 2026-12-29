@@ -26,6 +26,8 @@ def test_a_british_word_is_refused_in_prose_and_in_a_name() -> None:
 
 def test_a_name_the_standard_library_publishes_keeps_its_spelling() -> None:
     assert docs_lint.british_words("except asyncio.CancelledError:") == []
+    assert docs_lint.british_words("task.cancelling() > asked") == []
+    assert docs_lint.british_words("a task cancelling its run") == ["cancelling"]
     assert docs_lint.british_words("concurrent.futures.CancelledError, a cancelled call") == [
         "cancelled"
     ]

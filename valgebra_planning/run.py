@@ -24,7 +24,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal, TypedDict, TypeVar, Unpack
+from typing import Any, Literal, NamedTuple, NoReturn, TypedDict, TypeVar, Unpack
 
 from valgebra_planning import _orders
 from valgebra_planning._carried import CLEAN, Carried, Tested, answers, came, lets, parts, relayed
@@ -133,22 +133,29 @@ class UnsentCallError(Exception):
 
 
 class RefusedResultError(Exception):
-    """A tool's result its caller refused before handing it back, against its output schema.
+    """A tool's result its caller refused before handing it back.
 
-    The message is the tool's name alone: the refused value reaches no reader through it.
+    The message is the tool's name alone: the refused value reaches no reader through it. The
+    caller refused it against the tool's output schema, or, with ``number``, for a number past
+    the float range, which JSON writes no text for: ``number`` says where, as the proxy does.
     """
+
+    def __init__(self, tool: str, *, number: str | None = None) -> None:
+        super().__init__(tool)
+        self.number = number
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
     """Which check ended a run.
 
-    One of `inputs`, `arguments`, `flow`, `task`, `policy`, `given`, `result`, `closed`,
+    One of `inputs`, `arguments`, `flow`, `task`, `policy`, `given`, `result`, `closed`, `finite`,
     `postcondition`, `minted`, `goal`, `error`, `raised`, `read`, `ended` or `canceled`: `task` is
     a rule the task names, a constant, a fresh reading or an input the return is read from;
     `closed` is a result inside the output schema its server declares and outside its closed
-    reading, `postcondition` a read outside what a postcondition of the library says it shows, and
-    `minted` a value a tool returned twice at a field the library says it mints.
+    reading, `finite` one holding a number its client reads as null, `postcondition` a read
+    outside what a postcondition of the library says it shows, and `minted` a value a tool
+    returned twice at a field the library says it mints.
 
     ``tool`` is the tool the check was on, where it was on one. ``lapsed`` says a policy broke by
     the time that passed alone: without its lapses the same calls keep it. ``refused`` says an
@@ -185,8 +192,7 @@ class _Raised(NoResult):
 _Steps = Generator[_Asked, Any, _T]
 
 
-@dataclass(frozen=True, slots=True)
-class _Origin:
+class _Origin(NamedTuple):
     """Where a value a run holds came from, as a flow rule reads it.
 
     ``name`` is a task input's, or the tool of the call that returned it; ``made`` is that
@@ -225,7 +231,7 @@ class Run:
       ``error`` holds its text where it lies in the set the library names for the tool, and
       ``value`` is None;
     - ``ended``: the program ended an iteration outside a loop, and ``value`` is None;
-    - ``canceled``: `arun` was canceled while a call was awaited, ``stopped`` names the call and
+    - ``canceled``: `arun` was canceled, ``stopped`` names the call it was making and
       each obligation a policy may leave pending, and ``value`` is None.
 
     With ``enforce=False`` a run may return with ``broken`` holding every check it broke:
@@ -242,6 +248,10 @@ class Run:
     #: The text of the error no block handled, where it lies in the set the library names for
     #: the tool under ``"errorTexts"``, as a proxy passes one on; None for any other.
     error: str | None = None
+    #: Each obligation a policy may hold open where the run ended, as ``a grasp is released may
+    #: hold holding``. A call refused was not made, and one that raised, that was canceled or whose
+    #: result was refused may have acted and returned anything. Empty for a run that is `ok`.
+    pending: tuple[str, ...] = ()
 
     @property
     def outcome(self) -> Outcome:
@@ -343,12 +353,16 @@ class _Runner:
         The walk reads no time, so it proves a policy with its lapses left out, and that monitor
         is stepped beside the timed one: a policy only the timed one breaks, broke by its lapse.
         """
-        for monitor, untimed in self.monitors:
+        pairs = iter(self.monitors)
+        for monitor, untimed in pairs:
             broke = step(monitor)
             kept = untimed is not None and not step(untimed)
             if broke:
                 refused = self.breaks(monitor.violations[-1], "policy", tool, lapsed=kept)
                 if refused is not None:
+                    # Each other policy reads the event too: what it holds is what the run leaves.
+                    for after, _ in pairs:
+                        step(after)
                     return refused
         return None
 
@@ -460,7 +474,7 @@ class _Runner:
             name: ref.value if isinstance(ref, Const) else _read(env, ref)
             for name, ref in call.bindings
         }
-        refused = self.admitted(call, contract, arguments, env) or self.ungiven(call.tool)
+        refused = self.admitted(call, contract, arguments, env)
         if refused is not None:
             return refused
         made = yield from self.attempts(call, contract, arguments, env)
@@ -469,7 +483,7 @@ class _Runner:
         result = _owned(made[0])
         # The call that answered is the last one made: an error block's calls end no result.
         read = [env[ref.variable][1].read for _, ref in call.bindings if isinstance(ref, Ref)]
-        carried = self.labeled(call, arguments, env)
+        carried = self.labeled(call, arguments, env) if self.labels else ()
         origin = _Origin(call.tool, self.made - 1, arguments, frozenset().union(*read), carried)
         refused = self.returned(call, contract, arguments, result) or self.shows(
             call, arguments, result
@@ -546,18 +560,23 @@ class _Runner:
             message = f"{call.tool} returned a value outside {outside} ({detail})"
             refused = self.breaks(message, check, call.tool)
             if refused is not None:
-                return refused
+                return self.unread(call, arguments, refused)
         if contract.mints:
             again = contract.returned_again(result, self.minted)
             refused = None if again is None else self.breaks(again, "minted", call.tool)
             if refused is not None:
-                return refused
+                return self.unread(call, arguments, refused)
         if self.late is not None and self.late.out is not None:
             return self.landed(self.late, self.late.out, result)
         return self.policed(
             lambda monitor: monitor.returned(call.tool, arguments, result, contract.hints),
             call.tool,
         )
+
+    def unread(self, call: Call, arguments: dict[str, Any], refused: Run) -> Run:
+        """Return ``refused``, each policy held where a result of the call may have left it."""
+        self.erred(call, arguments, "unread")
+        return refused
 
     def recorded(self, late: _Late, tool: str, arguments: dict[str, Any]) -> _orders.Sent:
         """Return the call to ``tool`` as the one ``late`` holds, placed as the next one made."""
@@ -604,7 +623,8 @@ class _Runner:
     ) -> Run | None:
         """Check a call before it is made: its arguments, each flow rule, then each policy's step.
 
-        The order is the one a proxy reads them in.
+        The order is the one a proxy reads them in. A call to a tool the run was not given is none a
+        policy steps on.
         """
         tool = call.tool
         if not contract.accepts.is_valid(arguments):
@@ -620,14 +640,24 @@ class _Runner:
             refused = self.breaks(message, "task", tool)
             if refused is not None:
                 return refused
+        if tool not in self.tools:
+            return self.ungiven(tool)
         if self.late is not None and self.late.lost:
             return self.raced(self.late, tool, arguments)
-        return self.policed(lambda monitor: monitor.observe(tool, arguments, contract.hints), tool)
+        refused = self.policed(
+            lambda monitor: monitor.observe(tool, arguments, contract.hints), tool
+        )
+        if refused is not None:
+            self.unmade()
+        return refused
 
-    def ungiven(self, tool: str) -> Run | None:
+    def unmade(self) -> None:
+        """Hold each policy where it was before the call it read last, which is not made."""
+        for monitor, _ in self.monitors:
+            monitor.unmade()
+
+    def ungiven(self, tool: str) -> Run:
         """Return the run a call to a tool the run was not given ends, enforced or not."""
-        if tool in self.tools:
-            return None
         message = f"{tool} is no tool the run was given"
         self.broken.append(message)
         return Run(None, None, tuple(self.broken), message, Refusal("given", tool))
@@ -635,7 +665,24 @@ class _Runner:
     def raced(self, late: _Late, tool: str, arguments: dict[str, Any]) -> Run | None:
         """Step each policy on a call made while a lost one may act, in every order of the two."""
         out, ordered = self.recorded(late, tool, arguments), tool not in late.preempts
-        return self.policed(lambda monitor: _orders.sent(monitor, out, ordered=ordered)[0], tool)
+        return self.taken(lambda monitor: _orders.sent(monitor, out, ordered=ordered), tool)
+
+    def taken(
+        self, step: Callable[[Monitor], tuple[bool, Callable[[], None]]], tool: str
+    ) -> Run | None:
+        """Take a step of every policy as `policed` does, each taken back where one refuses it."""
+        backs = []
+
+        def stepped(monitor: Monitor) -> bool:
+            broke, back = step(monitor)
+            backs.append(back)
+            return broke
+
+        refused = self.policed(stepped, tool)
+        if refused is not None:
+            for back in backs:
+                back()
+        return refused
 
     def tasked(self, call: Call, arguments: dict[str, Any], env: _Env) -> list[str]:
         """Return each rule of the task the call breaks, as its message.
@@ -683,8 +730,6 @@ class _Runner:
 
     def labeled(self, call: Call, arguments: dict[str, Any], env: _Env) -> tuple[Carried, ...]:
         """Return what a call's result carries of each flow rule, by what the call was given."""
-        if not self.labels:
-            return ()
         found = []
         for at, flow in enumerate(self.flows):
             handed: list[Carried] = []
@@ -803,7 +848,7 @@ class _Runner:
                 if self.refusal_texts and (refusal := self.refusal(call.tool, error)):
                     break
                 continue
-            return self.raised(call.tool, answer.error)
+            return self.raised(call, arguments, answer.error)
         return (yield from self.failed(call, arguments, env, how, error, refusal=refusal))
 
     def again(
@@ -834,7 +879,7 @@ class _Runner:
             yield (_WAIT, {"seconds": seconds})
         if not keyed:
             return self.admitted(call, contract, arguments, env)
-        return self.policed(lambda monitor: _orders.resumed(monitor, out)[0], call.tool)
+        return self.taken(lambda monitor: _orders.resumed(monitor, out), call.tool)
 
     def failed(
         self,
@@ -857,18 +902,26 @@ class _Runner:
         why = Refusal("error", call.tool, call.retry, refused=refusal)
         return Run(None, stopped, tuple(self.broken), None, why, self.texted(call.tool, error))
 
-    def raised(self, tool: str, error: BaseException) -> Run:
+    def raised(self, call: Call, arguments: dict[str, Any], error: BaseException) -> Run:
         """Return the run a call ends that raised what is no tool's error."""
+        tool = call.tool
         if isinstance(error, UnsentCallError):
             # No call is made, so no run goes on past it, enforced or not.
+            self.unmade()
             message = f"{tool} refuses its arguments ({error})"
             self.broken.append(message)
             return Run(None, None, tuple(self.broken), message, Refusal("arguments", tool))
+        self.erred(call, arguments, "unread")
         if isinstance(error, RefusedResultError):
             # No result is handed back, so no run goes on past the call, enforced or not.
             message = f"{tool} returned a value outside its contract, refused by its caller"
+            check = "result"
+            if error.number is not None:
+                read = f"{error.number}a number read as null"
+                message = f"{tool} returned a value its client reads as another ({read})"
+                check = "finite"
             self.broken.append(message)
-            return Run(None, None, tuple(self.broken), message, Refusal("result", tool))
+            return Run(None, None, tuple(self.broken), message, Refusal(check, tool))
         # Neither retried nor handed to an error block: an error block answers a tool's error,
         # and an exception may be a stop asked of the tool or a defect of its driver. Its text
         # may hold a value, so the message names its class alone.
@@ -917,12 +970,12 @@ class _Runner:
         """
         _, out = self.beside(tool, arguments)
 
-        def held(monitor: Monitor) -> bool:
+        def held(monitor: Monitor) -> tuple[bool, Callable[[], None]]:
             _orders.asked(monitor, out)
-            return _orders.resumed(monitor, out)[0]
+            return _orders.resumed(monitor, out)
 
         while isinstance(answer, Unfinished):
-            refused = self.policed(held, tool)
+            refused = self.taken(held, tool)
             if refused is not None:
                 return refused, None
             answer = yield (_WAIT, {"seconds": 0, "again": answer.again})
@@ -965,6 +1018,31 @@ class _Runner:
         for monitor in self.every():
             monitor.errored()
         return None
+
+    def left(self, ended: Run) -> Run:
+        """Return ``ended`` naming each obligation a policy may hold open there."""
+        return replace(
+            ended, pending=tuple(o for monitor, _ in self.monitors for o in monitor.owed())
+        )
+
+    def canceled(self, tool: str, arguments: dict[str, Any], *, out: bool) -> Run:
+        """Return the run a cancel ends at a call to ``tool``: what each policy leaves pending.
+
+        A call ``out``, or one whose attempts are one call, may have acted or not and returned
+        anything, its outcome unread, so each policy holds every state the call may have reached,
+        a transition reading its result taken possibly, as a proxy holds a call it canceled.
+        Between two attempts that are calls of their own none is out.
+        """
+        if out or (self.late is not None and self.late.out is not None):
+            _, sent = self.beside(tool, arguments)
+            sent.gone = self.made
+            for monitor, _ in self.monitors:
+                _orders.lost(monitor, sent)
+        ended = self.left(
+            Run(None, None, tuple(self.broken), None, Refusal("canceled", tool)),
+        )
+        left = "; ".join(ended.pending) if ended.pending else "no obligation left pending"
+        return replace(ended, stopped=f"canceled at {tool}: {left}")
 
     def branch(self, branch: Branch, env: _Env) -> _Steps[Run | None]:
         """Take the side a test reads; what runs there runs under a test on the tested value."""
@@ -1014,21 +1092,22 @@ def _program(runner: _Runner, program: Block, inputs: Mapping[str, Any]) -> _Ste
     given = {name: _owned(value) for name, value in inputs.items()}
     refused = runner.given(given)
     if refused is not None:
-        return refused
+        return runner.left(refused)
     try:
         held = {
-            name: (value, _Origin(name, read=frozenset({name}), carried=runner.sourced(name)))
+            name: (value, _Origin(name, -1, None, frozenset({name}), runner.sourced(name)))
             for name, value in given.items()
         }
         ended = yield from runner.block(program, held)
     except _AbsentError as absent:
         message = f"{absent.ref} is no value the run holds"
         runner.broken.append(message)
-        return Run(None, None, tuple(runner.broken), message, Refusal("read"))
+        ended = Run(None, None, tuple(runner.broken), message, Refusal("read"))
     if ended is None:
         runner.broken.append("the program ends an iteration outside a loop")
-        return Run(None, "the end of an iteration", tuple(runner.broken), None, Refusal("ended"))
-    return ended
+        why = Refusal("ended")
+        ended = Run(None, "the end of an iteration", tuple(runner.broken), None, why)
+    return runner.left(ended) if ended.broken else ended
 
 
 class RunRules(TypedDict, total=False):
@@ -1186,7 +1265,7 @@ def _runner(
     ):
         message = f"refusal_texts names a tool whose contract does not refuse: {unknown}"
         raise ValueError(message)
-    implicit = any(flow.implicit for flow in flows)
+    implicit = bool(flows) and any(flow.implicit for flow in flows)
     exited = (
         exit_tests(
             program,
@@ -1214,7 +1293,7 @@ def _runner(
         enforce,
         postconditions=tuple(postconditions),
         flows=tuple(flows),
-        labels=any(not flow.only for flow in flows),
+        labels=bool(flows) and any(not flow.only for flow in flows),
         implicit=implicit,
         sets=sets,
         error_texts=_compiled(kept) if kept else _NO_TEXTS,
@@ -1371,7 +1450,7 @@ class CanceledRunError(asyncio.CancelledError):
     It is a `asyncio.CancelledError`, so from Python 3.13 a timeout or a task group canceling
     the run reads it as the cancel it is. On 3.11 and 3.12, whose timeouts read only that exact
     class as their cancel, `arun` raises the cancel it received instead, with a note naming what
-    the run left, and raises no `CanceledRunError`.
+    the run left, and this as its ``__cause__``.
     """
 
     def __init__(self, run: Run) -> None:
@@ -1390,40 +1469,56 @@ async def arun(
     """Run ``program`` as `run` does, awaiting each call a tool answers with an awaitable.
 
     The checks are `run`'s, in `run`'s order: one interpreter walks the program, and only the
-    calls are made here. A tool may be a coroutine function or a plain one. A cancel while a
-    call is awaited ends the run: the call may have acted and returned anything, so each policy
-    holds every state the call may have reached, and `CanceledRunError` carries the run, its
-    outcome ``canceled`` and ``stopped`` naming the call and each obligation a policy leaves
+    calls are made here. A tool may be a coroutine function or a plain one. A cancel ends the
+    run, whether a tool raises it again or answers it. The call awaited may have acted and
+    returned anything, so each policy holds every state it may have reached; in the wait before a
+    retry the attempt before it is over, and none is out. `CanceledRunError` carries the run, its
+    outcome ``canceled``, ``stopped`` naming the call and each obligation a policy leaves
     pending. On Python 3.11 and 3.12 the cancel received is raised instead, ``stopped`` its note
-    (`CanceledRunError`).
+    and a `CanceledRunError` its cause.
     """
     unclashed(task, contracts, rules.get("sets"))
     runner = _runner(program, contracts, tools, task, rules)
     steps = _program(runner, program, inputs)
+    current = asyncio.current_task()
+    cancels = int if current is None else current.cancelling
+    asked = cancels()
     try:
-        tool, arguments = next(steps)
+        call = step = next(steps)
         while True:
+            tool, arguments = step
             if tool == _WAIT:
                 await asyncio.sleep(arguments["seconds"])
-                if "again" not in arguments:
-                    tool, arguments = steps.send(None)
-                    continue
-                answer = _made(arguments["again"], {})
+                answer = _made(arguments["again"], {}) if "again" in arguments else None
             else:
+                call = step
+                if cancels() > asked:
+                    # A signal's handler ran while a check was made.
+                    await _canceling()
                 answer = _made(tools[tool], arguments)
             if inspect.isawaitable(answer):
-                try:
-                    answer = await _awaited(answer)
-                except asyncio.CancelledError as cancel:
-                    steps.close()
-                    ended = _canceled(runner, tool, arguments)
-                    if not _SUBCLASS_CANCELS:
-                        cancel.add_note(f"{ended.stopped}")
-                        raise
-                    raise CanceledRunError(ended) from cancel
-            tool, arguments = steps.send(answer)
+                answer = await _awaited(answer)
+            if cancels() > asked:
+                await _canceling()
+            step = steps.send(answer)
     except StopIteration as ended:
         return ended.value
+    except asyncio.CancelledError as cancel:
+        steps.close()
+        canceled = CanceledRunError(runner.canceled(*call, out=step is call))
+        if _SUBCLASS_CANCELS:
+            raise canceled from cancel
+        cancel.add_note(str(canceled))
+        raise cancel from canceled
+
+
+async def _canceling() -> NoReturn:
+    """Raise the cancel asked of this task, here where it waits to be raised at an await.
+
+    One already raised, which a tool answered in place of raising it again, ends the run too.
+    """
+    await asyncio.sleep(0)
+    raise asyncio.CancelledError
 
 
 async def _awaited(pending: Awaitable[Any]) -> Any:
@@ -1432,27 +1527,6 @@ async def _awaited(pending: Awaitable[Any]) -> Any:
         return await pending
     except Exception as error:  # noqa: BLE001 - handed back whole: the run reads and names it
         return _Raised(error)
-
-
-def _canceled(runner: _Runner, tool: str, arguments: dict[str, Any]) -> Run:
-    """Return the run a cancel ends at a call to ``tool``: what each policy leaves pending.
-
-    The call may have acted or not and returned anything, its outcome unread, so each policy
-    holds every state the call may have reached, a transition reading its result taken possibly,
-    as a proxy holds a call it canceled.
-    """
-    _, out = runner.beside(tool, arguments)
-    out.gone = runner.made
-    for monitor, _ in runner.monitors:
-        _orders.lost(monitor, out)
-    pending = [
-        f"{monitor.policy.name} may hold {state}"
-        for monitor, _ in runner.monitors
-        for state in sorted(monitor.held() & monitor.policy.pending)
-    ]
-    left = "; ".join(pending) if pending else "no obligation left pending"
-    stopped = f"canceled at {out.tool}: {left}"
-    return Run(None, stopped, tuple(runner.broken), None, Refusal("canceled", out.tool))
 
 
 #: What each check a proven program should never break holds, as `blame` names it: every check a
@@ -1506,6 +1580,8 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
         "postcondition": f"{tool} read a value a postcondition of the library excludes: its"
         " declaration",
         "minted": f"{tool} returned twice a value the library says it mints: its declaration",
+        "finite": f"{tool} returned a number past the float range, which JSON writes no text for:"
+        " its server's",
         "error": refused
         if result.why.refused
         else retried

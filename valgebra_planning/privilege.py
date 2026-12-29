@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -51,7 +52,7 @@ from valgebra_planning._valgebra import (
     union,
 )
 from valgebra_planning.cells import EDGES
-from valgebra_planning.contracts import Contract
+from valgebra_planning.contracts import FINITE, Contract
 from valgebra_planning.policy import Policy, Transition
 from valgebra_planning.vacuity import Finding
 
@@ -152,7 +153,8 @@ def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
 
     The draws use a fixed seed; the edges are one-argument records holding each edge value of
     the cells, for every argument a rule restricts. Each candidate comes again with a line feed
-    after each string it holds, before which Python's ``$`` matches and ECMA-262's does not.
+    after each string it holds, before which Python's ``$`` matches and ECMA-262's does not. None
+    holds an infinity, which no JSON text of a call writes: the largest number one does comes last.
     """
     drawn: list[Any] = [{name: edge} for name in sorted(restricted) for edge in EDGES]
     for rule in rules:
@@ -160,9 +162,11 @@ def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
             drawn += Sampler(rule.condition, random.Random(0)).draw(rule.condition, 24)
         except (Unsupported, RecursionError):
             continue
-    return drawn + [
+    drawn += [{name: sys.float_info.max} for name in sorted(restricted)]
+    written = [call for call in drawn if FINITE.is_valid(call)]
+    return written + [
         {name: f"{value}\n" if isinstance(value, str) else value for name, value in call.items()}
-        for call in drawn
+        for call in written
     ]
 
 

@@ -763,14 +763,21 @@ before each,
 0.1 s doubling to a cap of 5 s (`paced`), slept by `run` and awaited by `arun`: a server rate limits
 its tools' calls, and calls made again at once keep true the refusal they answer. `pause`, a rule
 of the run, replaces the schedule, a function from the attempt to its seconds, zero for none. A
-cancel while `arun` awaits a call ends the run: the call may have acted and
+cancel ends an `arun`, and a tool that catches it and answers keeps no later call. The call awaited
+may have acted and
 returned anything, its outcome unread, so each policy holds every state the call may have
-reached, a transition reading its result taken possibly, as a proxy holds a call it canceled,
-and the `CanceledRunError` it raises, an
+reached, a transition reading its result taken possibly, as a proxy holds a call it canceled; in the
+wait before a retry the attempt before it is over, and no call is out. The `CanceledRunError` it
+raises, an
 `asyncio.CancelledError` a timeout reads as its own, carries the run, its outcome `canceled`
 naming the call and each obligation a policy may leave pending. Python 3.11's and 3.12's
 timeouts read only the exact class as their cancel and let a subclass through, so there `arun`
-raises the cancel it received, with what the run left as its note.
+raises the cancel it received, with what the run left as its note and a `CanceledRunError` as its
+`__cause__`. `run_on_server` is `arun` over an MCP client, and its cancel is the same.
+`Run.pending` names each obligation a policy may hold open where a run ended short of its return,
+whatever ended it, `a grasp is released may hold holding`: no gate makes the call an obligation
+waits for, so what is left to do is named for whoever does it. A call refused, or not sent, leaves
+what was held before it.
 It fails closed: the first broken check ends the run before the call is made, the result bound or
 the value returned, and `Run.refused` names it. Before the first call each input the task names is
 held to its set. A tool raising anything but a tool error ends the run, neither retried nor handed

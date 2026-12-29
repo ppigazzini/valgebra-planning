@@ -26,7 +26,8 @@ The rules, and what each costs a reader when it breaks:
   order or a line whose summary is not its page's `description:`.
 * **A British spelling,** in every tracked text file and its path, prose, code and names
   alike, and in a commit message. A name the standard library publishes keeps its spelling:
-  `CancelledError`, asyncio's and `concurrent.futures`', is read as no word.
+  `CancelledError`, asyncio's and `concurrent.futures`', is read as no word, and neither is a
+  task's `.cancelling`.
 * **A word stating what the tree was,** on every tracked page, in every comment and
   docstring of a Python source, on every comment line of a TOML or YAML file, and in a
   commit message. A text states what holds now, and the history is git's. `CHANGELOG.md`
@@ -138,7 +139,7 @@ BRITISH = re.compile(
     re.IGNORECASE,
 )
 #: The standard library's names spelled the British way, which code must spell as published.
-PUBLISHED = re.compile(r"\bCancelledError\b")
+PUBLISHED = re.compile(r"\bCancelledError\b|\.cancelling\b")
 #: One word of prose, or one word of a name: `build_unrecognised` is two, and
 #: `NonNegativeMetres` three.
 WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")

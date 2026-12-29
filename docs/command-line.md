@@ -185,15 +185,20 @@ returns, an `isError` result, a protocol error or a request for input a tool err
 fails closed on any argument record, policy step or result outside its contract. A call whose
 arguments hold a number Python reads as an infinity, as `1e999`, is not sent, since the SDK writes
 it as `null` and the server would read another call: the run ends refusing its arguments, naming
-where. It prints how the
-run ended, the text of an error no block handled where it lies in the set `"errorTexts"` names for
+where. A result holding one is refused too, as a proxy refuses it, and so are such `--inputs`, before
+the server is started. It prints how the
+run ended, each obligation a policy may hold open there, the text of an error no block handled where it
+lies in the set `"errorTexts"` names for
 the tool, as a proxy passes one on, and the cause of a break (the server, an assumption, or the
-program), and exits 1 unless it returned a value with no break. With `--timeout`, `run` and `proxy`
+program), and exits 1 unless it returned a value with no break. Ctrl-C, or SIGTERM where the system has
+it, cancels the run: the command prints the same, `canceled at place: a grasp is released may hold
+holding`, and exits 130 or 143. A second signal ends the process at once. With `--timeout`, `run` and `proxy`
 give each call that many seconds to be answered, after which it fails as a tool error, one no
 result answered, so each policy of a run holds every state the call may have reached, and each of a
 proxy holds it as one that may act at any later time; with none, a call waits for its answer. A call a policy reads holds the proxy's gate until it is answered or fails, so the
 timeout bounds how long it keeps the next such call waiting. `--depth` sets the calls and tests a path of the planned program may take, as for
-`plan`. A canceled run sends no call after the cancel. `tests/parcel_server.py` serves the example's
+`plan`. A canceled run sends no call after the cancel, and `--json` holds what it left pending under
+`pending`. `tests/parcel_server.py` serves the example's
 tools over stdio.
 
 ## A proxy in front of a server

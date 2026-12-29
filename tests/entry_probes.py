@@ -9,20 +9,36 @@ first fix after a release takes the place of that release's probes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import io
+import json
+import math
+import shlex
+import signal
+import sys
+import tempfile
+import threading
+import time
 import tracemalloc
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import holding_server
+from holding_server import LISTING, PLACED
 from mcp import Client, types
 from mcp.server.lowlevel import Server
 
+from valgebra_planning import cli
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
-from valgebra_planning.run import ToolError, UnansweredError, run
+from valgebra_planning.run import ToolError, UnansweredError, arun, run
+from valgebra_planning.servers import run_on_server
 from valgebra_planning.verify import verify
 
 
@@ -330,6 +346,147 @@ def _stale(source: str) -> bool:
     return any(f"read {source} again" in note for note in notes)
 
 
+def _interrupted(made: Path) -> None:
+    """Send this process Ctrl-C once the hand is asked to place what it grasped."""
+    for _ in range(600):
+        if made.exists() and made.read_text(encoding="utf-8") == "grasp place":
+            break
+        time.sleep(0.1)
+    if hasattr(signal, "pthread_kill"):
+        signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+    else:
+        signal.raise_signal(signal.SIGINT)
+
+
+def _said(*, stopped: bool) -> bool:
+    """Return whether the command says which call it was making, stopped there or timing out."""
+    policy = {
+        "name": "a grasp is followed by a place",
+        "initial": "empty",
+        "bad": [],
+        "pending": ["holding"],
+        "transitions": [{"from": "empty", "tool": "grasp", "to": "holding"}],
+    }
+    task = {"name": "move", "inputs": {"mug": {"type": "string"}}, "goal": PLACED}
+    printed = io.StringIO()
+    with tempfile.TemporaryDirectory() as where:
+        library, made = Path(where), Path(where) / "made"
+        for name, held in (
+            ("tools", {"tools": LISTING}),
+            ("policies", {"policies": [policy]}),
+            ("tasks", {"tasks": [task]}),
+        ):
+            (library / f"{name}.json").write_text(json.dumps(held), encoding="utf-8")
+        server = shlex.join([sys.executable, str(Path(holding_server.__file__)), str(made)])
+        argv = ["run", where, "--task", "move", "--inputs", '{"mug": "m_1"}', "--server", server]
+        waits = threading.Thread(target=_interrupted, args=(made,))
+        with contextlib.redirect_stdout(printed):
+            if stopped:
+                waits.start()
+            try:
+                cli.main([*argv, "--timeout", "60" if stopped else "0.5"])
+            except KeyboardInterrupt:
+                waits.join()
+    return any(word in printed.getvalue() for word in ("canceled at place", "an error of place"))
+
+
+TWO_WALKS = read_program("c1 = walk_to(x=1.0)\nc2 = walk_to(x=2.0)\nreturn c2.at\n")
+AT = {"type": "object", "properties": {"at": {"type": "number"}}, "required": ["at"]}
+XS = {"type": "object", "properties": {"x": {"type": "number"}}, "required": ["x"]}
+WALKS = {"name": "walk_to", "inputSchema": XS, "outputSchema": AT}
+
+
+def _canceled(answer: Any, *, served: bool) -> Any:
+    """Return what a run of two walks ends in, canceled while the first is out."""
+    tools = {"walk_to": read_contract(WALKS)}
+    task = read_task("walk", {}, {"type": "number"})
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(WALKS)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        value = await answer(**(params.arguments or {}))
+        return types.CallToolResult(content=[], structured_content=value)
+
+    async def ran() -> Any:
+        async with Client(Server("w", on_list_tools=listed, on_call_tool=called)) as client:
+            running = asyncio.create_task(
+                run_on_server(TWO_WALKS, tools, task, {}, client)
+                if served
+                else arun(TWO_WALKS, tools, task, {}, {"walk_to": answer})
+            )
+            await asyncio.sleep(0.2)
+            running.cancel()
+            try:
+                return await running
+            except asyncio.CancelledError as cancel:
+                return cancel
+
+    return asyncio.run(ran())
+
+
+async def _waits(**_: Any) -> Any:
+    await asyncio.sleep(60)
+
+
+def _named(where: str) -> bool:
+    """Return whether the cancel of a run on a server, or of one of a tool, names the call."""
+    cancel = _canceled(_waits, served=where == "on a server")
+    return "canceled at walk_to" in " ".join([str(cancel), *getattr(cancel, "__notes__", ())])
+
+
+def _caught(times: int) -> int:
+    """Return how many walks a run makes whose tool answers the first ``times`` cancels."""
+    made: list[float] = []
+
+    async def walk(x: float) -> Any:
+        made.append(x)
+        if len(made) > 1:
+            return {"at": x}
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            if not times:
+                raise
+        return {"at": x}
+
+    _canceled(walk, served=False)
+    return len(made)
+
+
+def _past(at: float) -> bool:
+    """Return whether a run takes ``at``, as Python reads it off a server's text."""
+
+    async def call_tool(*_: Any, **__: Any) -> types.CallToolResult:
+        return types.CallToolResult(content=[], structured_content={"at": at})
+
+    client: Any = SimpleNamespace(call_tool=call_tool)
+    client.session = client
+    tools, task = {"walk_to": read_contract(WALKS)}, read_task("walk", {}, {"type": "number"})
+    return asyncio.run(run_on_server(TWO_WALKS, tools, task, {}, client)).ok
+
+
+def _shown(condition: Any) -> bool:
+    """Return whether the call an update newly allows is printed as JSON."""
+
+    def refuse(word: str) -> Any:
+        raise ValueError(word)
+
+    with tempfile.TemporaryDirectory() as where:
+        paths = []
+        for name, held in (("old", {"type": "number", "maximum": 1000}), ("new", condition)):
+            paths.append(Path(where) / name)
+            paths[-1].write_text(json.dumps({"pay": [[1, 0, {"n": held}, 0]]}), encoding="utf-8")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            cli.main(["privileges", *map(str, paths), "--json"])
+    try:
+        json.loads(printed.getvalue(), parse_constant=refuse)
+    except ValueError:
+        return False
+    return True
+
+
 def _grasped(second: str) -> bool:
     """Return whether a grasp by ``second`` is proven where one by the left hand failed."""
     hand = {"enum": ["left", "right"]}
@@ -351,7 +508,6 @@ def _grasped(second: str) -> bool:
     return verify(read_program(source), {"grasp": grasp}, task, errors=True).verified
 
 
-AT = {"type": "object", "properties": {"at": {"type": "number"}}, "required": ["at"]}
 OPEN = {"type": "object"}
 
 PROBES: tuple[Probe, ...] = (
@@ -470,6 +626,51 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control="pose",
+        alike=True,
+    ),
+    Probe(
+        entry="`valgebra-planning run` stopped by Ctrl-C or SIGTERM says",
+        question=lambda stopped: _said(stopped=stopped),
+        case=True,
+        then=False,
+        now=True,
+        control=False,
+        alike=True,
+    ),
+    Probe(
+        entry="`run_on_server` raises the cancel `arun` does",
+        question=_named,
+        case="on a server",
+        then=False,
+        now=True,
+        control="off one",
+        alike=True,
+    ),
+    Probe(
+        entry="A tool that catches a cancel and answers it no longer",
+        question=_caught,
+        case=1,
+        then=2,
+        now=1,
+        control=0,
+        alike=1,
+    ),
+    Probe(
+        entry="A run refuses a server's number past the float range",
+        question=_past,
+        case=math.inf,
+        then=True,
+        now=False,
+        control=sys.float_info.max,
+        alike=True,
+    ),
+    Probe(
+        entry="No command prints `Infinity` in its JSON",
+        question=_shown,
+        case={"type": "number"},
+        then=False,
+        now=True,
+        control={"enum": [1003]},
         alike=True,
     ),
     Probe(

@@ -6,7 +6,6 @@ import json
 import math
 import random
 import re
-import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict
@@ -610,67 +609,48 @@ def test_a_listing_running_past_its_page_bound_is_refused_once_that_many_pages_a
     assert asked == [None, *map(str, range(1, MAX_PAGES))]
 
 
-def test_a_run_canceled_between_two_calls_sends_no_call_after_the_cancel() -> None:
-    # The run is held between its first call and its second, by the clock its policy reads,
-    # until it is canceled: no call is in flight, so the next call is refused before it is sent.
+def test_a_run_canceled_in_the_wait_of_a_retry_sends_no_call_after_the_cancel() -> None:
+    """The first attempt is answered with an error and the next waits a minute: no call is out
+    where the run is canceled, so none is sent after, and the cancel names the call."""
     made: list[int] = []
-    lapsing = read_policy(
-        {
-            "name": "an hour between walks",
-            "initial": "start",
-            "bad": [],
-            "transitions": [
-                {"from": "start", "tool": "walk_to", "to": "walked"},
-                {"from": "walked", "tool": "walk_to", "to": "walked"},
-                {"from": "walked", "after_s": 3600, "to": "start"},
-            ],
-        }
-    )
 
     async def listed(_: Any, __: Any) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[types.Tool.model_validate(WALK)])
 
     async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
         made.append((params.arguments or {})["x"])
-        arrived = {"arrived": True}
-        text = types.TextContent(type="text", text=json.dumps(arrived))
-        return types.CallToolResult(content=[text], structured_content=arrived)
+        text = types.TextContent(type="text", text="the floor is wet")
+        return types.CallToolResult(content=[text], is_error=True)
 
-    async def once() -> None:
-        loop = asyncio.get_running_loop()
-        between = asyncio.Event()
-        resumed = threading.Event()
+    async def once() -> BaseException:
+        waiting = asyncio.Event()
 
-        def clock() -> float:
-            if made and not resumed.is_set():
-                loop.call_soon_threadsafe(between.set)
-                resumed.wait()
-            return 0.0
+        def pause(_: int) -> float:
+            waiting.set()
+            return 60.0
 
         walker = Server("walker", on_list_tools=listed, on_call_tool=called)
         async with Client(walker) as client:
             task = asyncio.create_task(
                 run_on_server(
-                    THREE_WALKS,
+                    read_program("c1 = retry(walk_to(x=1))\nreturn c1.arrived\n"),
                     WALKING,
                     read_task("walk", {}, True),
                     {},
                     client,
-                    policies=[lapsing],
-                    clock=clock,
+                    pause=pause,
                 )
             )
-            await between.wait()
+            await waiting.wait()
             task.cancel()
-            with pytest.raises(asyncio.CancelledError):
+            with pytest.raises(asyncio.CancelledError) as canceled:
                 await task
-            resumed.set()
-            # The worker the run went on in is joined while the server still answers, so a call
-            # it sent would be made.
-            await loop.shutdown_default_executor()
+        return canceled.value
 
-    asyncio.run(once())
+    cancel = asyncio.run(once())
     assert made == [1]
+    says = "canceled at walk_to: no obligation left pending"
+    assert says in (str(cancel), *getattr(cancel, "__notes__", ()))
 
 
 def test_a_client_error_that_is_no_refusal_ends_the_run_naming_its_class_alone() -> None:

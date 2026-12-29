@@ -2,34 +2,31 @@
 
 `read_server` pages through a server's ``tools/list`` and reads each tool into its contract, as
 `valgebra_planning.contracts.read_contract` reads a listing on disk. `run_on_server` runs a
-program with `valgebra_planning.run.run`, each call a ``tools/call`` through the client: the
+program with `valgebra_planning.run.arun`, each call a ``tools/call`` through the client: the
 result's ``structuredContent`` is the value a call returns, an ``isError`` result is a
 `valgebra_planning.run.ToolError`, and a tool returning no structured content returns the text
 of its content blocks. A result the mcp client refuses against the output schema the server
-declares ends the run on the `result` check, naming the tool and never the value. A call the
+declares ends the run on the `result` check, naming the tool and never the value, and one
+holding a number past the float range ends it on `finite`, as the proxy refuses it. A call the
 server answers with a protocol error is a tool error too, and
 so is one asking for input (MCP 2026-07-28's ``input_required``: a sampling, an elicitation, the
 roots, or an interaction it waits on): the client gives none, so no value a program did not hold
 reaches a call.
 
-Requires the ``mcp`` extra. `run_on_server` drives `valgebra_planning.run.run`, which is
-synchronous, on a worker thread, and sends each call to the client's event loop. Canceling the
-task that awaits `run_on_server` cancels the call in flight and sends no call after it.
+Requires the ``mcp`` extra. Canceling the task that awaits `run_on_server` cancels the call in
+flight and sends no call after it, and the cancel names what the run leaves, as `arun`'s does.
 """
 
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import shlex
-import threading
 import warnings
 from collections import Counter
-from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, TypeVar, Unpack
+from typing import TYPE_CHECKING, Any, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
 from mcp.client import ClaimContext
@@ -51,7 +48,7 @@ from valgebra_planning.run import (
     ToolError,
     UnansweredError,
     UnsentCallError,
-    run,
+    arun,
 )
 
 if TYPE_CHECKING:
@@ -67,8 +64,6 @@ __all__ = [
     "refused_by_client",
     "run_on_server",
 ]
-
-_T = TypeVar("_T")
 
 #: How many pages of a server's tool listing are read before the listing is refused.
 MAX_PAGES = 100
@@ -347,71 +342,42 @@ def answered_by_server(error: BaseException, tool: str) -> bool:
     )
 
 
-@dataclass
-class _Caller:
-    """The calls a run on another thread makes through ``client``, on its event loop ``loop``."""
+def _tool(client: Client, name: str, contract: Contract) -> Callable[..., Any]:
+    """Return the tool a run calls by ``name``: the first round of a call through ``client``."""
 
-    client: Client
-    loop: asyncio.AbstractEventLoop
-    #: The lock orders a call's send against the cancel: a call is sent before the cancel, and
-    #: is the call in flight it cancels, or after it, and is never sent.
-    guard: threading.Lock = field(default_factory=threading.Lock)
-    canceled: bool = False
-    flying: list[concurrent.futures.Future[Any]] = field(default_factory=list)
+    async def call(**arguments: Any) -> Any:
+        _carried(arguments, contract)
+        return await _round(Rounds(client, name, arguments), contract)
 
-    def tool(self, name: str, contract: Contract) -> Callable[..., Any]:
-        """Return the tool a run calls by ``name``: the first round of a call through the client."""
+    return call
 
-        def call(**arguments: Any) -> Any:
-            _carried(arguments, contract)
-            return self.next(Rounds(self.client, name, arguments))
 
-        return call
-
-    def next(self, rounds: Rounds) -> Any:
-        """Make the next round of a call; return its value, or the round that may follow."""
-        name = rounds.name
-        try:
-            result = self.made(rounds.send())
-            if result is None:
-                self.made(rounds.pause())
-                return Unfinished(lambda: self.next(rounds))
-        except (MCPError, InputRequiredRoundsExceededError) as error:
-            # Fail the call, as an error block or a refusal reads it: a raise would end the
-            # run with no record of which call broke and why. No result answered it, so it
-            # may have acted and returned anything.
-            message = f"{name} did not answer: {error}"
-            raise UnansweredError(message, over=answered_by_server(error, name)) from error
-        except RuntimeError as error:
-            if not refused_by_client(error, name):
-                raise
-            # The client's text holds the value: it is dropped, chain and all.
-            raise RefusedResultError(name) from None
-        if isinstance(result, types.InputRequiredResult):
-            message = f"{name} did not answer: it asked for input, which a run gives none of"
-            raise UnansweredError(message, over=True)
-        return _value(result)
-
-    def made(self, asked: Coroutine[Any, Any, _T]) -> _T:
-        """Return what ``asked`` of the client comes to, made on its loop, unless canceled."""
-        with self.guard:
-            if self.canceled:
-                asked.close()
-                raise asyncio.CancelledError
-            sent = asyncio.run_coroutine_threadsafe(asked, self.loop)
-            self.flying = [sent]
-        try:
-            return sent.result()
-        except concurrent.futures.CancelledError:
-            # The call in flight was canceled with the run: the run ends here.
-            raise asyncio.CancelledError from None
-
-    def cancel(self) -> None:
-        """Cancel the call in flight and send none after it."""
-        with self.guard:
-            self.canceled = True
-            for call in self.flying:
-                call.cancel()
+async def _round(rounds: Rounds, contract: Contract) -> Any:
+    """Make the next round of a call; return its value, or the round that may follow."""
+    name = rounds.name
+    try:
+        result = await rounds.send()
+        if result is None:
+            await rounds.pause()
+            return Unfinished(lambda: _round(rounds, contract))
+    except (MCPError, InputRequiredRoundsExceededError) as error:
+        # Fail the call, as an error block or a refusal reads it: a raise would end the
+        # run with no record of which call broke and why. No result answered it, so it
+        # may have acted and returned anything.
+        message = f"{name} did not answer: {error}"
+        raise UnansweredError(message, over=answered_by_server(error, name)) from error
+    except RuntimeError as error:
+        if not refused_by_client(error, name):
+            raise
+        # The client's text holds the value: it is dropped, chain and all.
+        raise RefusedResultError(name) from None
+    if isinstance(result, types.InputRequiredResult):
+        message = f"{name} did not answer: it asked for input, which a run gives none of"
+        raise UnansweredError(message, over=True)
+    value = _value(result)
+    if not FINITE.is_valid(value):
+        raise RefusedResultError(name, number=unwritable(value, contract.names()))
+    return value
 
 
 async def run_on_server(
@@ -424,25 +390,12 @@ async def run_on_server(
 ) -> Run:
     """Run ``program`` against the server ``client`` is connected to, failing closed.
 
-    The checks are `valgebra_planning.run.run`'s, ``postconditions`` and ``flows`` among
+    The checks are `valgebra_planning.run.arun`'s, ``postconditions`` and ``flows`` among
     them, a policy's lapses read by ``clock``, and an error's text is kept in `Run.error` inside
     the set ``error_texts`` gives. A server that answers a call with its state alone is sent the
     call again (MCP 2026-07-28, the multi round-trip pattern), each round once each policy admits
     it as it admitted the first. Canceling the task that awaits it cancels the call in flight and
-    sends no call after it.
+    sends no call after it, and the cancel raised is `arun`'s, naming what the run leaves.
     """
-    calls = _Caller(client, asyncio.get_running_loop())
-    tools = {name: calls.tool(name, contract) for name, contract in contracts.items()}
-    try:
-        return await asyncio.to_thread(
-            run,
-            program,
-            contracts,
-            task,
-            inputs,
-            tools,
-            **rules,
-        )
-    except asyncio.CancelledError:
-        calls.cancel()
-        raise
+    tools = {name: _tool(client, name, contract) for name, contract in contracts.items()}
+    return await arun(program, contracts, task, inputs, tools, **rules)

@@ -1053,6 +1053,7 @@ class Monitor:
         """
         at = self.now()
         if self.policy.lapses and self.elapse(at):
+            self.touched = []
             return True
         if among is None:
             if result is _UNRETURNED:
@@ -1332,6 +1333,21 @@ class Monitor:
             return False
         self.broken(found, f"{tool} may have returned into")
         return True
+
+    def unmade(self) -> None:
+        """Hold what was held before the call read last, which was refused and is not made."""
+        for instance in self.touched:
+            held = {state: instance.earlier.get(state, ()) for state in instance.before}
+            instance.hold(min(held), held)
+
+    def owed(self) -> list[str]:
+        """Return each pending state an instance may hold as of now, as an ended run names it."""
+        now = self.now()
+        return [
+            f"{self.named(instance)} may hold {state}"
+            for instance in [self, *self.instances.values()]
+            for state in sorted(instance.lapsed(now)[1].keys() & self.policy.pending)
+        ]
 
     def ended(self) -> bool:
         """Return whether the run may end in a pending state: an obligation it leaves open."""
