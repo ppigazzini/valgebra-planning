@@ -868,6 +868,32 @@ def _critiqued(source: str, **rules: Any) -> str:
         return str(refused)
 
 
+def _started(hint: str) -> bool:
+    """Return whether a proxy over a policy reading ``hint`` says at its start that it is unset."""
+    steps = [{"from": "in", "hint": hint, "to": "bad"}]
+    rule = {"name": "p", "initial": "in", "bad": ["bad"], "per": None, "transitions": steps}
+    written = {
+        "tools": {"tools": _LISTED},
+        "policies": {"policies": [rule]},
+        "flows": {"flows": []},
+    }
+    said = io.StringIO()
+
+    async def serving(_: Any, **_rules: Any) -> None:
+        """Serve nothing: the question is of what comes before."""
+
+    with (
+        tempfile.TemporaryDirectory() as where,
+        patch("valgebra_planning.proxy.serve", serving),
+        patch("valgebra_planning.servers.connect", lambda *_, **__: contextlib.nullcontext()),
+        contextlib.redirect_stderr(said),
+    ):
+        for name, document in written.items():
+            (Path(where) / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+        cli.main(["proxy", "--server", "unused", "--library", where])
+    return "which no tool sets" in said.getvalue()
+
+
 def _breaking(asked: str) -> bool:
     """Return whether the note on a walk with no question names the question to make."""
     steps = [
@@ -1243,6 +1269,15 @@ PROBES: tuple[Probe, ...] = (
         then=False,
         now=True,
         control="walk",
+        alike=False,
+    ),
+    Probe(
+        entry="A proxy says at its start what `check` finds on a rule it holds",
+        question=_started,
+        case="readOnlyHint",
+        then=False,
+        now=True,
+        control="destructiveHint",
         alike=False,
     ),
     Probe(

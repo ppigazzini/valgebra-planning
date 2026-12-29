@@ -75,7 +75,7 @@ from valgebra_planning.privilege import (
     updates,
 )
 from valgebra_planning.program import render
-from valgebra_planning.vacuity import Finding, vacuities
+from valgebra_planning.vacuity import UNHELD, Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
 if TYPE_CHECKING:
@@ -440,6 +440,11 @@ def _ending(row: dict[str, Any]) -> str:
     return "\n".join([_text(row), "", ended, *row["broken"], *left, *said, *cause])
 
 
+def _line(found: Finding) -> str:
+    """Return a finding as a command prints it: where it stands, what it says, and how surely."""
+    return f"{found.where}: {found.finding}{'' if found.certainty == 'proven' else ' (undecided)'}"
+
+
 def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) -> int:
     """Print the vacuous specifications, then the contracts wider than their keywords.
 
@@ -459,16 +464,9 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
             )
         )
     else:
-        lines = [
-            f"{f.where}: {f.finding}" + ("" if f.certainty == "proven" else " (undecided)")
-            for f in found
-        ]
-        print("\n".join(lines) if lines else "no specification holds vacuously")
+        print("\n".join(map(_line, found)) if found else "no specification holds vacuously")
         for f in (*wide, *drifted):
-            print(
-                f"note: {f.where}: {f.finding}"
-                + ("" if f.certainty == "proven" else " (undecided)")
-            )
+            print(f"note: {_line(f)}")
     return 1 if found else 0
 
 
@@ -555,11 +553,13 @@ def _held(directory: Path | None) -> dict[str, Any]:
     """Return what a proxy takes from a library: its contracts, rules and reading of tools.
 
     Without a library it takes nothing, and `valgebra_planning.proxy.serve` holds no rule and
-    each tool as published.
+    each tool as published. What `check` finds on a rule is printed (`_on_rules`).
     """
     if directory is None:
         return {}
     library = read_library(directory, every_rule=True)
+    for line in _on_rules(library):
+        print(f"{directory}: {line}", file=sys.stderr)
     return {
         "library": library.tools,
         "policies": tuple(library.policies.values()),
@@ -576,10 +576,24 @@ def _held(directory: Path | None) -> dict[str, Any]:
     }
 
 
+def _on_rules(library: Library) -> list[str]:
+    """Return what `check` prints of a library's policies and flow rules, for a proxy holding them.
+
+    A proxy makes every call a rule that never fires was written to refuse, and its agent hears
+    nothing of the rule, so it is told as the proxy starts. A proxy holds every rule, so that no
+    task is held to one is not.
+    """
+    said = [_line(found) for found in vacuities(library) if found.finding != UNHELD]
+    said += [f"note: {_line(found)}" for found in findings(library)]
+    return [one for one in said if one.removeprefix("note: ").startswith(("policy ", "flow "))]
+
+
 def _proxy(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     """Serve a proxy in front of a server, holding calls to a library's rules.
 
-    It serves the agent starting it over stdio, or every client holding a token over HTTP.
+    It serves the agent starting it over stdio, or every client holding a token over HTTP. What
+    `check` finds on a rule is printed first to the standard error, since stdio serves on the
+    standard output, and stops no proxy.
     """
     from valgebra_planning.proxy import read_proxy, serve, serve_http  # noqa: PLC0415 - the mcp extra
     from valgebra_planning.servers import connect  # noqa: PLC0415 - the mcp extra

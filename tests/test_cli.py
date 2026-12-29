@@ -442,6 +442,9 @@ def test_stubs_prints_python_a_model_writes_against(capsys: pytest.CaptureFixtur
     assert main(["stubs", PARCELS]) == 0
     out = capsys.readouterr().out
     assert "def find_parcel(*, tracking: str) -> dict[str, Any]:" in out
+    # Each rule a program is held to is told before the tools.
+    assert "freight approved first" in out
+    assert "notices go to verified addresses" in out
 
 
 def test_a_live_server_s_results_are_read_closed_where_the_library_says_so(tmp_path: Path) -> None:
@@ -2171,3 +2174,84 @@ def test_a_command_stopped_at_the_keyboard_says_so_and_exits_as_a_shell_reads_it
     monkeypatch.setattr(cli, "read_library", stopped)
     assert main(["plan", PARCELS]) == 130
     assert capsys.readouterr() == ("", "interrupted\n")
+
+
+_ID = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+_ANSWER = {"type": "object", "properties": {"yes": {"type": "boolean"}}}
+_SENT = {"from": "asked", "tool": "send", "to": "sent"}
+_NAMED = {"type": "object", "properties": {"id": {"const": "a"}}, "required": ["id"]}
+_YES = {"properties": {"yes": {"const": True}}}
+#: What a library's rules say, by a policy's steps or a flow rule's changes, and each line on them.
+RULED: dict[str, tuple[list[dict[str, Any]], dict[str, Any], list[str]]] = {
+    "each may fire": (
+        [{"from": "in", "tool": "ask", "arguments": _NAMED, "to": "asked"}, _SENT],
+        {},
+        [],
+    ),
+    "a hint no tool sets": (
+        [
+            {"from": "in", "tool": "ask", "to": "asked"},
+            {"from": "asked", "hint": "readOnlyHint", "to": "sent"},
+        ],
+        {},
+        [
+            "policy p, transition 1 (asked -> sent): reads readOnlyHint, which no tool sets",
+            "policy p: no transition that can fire reaches a bad or pending state",
+        ],
+    ),
+    "an answer lacking the key": (
+        [
+            {"from": "in", "tool": "ask", "result": _YES, "to": "asked"},
+            _SENT | {"from": "in"},
+        ],
+        {},
+        [
+            (
+                "note: policy p, transition 0 (in -> asked): a result of ask may leave out yes, "
+                "and meets its guard on it without it: "
+                '`"required": ["yes"]` in the guard asks for it'
+            )
+        ],
+    ),
+    "a set taking every value": (
+        [{"from": "in", "tool": "ask", "to": "asked"}, _SENT],
+        {"endorsed": {"type": "string"}},
+        ["flow f: the endorsed set holds everything send.id takes"],
+    ),
+}
+
+
+@pytest.mark.parametrize(("steps", "flow", "said"), RULED.values(), ids=RULED)
+def test_the_proxy_says_at_its_start_what_check_finds_on_a_rule_it_holds(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    steps: list[dict[str, Any]],
+    flow: dict[str, Any],
+    said: list[str],
+) -> None:
+    """No task is held to either rule, which `check` says, and a proxy holds each all the same."""
+    served: list[dict[str, Any]] = []
+
+    async def serving(_: Client, **rules: Any) -> None:
+        served.append(rules)
+
+    monkeypatch.setattr(proxy, "serve", serving)
+    listed = [
+        {"name": "ask", "inputSchema": _ID, "outputSchema": _ANSWER},
+        {"name": "send", "inputSchema": _ID},
+    ]
+    policy = {"name": "p", "initial": "in", "bad": ["sent"], "per": None, "transitions": steps}
+    rule = {"name": "f", "sources": ["ask"], "sink": {"tool": "send", "argument": "id"}, **flow}
+    for name, held in (("tools", listed), ("policies", [policy]), ("flows", [rule])):
+        (tmp_path / f"{name}.json").write_text(json.dumps({name: held}), encoding="utf-8")
+    assert main(["proxy", "--server", SERVER, "--library", str(tmp_path)]) == 0
+    told = capsys.readouterr()
+    assert (told.out, told.err.splitlines()) == ("", [f"{tmp_path}: {line}" for line in said])
+    assert len(served) == 1
+    main(["check", str(tmp_path)])
+    checked = capsys.readouterr().out.splitlines()
+    unheld = [f"{rule}: no task is held to it" for rule in ("policy p", "flow f")]
+    assert set(unheld) <= set(checked)
+    rules = [line for line in checked if line.startswith(("policy", "flow", "note: policy"))]
+    assert [line for line in rules if line not in unheld] == said

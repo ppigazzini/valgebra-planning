@@ -238,7 +238,10 @@ the server both list is listed with the library's schemas, title, description an
 and one either lists alone is not served, so a server changing a tool after its library was
 read, a rug pull (Shaikh and Montaruli 2026, §7.3), moves no set a plan was proven on and no
 word the agent reads. Each way the server's listing parts from the library is a warning when the
-proxy starts, as `check --server` notes it. Without `--library` the proxy lists the server's
+proxy starts, as `check --server` notes it. Each line `check` prints on a policy or a flow rule of
+the library is printed as the proxy starts too, to the standard error: a rule no call can break, as
+one on a hint no tool sets, refuses nothing, and no agent would hear of it. The proxy serves all the
+same. Without `--library` the proxy lists the server's
 tools as they are and holds their published schemas. A broken check answers the call with a tool error naming it, and
 the call never reaches the server, or its result the agent. The server's tools are read as the
 library reads its own listing, with its `assertFormat` and `closedResults`, each tool apart: one

@@ -419,6 +419,10 @@ def _postcondition(post: Postcondition, tools: dict[str, Contract]) -> list[Find
     return found + _found(where, f"its shows holds every result of {post.read}", narrows)
 
 
+#: What is said of a rule no task names: a proxy holds every rule, whichever a task names.
+UNHELD = "no task is held to it"
+
+
 def vacuities(library: Library) -> list[Finding]:
     """Return every specification of ``library`` that holds vacuously, or may."""
     tools = dict(library.tools)
@@ -438,11 +442,11 @@ def vacuities(library: Library) -> list[Finding]:
             found += _found(where, f"no value meets the input {name}", held)
     for name, policy in library.policies.items():
         if name not in named_policies:
-            found.append(Finding(f"policy {name}", "no task is held to it", "proven"))
+            found.append(Finding(f"policy {name}", UNHELD, "proven"))
         found += _policy(policy, tools)
     for name, flow in library.flows.items():
         if name not in named_flows:
-            found.append(Finding(f"flow {name}", "no task is held to it", "proven"))
+            found.append(Finding(f"flow {name}", UNHELD, "proven"))
         found += _flow(flow, tools, inputs)
     for post in library.postconditions:
         found += _postcondition(post, tools)

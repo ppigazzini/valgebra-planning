@@ -257,6 +257,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `reason`. It gives them, and each call that leads on, as the proxy does: `refuted: policy a walk needs a
   yes (line 2): walk reaches refused: ask first; from unasked, confirm with status 'yes' leads to asked`.
 - The critic's note on a flow rule gives the rule's `reason`, as a run's refusal and the proxy's do.
+- A proxy says at its start what `check` finds on a rule it holds. A rule no call can break, as one on a
+  hint no tool sets, was served in silence, and its author took the calls for guarded. Each line `check`
+  prints on a policy or a flow rule goes to the standard error, and the proxy serves.
 - An `if` with no `else` is refused with what to write. A program testing each status by `if` and `elif` was
   told that "a block ends in a return, a stop or a test". It is told that the test has no `else`, and that
   the last `elif` of a chain covering every value is written as one.
