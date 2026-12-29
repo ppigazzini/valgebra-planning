@@ -22,7 +22,9 @@ class Tokens:
         if token not in ISSUED:
             return None
         resource = os.environ["PROXY_RESOURCE"]
-        return AccessToken(token=token, client_id="agent", scopes=[], resource=resource)
+        return AccessToken(
+            token=token, client_id="agent", scopes=[], subject="agent", resource=resource
+        )
 
 
 VERIFIER = Tokens()

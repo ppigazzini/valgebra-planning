@@ -44,6 +44,7 @@ import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, Unpack
 from urllib.parse import urlsplit
 
@@ -152,10 +153,26 @@ def _principal() -> tuple[str, str | None, str | None] | None:
     """Return the principal the call's token names, its client, issuer and subject, or None.
 
     The mcp SDK reads a token's principal so for the sessions it owns and the request states it
-    binds; a call over stdio carries no token, and its one client is one principal.
+    binds; a call over stdio carries no token, and its one client is one principal. A subject the
+    verifier left in the claims alone is read there, as the SDK reads the issuer.
     """
     token = get_access_token()
-    return None if token is None else principal_components(token)
+    if token is None:
+        return None
+    client, issuer, subject = principal_components(token)
+    claimed = (token.claims or {}).get("sub")
+    return client, issuer, subject or (str(claimed) if claimed else None)
+
+
+def _unnamed() -> bool:
+    """Return whether the call's token names a client and no one it acts for.
+
+    A token names its subject, a client acting for itself among them (RFC 9068, §2.2), and an
+    introspection may leave it out (RFC 7662, §2.2): two people who sign in through one client are
+    then one principal.
+    """
+    principal = _principal()
+    return principal is not None and principal[2] is None
 
 
 class ProxyRules(TypedDict, total=False):
@@ -237,6 +254,8 @@ _ASKS_BY_RESULT = "2026-07-28"
 ASKER = "The server behind this proxy asks, through {tool}: "
 #: Why the answer to a request is not sent on: one was, or its time passed.
 ANSWERED = "{tool} answers a request already answered"
+#: Why a call is refused where a rule tells principals apart and the call's token names none.
+UNNAMED = "{tool} is asked by a token naming no subject, and a rule holds each principal apart"
 
 
 @dataclass(slots=True, eq=False)
@@ -255,6 +274,8 @@ class Call(_orders.Sent):
     #: is answerable no more.
     number: int = 0
     until: float = math.inf
+    #: Who made it, as the rules that tell principals apart read it.
+    principal: object = None
 
 
 @dataclass(slots=True)
@@ -312,6 +333,12 @@ class Gate:
     _provenance: Provenance = field(init=False, repr=False)
     #: Which policies read each tool, by their index among ``monitors``.
     _readers: dict[str, tuple[int, ...]] = field(default_factory=dict, init=False, repr=False)
+    #: The principals of ``instances`` a call moved since each was last read to hold no bad state.
+    _moved: dict[object, None] = field(default_factory=dict, init=False, repr=False)
+    #: Whether time alone may move an instance of ``instances``.
+    _lapsing: bool = field(default=False, init=False, repr=False)
+    #: Whether a policy or a flow rule holds each principal's calls apart.
+    apart: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Refuse a tool named for its answers or its calls that the proxy lacks, or a policy reads.
@@ -324,6 +351,9 @@ class Gate:
         """
         for monitor in self.monitors:
             check_policy(monitor.policy, self.contracts)
+        scoped = [m.policy for m in self.monitors if m.policy.scope == "principal"]
+        self.apart = bool(scoped) or any(flow.scope == "principal" for flow in self.flows)
+        self._lapsing = any(policy.lapses for policy in scoped)
         for flow in self.flows:
             check_flow(flow, self.contracts)
         # What a rule's sources returned is kept by the rule's name (`Provenance`), so two
@@ -660,34 +690,74 @@ class Gate:
         )
 
     def watching(self, tool: str | None = None) -> list[Monitor]:
-        """Return the monitor of each policy reading ``tool``, or of each: its principal's, scoped.
+        """Return the monitor of each policy reading ``tool``, or of each, a principal's its own."""
+        return self.watched(tool)[0]
 
-        A policy of ``scope`` ``"principal"`` is a parametric property whose parameter is the
-        principal the call's token names: each principal's calls are one instance's trace (Roşu
-        and Chen 2012, Def. 12), so a yes one principal relays admits no call of another's. A
-        shared policy reads every client's calls as one trace.
+    def watched(self, tool: str | None) -> tuple[list[Monitor], object]:
+        """Return `watching`'s monitors, and the principal whose own they hold, or None.
+
+        Every step of a principal's instance is one of a monitor returned here, so what `stopped`
+        reads is who called since. A policy of ``scope`` ``"principal"`` is a parametric property
+        whose parameter is the principal the call's token names: each principal's calls are one
+        instance's trace (Roşu and Chen 2012, Def. 12), so a yes one principal relays admits no
+        call of another's. A shared policy reads every client's calls as one trace.
         """
         read = range(len(self.monitors)) if tool is None else self.readers(tool)
-        if not read:
-            return []
-        mine: dict[int, Monitor] | None = None
-        found = []
+        principal = mine = None
+        found: list[Monitor] = []
         for at in read:
             monitor = self.monitors[at]
             if monitor.policy.scope == "principal":
                 if mine is None:
-                    mine = self.instances.setdefault(_principal(), {})
+                    principal = _principal()
+                    mine = self.instances.setdefault(principal, {})
+                    self._moved[principal] = None
                 own = mine.get(at)
                 if own is None:
                     own = mine[at] = Monitor(monitor.policy, clock=monitor.clock)
                 monitor = own
             found.append(monitor)
-        return found
+        return found, principal
 
     def everyone(self) -> list[Monitor]:
         """Return every monitor stepped: each shared policy's, and every principal's instance."""
+        self._moved |= dict.fromkeys(self.instances)
         shared = [m for m in self.monitors if m.policy.scope != "principal"]
         return shared + [m for mine in self.instances.values() for m in mine.values()]
+
+    def moves(self, call: Call) -> None:
+        """Read the principal of ``call`` as moved: a call of theirs steps an instance again.
+
+        One that waits for a person's answer steps none: its instances hold the states they did.
+        """
+        if call.principal in self.instances:
+            self._moved[call.principal] = None
+
+    def aged(self) -> None:
+        """Read the two principals read longest ago as moved, where a lapse may have moved them.
+
+        A yes that lapsed leaves its principal as a new one is, and no call of theirs may come to
+        tell. A call adds one principal at most, so reading two keeps as many as hold a state.
+        """
+        for principal in list(islice(self.instances, 2)):
+            self.instances[principal] = self.instances.pop(principal)
+            self._moved[principal] = None
+
+    def rest(self, principal: object) -> None:
+        """Read ``principal`` as moved no more, and drop each instance a new one would be.
+
+        No other is dropped: a customer who read a record and waited is still one who read it. An
+        instance a lapse may take to a bad state moves there with no call, so it is read at each.
+        None is read so while one call alone is out, whose instances no race marks yet, and the
+        last to call is read again at the next call: most calls follow one of the same principal's.
+        """
+        mine = self.instances[principal]
+        for at in [at for at, monitor in mine.items() if monitor.unmoved()]:
+            del mine[at]
+        if not mine:
+            del self.instances[principal]
+        if not any(m.policy.due(m.held()) & m.policy.bad for m in mine.values()):
+            del self._moved[principal]
 
     def stopped(self, tool: str) -> str | None:
         """Return the bad state a result took a policy to, which refuses a call to ``tool``.
@@ -699,9 +769,18 @@ class Gate:
         """
         if tool in self.preempts:
             return None
-        for monitor in self.everyone():
-            if held := sorted(monitor.held() & monitor.policy.bad):
-                return f"{monitor.policy.name} holds {held[0]}: no call is made after it"
+        if self._lapsing:
+            self.aged()
+        read = self.monitors
+        if self.apart:
+            read = [m for m in read if m.policy.scope != "principal"]
+            read += [m for principal in self._moved for m in self.instances[principal].values()]
+        for monitor in read:
+            if (bad := monitor.broke()) is not None:
+                return f"{monitor.policy.name} holds {bad}: no call is made after it"
+        if self.apart and self._alone is None:
+            for principal in list(self._moved)[:-1]:
+                self.rest(principal)
         return None
 
     def before(
@@ -737,16 +816,19 @@ class Gate:
         self, contract: Contract, arguments: dict[str, Any], resumed: Call | None
     ) -> str | None:
         """Step each policy on a call the contract and the flow rules admit, as `before` reads."""
-        tool = contract.name
-        call = resumed or Call(
-            tool,
-            arguments,
-            contract.hints,
-            self.watching(tool),
-            arrived=self._preempted,
-            settles=self.settles.get(tool, frozenset()),
-            place=self._sent + 1,
-        )
+        tool, call = contract.name, resumed
+        if call is None:
+            monitors, principal = self.watched(tool)
+            call = Call(
+                tool,
+                arguments,
+                contract.hints,
+                monitors,
+                arrived=self._preempted,
+                settles=self.settles.get(tool, frozenset()),
+                place=self._sent + 1,
+                principal=principal,
+            )
         refused = self.stepped(call, resumed=resumed is not None) if call.monitors else None
         if refused is None:
             self._admitted = call
@@ -788,6 +870,7 @@ class Gate:
                     return self.refusal(monitor, call)
             self._alone = call
             return None
+        self.moves(call)
         self.overlap()
         ordered = call.tool not in self.preempts
         backs = []
@@ -861,6 +944,7 @@ class Gate:
         read.
         """
         tool, arguments, hints, bad = call.tool, call.arguments, call.hints, []
+        self.moves(call)
         # A fault while a policy reads the outcome leaves the call out, its outcome unread.
         if call in self._out:
             bad = [m for m in call.monitors if _orders.ended(m, call, how, value)]
@@ -927,6 +1011,7 @@ class Gate:
         """
         call.gone, self._lost[call.tool] = self._sent, call
         self._withdrawn |= call.withdraws
+        self.moves(call)
         self.landed(call)
         self.overlap()
         if call in self._out:
@@ -1458,6 +1543,8 @@ def proxy(
     ) -> types.CallToolResult | types.InputRequiredResult:
         # A report reaches a client that asked for the call's progress, and no other.
         heard = context.session.report_progress
+        if gate.apart and _unnamed():
+            return _refusal(UNNAMED.format(tool=params.name))
         answer = await checked(params, _Caller(_askable(context), heard, max_timeout_seconds))
         if isinstance(answer, MCPError):
             raise answer

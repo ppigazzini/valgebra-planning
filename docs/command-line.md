@@ -334,6 +334,8 @@ serves the same proxy over Streamable HTTP to every client holding a token issue
 deployment's own, an object with mcp's `verify_token` that reads a token that server issued. The
 proxy refuses a token past the `expires_at` it returns and admits one it returns with none, so a
 verifier of tokens that must state an expiry, as a JWT access token must, refuses one that does not.
+Under a rule of `"scope": "principal"` it also returns whom the token acts for, as the `subject` or
+the claim `sub`: a call whose token names no one is refused.
 The proxy serves no client without the three. A request without a valid token
 issued for `--resource`, or one missing a `--scope`, is answered 401 or 403, naming the
 protected resource metadata the proxy serves; a request whose Host is not `--resource`'s is

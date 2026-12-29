@@ -179,9 +179,12 @@ class _Store:
             self.marks[bit >> 3] |= 1 << (bit & 7)
 
     def of(self, value: object) -> frozenset[str]:
-        """Return the sources a value held at no key was read from."""
+        """Return the sources a value was read from, for a rule with no key.
+
+        Its store holds something at no key: one holding nothing is dropped (`Provenance.keep`).
+        """
         named = _key(value)
-        found = self.held.get(None, {}).get(named)
+        found = self.held[None].get(named)
         if found is None:
             marks = self.marks
             marked = marks and all(marks[bit >> 3] >> (bit & 7) & 1 for bit in _bits(named))
@@ -206,16 +209,18 @@ class Provenance:
     def __init__(self, flows: Sequence[Flow], contracts: Mapping[str, Contract]) -> None:
         self.contracts = contracts
         self.rules = [_Rule(flow, contracts[flow.tool]) for flow in flows]
-        self.stores: dict[tuple[str, object], _Store] = {}
+        #: By the rule's name, then by the principal, None for a rule every one shares.
+        self.stores: dict[str, dict[object, _Store]] = {}
 
     def withdraw(self, names: frozenset[str]) -> None:
         """Hold nothing the sources of each rule of ``names`` returned, to any principal."""
-        for held in [held for held in self.stores if held[0] in names]:
-            del self.stores[held]
+        for name in names:
+            self.stores.pop(name, None)
 
     def store(self, flow: Flow, principal: object) -> _Store | None:
         """Return the store of a rule for the principal calling, or None where it holds nothing."""
-        return self.stores.get((flow.name, principal if flow.scope == "principal" else None))
+        whose = principal if flow.scope == "principal" else None
+        return self.stores.get(flow.name, {}).get(whose)
 
     def answer(
         self, flow: Flow, given: Mapping[str, Any], principal: object
@@ -298,6 +303,8 @@ class Provenance:
         A rule with a ``key`` holds the latest answer for each value of it, and none to a call that
         left the key out: which object that answer is of is the server's to choose. A yes, a no or
         a null a tool other than a source answers with passes (`valgebra_planning._carried.lets`).
+        A store holding nothing is dropped, as the rule reads none and that one alike: one that
+        marked a value holds half of `KEPT` beside it.
         """
         flow = rule.flow
         if flow.key and flow.key not in given:
@@ -306,13 +313,16 @@ class Provenance:
         if not flow.implicit and tool not in flow.sources:
             kept = filterfalse(answers, kept)
         whose = principal if flow.scope == "principal" else None
-        store = self.stores.get((flow.name, whose))
+        stores = self.stores.setdefault(flow.name, {})
+        store = stores.get(whose)
         if store is None:
-            store = self.stores[flow.name, whose] = _Store(_NONE if flow.only else flow.sources)
+            store = stores[whose] = _Store(_NONE if flow.only else flow.sources)
         key = _key(given[flow.key]) if flow.key else None
         if flow.key:
             store.drop(key)
         store.add(key, kept, sources)
+        if not store.held:
+            del stores[whose]
 
     def clean(self, rule: _Rule, tool: str, values: Iterable[object], principal: object) -> None:
         """Hold each value a source returned, and ``tool`` cleaned, as none's.

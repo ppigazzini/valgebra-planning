@@ -64,6 +64,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A `key` a call leaves out matches no answer. Where the source's call and the sink's both left the
   argument out, a proxy and a run took the two as one key and let the value through, which the critic
   refutes.
+- A token naming no subject makes no call under a rule of `"scope": "principal"`. Two people signed in
+  through one client were one principal where neither token named them, so a yes one gave admitted the
+  other's walk, and a value one read grounded the other's call. A subject a verifier returns in the claim
+  `sub` alone is read there, and a call whose token names none is refused.
 
 ### Added
 
@@ -179,6 +183,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   65,536 values, and those its sink cannot take are not held for an `only` rule. An `only` rule refuses a
   value dropped, and any other still does, by a filter of 2 MiB that takes one other value in 2,300 for a
   dropped one past a million.
+- A proxy holds a principal only while a later call could tell. Under `"scope": "principal"` it held each
+  client that ever called and read them all at each call: once 1,000 had come and left, a call took 0.55 ms.
+  It takes 7 µs. One whose policies hold what a new principal's would is dropped, and a call reads those who
+  called since the last. One who read a record and waited is still held to it.
 - The note on a task's input that a `fresh` rule finds stale asks for no second reading of it. "Read
   distance_m again" is an edit no program can make, since an input is read once. The note names the tools
   the rule takes a reading from, and the call the sink has to come before.

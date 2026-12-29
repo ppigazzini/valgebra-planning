@@ -63,6 +63,13 @@ def _sent(gate: Gate, to: object, **more: Any) -> bool:
     return gate.before("send", {"to": to, **more}) is None
 
 
+def _store(gate: Gate) -> Any:
+    """Return the one store the gate's rules hold values in."""
+    [stores] = gate._provenance.stores.values()
+    [store] = stores.values()
+    return store
+
+
 @pytest.mark.parametrize("asked", [{}, {"page": None}], ids=["left-out", "null"])
 def test_a_key_a_call_leaves_out_matches_none(asked: dict[str, Any]) -> None:
     """An answer to a call naming no page is of a page the server chose, so no letter naming none
@@ -136,7 +143,7 @@ def test_a_rule_holds_only_the_values_it_may_be_asked_of() -> None:
     for only in (True, False):
         gate = _gate({"type": "integer"}, only=only)
         assert gate.after("read_page", page, {}) is None
-        [store] = gate._provenance.stores.values()
+        store = _store(gate)
         kept[only] = set(store.held[None])
     assert kept[True] == {3, 40_001}
     assert kept[False] == {3, 40_001, "eve", "at", "id", "text", "far", "ok"}
@@ -157,9 +164,8 @@ def test_a_rule_with_only_holds_what_an_item_of_its_sink_may_be(
 ) -> None:
     gate = _gate(sends, only=True)
     assert gate.after("read_page", {"said": ["eve", ["ann", 0.5, 7]]}, {}) is None
-    [store] = gate._provenance.stores.values()
     # A list is held by its JSON text, as one key for every list JSON holds equal.
-    found = store.held.get(None, {})
+    found = _store(gate).held[None] if kept else ()
     assert {held for held in found if held in {"eve", "ann", 0.5, 7}} == kept
 
 
@@ -168,16 +174,16 @@ def test_a_number_in_a_record_the_sink_takes_is_read() -> None:
     for sends, held in (({"type": "object"}, True), (TEXT, False)):
         gate = _gate(sends)
         assert gate.after("read_page", {"said": 0.25}, {}) is None
-        [store] = gate._provenance.stores.values()
-        assert (0.25 in store.held.get(None, {})) is held
+        assert gate._provenance.stores["r"].keys() == ({None} if held else set())
+        assert not held or 0.25 in _store(gate).held[None]
         assert _sent(gate, {"at": 0.25}) is False
 
 
 def test_a_page_the_rule_holds_nothing_of_refuses_nothing() -> None:
     gate = _gate(TEXT)
     assert gate.after("read_page", {"said": 3}, {}) is None
-    [store] = gate._provenance.stores.values()
-    assert store.held == {}
+    # A store holding nothing reads as none does, and is dropped.
+    assert gate._provenance.stores == {"r": {}}
     assert _sent(gate, "eve")
 
 
@@ -282,7 +288,7 @@ def test_a_value_the_tool_that_cleans_it_returned_last_passes() -> None:
         assert not _sent(gate, "ann")
         assert gate.after("check", {"checked": ["ann", "bob"]}, {"text": "ann"}) is None
         assert [_sent(gate, to) for to in ("ann", "bob", "eve")] == [True, True, False]
-    [store] = gate._provenance.stores.values()
+    store = _store(gate)
     assert store.held == {
         None: {"eve": {"read_page"}, "ann": frozenset(), "said": {"read_page"}}
     } or ("bob" not in store.held[None])
@@ -300,7 +306,7 @@ def test_a_long_text_is_held_as_its_digest() -> None:
     assert gate.after("read_page", {"said": long}, {}) is None
     assert not _sent(gate, long)
     assert _sent(gate, "x" * 100_000)
-    [store] = gate._provenance.stores.values()
+    store = _store(gate)
     assert max(len(str(held)) for held in store.held[None]) < 2 * _provenance.LONG
 
 
@@ -318,7 +324,7 @@ def test_no_flood_of_values_makes_a_rule_forget_one() -> None:
     for page in range(20):
         filler = [f"filler {page} {line}" for line in range(9)]
         assert gate.after("read_page", {"said": filler}, {}) is None
-    [store] = gate._provenance.stores.values()
+    store = _store(gate)
     assert store.size == len(store.held[None]) <= 16
     assert "eve" not in store.held[None]
     why = gate.before("send", {"to": "eve"})
@@ -342,7 +348,7 @@ def test_a_value_dropped_passes_no_rule_with_only() -> None:
     passed = [n for n in range(16) if _sent(gate, f"line {n}")]
     assert passed == [0, *range(10, 16)]
     assert _sent(gate, "the last")
-    [store] = gate._provenance.stores.values()
+    store = _store(gate)
     assert (store.size, store.marks) == (8, bytearray())
 
 
@@ -358,7 +364,7 @@ def test_a_keyed_rule_drops_the_answers_given_longest_ago() -> None:
     # An answer the sink takes nothing of leaves none for its page.
     assert gate.after("read_page", {"said": 3}, {"page": 12}) is None
     assert not _sent(gate, "anew", page=12)
-    [store] = gate._provenance.stores.values()
+    store = _store(gate)
     assert store.size == sum(map(len, store.held.values())) == 7
 
 

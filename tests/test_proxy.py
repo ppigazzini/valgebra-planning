@@ -577,8 +577,9 @@ class _Tokens:
 
 
 def _issued(client: str, resource: str = RESOURCE, **rest: Any) -> AccessToken:
-    given = {"token": client, "client_id": client, "scopes": ["tools"], "resource": resource}
-    return AccessToken.model_validate(given | rest)
+    given = {"token": client, "client_id": client, "subject": client}
+    held = {"scopes": ["tools"], "resource": resource}
+    return AccessToken.model_validate(given | held | rest)
 
 
 TOKENS = _Tokens(
@@ -591,6 +592,8 @@ TOKENS = _Tokens(
         "unscoped": _issued("unscoped", scopes=[]),
         "operator-a": _issued("operator-a", client_id="console", subject="a"),
         "operator-b": _issued("operator-b", client_id="console", subject="b"),
+        "unnamed": _issued("unnamed", client_id="console", subject=None),
+        "claimed": _issued("claimed", client_id="console", subject=None, claims={"sub": "a"}),
     }
 )
 
@@ -2029,6 +2032,41 @@ def test_a_value_one_principal_was_returned_grounds_another_s_call_only_under_a_
     else:
         assert "approve_freight.parcel_id holds a value none of find_parcel returned" in (
             _refused(approved)
+        )
+
+
+@pytest.mark.parametrize("scope", ["shared", "principal"])
+def test_a_token_naming_no_subject_makes_no_call_where_a_rule_tells_principals_apart(
+    scope: str,
+) -> None:
+    """Two people signed in through one client are one principal where neither token names them, so
+    what one of them read would be the other's to act on."""
+    found, made = read_flow({**_FOUND_SPEC, "scope": scope}), []
+
+    async def session() -> list[Any]:
+        async with Client(_upstream(made, ANSWERS, LISTING)) as upstream:
+            front = proxy(upstream, (await upstream.list_tools()).tools, TOOLS, flows=[found])
+            app, client = _authenticated(front)
+            async with (
+                app.router.lifespan_context(app),
+                client("unnamed") as unnamed,
+                client("claimed") as claimed,
+            ):
+                return [
+                    await unnamed.call_tool(*FINDING),
+                    await claimed.call_tool(*FINDING),
+                    await claimed.call_tool(*APPROVAL),
+                ]
+
+    unnamed, *named = asyncio.run(session())
+    assert not any(answer.is_error for answer in named)
+    assert len(made) == (3 if scope == "shared" else 2)
+    if scope == "shared":
+        assert not unnamed.is_error
+    else:
+        assert _refused(unnamed) == (
+            "refused: find_parcel is asked by a token naming no subject, and a rule holds each "
+            "principal apart"
         )
 
 

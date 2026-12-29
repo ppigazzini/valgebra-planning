@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 import tracemalloc
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +31,9 @@ import holding_server
 import uvicorn
 from holding_server import LISTING, PLACED
 from mcp import Client, types
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 from mcp.server.lowlevel import Server
 
 from valgebra_planning import cli
@@ -275,6 +278,65 @@ def _keyless(asked: dict[str, Any]) -> bool:
     gate = _paged(only=True, key="page")
     gate.after("page", {"by": "ann"}, asked)
     return _admits(gate, "send", {"to": "ann", **asked})
+
+
+@contextlib.contextmanager
+def _under(client: str, subject: str | None) -> Generator[None]:
+    """Read the calls made inside as made under a token issued to ``client`` for ``subject``."""
+    token = AccessToken(token=client, client_id=client, scopes=[], subject=subject)
+    held = auth_context_var.set(AuthenticatedUser(token))
+    try:
+        yield
+    finally:
+        auth_context_var.reset(held)
+
+
+def _signed_in(subject: str | None) -> bool:
+    """Return whether a letter goes to whom a page named, asked under a token of ``subject``."""
+    listed = [types.Tool(name=name, input_schema=OPEN) for name in ("page", "send")]
+
+    async def tools(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=listed)
+
+    async def called(_: Any, __: types.CallToolRequestParams) -> types.CallToolResult:
+        return types.CallToolResult(content=[types.TextContent(text="ann")])
+
+    async def session() -> bool:
+        async with Client(Server("pages", on_list_tools=tools, on_call_tool=called)) as up:
+            takes = {"type": "object", "properties": {"to": {"type": "string"}}}
+            contracts = {
+                n: read_contract({"name": n, "inputSchema": takes}) for n in ("page", "send")
+            }
+            sink = {"tool": "send", "argument": "to"}
+            rule = {"name": "r", "sources": ["page"], "sink": sink, "only": True}
+            flows = [read_flow({**rule, "scope": "principal"})]
+            front = proxy(up, (await up.list_tools()).tools, contracts, flows=flows)
+            async with Client(front) as client:
+                await client.call_tool("page", {})
+                return not (await client.call_tool("send", {"to": "ann"})).is_error
+
+    with _under("console", subject):
+        return asyncio.run(session())
+
+
+def _kept(made: tuple[str, ...]) -> bool:
+    """Return whether a gate holds each of three clients who made the calls of ``made``."""
+    steps = [
+        {"from": "unasked", "tool": "page", "to": "asked"},
+        {"from": "asked", "tool": "send", "to": "unasked"},
+    ]
+    policy = {"name": "asked", "initial": "unasked", "bad": [], "scope": "principal"}
+    contracts = {
+        name: read_contract({"name": name, "inputSchema": OPEN, "outputSchema": OPEN})
+        for name in ("page", "send")
+    }
+    gate = Gate(contracts, [Monitor(read_policy({**policy, "transitions": steps}))], [])
+    for client in ("ann", "bob", "eve"):
+        with _under(client, client):
+            for tool in made:
+                gate.before(tool, {})
+                gate.after(tool, {}, {}, gate.made(tool))
+    return len(gate.instances) == len(("ann", "bob", "eve"))
 
 
 def _blocks(texts: list[str]) -> bool:
@@ -703,6 +765,24 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control={"page": 1},
+        alike=True,
+    ),
+    Probe(
+        entry='A token naming no subject makes no call under a rule of `"scope": "principal"`',
+        question=_signed_in,
+        case=None,
+        then=True,
+        now=False,
+        control="ann",
+        alike=True,
+    ),
+    Probe(
+        entry="A proxy holds a principal only while a later call could tell",
+        question=_kept,
+        case=("page", "send"),
+        then=True,
+        now=False,
+        control=("page",),
         alike=True,
     ),
     Probe(

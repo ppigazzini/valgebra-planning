@@ -776,6 +776,13 @@ unasked, and is named with the code that owns it.
   instructions more, its collector run more often over the instances it holds (`Monitor.forget`
   in `valgebra_planning/policy.py`,
   `test_a_value_answered_no_leaves_no_instance_past_the_next_call`).
+- **A call reads the principals who called since the last.** A bad state any client reached stops
+  every call, so a gate read each client's instances at each. An instance moves by a call of its own
+  client's, and by a lapse, so one read to hold no bad state is read again once its client calls, or at
+  each call where a lapse may take it to one. The last to call is left for the next call to read. After
+  200 clients who each said yes, a call takes 0.05 of the instructions it takes reading each, and
+  one client's calls 0.94 (`Gate.stopped` and `Gate.rest` in `valgebra_planning/proxy.py`,
+  `test_a_gate_reads_each_principal_as_one_that_drops_none`).
 - **A result is held to one schema.** The SDK's client checks each result against the schema its
   server lists, before a run or a proxy holds it to the contract, and on the loop that sends a stop.
   `connect` in `valgebra_planning/servers.py` builds a client that makes no such check: a result of

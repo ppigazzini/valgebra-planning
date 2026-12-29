@@ -761,6 +761,28 @@ class Monitor:
         if unread:
             self.entered = self.entered | dict.fromkeys(unread, frozenset({self.now()}))
 
+    def unmoved(self) -> bool:
+        """Return whether every later call steps this monitor as it steps one just made.
+
+        Each instance holds the initial state alone, no call out steps it, and no lapse leaves that
+        state, whose time a new one would count from its start. A monitor a parameter's value has
+        none of reads as the policy's own (Roşu and Chen 2012, Cor. 4), so this one may be dropped.
+        """
+        initial = self.policy.initial
+        if self.policy.lapse(initial) is not None:
+            return False
+        now = self.now()
+        return all(
+            each.race is None
+            and each.out is None
+            and (
+                each.lapsed(now)[1].keys() == {initial}
+                if self.policy.lapses
+                else each.state == initial and not each.also
+            )
+            for each in [self, *self.instances.values()]
+        )
+
     def now(self) -> Span:
         """Return the time, as a lapse reads it; a policy with no lapse reads no clock."""
         if not self.policy.lapses:
@@ -781,6 +803,13 @@ class Monitor:
         return frozenset().union(
             *(each.lapsed(now)[1] for each in [self, *self.instances.values()])
         )
+
+    def broke(self) -> str | None:
+        """Return the first bad state held, in any instance, as of now, or None."""
+        policy = self.policy
+        if not policy.lapses and not self.instances and not self.also:
+            return self.state if self.state in policy.bad else None
+        return min(self.held() & policy.bad, default=None)
 
     def holding(self) -> frozenset[str]:
         """Return every state held, in any instance, as of the last time read."""
