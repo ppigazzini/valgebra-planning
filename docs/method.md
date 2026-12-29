@@ -764,7 +764,19 @@ that answers with an error may have acted or not, so each policy is held in the 
 after it, as the verifier reads the error's block. A call no result answered, a timeout or a
 protocol error, which `run_on_server` raises as `UnansweredError`, may also have returned
 anything, so each policy holds every state the call may have reached, a transition reading its
-result taken possibly, as the error's block holds it; a bad state among them ends the run. A call
+result taken possibly, as the error's block holds it; a bad state among them ends the run. One no
+answer came for may act at any later time too: the run holds it out beside each call it makes from
+then on, and refuses a call that some order of the two takes to a bad state, a value a `fresh` rule
+or the task holds fresh that was read before the lost call may have acted, and the run's own end
+where an order leaves a policy broken past it. The refusal says so, `a call to walk_to no answer
+came for may act yet`, and `Refusal.lost` names the tool. A call to a tool `tools.json` maps to it
+under `"settles"`, as `{"stop": ["walk_to"]}`, ends it once it answers with a result, and so does an
+attempt of a retried call that answers. A tool of `"preempts"` is called whatever the lost call may
+do after it. `run_on_server` raises `UnansweredError` with `over` true where the server answered the
+call and its outcome is not read, and such a call acts no more. A
+call a server answers with its state alone is sent again by the client that made it, a call of
+several rounds (MCP 2026-07-28, Multi Round-Trip Requests): the run and the proxy hold each later
+round to the policies, as they hold the first, and send none once a policy refuses it. A call
 its caller does not send, as `run_on_server` sends none whose arguments hold a number the SDK
 writes as `null`, is raised as `UnsentCallError` and ends the run refusing its arguments, enforced
 or not, since no call was made. A run holds values, never the objects a tool or a caller keeps. Each
@@ -777,7 +789,8 @@ the runner records every break and goes on, a diagnosis rather than a guard. `bl
 broke: a proven program breaks only where something it rests on fails, a server returning outside
 the output schema it declares, a schema inferred from observed calls not holding, an error
 outlasting a retry's attempts, a policy's state lapsed before the call that needed it, which is the
-caller's timing; an argument record, a flow rule, a policy its calls break, a rule of the task or a
+caller's timing, or a call no answer came for that may act yet, which the proof takes as answered;
+an argument record, a flow rule, a policy its calls break, a rule of the task or a
 returned value breaking in a proven program is a defect to report, and in an unproven one its own unproven link. A run reads a
 policy's lapses by a clock, at each call, each result and its end: the one it is given, or one
 counting the time the host is suspended where the platform has one. A lying annotation and
@@ -807,8 +820,9 @@ past that order, since it must act while the call it ends is in flight, and no p
 stop refused stops nothing. A policy that reads both holds every state some order of the two
 leaves, each call acting at a moment between its send and its answer, its result reached after it
 (`valgebra_planning/_orders.py`). It does so wherever calls are out at once: a call no answer came
-for, one that timed out, was canceled or whose connection closed, may act at any later time, and one
-whose server asks a person is out until the answer. A call sent in order is refused where one of
+for, one that timed out, was canceled or whose connection closed, may act at any later time, until a
+call `"settles"` says ends it, sent since, is answered, and one whose server asks a person is out
+until the answer. A call sent in order is refused where one of
 those orders takes it to a bad state, or while one is held. A result is refused where the order the
 gate saw, each call acting as it was sent, reaches a bad state by it. A bad state another order alone
 reaches refuses no result: it is held until the calls are answered, and then dropped with a warning
@@ -822,12 +836,13 @@ accepted at or before a cancel's stamp
 ([ROS 2, `action_msgs/srv/CancelGoal`](https://github.com/ros2/rcl_interfaces/blob/rolling/action_msgs/srv/CancelGoal.srv)),
 and the refusal says to send it again if it is still wanted; a read-only call is made. A fresh rule
 keeps no value whose reading was out beside a call that withdraws it, and none read after such a
-call no answer came for. A refused call steps no policy, a call the server answers with
+call no answer came for until one that ends it is answered. A refused call steps no policy, a call the server answers with
 an error leaves each policy in the states before and after it, and one answered whose outcome the
 gate does not read, its result refused or a fault met as it is read, leaves each in every state the
 call may have reached, a transition reading its result taken possibly, before anything else reads the
 call. One no answer came for leaves each there from then on, since it may act yet, and a call one
-of those states would take to a bad one is refused. A flow rule reads a value's
+of those states would take to a bad one is refused, the refusal naming the call and each tool that
+ends it. A flow rule reads a value's
 source from equality with what a source tool returned, an assumption. With `only` that is the
 grounding gate of Sah et al. 2026: an argument equal to no value its sources returned is refused,
 and a value from a task input with it, since a proxy sees no task. An `only` rule with `fresh`

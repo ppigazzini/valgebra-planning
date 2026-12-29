@@ -83,6 +83,7 @@ from valgebra_planning.policy import Policy
 from valgebra_planning.program import (
     Block,
     Branch,
+    Call,
     Ref,
     Stop,
     aliases,
@@ -135,8 +136,10 @@ class Plan:
 
     ``assumed`` names each binding that rests on a mined semantic type or on an output schema
     inferred from observed calls, and each retry, which rests on its tool's errors being
-    transient and, unless its server is trusted, on its annotations. ``timing`` names when the
-    run must reach each call for the policies whose states lapse to hold, a time no search reads.
+    transient and, unless its server is trusted, on its annotations. ``timing`` names what no
+    search reads of the run: when it must reach each call for the policies whose states lapse to
+    hold, and the calls each failure of which must be an answer, since one that timed out may act
+    after the calls that follow it.
     """
 
     program: Block | None
@@ -283,10 +286,13 @@ def _weakly(
 
 
 def _timing(
-    program: Block, policies: Sequence[Policy], checked: Callable[[Block], Verification]
+    program: Block,
+    calls: Sequence[Call],
+    policies: Sequence[Policy],
+    checked: Callable[[Block], Verification],
 ) -> tuple[str, ...]:
-    """Return when the run must reach each call, as the program's policy links name it."""
-    if not any(policy.lapses for policy in policies):
+    """Return what the program's links rest on of the run: when it reaches a call, and answers."""
+    if not any(call.on_error for call in calls) and not any(p.lapses for p in policies):
         return ()
     links = checked(program).links
     found = (named for link in links for named in link.assumed if named.startswith("the run "))
@@ -308,24 +314,28 @@ def _minted(
 
 def _formats(
     program: Block,
+    calls: Sequence[Call],
     contracts: Mapping[str, Contract],
     task: Task,
     checked: Callable[[Block], Verification],
 ) -> tuple[str, ...]:
     """Return each value whose ``format`` a link of the program rests on, as the link names it."""
-    if task.formatted() is None and not any(contracts[t].formats() for t in _called(program)):
+    if task.formatted() is None and not any(contracts[call.tool].formats() for call in calls):
         return ()
     links = checked(program).links
     return tuple(dict.fromkeys(a for link in links for a in link.assumed if a.startswith(UNREAD)))
 
 
-def _called(block: Block) -> set[str]:
-    """Return each tool the program calls, on any path."""
-    found = {call.tool for call in block.calls}
-    inner = [call.on_error for call in block.calls if call.on_error is not None]
-    if isinstance(block.end, Branch):
-        inner += [block.end.then, block.end.otherwise]
-    return found.union(*map(_called, inner))
+def _calls(program: Block) -> list[Call]:
+    """Return each call the program makes, on any path."""
+    calls, left = [], [program]
+    while left:
+        block = left.pop()
+        calls += block.calls
+        left += [call.on_error for call in block.calls if call.on_error is not None]
+        if isinstance(block.end, Branch):
+            left += block.end.then, block.end.otherwise
+    return calls
 
 
 def _assumed(
@@ -781,6 +791,7 @@ def plan(
     def planned(
         one: _Search, program: Block, *, strong: bool, gaps: tuple[Uncovered, ...] = ()
     ) -> Plan:
+        calls = _calls(program)
         return Plan(
             program,
             strong=strong,
@@ -791,10 +802,10 @@ def plan(
                 *_assumed(program, types, contracts),
                 *_alike(program, one.alike),
                 *_minted(program, mints, checked),
-                *_formats(program, contracts, task, checked),
+                *_formats(program, calls, contracts, task, checked),
             ),
             preferred=_preferred(program, contracts, task, sets),
-            timing=_timing(program, policies, checked),
+            timing=_timing(program, calls, policies, checked),
         )
 
     found = _sought(

@@ -56,6 +56,7 @@ from valgebra_planning.library import (
     read_library,
     reads_closed,
     refusal_texts,
+    settles,
 )
 from valgebra_planning.meaning import drifts, findings
 from valgebra_planning.planner import DEPTH, Plan, plan
@@ -279,6 +280,8 @@ def _run(
                     flows=problem.flows,
                     error_texts=error_texts(directory),
                     refusal_texts=refusal_texts(directory),
+                    settles=settles(directory),
+                    preempts=preempts(directory),
                 )
                 return row | {
                     "outcome": result.outcome,
@@ -444,6 +447,7 @@ def _held(directory: Path | None) -> dict[str, Any]:
         "closed_results": reads_closed(directory),
         "after_violation": after_violation(directory),
         "preempts": preempts(directory),
+        "settles": settles(directory),
         "non_text_blocks": non_text_blocks(directory),
         "error_texts": error_texts(directory),
         "forwards_elicitation": forwards_elicitation(directory),

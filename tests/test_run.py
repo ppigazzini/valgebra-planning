@@ -1114,7 +1114,7 @@ def test_a_call_no_result_answered_may_have_reached_any_state(
     ran = run(program, ROBOT.tools, problem.task, GIVEN, {"grasp": grasp}, policies=[RELEASE])
     assert ran.outcome == outcome
     if outcome == "refused":
-        assert ran.why == Refusal("policy")
+        assert ran.why == Refusal("policy", lost="grasp")
         assert "holding" in (ran.refused or "")
 
 
@@ -1776,7 +1776,7 @@ def test_a_retried_call_no_result_answered_once_may_have_reached_any_state() -> 
     ran = run(
         program, ROBOT.tools, problem.task, GIVEN, tools, policies=[RELEASE], pause=lambda _: 0
     )
-    assert (ran.outcome, ran.why) == ("refused", Refusal("policy"))
+    assert (ran.outcome, ran.why) == ("refused", Refusal("policy", lost="grasp"))
     assert ran.refused == "release what you grasp: the run ended in holding"
 
 

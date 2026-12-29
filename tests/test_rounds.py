@@ -1,0 +1,364 @@
+"""A call made round by round is made as the SDK's client makes it, one round at a time.
+
+A server in this process answers with its state alone, as the client's own `call_tool` reads it
+too; a stand-in for the client's session refuses a stale header or hands back a claimed result.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
+from mcp.server.lowlevel import Server
+
+from valgebra_planning import servers
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import read_program
+from valgebra_planning.policy import read_policy
+from valgebra_planning.run import Refusal, Run
+from valgebra_planning.servers import MAX_PAGES, Rounds, answered_by_server, run_on_server
+
+WALK = {
+    "name": "walk",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"place": {"type": "string"}},
+        "required": ["place"],
+    },
+    "outputSchema": {
+        "type": "object",
+        "properties": {"arrived": {"type": "boolean"}},
+        "required": ["arrived"],
+    },
+}
+WALKING = {"walk": read_contract(WALK)}
+TASK = read_task("walk", {"p": {"type": "string"}}, {"type": "boolean"})
+PROGRAM = read_program("c1 = walk(place=p)\nreturn c1.arrived\n")
+QUESTION = types.ElicitRequest(
+    params=types.ElicitRequestFormParams(
+        message="Go?", requested_schema={"type": "object", "properties": {}}
+    )
+)
+
+
+def _result(value: Any) -> types.CallToolResult:
+    text = types.TextContent(text=json.dumps(value))
+    return types.CallToolResult(content=[text], structured_content=value)
+
+
+def _server(answers: list[Any], states: list[Any]) -> Server[Any]:
+    """Serve a walk answering ``answers`` in turn, each round's state recorded in ``states``."""
+    left = iter(answers)
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(WALK)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> Any:
+        states.append(params.request_state)
+        answer = next(left)
+        if isinstance(answer, float):
+            await asyncio.sleep(answer)
+            return _result({"arrived": True})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return Server("walker", on_list_tools=listed, on_call_tool=called)
+
+
+def _state(name: str, **asked: Any) -> types.InputRequiredResult:
+    return types.InputRequiredResult(request_state=name, input_requests=asked or None)
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Return the seconds each wait between two rounds takes, none of them waited."""
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(servers, "asyncio", SimpleNamespace(sleep=sleep, timeout=asyncio.timeout))
+    return waited
+
+
+async def _driven(rounds: Rounds) -> Any:
+    while (result := await rounds.send()) is None:
+        await rounds.pause()
+    return result
+
+
+def test_a_call_answered_with_a_state_alone_is_sent_again_with_it(waits: list[float]) -> None:
+    states: list[Any] = []
+    answers = [_state("s1"), _state("s2"), _state("s3"), _state("s4"), _result({"arrived": True})]
+
+    async def made() -> Any:
+        async with Client(_server(answers, states)) as client:
+            return await _driven(Rounds(client, "walk", {"place": "a"}))
+
+    assert asyncio.run(made()).structured_content == {"arrived": True}
+    assert states == [None, "s1", "s2", "s3", "s4"]
+    # Each wait is twice the last, up to the longest.
+    assert waits == [0.05, 0.1, 0.2, 0.25]
+
+
+def test_a_question_ends_the_rounds_and_a_state_resumed_begins_them() -> None:
+    states: list[Any] = []
+
+    async def made() -> Any:
+        async with Client(_server([_state("s2", go=QUESTION)], states)) as client:
+            return await Rounds(client, "walk", {"place": "a"}, None, "s1").send()
+
+    asked = asyncio.run(made())
+    assert asked.request_state == "s2"
+    assert list(asked.input_requests) == ["go"]
+    assert states == ["s1"]
+
+
+@pytest.mark.usefixtures("waits")
+@pytest.mark.parametrize("most", [0, 2])
+def test_a_call_is_sent_again_as_often_as_its_client_allows(most: int) -> None:
+    """The client's own `call_tool` makes as many rounds, and raises the same error past them."""
+
+    async def ended(*, driven: bool) -> tuple[str, int]:
+        states: list[Any] = []
+        server = _server([_state("s")] * 9, states)
+        async with Client(server, input_required_max_rounds=most) as client:
+            given = {"place": "a"}
+            ours, theirs = _driven(Rounds(client, "walk", given)), client.call_tool("walk", given)
+            made, unmade = (ours, theirs) if driven else (theirs, ours)
+            unmade.close()
+            with pytest.raises(InputRequiredRoundsExceededError) as raised:
+                await made
+        assert answered_by_server(raised.value, "walk")
+        return str(raised.value), len(states)
+
+    ours, theirs = asyncio.run(ended(driven=True)), asyncio.run(ended(driven=False))
+    assert ours == theirs
+    assert ours[1] == most + 1
+
+
+def _session(answers: list[Any], pages: list[Any], **client: Any) -> tuple[Any, list[str]]:
+    """Return a client answering its calls with ``answers`` and its listings with ``pages``."""
+    did: list[str] = []
+    answered, listed = iter(answers), iter(pages)
+
+    async def call_tool(*_: Any, **__: Any) -> Any:
+        did.append("call")
+        answer = next(answered)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def list_tools(*, cursor: str | None, cache_mode: str) -> Any:
+        did.append(f"list {cursor} {cache_mode}")
+        page = next(listed)
+        if isinstance(page, Exception):
+            raise page
+        names, following = page
+        tools = [SimpleNamespace(name=name) for name in names]
+        return SimpleNamespace(tools=tools, next_cursor=following)
+
+    settings = {
+        "protocol_version": "2026-07-28",
+        "read_timeout_seconds": None,
+        "input_required_max_rounds": 10,
+        "extensions": None,
+        "validate_tool_results": True,
+    }
+    session = SimpleNamespace(call_tool=call_tool)
+    return SimpleNamespace(**settings | client, session=session, list_tools=list_tools), did
+
+
+STALE = MCPError(types.HEADER_MISMATCH, "stale")
+
+
+@pytest.mark.parametrize(
+    ("pages", "listed"),
+    [
+        ([(["walk"], "p2")], ["list None refresh"]),
+        ([(["stop"], "p2"), (["walk"], None)], ["list None refresh", "list p2 refresh"]),
+        ([(["stop"], None)], ["list None refresh"]),
+    ],
+    ids=["first-page", "second-page", "not-listed"],
+)
+def test_a_call_whose_headers_are_stale_is_sent_once_more_past_a_new_listing(
+    pages: list[Any], listed: list[str]
+) -> None:
+    client, did = _session([STALE, _result({"arrived": True})], pages)
+    result = asyncio.run(_driven(Rounds(client, "walk", {})))
+    assert result.structured_content == {"arrived": True}
+    assert did == ["call", *listed, "call"]
+
+
+def test_a_stale_listing_with_no_end_is_read_so_many_pages_and_no_more() -> None:
+    client, did = _session([STALE, _result({})], [(["stop"], "p")] * 200)
+    asyncio.run(_driven(Rounds(client, "walk", {})))
+    assert len(did) == MAX_PAGES + 2
+
+
+@pytest.mark.parametrize(
+    ("answers", "pages", "version"),
+    [
+        ([STALE, STALE], [(["walk"], None)], "2026-07-28"),
+        ([STALE], [MCPError(-32603, "down")], "2026-07-28"),
+        ([STALE], [TimeoutError()], "2026-07-28"),
+        ([STALE], [ValueError("no page")], "2026-07-28"),
+        ([STALE], [], "2025-11-25"),
+    ],
+    ids=["twice", "no-listing", "slow-listing", "a-bad-listing", "an-older-server"],
+)
+def test_a_refusal_of_the_headers_is_raised_where_no_new_listing_answers_it(
+    answers: list[Any], pages: list[Any], version: str
+) -> None:
+    client, _ = _session(answers, pages, protocol_version=version)
+    with pytest.raises(MCPError) as raised:
+        asyncio.run(_driven(Rounds(client, "walk", {})))
+    assert raised.value is STALE
+    assert answered_by_server(raised.value, "walk")
+
+
+def test_a_call_whose_headers_are_stale_again_later_reads_the_listing_again() -> None:
+    answers = [STALE, _state("s"), STALE, _result({})]
+    client, did = _session(answers, [(["walk"], None)] * 2)
+    asyncio.run(_driven(Rounds(client, "walk", {})))
+    assert [what.split()[0] for what in did] == ["call", "list", "call", "call", "list", "call"]
+
+
+class Job(types.Result):
+    """What a server answers a call it finishes later with."""
+
+    job: str
+
+
+@pytest.mark.parametrize("checked", [False, True])
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_result_an_extension_claims_is_finished_by_it(*, checked: bool, failed: bool) -> None:
+    seen: list[Any] = []
+    final = types.CallToolResult(content=[], is_error=failed)
+
+    async def resolve(result: Any, context: Any) -> Any:
+        seen.append((result.job, context.tool_name, context.read_timeout_seconds))
+        return final
+
+    async def validate(name: str, result: Any) -> None:
+        seen.append((name, result))
+
+    claims = [SimpleNamespace(model=types.Result), SimpleNamespace(model=Job, resolve=resolve)]
+    extensions = [SimpleNamespace(claims=lambda: ()), SimpleNamespace(claims=lambda: claims)]
+    client, _ = _session([Job(job="j1")], [], extensions=extensions, validate_tool_results=checked)
+    client.session.validate_tool_result = validate
+    assert asyncio.run(_driven(Rounds(client, "walk", {}))) is final
+    assert seen == [("j1", "walk", None), *([("walk", final)] if checked and not failed else [])]
+
+
+#: How the client refuses a tool's result in text alone.
+UNSTRUCTURED = "Tool {} has an output schema but did not return structured content"
+
+
+@pytest.mark.parametrize(
+    ("error", "ended"),
+    [
+        (MCPError(types.INTERNAL_ERROR, "down"), True),
+        (MCPError(types.REQUEST_TIMEOUT, "no answer"), False),
+        (MCPError(types.CONNECTION_CLOSED, "closed"), False),
+        (InputRequiredRoundsExceededError(10), True),
+        (RuntimeError("Invalid structured content returned by tool walk: 7"), True),
+        (RuntimeError(UNSTRUCTURED.format("walk")), True),
+        (RuntimeError(UNSTRUCTURED.format("stop")), False),
+        (RuntimeError("not connected"), False),
+        (asyncio.CancelledError(), False),
+    ],
+    ids=str,
+)
+def test_an_error_is_an_answer_where_the_server_gave_one(
+    error: BaseException, *, ended: bool
+) -> None:
+    assert answered_by_server(error, "walk") is ended
+
+
+LAPSING = read_policy(
+    {
+        "name": "a walk within a minute of a yes",
+        "initial": "asked",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "asked", "after_s": 60, "to": "lapsed"},
+            {"from": "lapsed", "tool": "walk", "to": "violated"},
+        ],
+    }
+)
+OWED = read_policy(
+    {
+        "name": "a walk is reported",
+        "initial": "idle",
+        "bad": [],
+        "pending": ["walked"],
+        "transitions": [
+            {"from": "idle", "tool": "walk", "result": {"type": "object"}, "to": "walked"}
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("answers", "seconds", "sent", "why"),
+    [
+        ([_state("s1"), _state("s2"), _result({"arrived": True})], 1, 3, None),
+        (
+            [_state("s1"), _state("s2"), _result({"arrived": True})],
+            40,
+            2,
+            Refusal("policy", "walk", lapsed=True),
+        ),
+        ([_state("s1", go=QUESTION)], 1, 1, Refusal("error", "walk")),
+        ([MCPError(-32000 - 603, "down")], 1, 1, Refusal("error", "walk")),
+        ([_state("s1"), 5.0], 1, 2, Refusal("error", "walk")),
+    ],
+    ids=["answered", "lapsed", "a-question", "a-protocol-error", "timed-out"],
+)
+def test_a_run_on_a_server_makes_each_round_where_its_policies_admit_it(
+    answers: list[Any], seconds: float, sent: int, why: Refusal | None
+) -> None:
+    """A server working on a call answers it with its state alone and is sent it again, each time
+    where the yes it was sent under still stands."""
+    states: list[Any] = []
+
+    async def ran() -> Run:
+        async with Client(_server(list(answers), states), read_timeout_seconds=0.3) as client:
+            return await run_on_server(
+                PROGRAM,
+                WALKING,
+                TASK,
+                {"p": "a"},
+                client,
+                policies=[LAPSING],
+                clock=lambda: seconds * len(states),
+            )
+
+    result = asyncio.run(ran())
+    assert states == [None, "s1", "s2"][:sent]
+    assert result.why == why
+    assert result.value is (True if why is None else None)
+
+
+@pytest.mark.parametrize(
+    ("answer", "lost"), [(MCPError(-32603, "down"), None), (5.0, "walk")], ids=["over", "lost"]
+)
+def test_a_run_on_a_server_tells_a_call_that_is_over_from_one_that_may_act_yet(
+    answer: Any, lost: str | None
+) -> None:
+    program = read_program(
+        "try:\n    c1 = walk(place=p)\nexcept ToolError:\n    stop(p)\nreturn c1.arrived\n"
+    )
+
+    async def ran() -> Run:
+        async with Client(_server([answer], []), read_timeout_seconds=0.3) as client:
+            given = {"p": "a"}
+            return await run_on_server(program, WALKING, TASK, given, client, policies=[OWED])
+
+    assert asyncio.run(ran()).why == Refusal("policy", lost=lost)

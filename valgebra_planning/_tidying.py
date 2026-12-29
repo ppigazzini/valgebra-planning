@@ -366,15 +366,20 @@ def _once(checked: Callable[[Block], Verification]) -> Callable[[Block], Verific
     """Return ``checked`` asking once of each program, told apart by its text.
 
     A weak program is weighed, tidied and read for its timing. Its text stands for it, since a test
-    may list an array, which Python hashes by no value, and Python holds ``True == 1``.
+    may list an array, which Python hashes by no value, and Python holds ``True == 1``. The
+    program last asked of is told by itself, its text unread.
     """
     kept: dict[str, Verification] = {}
+    last: list[Block] = []
+    found: list[Verification] = []
 
     def asked(program: Block) -> Verification:
-        text = render(program)
-        if text not in kept:
-            kept[text] = checked(program)
-        return kept[text]
+        if not last or last[0] is not program:
+            text = render(program)
+            if text not in kept:
+                kept[text] = checked(program)
+            last[:], found[:] = [program], [kept[text]]
+        return found[0]
 
     return asked
 

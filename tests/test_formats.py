@@ -294,7 +294,7 @@ def test_the_tools_a_program_calls_are_read_on_every_path_of_it() -> None:
         "try:\n    a = one()\nexcept ToolError:\n    b = two()\n    return b\n"
         'if a.v in ("x",):\n    c = three()\n    return c\nd = four()\nreturn d\n'
     )
-    assert planner._called(program) == {"one", "two", "three", "four"}
+    assert {call.tool for call in planner._calls(program)} == {"one", "two", "three", "four"}
 
 
 #: Sets a value is given and taken in, a format in some.

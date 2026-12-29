@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -29,6 +30,7 @@ from valgebra_planning.library import (
     preempts,
     read_library,
     refusal_texts,
+    settles,
 )
 from valgebra_planning.servers import connect
 from valgebra_planning.vacuity import Finding
@@ -483,6 +485,29 @@ def test_a_library_names_the_tools_called_after_a_violation_in_a_list(
             json.dumps({"tools": [], key: ["stop"]}), encoding="utf-8"
         )
         assert reader(tmp_path) == {"stop"}
+
+
+@pytest.mark.parametrize("named", ["stop", ["stop"], {"stop": "walk"}, {"stop": [1]}], ids=repr)
+def test_a_library_maps_each_tool_to_the_tools_whose_lost_calls_it_ends(
+    tmp_path: Path, named: object
+) -> None:
+    def read(value: object) -> dict[str, frozenset[str]]:
+        text = json.dumps({"tools": [], "settles": value})
+        (tmp_path / "tools.json").write_text(text, encoding="utf-8")
+        return settles(tmp_path)
+
+    says = f"tools.json: 'settles' maps a tool's name to a list of tool names, not {named!r}"
+    with pytest.raises(TypeError, match=f"^{re.escape(says)}$"):
+        read(named)
+    assert read({"stop": ["walk"]}) == {"stop": {"walk"}}
+    (tmp_path / "tools.json").write_text('{"tools": []}', encoding="utf-8")
+    assert settles(tmp_path) == {}
+
+
+def test_a_library_naming_a_read_as_what_ends_a_call_is_refused(tmp_path: Path) -> None:
+    library = _library(tmp_path, settles={"close_case": ["open_claims"]})
+    with pytest.raises(ValueError, match=r"^settles: 'open_claims' is no tool listed$"):
+        read_library(Path(library))
 
 
 def test_a_library_names_the_block_types_each_tool_passes(tmp_path: Path) -> None:
@@ -1466,6 +1491,7 @@ def _every_rule(tmp_path: Path) -> str:
         closedResults=True,
         afterViolation=["find_parcel"],
         preempts=["close_case"],
+        settles={"close_case": ["open_claim"]},
         nonTextBlocks={"redirect": ["image"]},
         errorTexts={"find_parcel": {"pattern": "^no parcel "}},
         forwardsElicitation={"open_claim": CLAIMING},
@@ -1498,6 +1524,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "closed_results": True,
         "after_violation": {"find_parcel"},
         "preempts": {"close_case"},
+        "settles": {"close_case": {"open_claim"}},
         "non_text_blocks": {"redirect": {"image"}},
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
         "forwards_elicitation": {"open_claim": CLAIMING},

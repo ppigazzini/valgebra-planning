@@ -173,6 +173,9 @@ directions.
   Enforcing temporal constraints for LLM agents.
   [arXiv:2512.23738v1](https://arxiv.org/abs/2512.23738v1), 2025. Agent-C, whose rules bind an
   argument's value across two calls, as a policy with `per` does.
+- **Liu et al. 2026.** Y. Liu, Y. Liu, Q. Lu. RetryBench: evaluating retry decisions and
+  idempotent recovery of LLM agents after tool-call timeouts.
+  [arXiv:2610.15884v4](https://arxiv.org/abs/2610.15884v4), 2026.
 - **Mansoor et al. 2026.** I. K. Mansoor, A. Phadke, P. Rana. Verified tool calls improve LLM
   agent reliability under non-atomic failures.
   [arXiv:2608.02645v1](https://arxiv.org/abs/2608.02645v1), 2026. A postcondition read before a

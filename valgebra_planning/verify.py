@@ -1290,7 +1290,7 @@ class _Walk:
         timing where it is not with each taken possibly, the reading of a finite word whose
         continuations' times decide the property (Bauer et al. 2011, Def. 4.14): it is proven
         under the assumption it names, that the run reaches each call the policy reads before the
-        state it holds there lapses.
+        state it holds there lapses. One proven past an error rests on the answers `answered` names.
 
         A link names what a library says its tools mint only where it reads otherwise without it,
         as the policy's twin does (`_Claims`): what a verdict stands without does not affect it
@@ -1317,9 +1317,26 @@ class _Walk:
                 late = self.lapsed(at, policy, path)
                 if policy.reach(late, ended=True) != "never":
                     assumed += _timing(policy, held, path.awaited)
+            if verdict == "proven" and path.acted:
+                assumed += self.answered(path, policy.moved_by)
             self.add(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
             if ones is not None and self.links[-1].verdict == "undecided":
                 self.turned(policy, ones)
+
+    def answered(
+        self, path: _Path, moves: Callable[[str, frozenset[str]], bool]
+    ) -> tuple[str, ...]:
+        """Return the answers a link rests on: those of the calls ``moves`` holds of.
+
+        A call that answered with an error is over, and one that timed out may act at any later
+        time (Liu et al. 2026, §3.3), which a run holds each policy and each fresh reading to. The
+        walk reads both as an error, so a link past one holds where an answer came.
+        """
+        return tuple(
+            f"the run gets an answer to each call to {tool}"
+            for tool in sorted({done.tool for done in path.acted})
+            if moves(tool, self.contracts[tool].hints)
+        )
 
     def turned(self, policy: Policy, ones: Instances) -> None:
         """Keep what the last link, one of ``policy`` left undecided, turns on (`Sameness`).
@@ -2093,11 +2110,11 @@ class _Walk:
             claim = f"{said} after every call to {named} before {call.tool}"
             sources = ", ".join(sorted(flow.sources))
             assumed = (f"flow {flow.name}: only {named} change what {sources} read",)
-            return claim, returner not in stale, assumed
+            return claim, returner not in stale, assumed + self.answered(path, flow.withdraws)
         hinted = not all(c.trusted for c in self.contracts.values())
         assumed = ("the read-only annotations of the calls before it",) if hinted else ()
         claim = f"{said} after every call before {call.tool} that may act"
-        return claim, returner not in path.stale, assumed
+        return claim, returner not in path.stale, assumed + self.answered(path, flow.withdraws)
 
     def literal(self, where: str, flow: Flow, const: Const) -> None:
         """Add the link of a literal a rule holds: proven only inside the endorsed set."""
@@ -2869,6 +2886,8 @@ class _Walk:
             fresh = root is not None and root.returned not in path.stale
             hinted = fresh and not all(c.trusted for c in self.contracts.values())
             assumed = ("the read-only annotations of the calls before it",) if hinted else ()
+            if fresh:
+                assumed += self.answered(path, lambda _, hints: "readOnlyHint" not in hints)
             self.add(where, claim, "proven" if fresh else "refuted", (), assumed)
 
     def fixed(self, call: Call, env: dict[Ref, _Held], where: str) -> None:

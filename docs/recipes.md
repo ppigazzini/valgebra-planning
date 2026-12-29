@@ -726,6 +726,71 @@ is named in `tools.json` under `"afterViolation"`, and no policy may read it: a 
 annotation is destructive by MCP's defaults, so a policy keyed on `destructiveHint` reads it, and
 the proxy is not built with it named.
 
+## A walk that timed out, and the stop that ends it
+
+A walk whose answer never comes may still be moving the robot, so a run and a proxy hold it as one
+that may act at any later time. A stop answered since says it is over only where the library says
+so: `"settles": {"stop": ["walk_to"]}` in `tools.json`, or the same map given to a run:
+
+```python
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import read_program
+from valgebra_planning.policy import read_policy
+from valgebra_planning.run import UnansweredError, run
+
+TEXT = {"type": "string"}
+
+
+def tool(name):
+    fields = {"type": "object", "properties": {"id": TEXT}, "required": ["id"]}
+    return read_contract({"name": name, "inputSchema": fields, "outputSchema": fields})
+
+
+def walk_to(**_):
+    raise UnansweredError("timed out")
+
+
+policy = read_policy(
+    {
+        "name": "no grasp while moving",
+        "initial": "still",
+        "bad": ["violated"],
+        "transitions": [
+            {"from": "still", "tool": "walk_to", "to": "moving"},
+            {"from": "moving", "tool": "stop", "to": "still"},
+            {"from": "moving", "tool": "grasp", "to": "violated"},
+        ],
+    }
+)
+program = read_program(
+    """\
+try:
+    c1 = walk_to(id=o)
+except ToolError:
+    c2 = stop(id=o)
+    c3 = grasp(id=o)
+    return c3.id
+return o
+"""
+)
+contracts = {name: tool(name) for name in ("walk_to", "stop", "grasp")}
+tools = {"walk_to": walk_to, "stop": lambda id: {"id": id}, "grasp": lambda id: {"id": id}}
+task = read_task("pick", {"o": TEXT}, TEXT)
+for settles in ({}, {"stop": ["walk_to"]}):
+    ran = run(program, contracts, task, {"o": "obj_1"}, tools, policies=[policy], settles=settles)
+    print(f"{settles}: {ran.outcome} {ran.refused or ran.value}")
+```
+
+```text
+{}: refused no grasp while moving: grasp reached violated
+{'stop': ['walk_to']}: returned obj_1
+```
+
+The claim is the server's to keep: the stop answers once the robot stands, and no walk sent before it
+moves the robot after. A stop that answers as it is received, the robot still slowing down, ends no
+walk, and is not named. Neither is a tool that reads: a pose that has not changed fits a walk about
+to start as it fits one that is over.
+
 ## A distance measured for the object, since the last move
 
 A grasp at a distance measured before the robot moved, or measured for another object, reaches

@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 if TYPE_CHECKING:
     from valgebra_planning.policy import Lapse, Monitor, Policy, Span, Transition
-    from valgebra_planning.proxy import Call
 
 _LOG = logging.getLogger("valgebra_planning.proxy")
 
@@ -45,6 +44,43 @@ _ALWAYS = frozenset({_WHENEVER})
 _EARLY = frozenset({_SENT, _ACTED})
 
 
+@dataclass(slots=True, eq=False)
+class Sent:
+    """One call a gate or a run admitted, from its send until it ends."""
+
+    tool: str
+    arguments: Mapping[str, Any]
+    hints: frozenset[str]
+    #: The monitors of the policies reading it, none where no policy does.
+    monitors: Sequence[Monitor] = ()
+    #: The tools whose lost calls it settles, its place among the calls made, and how many were
+    #: made before no answer was known to come for it.
+    settles: frozenset[str] = frozenset()
+    place: int = 0
+    gone: float = math.inf
+
+    def settling(self, tool: str, gone: float) -> bool:
+        """Return whether it settles a call to ``tool`` lost at ``gone``, before its own send."""
+        return tool in self.settles and gone < self.place
+
+
+class NoResult:
+    """What a run's tool answers a call with that is no result of it: an error, or a round more."""
+
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Unfinished(NoResult):
+    """What a run's tool answers whose call goes on in another round, which ``again`` makes.
+
+    The run holds each policy to the call anew before it makes the round, as a state may have
+    lapsed while the server worked. The call acts no more until then.
+    """
+
+    again: Callable[[], Any]
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """How a policy reads one call: where it takes each state as it acts, and as it ends."""
@@ -65,7 +101,7 @@ class Reading:
     targets: AbstractSet[str]
 
     @classmethod
-    def of(cls, policy: Policy, call: Call) -> Reading:
+    def of(cls, policy: Policy, call: Sent) -> Reading:
         """Return how ``policy`` reads ``call``, kept with the policy; a bad state is never left."""
         arguments = dict(call.arguments)
         read = tuple(
@@ -220,19 +256,21 @@ class Race:
     at: Mapping[_Where, _Held]
     seen: Mapping[_Where, _Held]
     #: The calls out told apart by position, and how the policy reads each.
-    calls: tuple[Call, ...] = ()
+    calls: tuple[Sent, ...] = ()
     readings: tuple[Reading, ...] = ()
     #: Those of them waiting for a person's answer: their server holds no request, so they do not
     #: act. And those no answer will come for.
-    paused: frozenset[Call] = frozenset()
-    lost: frozenset[Call] = frozenset()
-    #: The calls held past `POSITIONS`, and how the policy reads each of them no answer will come
-    #: for.
-    loose: Mapping[Call, Reading] = field(default_factory=dict)
-    late: tuple[Reading, ...] = ()
+    paused: frozenset[Sent] = frozenset()
+    lost: frozenset[Sent] = frozenset()
+    #: The calls held past `POSITIONS`, and those of them no answer will come for: the tool, when
+    #: the last was lost (`Sent.gone`), and how the policy reads each.
+    loose: Mapping[Sent, Reading] = field(default_factory=dict)
+    late: tuple[tuple[str, float, Reading], ...] = ()
+    #: Whether one of ``calls`` settles others (`Race.settled`).
+    settling: bool = False
 
     @classmethod
-    def begun(cls, instance: Monitor, first: Call) -> Race:
+    def begun(cls, instance: Monitor, first: Sent) -> Race:
         """Return the race ``first`` opened, from the states ``instance`` held as it was sent."""
         held = {state: instance.earlier.get(state, _ALWAYS) for state in instance.before}
         return cls(instance.policy, instance.called[0], {(): held}, {(): held}).sent(
@@ -256,7 +294,7 @@ class Race:
                 found |= bad & held.keys()
         return found
 
-    def reached(self, call: Call) -> frozenset[str]:
+    def reached(self, call: Sent) -> frozenset[str]:
         """Return the bad states held where ``call`` has acted: those a refusal of it averts."""
         if call in self.loose:
             starts = self.loose[call].starts
@@ -291,7 +329,7 @@ class Race:
             seen=self.closed(self.seen, now, acting=False),
         )
 
-    def sent(self, call: Call, now: float) -> Race:
+    def sent(self, call: Sent, now: float) -> Race:
         """Return the race once ``call`` is sent."""
         race, reading = self.passed(now), Reading.of(self.policy, call)
         if not reading.starts and not reading.ends:
@@ -313,6 +351,7 @@ class Race:
             race.lost,
             race.loose,
             race.late,
+            race.settling or bool(call.settles),
         )
         return race.sending(len(self.calls), now)
 
@@ -377,7 +416,7 @@ class Race:
                 found[to] = found[to] | entered if to in found else entered
         return found
 
-    def ended(self, call: Call, now: float, how: str, value: Any = None) -> Race:
+    def ended(self, call: Sent, now: float, how: str, value: Any = None) -> Race:
         """Return the race once ``call`` ended.
 
         ``how`` is ``result``, with its ``value``; ``error``, a call that may not have acted and
@@ -407,7 +446,7 @@ class Race:
     def without(self, which: int, phases: Iterable[int]) -> Race:
         """Return the race with the call ``which`` out no more, ended in one of ``phases``."""
         call = self.calls[which]
-        return Race(
+        race = Race(
             self.policy,
             self.now,
             _without(self.at, which, phases),
@@ -418,6 +457,42 @@ class Race:
             self.lost - {call},
             self.loose,
             self.late,
+        )
+        if call.settles:
+            # Where it acted the calls it settles made no move, and no position says so any more.
+            race.settling = any(other.settles for other in race.calls)
+            race.at = race.spread(race.at, race.onward(), race.now)
+        return race
+
+    def onward(self) -> Iterator[tuple[_Where, str, frozenset[Span] | None]]:
+        """Yield each move a call may make now, as `spread` takes them."""
+        anytime = self.anytime()
+        for where, held in self.at.items():
+            for state, spans in held.items():
+                for to, target in self.moves(where, state, anytime, range(len(where))):
+                    yield (to, state, spans) if target is None else (to, target, None)
+
+    def settled(self, by: Sent) -> Race:
+        """Return the race once ``by`` answered with a result: each call it settles is over.
+
+        A tool settles the calls its library says it ends, as a robot's stop ends a walk: once a
+        call to it acts, no call lost before it was sent moves the policy. A call still out is not
+        one of them, since two requests may reach their server in either order.
+        """
+        race = self
+        for call in [call for call in self.lost if by.settling(call.tool, call.gone)]:
+            which = race.calls.index(call)
+            seen = _without(race.seen, which, _EARLY)
+            race = race.without(which, range(race.readings[which].size))
+            race.seen = seen
+        late = tuple(held for held in race.late if not by.settling(held[0], held[1]))
+        return replace(race, late=late)
+
+    def overtaken(self, tool: str, gone: float, where: _Where) -> bool:
+        """Return whether one settling a call to ``tool`` lost at ``gone`` acted in ``where``."""
+        return any(
+            call.settling(tool, gone) and phase >= (_ACTED if reading.starts else _ENDED)
+            for call, reading, phase in zip(self.calls, self.readings, where, strict=True)
         )
 
     def answered(
@@ -443,7 +518,7 @@ class Race:
         )
         return _joined([*seen.items(), *images])
 
-    def missed(self, call: Call, now: float) -> Race:
+    def missed(self, call: Sent, now: float) -> Race:
         """Return the race once no answer will come for ``call``: it may act at any later time.
 
         A receiver may leave a canceled request running, and a sender hears no more of it (MCP
@@ -454,13 +529,14 @@ class Race:
         if call in race.loose:
             reading = race.loose[call]
             loose = {other: read for other, read in race.loose.items() if other is not call}
-            race = replace(race, loose=loose).beside(reading)
+            race = replace(race, loose=loose).beside(call, reading)
         elif call in race.calls:
             which = race.calls.index(call)
             reading = race.readings[which]
             if any(race.readings[race.calls.index(of)] == reading for of in race.lost):
                 seen = _without(race.seen, which, _EARLY)
-                race = replace(race.without(which, range(reading.size)), seen=seen).beside(reading)
+                race = replace(race.without(which, range(reading.size)), seen=seen)
+                race = race.beside(call, reading)
             else:
                 # In the order seen it acted or it did not, and no later step tells which.
                 seen = _joined(
@@ -472,13 +548,12 @@ class Race:
         race.seen = race.answered(race.seen, reading, now, "unread", {})
         return race
 
-    def beside(self, reading: Reading) -> Race:
-        """Return the race with a call read as ``reading`` held to act at any later time."""
-        if reading in self.late:
-            return self
-        return replace(self, late=(*self.late, reading))
+    def beside(self, call: Sent, reading: Reading) -> Race:
+        """Return the race with ``call``, read as ``reading``, held to act at any later time."""
+        others = (held for held in self.late if held[0] != call.tool or held[2] != reading)
+        return replace(self, late=(*others, (call.tool, call.gone, reading)))
 
-    def asked(self, call: Call, now: float) -> Race:
+    def asked(self, call: Sent, now: float) -> Race:
         """Return the race once ``call`` ended a round by asking a person: acted, or not yet.
 
         It holds no result, and acts no more until the round that answers it is sent.
@@ -493,7 +568,7 @@ class Race:
             paused=race.paused | {call},
         )
 
-    def resumed(self, call: Call, now: float) -> Race:
+    def resumed(self, call: Sent, now: float) -> Race:
         """Return the race once the round answering ``call``'s request is sent: it may act again."""
         race = self.passed(now)
         if call not in race.calls:
@@ -534,7 +609,11 @@ class Race:
         return reached.held()
 
     def moves(
-        self, where: _Where, state: str, anytime: Iterable[Reading], calls: Iterable[int]
+        self,
+        where: _Where,
+        state: str,
+        anytime: Iterable[tuple[str, float, Reading]],
+        calls: Iterable[int],
     ) -> Iterator[tuple[_Where, str | None]]:
         """Yield each move one of ``calls`` may make from ``state``: a position, a state or None.
 
@@ -542,15 +621,19 @@ class Race:
         """
         for which in calls:
             yield from self.moves_of(which, where, state)
-        for reading in anytime:
+        for tool, gone, reading in anytime:
+            if self.settling and self.overtaken(tool, gone, where):
+                continue
             for target in reading.anytime(state):
                 yield where, target
 
     def moves_of(self, which: int, where: _Where, state: str) -> list[tuple[_Where, str | None]]:
         """Return each move the call ``which`` may make from ``state``, as `moves` yields them."""
-        phase, reading = where[which], self.readings[which]
+        phase, reading, call = where[which], self.readings[which], self.calls[which]
         moves = reading.moves.get((phase, state)) or reading.others[phase]
-        if not moves or self.calls[which] in self.paused:
+        if not moves or call in self.paused:
+            return []
+        if self.settling and call in self.lost and self.overtaken(call.tool, call.gone, where):
             return []
         before, after = where[:which], where[which + 1 :]
         return [((*before, to, *after), target) for to, target in moves]
@@ -585,11 +668,12 @@ class Race:
             ]
         return found
 
-    def anytime(self) -> list[Reading]:
-        """Return how the policy reads each call held past `POSITIONS`: a thousand alike are one."""
-        if not self.loose and not self.late:
-            return []
-        return list({id(read): read for read in (*self.loose.values(), *self.late)}.values())
+    def anytime(self) -> list[tuple[str, float, Reading]]:
+        """Return each call held past `POSITIONS`, as ``late`` holds one: many alike are one."""
+        if not self.loose:
+            return list(self.late)
+        out = {id(reading): ("", math.inf, reading) for reading in self.loose.values()}
+        return [*out.values(), *self.late]
 
 
 def _due(lapses: Mapping[str, Lapse], at: Mapping[_Where, _Held], until: float) -> bool:
@@ -634,7 +718,7 @@ def _joined(found: Iterable[tuple[_Where, _Held]]) -> Mapping[_Where, _Held]:
     return at
 
 
-def overlapped(call: Call) -> None:
+def overlapped(call: Sent) -> None:
     """Mark each instance ``call``, the one call out, was stepped on as held by it."""
     for monitor in call.monitors:
         if Reading.of(monitor.policy, call).targets:
@@ -642,7 +726,7 @@ def overlapped(call: Call) -> None:
                 instance.out = call
 
 
-def sent(monitor: Monitor, call: Call, *, ordered: bool) -> tuple[bool, Callable[[], None]]:
+def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable[[], None]]:
     """Step ``monitor`` on ``call``, sent while others are out.
 
     Return whether it breaks the policy, and what takes the step back. An instance no call out
@@ -679,7 +763,7 @@ def sent(monitor: Monitor, call: Call, *, ordered: bool) -> tuple[bool, Callable
     return _broken(monitor, found, f"{call.tool} reached") or broken, back
 
 
-def resumed(monitor: Monitor, call: Call) -> tuple[bool, Callable[[], None]]:
+def resumed(monitor: Monitor, call: Sent) -> tuple[bool, Callable[[], None]]:
     """Step ``monitor`` on the round that answers what ``call`` asked, as `sent` steps one."""
     now, instances = monitor.now()[0], monitor.stepping(call.arguments)
     backs = [_states(each) for each in instances]
@@ -698,7 +782,7 @@ def resumed(monitor: Monitor, call: Call) -> tuple[bool, Callable[[], None]]:
     return _broken(monitor, found, f"{call.tool} reached"), back
 
 
-def ended(monitor: Monitor, call: Call, how: str, value: Any = None) -> bool:
+def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
     """Step ``monitor`` on how ``call`` ended, as `Race.ended` names it.
 
     Return whether the order the gate saw reaches a bad state by it.
@@ -724,14 +808,38 @@ def ended(monitor: Monitor, call: Call, how: str, value: Any = None) -> bool:
     return broken
 
 
-def lost(monitor: Monitor, call: Call) -> bool:
+def lost(monitor: Monitor, call: Sent) -> bool:
     """Hold ``call`` as out for good: no answer will come. Return as `ended` does."""
     now, instances = monitor.now()[0], _holding(monitor, call)
     said = "may have returned"
     return _stepped(monitor, instances, now, said, call, lambda race: race.missed(call, now))
 
 
-def asked(monitor: Monitor, call: Call) -> None:
+def settled(monitor: Monitor, by: Sent) -> bool:
+    """Read that each call ``by`` settles is over, in every instance. Return as `ended` does."""
+    now, instances = monitor.now()[0], [monitor, *monitor.instances.values()]
+    said = "may have returned"
+    return _stepped(monitor, instances, now, said, by, lambda race: race.settled(by))
+
+
+def closing(monitor: Monitor) -> bool:
+    """Read the end of a run some call of which no answer came for; return whether it breaks.
+
+    No later call reads what the call may do, so the run breaks where any order leaves a bad state,
+    as it does where one leaves an obligation (`Monitor.ended`).
+    """
+    now, found = monitor.now()[0], []
+    for each in [monitor, *monitor.instances.values()]:
+        if each.race is not None:
+            race = each.race.passed(now)
+            _hold(each, race)
+            if bad := race.states() & race.policy.bad:
+                found.append((each, min(bad)))
+    says = "past the run's end, a call no answer came for may reach"
+    return _broken(monitor, found, says) or monitor.ended()
+
+
+def asked(monitor: Monitor, call: Sent) -> None:
     """Hold ``call`` as waiting for a person's answer, past the round it asked in."""
     now = monitor.now()[0]
     for each in _holding(monitor, call):
@@ -739,7 +847,7 @@ def asked(monitor: Monitor, call: Call) -> None:
             _hold(each, each.race.asked(call, now))
 
 
-def _holding(monitor: Monitor, call: Call) -> list[Monitor]:
+def _holding(monitor: Monitor, call: Sent) -> list[Monitor]:
     """Return the instances ``call`` steps, a race begun on each it is alone on."""
     instances = monitor.stepping(call.arguments)
     for each in instances:
@@ -753,7 +861,7 @@ def _stepped(
     instances: Iterable[Monitor],
     now: float,
     said: str,
-    call: Call,
+    call: Sent,
     step: Callable[[Race], Race],
 ) -> bool:
     """Step each race of ``instances`` by ``step``; return whether the order seen reaches a bad."""

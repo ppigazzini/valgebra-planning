@@ -350,7 +350,7 @@ def test_a_stop_is_sent_however_many_calls_are_out() -> None:
     gate = Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"}))
     for _ in range(1000):
         assert gate.before("walk_to", {}) is None
-        gate.lost("walk_to", {})
+        gate.lost(gate.made("walk_to"))
         assert monitor.race is not None
         assert len(monitor.race.at) <= POSITIONS
     for _ in range(40):

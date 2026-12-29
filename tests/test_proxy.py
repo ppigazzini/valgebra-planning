@@ -9,11 +9,11 @@ import math
 import re
 import sys
 import warnings
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 
 import anyio
@@ -255,7 +255,9 @@ def test_a_call_asking_for_input_is_answered_with_a_tool_error() -> None:
 
     result = asyncio.run(session())
     assert made == ["find_parcel"]
-    assert _refused(result).startswith("find_parcel did not answer:")
+    assert _refused(result) == (
+        "find_parcel asked a person to fill a form, and its library names none"
+    )
 
 
 #: A tool whose schemas declare `run_id`, `tags`, `ok`, `runs` and `id`, and close each object.
@@ -468,6 +470,7 @@ _FOUND_SPEC: dict[str, Any] = {
 }
 FOUND = read_flow(_FOUND_SPEC)
 APPROVAL = ("approve_freight", {"parcel_id": "pcl_1"})
+LATE_APPROVAL = "a call to approve_freight no answer came for may act yet"
 FINDING = ("find_parcel", {"tracking": "AB123456789IT"})
 
 
@@ -955,8 +958,14 @@ def test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached(
     answer: Any, *, cancel: bool
 ) -> None:
     made, second = _approved_twice(answer, cancel=cancel)
-    assert _refused(second) == "refused: one granted approval: approve_freight reached violated"
+    violated = "refused: one granted approval: approve_freight reached violated"
+    assert _refused(second) == (f"{violated}; {LATE_APPROVAL}" if cancel else violated)
     assert made == ["approve_freight"]
+
+
+def _client(call_tool: Callable[..., Any]) -> Any:
+    """Return a client whose session makes each round of a call by ``call_tool``."""
+    return SimpleNamespace(session=SimpleNamespace(call_tool=call_tool))
 
 
 def test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread() -> None:
@@ -970,7 +979,7 @@ def test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread() -> None:
 
     async def session() -> tuple[Any, Any]:
         async with Client(_upstream(made, dict(ANSWERS), LISTING)) as upstream:
-            real = upstream.call_tool
+            real = upstream.session.call_tool
             ended: list[str] = []
 
             async def unparsed(name: str, arguments: Any = None, **options: Any) -> Any:
@@ -980,14 +989,16 @@ def test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread() -> None:
                     TypeAdapter(int).validate_python("an unknown block")
                 return answer
 
-            upstream.call_tool = unparsed  # ty: ignore[invalid-assignment]
+            upstream.session.call_tool = unparsed  # ty: ignore[invalid-assignment]
             front = proxy(upstream, (await upstream.list_tools()).tools, TOOLS, policies=[ONCE])
             async with Client(front) as client:
                 return await client.call_tool(*APPROVAL), await client.call_tool(*APPROVAL)
 
     first, second = asyncio.run(session())
     assert _refused(first) == "approve_freight did not answer: its result was not read"
-    assert _refused(second) == "refused: one granted approval: approve_freight reached violated"
+    assert _refused(second) == (
+        f"refused: one granted approval: approve_freight reached violated; {LATE_APPROVAL}"
+    )
     assert made == ["approve_freight"]
 
 
@@ -1001,10 +1012,9 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     second one, and the answer holds nothing of the fault's text, a value maybe in it."""
     gate, made = Gate(TOOLS, [Monitor(ONCE)], []), []
 
-    class Answering:
-        async def call_tool(self, name: str, *_: Any, **__: Any) -> Any:
-            made.append(name)
-            return types.CallToolResult(content=[], structured_content=ANSWERS[name])
+    async def answering(name: str, *_: Any, **__: Any) -> Any:
+        made.append(name)
+        return types.CallToolResult(content=[], structured_content=ANSWERS[name])
 
     def failing(*_: Any, **__: Any) -> Any:
         raise fault
@@ -1013,12 +1023,12 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     with monkeypatch.context() as broken:
         broken.setattr(Gate, at, failing)
         if isinstance(fault, Exception):
-            answer = asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
+            answer = asyncio.run(_checked(gate, _client(answering), params, BOTH))
             assert _refused(answer) == "approve_freight did not answer: its result was not read"
         else:
             with pytest.raises(asyncio.CancelledError):
-                asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
-    second = asyncio.run(_checked(gate, cast("Any", Answering()), params, BOTH))
+                asyncio.run(_checked(gate, _client(answering), params, BOTH))
+    second = asyncio.run(_checked(gate, _client(answering), params, BOTH))
     assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
     assert made == ["approve_freight"]
 
@@ -1028,14 +1038,15 @@ def test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it() -> None:
     # holds every state the canceled call may have reached.
     gate = Gate(TOOLS, [Monitor(ONCE)], [])
 
-    class Canceling:
-        async def call_tool(self, *_: Any, **__: Any) -> Any:
-            raise asyncio.CancelledError
+    async def canceling(*_: Any, **__: Any) -> Any:
+        raise asyncio.CancelledError
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_checked(gate, cast("Any", Canceling()), params, BOTH))
-    assert gate.before(*APPROVAL) == "one granted approval: approve_freight reached violated"
+        asyncio.run(_checked(gate, _client(canceling), params, BOTH))
+    assert gate.before(*APPROVAL) == (
+        f"one granted approval: approve_freight reached violated; {LATE_APPROVAL}"
+    )
 
 
 def test_an_error_the_server_answers_steps_no_transition_reading_a_result() -> None:
@@ -1776,27 +1787,6 @@ def test_answers_resume_a_request_only_for_the_principal_it_was_forwarded_to() -
     assert crossed.error.code == -32602
     assert own.structured_content == {"confirmed": True}
     assert gate_states == ["u1"]
-
-
-def test_a_round_answered_with_no_result_the_proxy_reads_is_an_internal_error() -> None:
-    # mcp's `ClientSession.call_tool` answers a round with a result or a request for input, so
-    # no upstream reaches this: the refusal keeps any other object from being read as an answer.
-    gate = Gate(ROBOT_TOOLS, [], [], forwards_elicitation={QUESTION[0]: Asking()})
-
-    class Session:
-        async def call_tool(self, *_: Any, **__: Any) -> Any:
-            return types.ListToolsResult(tools=[])
-
-    class Upstream:
-        session = Session()
-
-    params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
-    with pytest.raises(MCPError) as refused:
-        asyncio.run(_made(gate, cast("Any", Upstream()), params, None, BOTH))
-    assert (refused.value.error.code, refused.value.error.message) == (
-        -32603,
-        "confirm_with_user answered a result of no kind the proxy reads",
-    )
 
 
 #: A robot measuring a distance per object and walking, read-only where it says so.
@@ -2774,7 +2764,7 @@ def test_a_call_its_upstream_asks_input_for_past_its_client_s_rounds_names_the_r
 
     result = asyncio.run(session())
     assert _refused(result) == (
-        "find_parcel did not answer: it asked for input, which the proxy gives none of"
+        "find_parcel asked a person to fill a form, and its library names none"
     )
     assert made == ["find_parcel"]
 
@@ -3850,12 +3840,11 @@ def test_a_call_no_answer_came_for_may_act_later_and_one_answered_may_not(
     )
     gate = Gate(TOOLS, [Monitor(ordered)], [])
 
-    class Down:
-        async def call_tool(self, *_: Any, **__: Any) -> Any:
-            raise error
+    async def down(*_: Any, **__: Any) -> Any:
+        raise error
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
-    checking = _checked(gate, cast("Any", Down()), params, BOTH)
+    checking = _checked(gate, _client(down), params, BOTH)
     if isinstance(error, Exception):
         assert getattr(asyncio.run(checking), "is_error", False)
     else:
@@ -3874,18 +3863,14 @@ def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resume
     gate = Gate(ROBOT_TOOLS, [], [], forwards_elicitation={QUESTION[0]: Asking()})
     sent: list[tuple[str, Any, dict[str, Any]]] = []
 
-    class Session:
-        async def call_tool(self, name: str, arguments: Any = None, **options: Any) -> Any:
-            sent.append((name, arguments, options))
-            return types.CallToolResult(content=[])
-
-    class Upstream:
-        session = Session()
+    async def answering(name: str, arguments: Any = None, **options: Any) -> Any:
+        sent.append((name, arguments, options))
+        return types.CallToolResult(content=[])
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
     asked = Call(*QUESTION, frozenset())
-    asyncio.run(_made(gate, cast("Any", Upstream()), params, None, BOTH))
-    asyncio.run(_made(gate, cast("Any", Upstream()), params, ("s1", asked), BOTH))
+    asyncio.run(_made(gate, _client(answering), params, asked, None, BOTH))
+    asyncio.run(_made(gate, _client(answering), params, asked, "s1", BOTH))
     assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
         (QUESTION[0], QUESTION[1], None),
         (QUESTION[0], QUESTION[1], "s1"),

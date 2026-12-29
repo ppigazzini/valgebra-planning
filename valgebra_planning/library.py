@@ -5,8 +5,9 @@ A library is a directory. ``tools.json`` holds a server's ``tools/list`` result,
 ``"closedResults": true`` where each whole result is read closed, an assumption about the
 server (`valgebra_planning.contracts.read_contract`), ``"afterViolation"``, the tools a proxy
 calls after a violation (`after_violation`), ``"preempts"``, the tools a proxy sends at once,
-past the order a policy's calls hold (`preempts`), ``"nonTextBlocks"``, the tools whose blocks other
-than text a proxy keeps (`non_text_blocks`), ``"errorTexts"``, the set each tool's
+past the order a policy's calls hold (`preempts`), ``"settles"``, the tools whose calls that
+timed out each tool ends (`settles`), ``"nonTextBlocks"``, the tools whose blocks other than text
+a proxy keeps (`non_text_blocks`), ``"errorTexts"``, the set each tool's
 error text lies in to be passed on (`error_texts`), ``"forwardsElicitation"``, what each tool's
 server may ask a person through a proxy, a form's answers or a URL (`forwards_elicitation`),
 ``"refuses"``, the
@@ -57,7 +58,7 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow, check_flow, read_flow
 from valgebra_planning.mining import Types, infer_outputs, mine
-from valgebra_planning.policy import Policy, check_policy, read_policy
+from valgebra_planning.policy import Policy, check_policy, check_settles, read_policy
 from valgebra_planning.program import SETS, aliases
 
 __all__ = [
@@ -78,6 +79,8 @@ __all__ = [
     "read_library",
     "reads_closed",
     "refusal_texts",
+    "settled_tools",
+    "settles",
     "tool_names",
     "tool_schemas",
 ]
@@ -385,6 +388,7 @@ _TOOLS_KEYS = frozenset(
         "postconditions",
         "afterViolation",
         "preempts",
+        "settles",
         "nonTextBlocks",
         "errorTexts",
         "forwardsElicitation",
@@ -460,6 +464,27 @@ def preempts(directory: Path) -> frozenset[str]:
     ``"afterViolation"`` is one too.
     """
     return _named(directory, "preempts")
+
+
+def settles(directory: Path) -> dict[str, frozenset[str]]:
+    """Return the tools whose lost calls each tool ends: ``"settles": {tool: [...]}``.
+
+    A call that timed out may act at any later time, so a policy and a fresh rule are held as if
+    it may until a call to a tool named for it here, sent since, answers with a result. The claim
+    is the library's: once such a call acts, no call lost before it was sent acts or ends. It is
+    true of a stop that ends each walk and answers once the robot stands, and never of a read
+    (`valgebra_planning.policy.check_settles`).
+    """
+    named = _document(directory / "tools.json", _TOOLS_KEYS, "tools").get("settles", {})
+    return settled_tools(named, "tools.json: 'settles'")
+
+
+def settled_tools(named: object, what: str) -> dict[str, frozenset[str]]:
+    """Return the tools ``named`` lists for each tool, for the rule ``what``; refuse any other."""
+    refusal = f"{what} maps a tool's name to a list of tool names, not {named!r}"
+    if not isinstance(named, Mapping):
+        raise TypeError(refusal)
+    return {tool: _names_in(ended, refusal) for tool, ended in named.items()}
 
 
 #: The blocks other than text a tool's result may hold (MCP 2026-07-28, Tool Result).
@@ -730,6 +755,7 @@ def read_library(
     tools = _claimed(
         tools, _named(directory, "refuses"), document.get("mints", {}), trusted=trusted
     )
+    check_settles(settled_tools(document.get("settles", {}), "tools.json: 'settles'"), tools)
     # A program calls a tool Python does not spell by its alias; two tools one alias spells
     # would read as one, so the library is refused naming both.
     aliases(tools)

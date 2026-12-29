@@ -704,6 +704,16 @@ unasked, and is named with the code that owns it.
   instructions of `gate:robot-skills:9` (`Monitor.snapshot`, `Monitor.undo` and `Monitor.alone` in
   `valgebra_planning/policy.py`,
   `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
+- **What each check reads together is paired once.** A run steps a policy's monitor and one with its
+  lapses left out at each call, each result and its end, so `_runner` in `valgebra_planning/run.py`
+  pairs the two as it builds the run, where a `zip` at each check pairs them anew: a run of three
+  calls under one policy takes 0.93 of the instructions, and one of four 0.95
+  (`test_a_lapse_only_the_run_s_clock_reads_is_its_timing_however_short`).
+- **What few runs hold is one object made when it is needed.** The calls no answer came for, the
+  tools that end them and the call out beside them are fields of `_Late` in
+  `valgebra_planning/run.py`, made by the first call held beside another: a run each call of which is
+  answered reads one field for None, where four fields of the run cost it 1.02 to 1.01
+  (`test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered`).
 - **Orders are followed only while calls overlap.** A policy holds the states every order of the
   calls out at once leaves, by the moment each has reached. A call alone acts in one order, so it is
   stepped at once, and the calls out are told apart only when a second is sent beside it. A walk, a

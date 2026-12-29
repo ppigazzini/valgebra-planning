@@ -1997,6 +1997,7 @@ STATUS_CONSENT: dict[str, Any] = {
     ],
 }
 WITHIN = "the run reaches walk within 120 s of entering yes"
+ANSWERED = "the run gets an answer to each call to walk"
 
 
 @pytest.mark.parametrize(
@@ -2035,7 +2036,7 @@ def test_a_policy_link_names_the_timing_it_rests_on_and_no_other_does(
     [
         ("c2 = look()\nexcept ToolError:\n    c3 = walk()\n    return c3\n", [(WITHIN,), ()]),
         ("c2 = look()\nexcept ToolError:\n    return c0\n", [(WITHIN,), (WITHIN,)]),
-        ("c2 = walk()\nexcept ToolError:\n    return c1\n", [(WITHIN,), (WITHIN,)]),
+        ("c2 = walk()\nexcept ToolError:\n    return c1\n", [(WITHIN, ANSWERED), (WITHIN,)]),
     ],
 )
 def test_an_error_block_names_the_calls_before_it_and_its_own(
@@ -2267,11 +2268,14 @@ def test_a_plan_names_the_timing_its_policies_rest_on() -> None:
         "the run reaches book_freight_return within 600 s of entering approved",
     )
     assert untimed.timing == ()
-    # A weak plan, its bookings stopping on their errors, names the same timing.
+    # A weak plan, its bookings stopping on their errors, names the same timing, and the bookings
+    # that must be answered: one that timed out may book once its order was approved again.
     erring = plan(TOOLS, SETTLE, policies=[read_policy(lapsing)], errors=True)
     assert not erring.strong
     assert erring.uncovered
-    assert erring.timing == planned.timing
+    answered = "the run gets an answer to each call to book_freight_return"
+    assert erring.timing == (*planned.timing, answered)
+    assert plan(TOOLS, SETTLE, policies=[FREIGHT], errors=True).timing == (answered,)
 
 
 def _handed(meta: dict[str, Any]) -> dict[str, Any]:

@@ -25,13 +25,16 @@ import shlex
 import threading
 import warnings
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import TYPE_CHECKING, Any, TypeVar, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, StdioServerParameters, types
+from mcp.client import ClaimContext
 
+from valgebra_planning._orders import Unfinished
 from valgebra_planning._valgebra import Unsupported
 from valgebra_planning.contracts import (
     FINITE,
@@ -65,11 +68,20 @@ __all__ = [
     "run_on_server",
 ]
 
+_T = TypeVar("_T")
+
+#: How many pages of a server's tool listing are read before the listing is refused.
+MAX_PAGES = 100
+#: The seconds before a round no question holds back, each wait twice the last up to the longest,
+#: as the mcp client waits.
+_FIRST_WAIT, _LONGEST_WAIT = 0.05, 0.25
+#: The revision of MCP from which a server answers a call whose headers part from its listing by
+#: a code of its own, having made none.
+_NAMES_HEADERS = "2026-07-28"
 #: How the mcp client refuses a result against the output schema the server declares, before it
 #: hands the result back (``ClientSession.validate_tool_result``): its text holds the value, so
 #: the refusal is read here and its text is never passed on.
 _CLIENT_REFUSALS = ("Invalid structured content returned by tool ", "Invalid schema for tool ")
-
 
 #: The modes of elicitation, ``form`` and ``url``, declared by the call this task is sending, as
 #: `declaring` writes them; None where the client's own declaration stands.
@@ -116,10 +128,6 @@ def connect(
         where = StdioServerParameters(command=command, args=arguments)
     layers = [declaring] if forwards_elicitation else None
     return Client(where, read_timeout_seconds=read_timeout_seconds, middleware=layers)
-
-
-#: How many pages of a server's tool listing are read before the listing is refused.
-MAX_PAGES = 100
 
 
 async def read_listing(client: Client) -> list[types.Tool]:
@@ -198,13 +206,6 @@ async def read_server(
     return contracts
 
 
-def refused_by_client(error: RuntimeError, tool: str) -> bool:
-    """Return whether ``error`` is the mcp client refusing ``tool``'s result against its schema."""
-    text = str(error)
-    missing = f"Tool {tool} has an output schema but did not return structured content"
-    return text.startswith(_CLIENT_REFUSALS) or text == missing
-
-
 def _value(result: Any) -> Any:
     """Return what a ``tools/call`` result answers: its structured content, else its text."""
     text = "".join(getattr(block, "text", "") for block in result.content)
@@ -224,6 +225,187 @@ def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
         raise UnsentCallError(message)
 
 
+class Rounds:
+    """The rounds of one call through ``client``, the first carrying ``responses`` and ``state``.
+
+    A server may answer a call by asking for input, or with its state alone, and the call goes on
+    where its client sends it again (MCP 2026-07-28, the multi round-trip pattern). The mcp client
+    sends each later round by itself; here the caller admits it, since a stop may have been made
+    meanwhile, or a policy's state lapsed.
+    """
+
+    def __init__(
+        self,
+        client: Client,
+        name: str,
+        arguments: dict[str, Any],
+        responses: types.InputResponses | None = None,
+        state: str | None = None,
+    ) -> None:
+        self.client, self.name, self.arguments = client, name, arguments
+        self.responses, self.state = responses, state
+        #: How many rounds were answered with a state alone, and the wait before the next.
+        self.waited, self.wait = 0, _FIRST_WAIT
+        #: The server's refusal of the last round for its headers, stale with the listing.
+        self.stale: MCPError | None = None
+
+    async def send(self) -> types.CallToolResult | types.InputRequiredResult | None:
+        """Make the next round; return the call's result, a request for input, or None.
+
+        None says that the round ended and another may follow, past `pause`: the server answered
+        with its state alone, or refused the headers. It is made as often as the client allows for
+        the one, and once for the other, as the SDK's client makes them.
+        """
+        try:
+            result = await self.client.session.call_tool(
+                self.name,
+                self.arguments,
+                input_responses=self.responses,
+                request_state=self.state,
+                allow_input_required=True,
+                allow_claimed=True,
+            )
+        except MCPError as error:
+            named = error.code == types.HEADER_MISMATCH
+            if self.stale or not named or self.client.protocol_version < _NAMES_HEADERS:
+                raise
+            self.stale = error
+            return None
+        self.stale = None
+        if isinstance(result, types.CallToolResult):
+            return result
+        if not isinstance(result, types.InputRequiredResult):
+            return await self.claimed(result)
+        if result.input_requests:
+            return result
+        self.waited += 1
+        if self.waited > self.client.input_required_max_rounds:
+            raise InputRequiredRoundsExceededError(self.client.input_required_max_rounds)
+        self.responses, self.state = None, result.request_state
+        return None
+
+    async def pause(self) -> None:
+        """Wait before the next round, or read the listing anew where its headers were refused."""
+        if self.stale is not None:
+            await self.relisted(self.stale)
+            return
+        await asyncio.sleep(self.wait)
+        self.wait = min(2 * self.wait, _LONGEST_WAIT)
+
+    async def relisted(self, stale: MCPError) -> None:
+        """Read the listing up to the page naming the tool; raise ``stale`` where it is not read."""
+        cursor = None
+        try:
+            async with asyncio.timeout(self.client.read_timeout_seconds):
+                for _ in range(MAX_PAGES):
+                    page = await self.client.list_tools(cursor=cursor, cache_mode="refresh")
+                    cursor = page.next_cursor
+                    if cursor is None or any(tool.name == self.name for tool in page.tools):
+                        return
+        except (MCPError, TimeoutError, ValueError) as error:
+            raise stale from error
+
+    async def claimed(self, result: types.Result) -> types.CallToolResult:
+        """Return what the extension of the client that claims ``result`` finishes it with."""
+        claims = (claim for one in self.client.extensions or () for claim in one.claims())
+        claim = next(claim for claim in claims if claim.model is type(result))
+        context = ClaimContext(
+            session=self.client.session, tool_name=self.name, read_timeout_seconds=None
+        )
+        final = await claim.resolve(result, context)
+        if self.client.validate_tool_results and not final.is_error:
+            await self.client.session.validate_tool_result(self.name, final)
+        return final
+
+
+def refused_by_client(error: RuntimeError, tool: str) -> bool:
+    """Return whether ``error`` is the mcp client refusing ``tool``'s result against its schema."""
+    text = str(error)
+    missing = f"Tool {tool} has an output schema but did not return structured content"
+    return text.startswith(_CLIENT_REFUSALS) or text == missing
+
+
+def answered_by_server(error: BaseException, tool: str) -> bool:
+    """Return whether ``error`` is how a server's answer to a call reached its caller.
+
+    A protocol error is an answer but where the client raised it itself, no answer having come in
+    time or the connection having closed; so is a result the client refused, and a state past the
+    rounds it allows. A call answered has ended, and one with no answer may act yet.
+    """
+    if isinstance(error, MCPError):
+        return error.code not in (types.REQUEST_TIMEOUT, types.CONNECTION_CLOSED)
+    return isinstance(error, InputRequiredRoundsExceededError) or (
+        isinstance(error, RuntimeError) and refused_by_client(error, tool)
+    )
+
+
+@dataclass
+class _Caller:
+    """The calls a run on another thread makes through ``client``, on its event loop ``loop``."""
+
+    client: Client
+    loop: asyncio.AbstractEventLoop
+    #: The lock orders a call's send against the cancel: a call is sent before the cancel, and
+    #: is the call in flight it cancels, or after it, and is never sent.
+    guard: threading.Lock = field(default_factory=threading.Lock)
+    canceled: bool = False
+    flying: list[concurrent.futures.Future[Any]] = field(default_factory=list)
+
+    def tool(self, name: str, contract: Contract) -> Callable[..., Any]:
+        """Return the tool a run calls by ``name``: the first round of a call through the client."""
+
+        def call(**arguments: Any) -> Any:
+            _carried(arguments, contract)
+            return self.next(Rounds(self.client, name, arguments))
+
+        return call
+
+    def next(self, rounds: Rounds) -> Any:
+        """Make the next round of a call; return its value, or the round that may follow."""
+        name = rounds.name
+        try:
+            result = self.made(rounds.send())
+            if result is None:
+                self.made(rounds.pause())
+                return Unfinished(lambda: self.next(rounds))
+        except (MCPError, InputRequiredRoundsExceededError) as error:
+            # Fail the call, as an error block or a refusal reads it: a raise would end the
+            # run with no record of which call broke and why. No result answered it, so it
+            # may have acted and returned anything.
+            message = f"{name} did not answer: {error}"
+            raise UnansweredError(message, over=answered_by_server(error, name)) from error
+        except RuntimeError as error:
+            if not refused_by_client(error, name):
+                raise
+            # The client's text holds the value: it is dropped, chain and all.
+            raise RefusedResultError(name) from None
+        if isinstance(result, types.InputRequiredResult):
+            message = f"{name} did not answer: it asked for input, which a run gives none of"
+            raise UnansweredError(message, over=True)
+        return _value(result)
+
+    def made(self, asked: Coroutine[Any, Any, _T]) -> _T:
+        """Return what ``asked`` of the client comes to, made on its loop, unless canceled."""
+        with self.guard:
+            if self.canceled:
+                asked.close()
+                raise asyncio.CancelledError
+            sent = asyncio.run_coroutine_threadsafe(asked, self.loop)
+            self.flying = [sent]
+        try:
+            return sent.result()
+        except concurrent.futures.CancelledError:
+            # The call in flight was canceled with the run: the run ends here.
+            raise asyncio.CancelledError from None
+
+    def cancel(self) -> None:
+        """Cancel the call in flight and send none after it."""
+        with self.guard:
+            self.canceled = True
+            for call in self.flying:
+                call.cancel()
+
+
 async def run_on_server(
     program: Block,
     contracts: Mapping[str, Contract],
@@ -236,45 +418,13 @@ async def run_on_server(
 
     The checks are `valgebra_planning.run.run`'s, ``postconditions`` and ``flows`` among
     them, a policy's lapses read by ``clock``, and an error's text is kept in `Run.error` inside
-    the set ``error_texts`` gives.
-    Canceling the task that awaits it cancels the call in flight and sends no call after it.
+    the set ``error_texts`` gives. A server that answers a call with its state alone is sent the
+    call again (MCP 2026-07-28, the multi round-trip pattern), each round once each policy admits
+    it as it admitted the first. Canceling the task that awaits it cancels the call in flight and
+    sends no call after it.
     """
-    loop = asyncio.get_running_loop()
-    # The lock orders a call's send against the cancel: a call is sent before the cancel, and
-    # is the call in flight it cancels, or after it, and is never sent.
-    guard = threading.Lock()
-    canceled = threading.Event()
-    flying: list[concurrent.futures.Future[Any]] = []
-
-    def caller(name: str) -> Callable[..., Any]:
-        def call(**arguments: Any) -> Any:
-            _carried(arguments, contracts[name])
-            with guard:
-                if canceled.is_set():
-                    raise asyncio.CancelledError
-                sent = asyncio.run_coroutine_threadsafe(client.call_tool(name, arguments), loop)
-                flying[:] = [sent]
-            try:
-                result = sent.result()
-            except concurrent.futures.CancelledError:
-                # The call in flight was canceled with the run: the run ends here.
-                raise asyncio.CancelledError from None
-            except (MCPError, InputRequiredRoundsExceededError) as error:
-                # Fail the call, as an error block or a refusal reads it: a raise would end the
-                # run with no record of which call broke and why. No result answered it, so it
-                # may have acted and returned anything.
-                message = f"{name} did not answer: {error}"
-                raise UnansweredError(message) from error
-            except RuntimeError as error:
-                if not refused_by_client(error, name):
-                    raise
-                # The client's text holds the value: it is dropped, chain and all.
-                raise RefusedResultError(name) from None
-            return _value(result)
-
-        return call
-
-    tools = {name: caller(name) for name in contracts}
+    calls = _Caller(client, asyncio.get_running_loop())
+    tools = {name: calls.tool(name, contract) for name, contract in contracts.items()}
     try:
         return await asyncio.to_thread(
             run,
@@ -286,8 +436,5 @@ async def run_on_server(
             **rules,
         )
     except asyncio.CancelledError:
-        with guard:
-            canceled.set()
-            for sent in flying:
-                sent.cancel()
+        calls.cancel()
         raise

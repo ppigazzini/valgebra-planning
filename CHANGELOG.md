@@ -19,11 +19,33 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A call no answer came for is held as one that may act at any later time. A timeout, a cancel or a
   closed connection left the policies as though the call had ended, and a server may go on with it, so
   the call after it was read alone. A retry is refused where the policy refuses the two together.
+- A run holds a call no answer came for as one that may act at any later time. A walk that timed out,
+  or whose connection closed, was read as over, so a program that then stopped and grasped was run,
+  and proven, while the walk could still move the robot. A run now refuses a call some order of the
+  two takes to a bad state, a value read before the lost call may have acted where a rule or the task
+  holds it fresh, and its own end where the lost call may still break a policy. A library that names
+  the stop under `"settles"` has the grasp made.
+- Each round of a call a server works on is held to each policy. A server may answer a call with its
+  state alone, and its client sends the call again until it is done. A proxy and `run_on_server` sent
+  each later round unread, so a walk went on past a stop made since, or past the lapse of the yes it
+  was sent under.
 - An answer to a server's question makes one call. The answer to one request for input could be sent
   again and resume the call a second time, stepping no policy. A request is answered once, for ten
   minutes, and the round that answers it is held to each policy beside the calls made since.
 - A `fresh` rule keeps no value whose reading was out beside a call that withdraws it, whichever was
   sent first, and none read after such a call no answer came for.
+
+### Added
+
+- `"settles"` in `tools.json` maps a tool to those whose lost calls it ends: with `{"stop":
+  ["walk_to"]}`, a walk that timed out is over once a stop sent since answers with a result, for a
+  proxy's policies and `fresh` rules and for a run's. `RunRules.settles` and `ProxyRules.settles` take
+  the same map, `settles` of `valgebra_planning.library` reads it, and `settled_tools` checks one. A
+  name no tool has is refused, and so is a tool that only reads.
+- `RunRules.preempts`, the tools a run calls whatever a lost call may do after, as a robot's stop. The
+  `run` command passes a library's `"preempts"`.
+- A link proven past an error on a policy the failed call moves, or on a value it may outdate, names
+  what it rests on: "the run gets an answer to each call to walk_to". `Plan.timing` lists it.
 
 ### Changed
 
@@ -37,9 +59,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A stop made while a person is asked ends the call that asked, which is refused when its answer
   comes, naming the stop.
 - One `Call` stands for a call through a gate from its send to its end. `Gate.made` returns it, and
-  `Gate.after` takes it as `call`, where it took a `ticket`; `Gate.errored`, `Gate.unread` and the
-  new `Gate.lost`, for a call no answer came for, take it as `call` too, and find the last call to
-  the tool where none is given. `Gate.forwarded`, `Gate.stepped`, `Gate.stepped_on` and `Gate.landed`
+  `Gate.after` takes it as `call`, where it took a `ticket`; `Gate.errored` and `Gate.unread` take it
+  as `call` too, and find the last call to the tool where none is given. The new `Gate.lost` takes the
+  call no answer came for. `Gate.forwarded`, `Gate.stepped`, `Gate.stepped_on` and `Gate.landed`
   take the `call` in place of its `tool`, `arguments`, `hints` and `resumed`, `Gate.stepped_on` the
   `value` after it. `Gate.before` takes as `resumed` the call a round answers for, None by default.
 - `Monitor.step`, `Monitor.observe`, `Monitor.returned` and `Monitor.unread` read the time
@@ -48,6 +70,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
   stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
   orders it follows, and no call that overlaps no other takes more.
+
+- `UnansweredError` takes `over`, true where the server answered the call and its outcome is not read.
+  Without it the call may act yet, and a run holds it so.
+- `Refusal.lost` names the call no answer came for that may act yet, where a run is refused for a
+  policy, a flow rule or a task's fresh argument while one may. `blame` lays such a break of a proven
+  program on the server.
+- A call a proxy's client makes that its server has not done in as many rounds as the client makes is
+  answered "it was not done in as many rounds as the client makes", and one that asks a person
+  through a tool the library names no asking for, that it asked and that the library names none.
+- Over tools that answer at once, a run takes 0.93 to 0.95 of the instructions.
 
 ### Removed
 

@@ -517,6 +517,35 @@ IMPLEMENTED-BY: policy.py, policy.py::Policy.step, policy.py::_refuse_unreached,
 
 HELD-BY: test_the_monitor_reads_a_trace_call_by_call, test_a_bad_state_is_never_left, test_a_call_that_answered_with_an_error_holds_the_policy_in_either_state, test_a_call_whose_outcome_is_not_read_holds_the_call_s_whole_image, test_a_result_the_gate_refuses_holds_every_state_a_result_may_reach, test_a_call_whose_outcome_is_not_read_holds_every_state_it_may_have_reached, test_a_call_a_policy_reads_waits_for_the_one_in_flight, test_an_error_is_held_against_its_own_call_beside_one_no_policy_reads, test_a_call_no_policy_reads_waits_on_none, test_the_walk_on_one_value_holds_the_monitor_s_first_match_alone, test_the_walk_on_a_set_holds_every_state_the_monitor_takes_a_value_of_it_to, test_the_walk_on_a_call_and_its_answer_holds_the_states_the_monitor_takes_a_pair_of_them_to, test_a_call_the_earlier_guards_take_between_them_leads_nowhere_later, test_a_guard_every_pair_left_meets_takes_the_call_out_of_its_state, test_a_rule_written_first_match_is_proven_as_the_monitor_reads_it, test_a_run_refuses_the_call_an_approval_that_answered_with_an_error_would_allow, test_a_call_the_server_answers_with_an_error_leaves_the_policy_in_either_state, test_a_transition_reading_the_result_is_taken_when_the_result_arrives, test_a_walk_splits_at_a_call_a_result_guard_reads_and_refutes_the_case_it_breaks, test_a_program_moving_only_under_the_answer_its_policy_reads_is_proven, test_the_gate_reads_a_result_a_transition_waits_on, test_a_guard_the_arguments_only_overlap_leaves_the_policy_undecided, test_a_program_planned_under_the_policy_approves_first_and_is_proven, test_a_program_planned_without_the_policy_is_refuted_on_its_freight_path_alone, test_the_planner_tests_the_answer_a_result_guard_reads, test_a_call_no_result_answered_may_have_reached_any_state, test_a_call_no_result_answered_reaches_every_state_it_may_have, test_a_stop_acting_before_the_walk_it_overtakes_is_held, test_a_walk_answering_before_the_stop_it_was_overtaken_by_is_held, test_a_result_only_the_other_order_takes_to_a_bad_state_is_passed_on, test_a_test_of_a_guard_is_written_where_two_steps_are_left, test_a_guard_of_two_fields_is_a_test_of_each_the_second_where_the_first_holds, test_a_guard_a_policy_refuses_past_is_gone_on_from_where_it_fails, test_a_guard_of_two_fields_refused_past_is_gone_on_from_where_either_fails, test_a_call_refused_past_some_answers_is_planned_as_one_allowed_past_the_others, test_a_call_only_a_test_of_a_guard_allows_is_cut_by_the_bound_and_said_so, test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_policy_naming_a_state_no_path_reaches_is_refused_beside_the_nearest_one, test_an_initial_state_no_transition_leaves_names_each_state_it_strands, test_a_state_a_lapse_alone_reaches_or_a_transition_no_record_meets_enters_is_read, test_a_policy_s_misspelled_state_is_refused_by_check_and_by_the_proxy
 
+**A call no answer came for is over once a call that ends it answered.** A call that timed out may
+have ended with no effect, may act still, or may have acted unseen (Liu et al. 2026, §3.3), so a run
+and a proxy hold it out from then on, and the states held are those each order of it and the calls
+made since leaves (Bertoli et al. 2006, §3). A call one order takes to a bad state is refused, and so
+is the end of a run past which one still leads there, since no later check reads it. Two guarantees
+end it. A library names under `"settles"` the tools a call to which ends another tool's, as a robot's
+stop ends its walk: once one sent since answers with a result, a call lost before it was sent acts no
+more. And a retried tool is read-only or idempotent, so an attempt that answers stands for each
+attempt before it that timed out, a replay adding no effect (Liu et al. 2026, §3.2). A
+read that shows no effect fits a call still running (Liu et al. 2026, §3.3), so no read-only tool is
+named.
+**[LOAD-BEARING: lost-calls]**
+
+IMPLEMENTED-BY: _orders.py, policy.py::check_settles, run.py::_Runner.attempts
+
+HELD-BY: test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered, test_a_stop_that_gave_no_result_ends_no_walk, test_an_attempt_that_timed_out_may_act_yet_unless_a_retry_of_it_is_answered, test_a_gate_admits_what_a_lost_walk_held_once_a_stop_that_ends_it_is_answered, test_a_stop_ends_no_walk_still_out_when_it_was_sent, test_a_run_refuses_a_claim_its_contracts_do_not_bear
+
+**The walk reads every error as an answer.** A program's `except` catches a tool that answered with
+an error and one no answer came for alike, and the second may act after every call that follows (Liu
+et al. 2026, §3.3), so no program that handles a walk's error would be proven to grasp after it. The
+walk departs from that reading: it takes the call as over, and a link proven past an error on a
+policy the call moves, or on a value it may outdate, names the assumption, that the run gets an
+answer to each call to the tool. The cost is a proven program whose run is refused past a timeout,
+where the run and the proxy hold the call out. **[DEVIATION: errors-are-answers]**
+
+IMPLEMENTED-BY: verify.py::_Walk.answered
+
+HELD-BY: test_a_proof_past_a_walk_that_failed_rests_on_an_answer_having_come, test_a_proof_past_a_call_its_rule_does_not_read_names_no_answer, test_a_plan_names_the_timing_its_policies_rest_on
+
 **A gate that gives no verdict blocks.** A check is software that may fail, and whether the call
 it was asked of then goes on is a property of what asks it, apart from the policy (Xiao 2026,
 Def. 3). The proxy makes the call itself, so one a check failed on is never sent, and one whose

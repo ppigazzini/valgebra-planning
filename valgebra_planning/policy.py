@@ -52,6 +52,7 @@ import operator
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from types import GenericAlias
@@ -79,8 +80,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.program import quoted, spelled
 
 if TYPE_CHECKING:
-    from valgebra_planning._orders import Race, Reading
-    from valgebra_planning.proxy import Call
+    from valgebra_planning._orders import Race, Reading, Sent
 
 __all__ = [
     "Lapse",
@@ -242,6 +242,10 @@ class Policy:
                 reached.add(lapse.target)
                 lapse = self.lapse(lapse.target)
         return frozenset(reached)
+
+    def moved_by(self, tool: str, hints: frozenset[str]) -> bool:
+        """Return whether a call to ``tool``, of these ``hints``, may take a state to another."""
+        return any(t.source != t.target and t.reads(tool, hints) for t in self.transitions)
 
     def tools(self) -> frozenset[str]:
         """Return every tool a transition names."""
@@ -745,7 +749,7 @@ class Monitor:
     #: The states every order of the calls out leaves this instance in, where several step it at
     #: once, and the one call out where one does beside calls on other instances (`_orders`).
     race: Race | None = field(default=None, init=False, repr=False)
-    out: Call | None = field(default=None, init=False, repr=False)
+    out: Sent | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.state = self.state or self.policy.initial
@@ -1366,4 +1370,23 @@ def check_policy(policy: Policy, contracts: Mapping[str, Contract]) -> None:
                 f"policy {policy.name!r}: a transition reads {transition.tool!r}, and no tool "
                 "listed is it"
             )
+            raise ValueError(message)
+
+
+def check_settles(
+    settles: Mapping[str, AbstractSet[str]], contracts: Mapping[str, Contract]
+) -> None:
+    """Refuse a claim that a tool ends another's calls where either is no tool, or it only reads.
+
+    A call settles others by ending them, which is an act. A read that shows nothing happened fits
+    a call still running as it fits one that is over (Liu et al. 2026, §3.3), so no read-only
+    tool settles one. Each is refused naming the tool, a `ValueError`.
+    """
+    for tool, ended in sorted(settles.items()):
+        for name in (tool, *sorted(ended)):
+            if name not in contracts:
+                message = f"settles: {name!r} is no tool listed"
+                raise ValueError(message)
+        if "readOnlyHint" in contracts[tool].hints:
+            message = f"settles: {tool} only reads, by its annotations, so it ends no call"
             raise ValueError(message)

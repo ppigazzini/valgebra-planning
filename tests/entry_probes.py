@@ -16,10 +16,12 @@ from typing import Any
 from mcp import Client, types
 from mcp.server.lowlevel import Server
 
-from valgebra_planning.contracts import read_contract
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
+from valgebra_planning.run import ToolError, UnansweredError, run
 
 
 @dataclass(frozen=True)
@@ -75,8 +77,10 @@ def _ended(gate: Any, tool: str, call: Any, how: str = "result") -> None:
         gate.after(tool, {"status": "done"}, {}, call)
     elif how == "error":
         gate.errored(tool, *beside)
+    elif beside:
+        gate.lost(call)
     else:
-        getattr(gate, how if beside else "unread")(tool, {}, *beside)
+        gate.unread(tool, {})
     if not beside:
         gate.landed(tool)
 
@@ -100,6 +104,56 @@ def _unanswered(how: str) -> bool:
     _ended(gate, "walk", _sent(gate, "walk"), how)
     _ended(gate, "stop", _sent(gate, "stop"))
     return _admits(gate, "walk", {})
+
+
+def _ran(how: str) -> str:
+    """Return how a run ends whose walk ends ``how``, with a stop answered and a look since."""
+    walk: dict[str, Exception] = {"lost": UnansweredError("timed out"), "error": ToolError("no")}
+
+    def walked(**_: Any) -> Any:
+        raise walk[how]
+
+    done = {"status": "done"}
+    tools = {"walk": walked, "stop": lambda **_: done, "grasp": lambda **_: done}
+    gate = _gate()
+    source = (
+        "try:\n    c1 = walk()\nexcept ToolError:\n    c2 = stop()\n    c3 = walk()\n    return s\n"
+    )
+    program = read_program(source + "return s\n")
+    task = read_task("walk", {"s": {"type": "string"}}, {"type": "string"})
+    policies = [monitor.policy for monitor in gate.monitors]
+    return run(program, gate.contracts, task, {"s": ""}, tools, policies=policies).outcome
+
+
+def _worked(stops: int) -> bool:
+    """Return whether a walk its server works on is done, ``stops`` made between its rounds."""
+    held = _gate()
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(
+            tools=[types.Tool(name=name, input_schema=OPEN) for name in ("walk", "stop")]
+        )
+
+    async def session() -> bool:
+        fronts: list[Any] = []
+
+        async def called(_: Any, params: types.CallToolRequestParams) -> Any:
+            if params.name == "walk" and params.request_state is None:
+                for _stop in range(stops):
+                    await fronts[0].call_tool("stop", {})
+                return types.InputRequiredResult(request_state="walking")
+            return types.CallToolResult(content=[], structured_content={"status": "done"})
+
+        async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as up:
+            tools = (await up.list_tools()).tools
+            contracts = {name: held.contracts[name] for name in ("walk", "stop")}
+            policies = [monitor.policy for monitor in held.monitors]
+            front = proxy(up, tools, contracts, policies=policies, preempts=["stop"])
+            async with Client(front) as client:
+                fronts.append(client)
+                return not (await client.call_tool("walk", {})).is_error
+
+    return asyncio.run(session())
 
 
 def _looked(when: str) -> bool:
@@ -175,6 +229,24 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control="result",
+        alike=True,
+    ),
+    Probe(
+        entry="A run holds a call no answer came for as one that may act at any later time",
+        question=_ran,
+        case="lost",
+        then="error",
+        now="refused",
+        control="error",
+        alike="error",
+    ),
+    Probe(
+        entry="Each round of a call a server works on is held to each policy",
+        question=_worked,
+        case=1,
+        then=True,
+        now=False,
+        control=0,
         alike=True,
     ),
     Probe(

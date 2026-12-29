@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +48,9 @@ class Sent:
     rounds: list[list[int | None]]
     end: str = "out"
     ticket: Any = None
+    #: Its place among the calls sent, and how many were sent before no answer came for it.
+    place: int = 0
+    gone: float = float("inf")
 
     @property
     def last(self) -> float:
@@ -60,6 +64,7 @@ class Session:
     spec: dict[str, Any]
     now: int = 0
     calls: list[Sent] = field(default_factory=list)
+    settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.gate = Gate(
@@ -67,6 +72,7 @@ class Session:
             [Monitor(read_policy(self.spec), clock=lambda: float(self.now))],
             [],
             preempts=frozenset({"stop", "halt"}),
+            settles=self.settles,
             clock=lambda: float(self.now),
         )
 
@@ -74,7 +80,8 @@ class Session:
         arguments = {} if order is None else {"order": order}
         if self.gate.before(tool, arguments) is not None:
             return False
-        self.calls.append(Sent(tool, order, [[self.now, None]], ticket=self.gate.made(tool)))
+        ticket = self.gate.made(tool)
+        self.calls.append(Sent(tool, order, [[self.now, None]], "out", ticket, len(self.calls)))
         return True
 
     def ends(self, call: Sent, end: str) -> None:
@@ -86,8 +93,11 @@ class Session:
             self.gate.errored(call.tool, call.ticket)
         elif end == "asked":
             self.gate.waits(call.ticket)
+        elif end == "unread":
+            self.gate.unread(call.tool, arguments, call.ticket)
         else:
-            getattr(self.gate, end)(call.tool, arguments, call.ticket)
+            call.gone = len(self.calls)
+            self.gate.lost(call.ticket)
 
     def resume(self, call: Sent) -> bool:
         if self.gate.before(call.tool, dict(call.ticket.arguments), resumed=call.ticket):
@@ -104,7 +114,8 @@ class Session:
 class Policy:
     """A drawn policy's steps, by the state, the tool and the answer read, None for the call."""
 
-    def __init__(self, spec: dict[str, Any]) -> None:
+    def __init__(self, spec: dict[str, Any], settles: Mapping[str, frozenset[str]]) -> None:
+        self.settles = settles
         self.steps: dict[tuple[str, str, str | None], str] = {}
         self.lapses: dict[str, tuple[int, str]] = {}
         for t in spec["transitions"]:
@@ -121,19 +132,35 @@ class Policy:
         mine = not self.per or call.order is None or call.order == order
         return mine and any(tool == call.tool for _, tool, _ in self.steps)
 
+    def settled(self, by: Sent, call: Sent) -> bool:
+        """Return whether ``by``'s tool ends the calls to ``call``'s that no answer came for."""
+        return call.tool in self.settles.get(by.tool, ())
+
     def states(self, calls: list[Sent], order: str | None, now: int) -> set[str]:
         """Return every state some assignment of the calls' moments to seconds leaves at ``now``."""
-        calls = [call for call in calls if self.reads(call, order)]
+        mine = [call for call in calls if self.reads(call, order)]
+        calls = [call for call in calls if call in mine or call.tool in self.settles]
+        over = [
+            [n for n, by in enumerate(calls) if call.gone <= by.place and self.settled(by, call)]
+            for call in calls
+        ]
+        # A call that is lost is out until one that ends it is answered.
+        last = [
+            min([call.last, *(calls[n].last for n in by if calls[n].end in ("yes", "no"))])
+            for call, by in zip(calls, over, strict=True)
+        ]
         spread = [
-            call.end in ("lost", "asked")
+            call not in mine
+            or call.end in ("lost", "asked")
             or len(call.rounds) > 1
             or any(
                 other is not call
-                and (call.rounds[0][0] or 0) <= other.last
-                and (other.rounds[0][0] or 0) <= call.last
-                for other in calls
+                and other in mine
+                and (call.rounds[0][0] or 0) <= last[m]
+                and (other.rounds[0][0] or 0) <= last[n]
+                for m, other in enumerate(calls)
             )
-            for call in calls
+            for n, call in enumerate(calls)
         ]
         live = {((0,) * len(calls), self.initial, 0)}
         for second in range(now + 1):
@@ -144,8 +171,10 @@ class Policy:
             while left:
                 at, state, entered = left.pop()
                 for which, call in enumerate(calls):
+                    if any(at[n] for n in over[which]):
+                        continue
                     for phase, read in self.moves(call, at[which], second, spread=spread[which]):
-                        to = None if read == "" else self.steps.get((state, call.tool, read))
+                        to = self.steps.get((state, call.tool, read)) if call in mine else None
                         if state in self.bad:
                             to = None
                         moved = (*at[:which], phase, *at[which + 1 :])
@@ -258,11 +287,31 @@ def step(session: Session, policy: Policy, rng: random.Random, ends: tuple[str, 
         session.ends(rng.choice(out), rng.choice(ends))
 
 
-@pytest.mark.parametrize("ends", [ENDS[:2], ENDS[:4], ENDS, (*ENDS, "asked")], ids=len)
+#: What a robot's library says its tools end: a stop the walks, and a halt the stops and itself.
+SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
+
+
+@pytest.mark.parametrize(
+    ("ends", "settles"),
+    [
+        (ENDS[:2], {}),
+        (ENDS[:4], {}),
+        (ENDS, {}),
+        ((*ENDS, "asked"), {}),
+        ((*ENDS, "lost"), SETTLES),
+        ((*ENDS, "lost", "asked"), SETTLES),
+    ],
+    ids=["answers", "errors", "lost", "asked", "settled", "settled-asked"],
+)
 @pytest.mark.parametrize("lapses", [False, True], ids=["untimed", "timed"])
 @pytest.mark.parametrize("positions", [_orders.POSITIONS, 1])
 def test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves(
-    monkeypatch: pytest.MonkeyPatch, ends: tuple[str, ...], positions: int, *, lapses: bool
+    monkeypatch: pytest.MonkeyPatch,
+    ends: tuple[str, ...],
+    settles: Mapping[str, frozenset[str]],
+    positions: int,
+    *,
+    lapses: bool,
 ) -> None:
     """The gate holds each state the oracle finds, and refuses each walk that acts into a bad one.
     It may hold another beside them, past `POSITIONS`, which one check of fifty does at most."""
@@ -271,7 +320,7 @@ def test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves(
     for seed in range(100):
         rng = random.Random(seed)
         spec = drawn(rng, lapses=lapses, bad=seed % 2 == 0)
-        session, policy = Session(spec), Policy(spec)
+        session, policy = Session(spec, settles=settles), Policy(spec, settles)
         for _ in range(8):
             step(session, policy, rng, ends)
             for order in KEYS if policy.per else [None]:
@@ -799,7 +848,7 @@ def test_a_reading_taken_while_a_call_that_may_act_is_out_is_not_fresh(
     if walk_ends == "before":
         gate.after("walk", "yes", {}, walk)
     elif walk_ends == "lost":
-        gate.lost("walk", {}, walk)
+        gate.lost(walk)
     read = _admitted(gate, "halt")
     if walk_ends == "yes":
         gate.after("walk", "yes", {}, walk)
