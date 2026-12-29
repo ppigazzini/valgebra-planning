@@ -7509,9 +7509,9 @@ def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
 
 
 def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
-    """After a call that may act, each value held before it is stale beside those stale already;
-    the call's argument read for a task requiring it is read, and the next result's number is
-    one more."""
+    """After a call that may act, each value held before it is stale beside those stale already,
+    in a search with a fresh argument to read them; the call's argument read for a task requiring
+    it is read, and the next result's number is one more."""
     count = {"type": "integer"}
     act = read_contract(
         {
@@ -7521,7 +7521,6 @@ def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
         }
     )
     abstraction = abstract(predicates({"act": act}, read_task("n", {"x": count}, count)))
-    search = _Search({"act": act}, abstraction, frozenset())
     state = _State(
         ((Ref("x"), frozenset({0})),),
         frozenset(),
@@ -7529,8 +7528,10 @@ def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
         stale=frozenset({"old"}),
         reading=frozenset({"x", "q"}),
     )
-    after = search.after(state, act, (("a", Ref("x")),), "c3")
-    assert (after.fresh, after.stale, after.read) == (4, {"old", "x"}, {"x"})
+    for fresh, stale in (({("act", "a")}, {"old", "x"}), (set[tuple[str, str]](), {"old"})):
+        search = _Search({"act": act}, abstraction, frozenset(), fresh=frozenset(fresh))
+        after = search.after(state, act, (("a", Ref("x")),), "c3")
+        assert (after.fresh, after.stale, after.read) == (4, stale, {"x"})
 
 
 def test_a_call_s_error_leaves_its_reads_to_make_again_and_its_acts_stale() -> None:

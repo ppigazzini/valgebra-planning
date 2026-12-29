@@ -231,6 +231,14 @@ unasked, and is named with the code that owns it.
   argument was read by, the state an error's block starts from, the sets a retry is told apart by and
   the stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract`).
+- **A path is built by its place.** A call leaves two paths, one past its result and one past its
+  error, and each is written `_Path(...)`: `_replace` maps every field through a dictionary, and a
+  function closing over the call makes each read of it go through a cell. Written so,
+  `verify:parcels:3` takes 1.04 of the instructions. A third path, a retried call's past an attempt
+  that may have acted, is built only where a flow rule, a fresh argument or a postcondition reads one,
+  and a policy is stepped on a later attempt only where the one before moved it (`_Walk.call` and
+  `_Walk.again` in `valgebra_planning/verify.py`,
+  `test_a_program_is_proven_exactly_where_no_run_of_it_breaks`).
 - **What a value carries is read back from the sink.** Few results reach a flow rule's sink, so what
   one carries is worked out there, through the calls that made it and no further than a tool that
   answers by itself. Worked out at each call, `verify:parcels:6` takes 1.13 of the instructions
@@ -574,6 +582,10 @@ unasked, and is named with the code that owns it.
   in `valgebra_planning/program.py`, `test_a_reference_is_hashed_and_compared_as_a_tuple`). A named
   tuple's field read by its name takes more steps than a dataclass slot, so `Ref.__str__` reads
   both off the tuple at once, and the text of each path is kept (`_written`).
+- **A state holds what a rule reads.** Which values a call that may act makes stale, and which a rule
+  withdraws, are found from every value a state holds, so they are found only in a search under a rule
+  that reads one (`_Search.after` in `valgebra_planning/_search.py`). Found in every search,
+  `plan:robot-skills:9` takes 1.01 of the instructions.
 - **A state after a call is built whole.** `_Search.after` builds the state a call leaves, its
   policies stepped, in one construction, where replacing fields of a named tuple reads each by
   name, and a policy's instances are stepped with their keys, which a step does not move, as

@@ -48,6 +48,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   list as a block, and the proxy read the blocks joined as one text, so no item was held to a rule. A
   value written as JSON in a block is read, and an embedded resource and a link, as are the blocks a
   tool of `"nonTextBlocks"` has passed on.
+- A retried call is held as the calls it makes. `retry(pay(...))` is made up to eight times, and an
+  attempt that answered with an error may have acted, so one yes covered eight payments, and a price
+  read before the first was sent with the last. A run, the verifier and the planner hold each attempt
+  to each policy, each `fresh` rule and each argument a task reads fresh, as the same calls written
+  out. A retry a policy admits once is refuted, and the planner makes the call once in a `try` block. A
+  library whose server acts once for each value of an argument names it under `"idempotencyKeys"`, and
+  the attempts are one call.
 - A `key` a call leaves out matches no answer. Where the source's call and the sink's both left the
   argument out, a proxy and a run took the two as one key and let the value through, which the critic
   refutes.
@@ -58,6 +65,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   were handed, as one returning only addresses in the shop's own records. A name no tool has is refused,
   and so are a source and a rule with `only`, which reads the returning tool alone.
 
+- `"idempotencyKeys"` in `tools.json` names the argument for each value of which a tool's server acts
+  once, as `{"pay": "order"}`: the attempts of a `retry` of it are one call to a policy and to a `fresh`
+  rule, each still held to a lapse. `read_contract` takes it as `idempotency_key`, `read_server` as
+  `idempotency_keys`, and `Contract.idempotency_key` holds it. A plan names the assumption, "pay acts
+  once for each order". An argument the tool does not require is refused, and so is a tool its
+  annotations do not say is idempotent.
 - `"settles"` in `tools.json` maps a tool to those whose lost calls it ends: with `{"stop":
   ["walk_to"]}`, a walk that timed out is over once a stop sent since answers with a result, for a
   proxy's policies and `fresh` rules and for a run's. `RunRules.settles` and `ProxyRules.settles` take

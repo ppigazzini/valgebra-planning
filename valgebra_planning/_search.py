@@ -35,6 +35,7 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.cells import Abstraction
 from valgebra_planning.contracts import (
+    ATTEMPTS,
     Contract,
     Opening,
     Postcondition,
@@ -1432,9 +1433,10 @@ class _Search:
             if policed is None or not self.flowing(state, contract, bindings):
                 continue
             result = f"c{state.fresh}"
-            call = self.failure(state, policed, contract, bindings, result, depth, weak=weak)
-            if call is None:
+            made = self.failure(state, policed, contract, bindings, result, depth, weak=weak)
+            if made is None:
                 continue
+            call, policed = made
             after = self.after(state, contract, bindings, result, policed)
             rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
@@ -2115,10 +2117,12 @@ class _Search:
         depth: int,
         *,
         weak: bool,
-    ) -> Call | None:
+    ) -> tuple[Call, _Policed] | None:
         """Return the call with what it does on an error, or None where nothing covers one.
 
-        A tool that is read-only or idempotent is retried. Any other gets a block searched
+        Beside it are the policies once it returned: a retried call may have been made more than
+        once. A tool that is read-only or idempotent is retried where its rules admit each attempt
+        (`_Search.retried`). Any other call gets a block searched
         from the state before the call, the call itself excluded, and a weak program may stop
         there on the value the call was given, or, given none, on another the path holds or at
         the error itself (`unhandled`). A tool whose contract `refuses` errs whatever ``errors``
@@ -2126,23 +2130,60 @@ class _Search:
         holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10). ``state`` is the state the call is
         made from and ``policed`` the policy states its result leaves.
         """
+        tool = contract.name
         if not self.errors and not contract.refuses:
-            return Call(contract.name, bindings, result)
+            return Call(tool, bindings, result), policed
         if contract.idempotent and not contract.refuses:
-            return Call(contract.name, bindings, result, retry=True)
+            ruled = self.policies or self.flows or self.fresh
+            kept = self.retried(state, policed, contract, bindings) if ruled else policed
+            if kept is not None:
+                return Call(tool, bindings, result, retry=True), kept
         # A tool that answered with an error may still have acted, so the block run then starts
         # from either set of policy states, built here, where a block reads it.
         without = self.failing(self.either(state, policed), contract, bindings)
         if weak and (checked := self.checked(without, contract, bindings, depth)) is not None:
-            return Call(contract.name, bindings, result, on_error=checked)
+            return Call(tool, bindings, result, on_error=checked), policed
         fallback = self.solve(without, depth - 1, weak=weak)
         if fallback is None and weak:
             fallback = self.stopped(without, bindings, depth - 1)
             if fallback is None:
-                return self.unhandled(without, Call(contract.name, bindings, result), depth - 1)
+                bare = self.unhandled(without, Call(tool, bindings, result), depth - 1)
+                return None if bare is None else (bare, policed)
         if fallback is None:
             return None
-        return Call(contract.name, bindings, result, on_error=fallback)
+        return Call(tool, bindings, result, on_error=fallback), policed
+
+    def retried(
+        self,
+        state: _State,
+        policed: _Policed,
+        contract: Contract,
+        bindings: tuple[tuple[str, Ref], ...],
+    ) -> _Policed | None:
+        """Return the policies after a call made again, or None where a rule refuses an attempt.
+
+        Each attempt past the first is a call from the state an error of the one before leaves, as
+        the verifier walks it: a value a rule reads fresh was read before that one may have acted,
+        and a policy may take it into a bad state, a yes given for one call being spent. Under a
+        key the attempts are one call (Liu et al. 2026, §3.2).
+        """
+        if contract.idempotency_key:
+            return policed
+        before = self.failing(self.either(state, policed), contract, bindings)
+        if any(
+            (contract.name, name) in self.fresh and ref.variable in before.stale
+            for name, ref in bindings
+        ) or not self.flowing(before, contract, bindings):
+            return None
+        for _ in range(ATTEMPTS - 1):
+            after = self.policed(before, contract, bindings)
+            if after is None:
+                return None
+            policed, joined = after, self.either(before, after)
+            if joined == before:
+                break
+            before = joined
+        return policed
 
     def ending(self, call: Call) -> bool:
         """Return whether ``call``, written with no error block, may end the run in an error.
@@ -2279,9 +2320,10 @@ class _Search:
             if policed is None or not self.admits(state, reader, reading):
                 continue
             read = f"c{state.fresh}"
-            made = self.failure(state, policed, reader, reading, read, left, weak=True)
-            if made is None:
+            found = self.failure(state, policed, reader, reading, read, left, weak=True)
+            if found is None:
                 continue
+            made, policed = found
             seen = self.after(state, reader, reading, read, policed).under(read)
             name = _result_name(field_slot(reader.result(), key))
             then = None
@@ -2692,7 +2734,8 @@ class _Search:
         if "readOnlyHint" not in contract.hints:
             # A call that may act may change what every value held so far read, so a read-only
             # call made before it reads something new when made again (Mansoor et al. 2026, §4.1).
-            stale |= {ref.variable for ref, _ in self.held(state)}
+            if self.reads_staleness():
+                stale |= {ref.variable for ref, _ in self.held(state)}
             made = frozenset(
                 (tool, given)
                 for tool, given in made
@@ -2703,7 +2746,7 @@ class _Search:
             inputs = frozenset[str]().union(*(state.lineage(ref.variable) for _, ref in bindings))
             sources = (*sources, (result, inputs))
         labels = state.labels
-        if self.reads_labels():
+        if self.flows and self.reads_labels():
             given = [self.handed(state, ref) for _, ref in bindings]
             labels = (*labels, (result, self.labeling(contract.name, given)))
         return _State(
@@ -2716,7 +2759,7 @@ class _Search:
             stale,
             (*state.given, (result, bindings)),
             state.failed,
-            self.withdrawn(state, contract),
+            self.withdrawn(state, contract) if self.flows else (),
             state.reading,
             state.read | ({ref.variable for _, ref in bindings} & state.reading),
             ones,

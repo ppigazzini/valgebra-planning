@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -113,9 +114,9 @@ def _ran(source: str, fails: Mapping[str, list[Any]], **rules: Any) -> tuple[Run
         return call
 
     tools = {name: tool(name) for name in TOOLS}
-    task = rules.pop("task", TASK)
+    task, contracts = rules.pop("task", TASK), rules.pop("contracts", TOOLS)
     program = read_program(source)
-    return run(program, TOOLS, task, GIVEN, tools, pause=lambda _: 0, **rules), made
+    return run(program, contracts, task, GIVEN, tools, pause=lambda _: 0, **rules), made
 
 
 @pytest.mark.parametrize(
@@ -164,24 +165,35 @@ def test_a_stop_that_gave_no_result_ends_no_walk(stop: Exception) -> None:
     assert ran.why == Refusal("policy", "grasp", lost="walk_to")
 
 
+KEYED_WALK = {**TOOLS, "walk_to": replace(TOOLS["walk_to"], idempotency_key="place")}
+
+
 @pytest.mark.parametrize(
-    ("last", "how"),
-    [(ToolError("blocked"), "lost"), (OVER, "lost"), (ANSWERS["walk_to"], "over")],
-    ids=["then-an-error", "then-refused", "then-answered"],
+    ("last", "tools", "how"),
+    [
+        (ToolError("blocked"), TOOLS, "lost"),
+        (OVER, TOOLS, "lost"),
+        (ANSWERS["walk_to"], TOOLS, "lost"),
+        (OVER, KEYED_WALK, "lost"),
+        (ANSWERS["walk_to"], KEYED_WALK, "over"),
+    ],
+    ids=["then-an-error", "then-refused", "then-answered", "keyed-refused", "keyed-answered"],
 )
-def test_an_attempt_that_timed_out_may_act_yet_unless_a_retry_of_it_is_answered(
-    last: Any, how: str
+def test_an_attempt_that_timed_out_may_act_yet_unless_a_result_of_its_key_is_read(
+    last: Any, tools: Mapping[str, Any], how: str
 ) -> None:
-    """The last attempt's error says nothing of the one that timed out, and its result ends it: a
-    retried tool is idempotent, so a replay adds no effect."""
+    """The last attempt's error says nothing of the one that timed out, and its result ends it
+    where the tool takes a key: only then does the server tell one from the other's replay."""
     source = PICK.replace("walk_to(place=o)", "retry(walk_to(place=o))").replace(
         "return o\n", "c4 = stop()\nc5 = grasp(distance_m=d)\nreturn c5.grasp_id\n"
     )
-    ran, made = _ran(source, {"walk_to": [TIMED_OUT, *[last] * ATTEMPTS]}, policies=[STILL])
+    fails = {"walk_to": [TIMED_OUT, *[last] * ATTEMPTS]}
+    ran, made = _ran(source, fails, policies=[STILL], contracts=tools)
+    walks = ["walk_to"] * (2 if isinstance(last, dict) else ATTEMPTS)
     if how == "over":
-        assert (ran.value, made) == ("g_1", ["walk_to", "walk_to", "stop", "grasp"])
+        assert (ran.value, made) == ("g_1", [*walks, "stop", "grasp"])
     else:
-        assert made == [*["walk_to"] * ATTEMPTS, "stop"]
+        assert made == [*walks, "stop"]
         assert ran.why == Refusal("policy", "grasp", lost="walk_to")
 
 

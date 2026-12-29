@@ -460,10 +460,10 @@ class _Runner:
             name: ref.value if isinstance(ref, Const) else _read(env, ref)
             for name, ref in call.bindings
         }
-        refused = self.admitted(call, contract, arguments, env)
+        refused = self.admitted(call, contract, arguments, env) or self.ungiven(call.tool)
         if refused is not None:
             return refused
-        made = yield from self.attempts(call, arguments, env)
+        made = yield from self.attempts(call, contract, arguments, env)
         if made is None or isinstance(made, Run):
             return made
         result = _owned(made[0])
@@ -624,6 +624,14 @@ class _Runner:
             return self.raced(self.late, tool, arguments)
         return self.policed(lambda monitor: monitor.observe(tool, arguments, contract.hints), tool)
 
+    def ungiven(self, tool: str) -> Run | None:
+        """Return the run a call to a tool the run was not given ends, enforced or not."""
+        if tool in self.tools:
+            return None
+        message = f"{tool} is no tool the run was given"
+        self.broken.append(message)
+        return Run(None, None, tuple(self.broken), message, Refusal("given", tool))
+
     def raced(self, late: _Late, tool: str, arguments: dict[str, Any]) -> Run | None:
         """Step each policy on a call made while a lost one may act, in every order of the two."""
         out, ordered = self.recorded(late, tool, arguments), tool not in late.preempts
@@ -763,7 +771,7 @@ class _Runner:
         return None
 
     def attempts(
-        self, call: Call, arguments: dict[str, Any], env: _Env
+        self, call: Call, contract: Contract, arguments: dict[str, Any], env: _Env
     ) -> _Steps[tuple[Any] | Run | None]:
         """Make the call, retried as it says; return its result, or how its error block ended.
 
@@ -771,19 +779,14 @@ class _Runner:
         exception it raised as `_Raised`. An error whose text lies in the set `refusal_texts`
         gives the tool is a refusal, which ends the attempts: a retry is a strong cyclic solution
         only from a state some outcome leaves for the goal (Daniele et al. 2000, Def. 7), and the
-        same arguments are refused again, so the run leaves the loop at the state it observed. A
-        result ends the attempts before it that no answer came for too: the tool's idempotence is
-        trusted as the guarantee that a replay adds no effect (Liu et al. 2026, §3.2).
+        same arguments are refused again, so the run leaves the loop at the state it observed.
         """
-        if call.tool not in self.tools:
-            # Nothing is called, so no run goes on past the call, enforced or not.
-            message = f"{call.tool} is no tool the run was given"
-            self.broken.append(message)
-            return Run(None, None, tuple(self.broken), message, Refusal("given", call.tool))
         how, error, refusal = "error", None, False
         for attempt in range(ATTEMPTS if call.retry else 1):
-            if attempt and (seconds := self.pause(attempt)) > 0:
-                yield (_WAIT, {"seconds": seconds})
+            if attempt:
+                refused = yield from self.again(call, contract, arguments, env, attempt, how)
+                if refused is not None:
+                    return refused
             self.sent(call.tool)
             answer = yield (call.tool, arguments)
             if not isinstance(answer, NoResult):
@@ -796,12 +799,42 @@ class _Runner:
                     return (answer,)
             if isinstance(answer.error, ToolError):
                 error = answer.error
-                how = self.ended(error, how)
+                how = self.ended(error, how if contract.idempotency_key else "error")
                 if self.refusal_texts and (refusal := self.refusal(call.tool, error)):
                     break
                 continue
             return self.raised(call.tool, answer.error)
         return (yield from self.failed(call, arguments, env, how, error, refusal=refusal))
+
+    def again(
+        self,
+        call: Call,
+        contract: Contract,
+        arguments: dict[str, Any],
+        env: _Env,
+        attempt: int,
+        how: str,
+    ) -> _Steps[Run | None]:
+        """End an attempt that ended ``how``, wait, and admit the next; return the run it ends.
+
+        Each attempt is a call, held as one written out in the error block of the one before would
+        be: a yes given for one call is spent by the first, and a reading taken before it is stale.
+        Where the tool takes a key, the attempts are one call, which acts once (Liu et al. 2026,
+        §3.2), so each is held as a later round of it: a policy is asked only whether the call,
+        not having acted, may act now, or has acted in the wait where no answer ended it.
+        """
+        keyed = bool(contract.idempotency_key)
+        if keyed:
+            _, out = self.beside(call.tool, arguments)
+            for monitor in self.every() if how != "lost" else ():
+                _orders.asked(monitor, out)
+        elif refused := self.erred(call, arguments, how):
+            return refused
+        if (seconds := self.pause(attempt)) > 0:
+            yield (_WAIT, {"seconds": seconds})
+        if not keyed:
+            return self.admitted(call, contract, arguments, env)
+        return self.policed(lambda monitor: _orders.resumed(monitor, out)[0], call.tool)
 
     def failed(
         self,
@@ -817,9 +850,6 @@ class _Runner:
         refused = self.erred(call, arguments, how)
         if refused is not None:
             return refused
-        if "readOnlyHint" not in self.contracts[call.tool].hints:
-            # It may have acted with no result to read: no postcondition covers what follows.
-            self.last = None
         if call.on_error is not None:
             return (yield from self.block(call.on_error, env))
         self.broken.append(f"{call.tool} answered with an error nothing handles")
@@ -918,6 +948,9 @@ class _Runner:
         that is over; or ``lost``, one that may act at any later time.
         """
         tool, hints = call.tool, self.contracts[call.tool].hints
+        if "readOnlyHint" not in hints:
+            # It may have acted with no result to read: no postcondition covers what follows.
+            self.last = None
         if how == "lost" or (self.late is not None and self.late.out is not None):
             late, out = self.beside(tool, arguments)
             late.out = None

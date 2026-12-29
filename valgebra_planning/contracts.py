@@ -356,6 +356,10 @@ class Contract:
     #: calls return one value there, a handle's identity no schema states. An assumption each
     #: link resting on it names (`minting`), and a run refuses a value returned twice.
     mints: tuple[tuple[str, ...], ...] = ()
+    #: The argument naming the operation a call asks for, as a library names it under
+    #: ``"idempotencyKeys"``: the server acts once for each value of it, whatever number of times
+    #: the call is sent. Empty where none is named. An assumption each retry of the tool names.
+    idempotency_key: str = ""
     #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
     #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -612,9 +616,15 @@ def retry_assumptions(contract: Contract) -> tuple[str, ...]:
     or idempotent are a hint the server gives, untrusted unless the server is.
     """
     return (
-        *annotated(contract),
+        *replayed(contract),
         f"an error of {contract.name} is transient within {ATTEMPTS} attempts",
     )
+
+
+def replayed(contract: Contract) -> tuple[str, ...]:
+    """Return what calling a tool again rests on: its annotations, and the key its library names."""
+    key = contract.idempotency_key
+    return (*annotated(contract), *((f"{contract.name} acts once for each {key}",) if key else ()))
 
 
 def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...], ...]:
@@ -639,6 +649,27 @@ def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...],
         )
         raise ValueError(msg)
     return tuple(paths[name] for name in named)
+
+
+def keying(contract: Contract, argument: str) -> str:
+    """Return ``argument``, the one naming the operation a call to the tool asks for.
+
+    A server may promise that a call sent again with the key of an earlier one adds no effect, for
+    the same operation and payload (Liu et al. 2026, §3.2). No schema states it, so it is the
+    library's to say. Raises `ValueError` for an argument the input schema does not require, which
+    a call may leave out and be protected by nothing, and for a tool whose annotations do not say
+    calling it again acts as calling it once.
+    """
+    if all(slot.path != (argument,) or not slot.required for slot in contract.arguments):
+        msg = f"{contract.name} requires no argument {argument!r}"
+        raise ValueError(msg)
+    if not contract.idempotent:
+        msg = (
+            f"the annotations of {contract.name} do not say calling it again acts as calling it "
+            "once"
+        )
+        raise ValueError(msg)
+    return argument
 
 
 def named_fields(contract: Contract) -> dict[str, tuple[str, ...]]:
@@ -1608,6 +1639,7 @@ def read_contract(
     closed_results: bool = False,
     refuses: bool = False,
     mints: Collection[str] = (),
+    idempotency_key: str | None = None,
 ) -> Contract:
     """Read one entry of a server's tool list into its contract.
 
@@ -1624,7 +1656,9 @@ def read_contract(
     record declares, which a closing at the root leaves as written. With ``refuses``, the
     contract's `Contract.refuses` is set: the tool refuses some arguments its schemas admit, an
     outcome no listing states. ``mints`` names the result's fields where no two calls return one
-    value, as `minting` reads them into `Contract.mints`, which no listing states either.
+    value, as `minting` reads them into `Contract.mints`, and ``idempotency_key`` the argument
+    naming the operation a call asks for, as `keying` reads it into `Contract.idempotency_key`,
+    which no listing states either.
 
     An argument is each name the input schema's root lists, as `_names` reads it: a plain root
     names each itself, and any other is read through valgebra-jsonschema's `Compiler.properties`,
@@ -1635,7 +1669,7 @@ def read_contract(
     ``type: "object"`` itself, as the MCP SDK client refuses it (MCP 2026-07-28,
     `Tool.inputSchema`), and a closed result among them; `TypeError` for annotations that
     are no object or a hint that is no boolean; and `ValueError` for a name of ``mints`` that
-    `minting` refuses.
+    `minting` refuses, or an ``idempotency_key`` `keying` does.
     """
     tool = read_tool(spec, assert_format=assert_format)
     annotations = _annotations(spec, tool.name)
@@ -1689,6 +1723,8 @@ def read_contract(
         title=_text(spec.get("title")) or _text(annotations.get("title")),
         listing=spec,
     )
+    if idempotency_key is not None:
+        contract = replace(contract, idempotency_key=keying(contract, idempotency_key))
     return replace(contract, mints=minting(contract, mints)) if mints else contract
 
 

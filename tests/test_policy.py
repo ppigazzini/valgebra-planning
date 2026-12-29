@@ -2268,13 +2268,15 @@ def test_a_plan_names_the_timing_its_policies_rest_on() -> None:
         "the run reaches book_freight_return within 600 s of entering approved",
     )
     assert untimed.timing == ()
-    # A weak plan, its bookings stopping on their errors, names the same timing, and the bookings
-    # that must be answered: one that timed out may book once its order was approved again.
+    # A weak plan, its bookings stopping on their errors, names the same timing, each attempt of
+    # the approval it makes again, and the bookings that must be answered: one that timed out may
+    # book once its order was approved again.
     erring = plan(TOOLS, SETTLE, policies=[read_policy(lapsing)], errors=True)
     assert not erring.strong
     assert erring.uncovered
     answered = "the run gets an answer to each call to book_freight_return"
-    assert erring.timing == (*planned.timing, answered)
+    again = "the run reaches each attempt of approve_freight within 600 s of entering approved"
+    assert set(erring.timing) == {*planned.timing, again, answered}
     assert plan(TOOLS, SETTLE, policies=[FREIGHT], errors=True).timing == (answered,)
 
 

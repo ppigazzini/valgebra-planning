@@ -23,6 +23,7 @@ from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
 from valgebra_planning.run import ToolError, UnansweredError, run
+from valgebra_planning.verify import verify
 
 
 @dataclass(frozen=True)
@@ -283,6 +284,22 @@ def _blocks(texts: list[str]) -> bool:
     return asyncio.run(session())
 
 
+def _paid(yes: int) -> bool:
+    """Return whether a payment made again on its errors is proven where ``yes`` are admitted."""
+    number: dict[str, Any] = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    record = {**number, "required": ["n"]}
+    listed = {"name": "pay", "inputSchema": record, "outputSchema": record}
+    contracts = {"pay": read_contract({**listed, "annotations": {"idempotentHint": True}})}
+    moves = [
+        {"from": f"{left} left", "tool": "pay", "to": f"{left - 1} left" if left else "bad"}
+        for left in range(yes, -1, -1)
+    ]
+    policy = {"name": "p", "initial": f"{yes} left", "bad": ["bad"], "transitions": moves}
+    task = read_task("pay", {"n": {"type": "integer"}}, {"type": "integer"})
+    program = read_program("c1 = retry(pay(n=n))\nreturn c1.n\n")
+    return verify(program, contracts, task, policies=[read_policy(policy)]).verified
+
+
 def _grows(said: Callable[[int], Any]) -> bool:
     """Return whether a gate holds over 50 bytes more a page once it has read 100,000 of them."""
     gate, held = _paged(only=True), []
@@ -395,6 +412,15 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control=["ann", "bob"],
+        alike=True,
+    ),
+    Probe(
+        entry="A retried call is held as the calls it makes",
+        question=_paid,
+        case=1,
+        then=True,
+        now=False,
+        control=8,
         alike=True,
     ),
     Probe(

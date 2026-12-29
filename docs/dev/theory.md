@@ -436,6 +436,22 @@ IMPLEMENTED-BY: contracts.py::retry_assumptions, verify.py::verify, run.py::_Run
 
 HELD-BY: test_a_retry_is_accepted_only_for_an_idempotent_tool, test_a_call_made_again_in_its_own_error_block_is_a_retry, test_when_tools_may_fail_the_plan_retries_or_stops_and_reads_back, test_a_run_against_failing_tools_breaks_no_contract, test_a_retry_of_a_refusing_tool_is_accepted_only_inside_a_block_that_takes_its_error, test_a_refusal_ends_a_retry_at_its_first_answer_and_is_named, test_an_error_outside_the_refusal_texts_is_retried_as_transient
 
+**An attempt is a call.** A handler that calls its tool again is the same operation wherever it is
+written (Mansoor et al. 2026, §4.5), so `retry` is held as its attempts written out: each may have
+acted, so the next is made from the states an error of the one before leaves, a yes given for one
+call is spent by the first, and a reading taken before it is outdated. The states any attempt is
+made from are a least fixed point over the policies' finite states, as a strong cyclic plan's are
+(Cimatti et al. 2003, §2.3). That a tool is idempotent says its effect repeats and not that a rule
+admits it twice. A server may guarantee instead that the same operation sent again with the same key
+creates no other effect (Liu et al. 2026, §3.2). No schema says so, so a library names the key, and
+the attempts are then one call, which a policy steps once and whose own effect outdates no reading
+it was given. A lapse is read at each attempt
+with a key or without. **[LOAD-BEARING: attempts-are-calls]**
+
+IMPLEMENTED-BY: contracts.py::keying, verify.py::_Walk.sent, verify.py::_Walk.again, _search.py::_Search.retried, run.py::_Runner.again
+
+HELD-BY: test_a_program_is_proven_exactly_where_no_run_of_it_breaks, test_eight_tries_need_eight_admissions_or_a_stated_key, test_a_key_excuses_no_lapse, test_an_attempt_past_the_first_reads_anew_or_states_a_key, test_the_planner_writes_a_block_where_a_rule_admits_fewer_attempts, test_the_planner_makes_no_second_attempt_on_an_outdated_reading, test_a_key_is_a_required_argument_of_an_idempotent_tool
+
 **Fairness is assumed within a bound.** Under fairness a strong cyclic solution ends after
 finitely many failures, with no bound on how many (Cimatti et al. 2003, §2.3); the runner
 makes a retried call at most `ATTEMPTS` times. So a retry no block follows rests on the assumption that an error is transient within that many
@@ -524,15 +540,15 @@ made since leaves (Bertoli et al. 2006, §3). A call one order takes to a bad st
 is the end of a run past which one still leads there, since no later check reads it. Two guarantees
 end it. A library names under `"settles"` the tools a call to which ends another tool's, as a robot's
 stop ends its walk: once one sent since answers with a result, a call lost before it was sent acts no
-more. And a retried tool is read-only or idempotent, so an attempt that answers stands for each
+more. And where a tool takes a key its library names, an attempt that answers stands for each
 attempt before it that timed out, a replay adding no effect (Liu et al. 2026, §3.2). A
 read that shows no effect fits a call still running (Liu et al. 2026, §3.3), so no read-only tool is
 named.
 **[LOAD-BEARING: lost-calls]**
 
-IMPLEMENTED-BY: _orders.py, policy.py::check_settles, run.py::_Runner.attempts
+IMPLEMENTED-BY: _orders.py, policy.py::check_settles, run.py::_Runner.again
 
-HELD-BY: test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered, test_a_stop_that_gave_no_result_ends_no_walk, test_an_attempt_that_timed_out_may_act_yet_unless_a_retry_of_it_is_answered, test_a_gate_admits_what_a_lost_walk_held_once_a_stop_that_ends_it_is_answered, test_a_stop_ends_no_walk_still_out_when_it_was_sent, test_a_run_refuses_a_claim_its_contracts_do_not_bear
+HELD-BY: test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered, test_a_stop_that_gave_no_result_ends_no_walk, test_an_attempt_that_timed_out_may_act_yet_unless_a_result_of_its_key_is_read, test_an_attempt_no_answer_came_for_may_act_yet_but_under_a_key, test_under_a_key_a_lost_attempt_alone_may_act_in_the_wait, test_a_gate_admits_what_a_lost_walk_held_once_a_stop_that_ends_it_is_answered, test_a_stop_ends_no_walk_still_out_when_it_was_sent, test_a_run_refuses_a_claim_its_contracts_do_not_bear
 
 **The walk reads every error as an answer.** A program's `except` catches a tool that answered with
 an error and one no answer came for alike, and the second may act after every call that follows (Liu

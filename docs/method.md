@@ -387,7 +387,16 @@ verifier, which adds a link for it.
   reads the item, and is undecided otherwise. The planner's error block makes no such call, and
   reads again what the failed call may have changed. A retry's link
   lists what it rests on: the tool's errors transient within the runner's 8 attempts, and the
-  annotations, a hint the server gives, unless the library marks the server trusted. A multi
+  annotations, a hint the server gives, unless the library marks the server trusted. Each attempt
+  is a call, since one that answered with an error may have acted: under a policy a yes given for one
+  payment admits one attempt, not eight, and an argument a rule or the task reads fresh is outdated
+  by the attempt before. A retry breaking either is refuted, and the planner makes the call once, in
+  a `try` block. A server that takes an idempotency key acts once for each value of it, whatever
+  number of times the call is sent (Liu et al. 2026, §3.2). No schema says so, so a library names the
+  argument, `"idempotencyKeys": {"pay": "order"}` in `tools.json`, or `read_contract(...,
+  idempotency_key="order")` and `read_server(..., idempotency_keys=...)`: a required argument of a
+  tool annotated idempotent. The attempts are then one call to every rule but a lapse, which each is
+  held to at its time, and the link names the assumption, `pay acts once for each order`. A multi
   round-trip request is the client's loop around one call and leaves the plan unchanged.
 - **Refusals** (`Contract.refuses`, set for each tool a library's `tools.json` lists under
   `"refuses"`, by `read_contract(..., refuses=True)` or for the tools `read_server(...,
@@ -747,7 +756,9 @@ guards as a case of its own, and a run is in the cell its result lies in. A
 coroutine an async tool hands back unawaited is no JSON value: it is refused and closed, never run.
 `arun` awaits it instead: one interpreter walks the program and asks for each call, doing no I/O
 of its own, `run` making each call and `arun` awaiting it, so the two make the same checks in the
-same order. A retried call is made again at most `ATTEMPTS` times, and the run waits before each,
+same order. A retried call is made again at most `ATTEMPTS` times, each attempt held to every rule as
+a call of its own, or all as one where the library names the tool's idempotency key. The run waits
+before each,
 0.1 s doubling to a cap of 5 s (`paced`), slept by `run` and awaited by `arun`: a server rate limits
 its tools' calls, and calls made again at once keep true the refusal they answer. `pause`, a rule
 of the run, replaces the schedule, a function from the attempt to its seconds, zero for none. A
@@ -774,8 +785,8 @@ then on, and refuses a call that some order of the two takes to a bad state, a v
 or the task holds fresh that was read before the lost call may have acted, and the run's own end
 where an order leaves a policy broken past it. The refusal says so, `a call to walk_to no answer
 came for may act yet`, and `Refusal.lost` names the tool. A call to a tool `tools.json` maps to it
-under `"settles"`, as `{"stop": ["walk_to"]}`, ends it once it answers with a result, and so does an
-attempt of a retried call that answers. A tool of `"preempts"` is called whatever the lost call may
+under `"settles"`, as `{"stop": ["walk_to"]}`, ends it once it answers with a result, and so does a
+later attempt that answers where the library names the tool's idempotency key. A tool of `"preempts"` is called whatever the lost call may
 do after it. `run_on_server` raises `UnansweredError` with `over` true where the server answered the
 call and its outcome is not read, and such a call acts no more. A
 call a server answers with its state alone is sent again by the client that made it, a call of
@@ -984,6 +995,9 @@ difference.
   the proof names. On the path where the read rules the effect out, each policy is still read
   in the states of both sides, so a policy a second call would break there is reported possibly
   broken.
+- **An idempotency key is read in a `retry` alone.** A call written again in its own error block with
+  the same key is a second call to every rule, and so is one a client makes again through a proxy,
+  which steps each call it is sent.
 - **The planner writes the block for one key alone.** Where an acted postcondition's `shows`
   requires one key, `{"required": ["label_id"]}`, and the read may lack it, a weak program
   answers the call's error with the read, retried on its own error or handled where its tool

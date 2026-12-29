@@ -48,6 +48,7 @@ from valgebra_planning.contracts import (
     by_name,
     fixes,
     flag,
+    keying,
     keys_read,
     minting,
     read_contract,
@@ -236,6 +237,7 @@ _SHAPES: dict[str, dict[str, Any]] = {
         },
         postconditions={"items": _OBJECT},
         mints={"type": "object", "additionalProperties": _TEXTS},
+        idempotencyKeys={"type": "object", "additionalProperties": _TEXT},
     ),
     "tasks": _file(
         "tasks",
@@ -395,6 +397,7 @@ _TOOLS_KEYS = frozenset(
         "refuses",
         "refusalTexts",
         "mints",
+        "idempotencyKeys",
     }
 )
 
@@ -715,8 +718,10 @@ def read_library(
     ``tools.json``'s ``postconditions`` are read by
     `valgebra_planning.contracts.read_postcondition` over the tools read; a tool its
     ``refuses`` lists is read with its contract's `refuses` set, and one its ``mints`` names with
-    the fields it mints; a name in either that is no tool is a `ValueError`, and so is a field no
-    result is shown to hold and one of a tool its annotations say is idempotent.
+    the fields it mints, and one its ``idempotencyKeys`` names with the argument naming the
+    operation a call asks for; a name in any that is no tool is a `ValueError`, and so is a field
+    no result is shown to hold, one of a tool its annotations say is idempotent, an argument the
+    tool does not require and a key of a tool its annotations do not say is idempotent.
     """
     document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     specs = _held_tasks(_listed(directory / "tasks.json", "tasks", optional=True))
@@ -756,9 +761,7 @@ def read_library(
             f"tools.json reads results closed, and these tools were read open: {', '.join(opened)}"
         )
         raise ValueError(msg)
-    tools = _claimed(
-        tools, _named(directory, "refuses"), document.get("mints", {}), trusted=trusted
-    )
+    tools = _claimed(tools, _named(directory, "refuses"), document, trusted=trusted)
     check_settles(_settled(document), tools)
     # A program calls a tool Python does not spell by its alias; two tools one alias spells
     # would read as one, so the library is refused naming both.
@@ -823,23 +826,37 @@ def read_library(
 def _claimed(
     tools: Mapping[str, Contract],
     refuses: frozenset[str],
-    mints: Mapping[str, Iterable[str]],
+    document: Mapping[str, Any],
     *,
     trusted: bool,
 ) -> dict[str, Contract]:
-    """Return ``tools`` holding what ``tools.json`` says of them that no schema states."""
-    for key, names in (("refuses", refuses), ("mints", mints.keys())):
+    """Return ``tools`` holding what ``document``, ``tools.json``, says that no schema states."""
+    mints, keys = document.get("mints", {}), document.get("idempotencyKeys", {})
+    for key, names in (
+        ("refuses", refuses),
+        ("mints", mints.keys()),
+        ("idempotencyKeys", keys.keys()),
+    ):
         if unknown := sorted(names - tools.keys()):
             message = f"tools.json: {key!r} names no tool: {', '.join(map(repr, unknown))}"
             raise ValueError(message)
     found = {}
     for name, contract in tools.items():
+        read = "mints"
         try:
             fields = minting(contract, mints[name]) if name in mints else ()
+            read = "idempotencyKeys"
+            keyed = keying(contract, keys[name]) if name in keys else ""
         except ValueError as error:
-            message = f"tools.json: 'mints': {error}"
+            message = f"tools.json: {read!r}: {error}"
             raise ValueError(message) from error
-        found[name] = replace(contract, trusted=trusted, refuses=name in refuses, mints=fields)
+        found[name] = replace(
+            contract,
+            trusted=trusted,
+            refuses=name in refuses,
+            mints=fields,
+            idempotency_key=keyed,
+        )
     return found
 
 

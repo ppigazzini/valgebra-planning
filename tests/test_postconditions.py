@@ -1662,22 +1662,23 @@ def test_a_read_whose_error_leaves_an_obligation_open_opens_no_block() -> None:
         "        c2 = find_booking(parcel_id=parcel_id)\n"
     )
     assert verify(found.program, tools, SEND, **known).verified
-    # A second read, retried on an error, opens the block the first does not. It may not follow
-    # another read, so it settles nothing in the block of the first one's error.
+    # A second read opens the block the first does not. It may not follow another read, and a call
+    # made again is a second one, so it is made once, and again only where a key makes the two one.
     tools["find_label"] = replace(BOOKING["find_booking"], name="find_label")
     moves += [("clear", "find_label", "read"), ("owed", "find_label", "read")]
     moves.append(("read", "find_label", "late"))
     again = read_postcondition({**BOOKED, "read": "find_label"}, tools)
     known = {"errors": True, "policies": [_owing(moves)], "postconditions": [ACTED, again]}
-    found = plan(tools, SEND, **known)
-    assert found.program is not None
-    assert render(found.program).startswith(
-        "try:\n"
-        "    c1 = book(parcel_id=parcel_id)\n"
-        "except ToolError:\n"
-        "    c1 = retry(find_label(parcel_id=parcel_id))\n"
-    )
-    assert verify(found.program, tools, SEND, **known).verified
+    once = "    try:\n        c1 = find_label(parcel_id=parcel_id)\n"
+    keyed = "    c1 = retry(find_label(parcel_id=parcel_id))\n"
+    for key, read in (("", once), ("parcel_id", keyed)):
+        tools["find_label"] = replace(tools["find_label"], idempotency_key=key)
+        found = plan(tools, SEND, **known)
+        assert found.program is not None
+        assert render(found.program).startswith(
+            f"try:\n    c1 = book(parcel_id=parcel_id)\nexcept ToolError:\n{read}"
+        )
+        assert verify(found.program, tools, SEND, **known).verified
 
 
 @pytest.mark.parametrize(

@@ -55,6 +55,7 @@ from valgebra_planning._valgebra import (
     union,
 )
 from valgebra_planning.contracts import (
+    ATTEMPTS,
     Contract,
     Postcondition,
     Slot,
@@ -74,6 +75,7 @@ from valgebra_planning.contracts import (
     parting,
     placed,
     record_of,
+    replayed,
     retry_assumptions,
     selecting,
     sides,
@@ -702,7 +704,7 @@ class _Walk:
         return tuple(keys)
 
     def awaiting(
-        self, states: _States, contract: Contract, record: Validator[Any]
+        self, states: _States, call: Call, contract: Contract, record: Validator[Any]
     ) -> frozenset[_Awaited]:
         """Return each state that lapses held where a call its policy reads, or its result, is.
 
@@ -719,8 +721,8 @@ class _Walk:
             found += [
                 (policy.name, what, state)
                 for what, reached, returned in (
-                    (contract.name, held, False),
-                    (f"the result of {contract.name}", sent, True),
+                    (f"each attempt of {call.tool}" if call.retry else call.tool, held, False),
+                    (f"the result of {call.tool}", sent, True),
                 )
                 for state in sorted(reached)
                 if policy.lapse(state) is not None
@@ -1632,36 +1634,48 @@ class _Walk:
         if contract is None:
             self.misread(where, f"{call.tool} is a tool")
             return [(env, path)]
-        self.flowing(call, env, where, path)
-        version = self.version(contract)
-        acted = path.acted
-        failing = (
-            self.repeated(call, contract, where, env, path) if acted or call.on_error else acted
+        acts = "readOnlyHint" not in contract.hints
+        stale = path.stale
+        if acts:
+            # A call that may act may change what every value held so far read.
+            stale |= {held.returned for ref, held in env.items() if not ref.path}
+        # A call that may act and answered with an error left an effect no postcondition reads.
+        last = None if acts else path.last
+        withdrawn = (
+            _withdrawn(
+                path, self.flows, env, partial(Flow.withdraws, tool=call.tool, hints=contract.hints)
+            )
+            if self.flows
+            else ()
         )
-        states = path.states
+        # Each attempt past the first comes after one that may have acted, and under a key the
+        # attempts are one call, whose own effect outdates no reading it was given.
+        read = call.retry and (self.flows or self.task.fresh or self.postconditions)
+        sending = (
+            path._replace(stale=stale, last=last, withdrawn=withdrawn)
+            if read and not contract.idempotency_key
+            else path
+        )
+        self.flowing(call, env, where, sending)
+        version = self.version(contract)
+        failing = path.acted
+        if failing or call.on_error:
+            failing = self.repeated(call, contract, where, env, path)
         bound = self.bind(call, contract, env, where)
         if self.flows or self.task.reads:
             # A flow rule and a task's required inputs alone read what a call was given.
             self.given[version] = _Given(call, env, bound)
         self.fixed(call, env, where)
-        self.read_fresh(call, env, where, path)
+        self.read_fresh(call, env, where, sending)
         if not contract.plain and len(bound) == len(call.bindings):
             self.record(call, contract, bound, where, env)
         keys = self.instance_keys(call, env, bound) if path.instances else ()
-        record, after, after_instances, awaited = self.sent(contract, bound, env, path, keys)
+        record, sending, after, after_instances, awaited = self.sent(
+            call, contract, bound, env, sending, keys
+        )
         # The result is a new version, so no value held under its name before is made fresh, as
         # the error's block, which reads that value, reads it.
-        stale = path.stale
-        acts = "readOnlyHint" not in contract.hints
-        if acts:
-            # A call that may act may change what every value held so far read.
-            stale |= {held.returned for ref, held in env.items() if not ref.path}
-        # A call that may act and answered with an error left an effect no postcondition reads.
-        unknown = None if acts else path.last
         observed = frozenset() if acts else _unnamed(path.observed, call.result)
-        withdrawn = _withdrawn(
-            path, self.flows, env, lambda flow: flow.withdraws(call.tool, contract.hints)
-        )
         erred = path
         # A retry rests on the fairness under which an attempt answers, and one of a tool that may
         # refuse is a link refuted, so an error ends the run at neither.
@@ -1669,31 +1683,33 @@ class _Walk:
         if ends or call.on_error is not None:
             # A tool that answered with an error may still have acted, so its block, or the end
             # of the run where it has none, reads both.
-            either = tuple(before | then for before, then in zip(states, after, strict=True))
+            either = tuple(
+                before | then for before, then in zip(sending.states, after, strict=True)
+            )
             joined = path.instances and tuple(
                 self.joined(env, before, then)
-                for before, then in zip(path.instances, after_instances, strict=True)
+                for before, then in zip(sending.instances, after_instances, strict=True)
             )
-            erred = path._replace(
-                states=either,
-                acted=failing,
-                stale=stale,
-                last=unknown,
-                observed=observed,
-                withdrawn=withdrawn,
-                awaited=awaited,
-                instances=joined,
+            erred = _Path(
+                either,
+                path.tested,
+                failing,
+                stale,
+                last,
+                observed,
+                withdrawn,
+                awaited,
+                joined,
+                path.cased,
             )
         self.failure(call, contract, env, where, erred, ends=ends)
         observed = self.observing(call, env, path, observed, acts=acts)
-        shown = self.shown(call, env, path)
+        shown = self.shown(call, env, sending)
         defined = _unbound(env, call.result, self.past)
         for slot in contract.results:
             defined[_ref(call.result, slot.path)] = _Held(
                 slot.values, slot, version=version, returned=version
             )
-        # An attempt is held by the values it was given, so a name bound again leaves it.
-        left = acted
         last = _left(path.last, call, acts=acts)
         whole = (
             self.narrowed(defined, call, contract, shown)
@@ -1705,7 +1721,8 @@ class _Walk:
         made = _Path(
             after,
             path.tested,
-            left,
+            # An attempt is held by the values it was given, so a name bound again leaves it.
+            path.acted,
             stale,
             last,
             observed,
@@ -1727,7 +1744,7 @@ class _Walk:
                 returned=whole.returned,
             )
             narrowed = {**defined, _ref(call.result): held}
-            stepped, instanced = self.stepped(env, path, contract, record, keys, cell)
+            stepped, instanced = self.stepped(env, sending, contract, record, keys, cell)
             cased = (*path.cased, (id(call), lying))
             cases.append(
                 (narrowed, made._replace(states=stepped, instances=instanced, cased=cased))
@@ -1736,21 +1753,56 @@ class _Walk:
 
     def sent(
         self,
+        call: Call,
         contract: Contract,
         bound: Mapping[str, _Held],
         env: Mapping[Ref, _Held],
         path: _Path,
         keys: tuple[Any, ...] = (),
-    ) -> tuple[Validator[Any], _States, _Instanced, frozenset[_Awaited]]:
-        """Return a call's record, the policy states and instances it leaves, and those awaited.
+    ) -> tuple[Validator[Any], _Path, _States, _Instanced, frozenset[_Awaited]]:
+        """Return a call's record, the path it is made on, what it leaves, and the states awaited.
 
-        A policy alone reads the record, so with none it is not built.
+        A policy alone reads the record, so with none it is not built. What it leaves is each
+        policy's states and instances. A call made again is its attempts written out
+        (`_Walk.again`), unless its tool takes a key: the attempts are then one call, which acts
+        once (Liu et al. 2026, §3.2).
         """
         if not self.policies:
-            return nothing, path.states, path.instances, path.awaited
+            return nothing, path, path.states, path.instances, path.awaited
         record = record_of({name: held.values for name, held in bound.items()}, closed=True)
-        after, instances = self.stepped(env, path, contract, record, keys)
-        return record, after, instances, path.awaited | self.awaiting(path.states, contract, record)
+        after, ones = self.stepped(env, path, contract, record, keys)
+        if call.retry and not contract.idempotency_key:
+            path, after, ones = self.again(contract, record, env, path, keys, (after, ones))
+        awaited = self.awaiting(path.states, call, contract, record)
+        return record, path, after, ones, path.awaited | awaited
+
+    def again(
+        self,
+        contract: Contract,
+        record: Validator[Any],
+        env: Mapping[Ref, _Held],
+        path: _Path,
+        keys: tuple[Any, ...],
+        left: tuple[_States, _Instanced],
+    ) -> tuple[_Path, _States, _Instanced]:
+        """Return the path any attempt of a call is made on, and what each may leave.
+
+        Any attempt may be the one that answers, and each past the first is made from the states
+        an error of the one before leaves, ``left`` or those before it. They are a least fixed
+        point (Cimatti et al. 2003, §2.3), reached within as many steps as there are attempts.
+        """
+        after, ones = left
+        for _ in range(ATTEMPTS - 1):
+            states = tuple(before | then for before, then in zip(path.states, after, strict=True))
+            instances = path.instances and tuple(
+                self.joined(env, before, then)
+                for before, then in zip(path.instances, ones, strict=True)
+            )
+            if states == path.states and instances == path.instances:
+                break
+            path = path._replace(states=states, instances=instances)
+            after, ones = self.stepped(env, path, contract, record, keys)
+        return path, after, ones
 
     def repeated(
         self, call: Call, contract: Contract, where: str, env: dict[Ref, _Held], path: _Path
@@ -2221,7 +2273,7 @@ class _Walk:
             handled = call.on_error is not None
             retried = contract.idempotent and (handled or not contract.refuses)
             verdict: Verdict = "proven" if retried else "refuted"
-            resting = annotated(contract) if handled else retry_assumptions(contract)
+            resting = replayed(contract) if handled else retry_assumptions(contract)
             assumed = resting if retried else ()
             self.add(where, f"{call.tool} may be retried", verdict, (), assumed)
         if call.on_error is not None:

@@ -741,9 +741,10 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
 
 
 def resumed(monitor: Monitor, call: Sent) -> tuple[bool, Callable[[], None]]:
-    """Step ``monitor`` on the round that answers what ``call`` asked, as `sent` steps one."""
-    (now, _), instances = monitor.now(), monitor.stepping(call.arguments)
-    backs = [_states(each) for each in instances]
+    """Step ``monitor`` on ``call`` made again: a round answering what it asked, or an attempt."""
+    now, _ = monitor.now()
+    backs = [_states(each) for each in monitor.stepping(call.arguments)]
+    instances = _holding(monitor, call)
 
     def back() -> None:
         for restore in backs:
