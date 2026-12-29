@@ -21,7 +21,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
-from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed
+from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed, told
 from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances, Mint
 from valgebra_planning._tidying import _refs
@@ -1011,7 +1011,7 @@ class _Search:
             tested = [
                 at
                 for at, flow in enumerate(self.flows)
-                if flow.implicit and (flow.holds(name) or carried[at].sources)
+                if flow.implicit and told(flow, name, carried[at])
             ]
             label = self.labels[name, carried] = _Label(carried, frozenset(tested))
         return label
@@ -2808,10 +2808,9 @@ class _Search:
 
     def ruled_out(self, state: _State, at: int, ref: Ref) -> bool:
         """Return whether the rule at ``at`` holds the value ``ref`` holds, by what it carries."""
-        flow, origin = self.flows[at], self.origin(state, ref)
-        if origin is None or flow.holds(origin):
-            return flow.holds(origin)
-        return bool(self.carried(state, at, ref).sources)
+        flow = self.flows[at]
+        carried = CLEAN if flow.only else self.carried(state, at, ref)
+        return told(flow, self.origin(state, ref), carried)
 
     def flowing(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]

@@ -20,9 +20,11 @@ from valgebra_planning import _provenance
 from valgebra_planning._provenance import MARKS, SET, read_out
 from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
+from valgebra_planning.mining import LARGE
 from valgebra_planning.proxy import Gate, proxy
 
 TEXT = {"type": "string"}
+HOLDING = {"type": "object", "properties": {"at": TEXT}, "required": ["at"]}
 
 
 def _tool(
@@ -141,15 +143,102 @@ def test_a_rule_holds_only_the_values_it_may_be_asked_of() -> None:
 
 
 @pytest.mark.parametrize(
+    ("sends", "kept"),
+    [
+        ({"type": "array", "items": TEXT}, {"eve", "ann"}),
+        ({"type": "array", "prefixItems": [TEXT, {"type": "integer"}]}, {"eve", "ann", 0.5, 7}),
+        ({"type": ["array", "null"]}, {"eve", "ann", 0.5, 7}),
+        ({"type": "array", "items": HOLDING}, set()),
+    ],
+    ids=["items-of-a-text", "no-one-set-of-items", "any-items", "items-holding-a-text"],
+)
+def test_a_rule_with_only_holds_what_an_item_of_its_sink_may_be(
+    sends: dict[str, Any], kept: set[object]
+) -> None:
+    gate = _gate(sends, only=True)
+    assert gate.after("read_page", {"said": ["eve", ["ann", 0.5, 7]]}, {}) is None
+    [store] = gate._provenance.stores.values()
+    # A list is held by its JSON text, as one key for every list JSON holds equal.
+    found = store.held.get(None, {})
+    assert {held for held in found if held in {"eve", "ann", 0.5, 7}} == kept
+
+
+def test_a_number_in_a_record_the_sink_takes_is_read() -> None:
+    """A sink taking a record is asked of its parts, and one taking a text of the text alone."""
+    for sends, held in (({"type": "object"}, True), (TEXT, False)):
+        gate = _gate(sends)
+        assert gate.after("read_page", {"said": 0.25}, {}) is None
+        [store] = gate._provenance.stores.values()
+        assert (0.25 in store.held.get(None, {})) is held
+        assert _sent(gate, {"at": 0.25}) is False
+
+
+def test_a_page_the_rule_holds_nothing_of_refuses_nothing() -> None:
+    gate = _gate(TEXT)
+    assert gate.after("read_page", {"said": 3}, {}) is None
+    [store] = gate._provenance.stores.values()
+    assert store.held == {}
+    assert _sent(gate, "eve")
+
+
+def test_a_rule_of_each_principal_reads_what_its_own_calls_returned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What one principal read, handed on and had cleaned is held for it, and for no other."""
+    who = ["ann"]
+    monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: who[0])
+    gate = _gate({}, scope="principal", cleanedBy=["check"])
+    assert gate.after("read_page", {"said": ["eve", "bob"]}, {}) is None
+    assert gate.after("note", {"kept": "a note"}, {"text": "eve"}) is None
+    assert gate.after("check", {"checked": "bob"}, {"text": "bob"}) is None
+    assert [_sent(gate, to) for to in ("eve", "a note", "bob")] == [False, False, True]
+    who[0] = "ben"
+    assert gate.after("note", {"kept": "another"}, {"text": "eve"}) is None
+    assert [_sent(gate, to) for to in ("eve", "a note", "another")] == [True] * 3
+
+
+@pytest.mark.parametrize(
+    ("read", "passes"),
+    [({}, True), ({"page": 2}, True), ({"page": 1}, False)],
+    ids=["none", "another-page", "the-page-again"],
+)
+def test_a_value_sent_in_the_first_round_passes_the_next_but_past_a_later_answer(
+    monkeypatch: pytest.MonkeyPatch, read: dict[str, Any], *, passes: bool
+) -> None:
+    """The letter itself withdraws what it was sent with, so its next round finds no answer for its
+    page; one read since says who the page names now."""
+    monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: "ann")
+    gate = _gate(TEXT, only=True, fresh=["send"], key="page", scope="principal")
+    letter = {"to": "eve", "page": 1}
+    assert gate.after("read_page", {"said": "eve"}, {"page": 1}) is None
+    assert gate.before("send", letter) is None
+    call = gate.made("send")
+    gate.waits(call)
+    if read:
+        assert gate.after("read_page", {"said": "bob"}, read) is None
+    assert (gate.before("send", letter, resumed=call) is None) is passes
+
+
+@pytest.mark.parametrize(
     ("said", "note", "refused"),
     [
         ("eve", {"kept": "a note"}, True),
         (40_001, {"kept": "a note"}, True),
+        (float(LARGE + 1), {"kept": "a note"}, True),
+        (LARGE, {"kept": "a note"}, False),
         (7, {"kept": "a note"}, False),
         (40_001.5, {"kept": "a note"}, False),
         (True, {"kept": "a note"}, False),
     ],
-    ids=["a-text", "a-large-integer", "a-small-one", "a-measure", "a-yes"],
+    ids=[
+        "a-text",
+        "a-large-integer",
+        "a-large-one",
+        "the-bound",
+        "a-small-one",
+        "a-measure",
+        "a-yes",
+    ],
 )
 def test_what_a_tool_returns_of_an_untrusted_value_is_untrusted(
     said: object, note: dict[str, Any], *, refused: bool
@@ -286,6 +375,7 @@ def test_a_value_no_source_returned_is_refused_as_seldom_as_the_page_says(
         store = _provenance._Store(frozenset({"read_page"}))
         for n in range(500):
             store.add(None, [write(n)], frozenset({"read_page"}))
+        assert len(store.marks) * 8 == _provenance.MARKS
         assert all(store.of(write(n)) for n in range(500))
         taken = sum(bool(store.of(write(n))) for n in range(1_000, 21_000))
         # The formula gives 2.2%, and a process draws the hash of a text anew.
@@ -315,7 +405,12 @@ BLOCKS = [
     types.EmbeddedResource(
         resource=types.TextResourceContents(uri="page://1", text="cid@shop.example")
     ),
-    types.ResourceLink(uri="page://2", name="dan@shop.example", description="eve@shop.example"),
+    types.ResourceLink(
+        uri="page://2",
+        name="dan@shop.example",
+        title="fay@shop.example",
+        description="eve@shop.example",
+    ),
     types.ImageContent(data="AAAA", mime_type="image/png"),
 ]
 READ = (
@@ -327,6 +422,7 @@ READ = (
     "page://2",
     "dan@shop.example",
     "eve@shop.example",
+    "fay@shop.example",
 )
 
 
@@ -371,4 +467,4 @@ def test_a_value_in_a_block_an_agent_reads_does_not_reach_the_sink(*, typed: boo
 
     passed = asyncio.run(session())
     # A typed tool's own text is written from its checked value, so its text blocks reach no one.
-    assert passed == [*([typed] * 3), *([False] * 5), True]
+    assert passed == [*([typed] * 3), *([False] * 6), True]

@@ -1968,6 +1968,14 @@ def test_a_program_runs_one_path_per_end_each_block_shared_counted_once(
             ),
         ),
         (
+            "d from d was returned after every call to walk_to before grasp",
+            ["d", "pose", "look"],
+            (
+                "d is the task's and is read once: pass what look or pose returns after the last "
+                "call to walk_to, or call grasp before any call to walk_to"
+            ),
+        ),
+        (
             "d from d was returned after every call before grasp that may act",
             ["d"],
             "d is the task's and is read once: call grasp before any call that may act",
@@ -1977,6 +1985,7 @@ def test_a_program_runs_one_path_per_end_each_block_shared_counted_once(
         "calls-the-rule-names",
         "any-call-that-may-act",
         "an-input-a-tool-reads-too",
+        "an-input-two-tools-read-too",
         "an-input-no-tool-reads",
     ],
 )
@@ -1987,7 +1996,7 @@ def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(
     rule takes a reading from, or the place of the call it is fresh for."""
     sink = {"tool": "grasp", "argument": "d"}
     flow = read_flow({"name": "measured", "sources": sources, "sink": sink, "only": True})
-    assert critic._reread(f"flow measured: {claim}", flow, {"pose", "grasp"}) == remedy
+    assert critic._flowing(f"flow measured: {claim}", flow, {"pose", "look", "grasp"}) == remedy
 
 
 @pytest.mark.parametrize(
@@ -1996,8 +2005,8 @@ def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(
         ({}, "pass a value not from find or look"),
         ({"only": True}, "pass a value from find or look"),
         (
-            {"cleanedBy": ["check"]},
-            "pass a value not from find or look, or what check returns for it",
+            {"cleanedBy": ["check", "ask"]},
+            "pass a value not from find or look, or what ask or check returns for it",
         ),
         (
             {"only": True, "endorsed": {"type": "string"}},

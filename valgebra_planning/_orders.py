@@ -286,8 +286,12 @@ class Race:
         return frozenset().union(*self.at.values())
 
     def shown(self) -> frozenset[str]:
-        """Return the bad states the order the gate saw leaves, each call out having acted."""
-        return self.policy.bad & self.seen.get((_ACTED,) * len(self.calls), {}).keys()
+        """Return the bad states the order the gate saw leaves, each call out having acted.
+
+        Every step holds that position in ``seen``: a call is seen to act as it is sent, and one
+        that ends leaves the states of the others as they stood.
+        """
+        return self.policy.bad.intersection(self.seen[(_ACTED,) * len(self.calls)])
 
     def reached(self, call: Sent) -> frozenset[str]:
         """Return the bad states held where ``call`` has acted: those a refusal of it averts."""

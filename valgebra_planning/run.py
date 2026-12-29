@@ -27,7 +27,17 @@ from types import MappingProxyType
 from typing import Any, Literal, NamedTuple, NoReturn, TypedDict, TypeVar, Unpack
 
 from valgebra_planning import _orders
-from valgebra_planning._carried import CLEAN, Carried, Tested, answers, came, lets, parts, relayed
+from valgebra_planning._carried import (
+    CLEAN,
+    Carried,
+    Tested,
+    answers,
+    came,
+    lets,
+    parts,
+    relayed,
+    told,
+)
 from valgebra_planning._orders import NoResult, Unfinished
 from valgebra_planning._valgebra import Validator, compile_schema, json_key
 from valgebra_planning.contracts import (
@@ -444,7 +454,7 @@ class _Runner:
         before, cells, exited = self.tested, self.cells, self.exits(end)
         for index, item in enumerate(items if isinstance(items, list) else ()):
             # From the second item on, the body runs only where no iteration ended the run.
-            self.tested = self.under(before, origin, items) | (exited if index else frozenset())
+            self.tested = self.under(before, origin) | (exited if index else frozenset())
             self.cells = cells
             ended = yield from self.block(end.body, {**env, end.item: (item, origin)})
             if ended is not None:
@@ -742,14 +752,17 @@ class _Runner:
             found.append(relayed(flow, call.tool, handed))
         return tuple(found)
 
-    def under(self, tested: frozenset[Tested], origin: _Origin, value: Any) -> frozenset[Tested]:
-        """Return the tests a run is under past one on ``value``, for the rules that read them."""
+    def under(self, tested: frozenset[Tested], origin: _Origin) -> frozenset[Tested]:
+        """Return the tests a run is under past one on a value of ``origin``, a rule reading them.
+
+        A test reads the value whole, a yes among it, which no implicit rule lets through (`lets`).
+        """
         if not self.implicit:
             return tested
         found = set(tested)
         for at, flow in enumerate(self.flows):
-            carried = self.label(at, origin, value)
-            if flow.implicit and (carried.sources or flow.holds(origin.name)):
+            carried = origin.carried[at] if origin.carried else CLEAN
+            if flow.implicit and told(flow, origin.name, carried):
                 found.add((at, came(origin.name, carried)))
         return frozenset(found)
 
@@ -811,7 +824,7 @@ class _Runner:
                 return f"{said} for another {flow.key} than {flow.tool} takes"
             return None
         carried = self.label(at, origin, arguments[flow.argument])
-        if flow.holds(origin.name) or carried.sources:
+        if told(flow, origin.name, carried):
             return f"flow {flow.name}: {ref} from {came(origin.name, carried)} reaches {flow.sink}"
         return None
 
@@ -1056,7 +1069,7 @@ class _Runner:
         else:
             holds = listed(branch.values).is_valid(value)
         before = self.tested
-        self.tested = self.under(before, env[branch.ref.variable][1], value)
+        self.tested = self.under(before, env[branch.ref.variable][1])
         ended = yield from self.block(branch.then if holds else branch.otherwise, env)
         self.tested = before
         return ended

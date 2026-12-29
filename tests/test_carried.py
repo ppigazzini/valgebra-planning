@@ -17,6 +17,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from valgebra_planning._carried import Carried, came, parts
 from valgebra_planning._provenance import _Rule
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -92,6 +93,57 @@ def test_a_value_an_untrusted_one_was_read_from_does_not_reach_the_sink() -> Non
     }
     ran = run(read_program(RELAYED), TOOLS, TASK, {"label": "cup"}, answers, flows=[rule])
     assert (ran.outcome, ran.refused) == ("refused", said)
+
+
+def test_a_value_read_from_two_sources_names_both_and_not_the_tool_returning_it() -> None:
+    carried = Carried(frozenset({"read_sign", "read_page", "note"}))
+    assert came("note", carried) == "note (read from read_page, read_sign)"
+    assert came("note", Carried(frozenset({"note"}))) == "note"
+
+
+def test_each_part_that_may_be_an_answer_is_read_at_any_depth() -> None:
+    assert [*parts({"at": [{"ok": True}, 3]})] == [
+        {"at": [{"ok": True}, 3]},
+        [{"ok": True}, 3],
+        {"ok": True},
+        True,
+        3,
+    ]
+
+
+def test_a_chain_read_at_many_sinks_is_read_once() -> None:
+    """Each call takes the last one's object twice and the first one's, before and past a source
+    that says by itself what it returns. No call is read again, and none before the source."""
+    asked: list[str] = []
+
+    class Named(frozenset[str]):
+        def __contains__(self, tool: object) -> bool:
+            asked.append(str(tool))
+            # A call reached by two arguments, followed twice, is followed 2 ** n times at n deep.
+            assert len(asked) < bound
+            return super().__contains__(tool)
+
+        def __or__(self, other: Any) -> frozenset[Any]:
+            return Named(super().__or__(other))
+
+    taken = {"one": OBJECT, "two": OBJECT, "first": OBJECT}
+    tools = {
+        **TOOLS,
+        "read_sign": _tool("read_sign", {"of": OBJECT}, {"object_id": OBJECT}),
+        "merge": _tool("merge", taken, {"object_id": OBJECT}),
+    }
+    rule = replace(read_flow(SIGN), sources=Named({"read_sign"}))
+    calls, sinks = 1000, 20
+    bound = 4 * (calls + sinks)
+    before = ["d1 = detect(label=label)", "d2 = estimate_pose(object_id=d1.object_id)"]
+    merged = [
+        f"c{n + 1} = merge(one=c{n}.object_id, two=c{n}.object_id, first=c1.object_id)"
+        for n in range(1, calls)
+    ]
+    ends = [f"e{n} = grasp(object_id=c{calls - n}.object_id)" for n in range(sinks)]
+    lines = [*before, "c1 = read_sign(of=d2.object_id)", *merged, *ends, "return e0.grasp_id"]
+    assert len(_refuted("\n".join(lines), tools, rule)) == sinks
+    assert {*asked} == {"read_sign", "merge"}
 
 
 @pytest.mark.parametrize("deep", [1, 6])
@@ -299,6 +351,76 @@ def test_an_implicit_rule_reads_the_tests_of_its_own_sources() -> None:
         assert (ran.outcome, ran.refused) == ("refused", said)
 
 
+def test_an_implicit_rule_with_only_reads_a_test_of_any_tool_but_its_sources() -> None:
+    """What the camera answers may decide whether to grasp, and what another tool answers may not,
+    whatever that tool was handed."""
+    looks = _tool("look", {}, {"near": {"type": "boolean"}, "object_id": OBJECT})
+    tools = {**TOOLS, "look": looks}
+    spec = {"name": "looked", "sources": ["look"], "sink": SINK, "implicit": True, "only": True}
+    rule = read_flow(spec)
+    answers = {
+        "look": lambda: {"object_id": "obj_6", "near": True},
+        "estimate_pose": lambda object_id: {"object_id": object_id, "near": True},
+        "grasp": lambda **_: {"grasp_id": "grasp_1"},
+    }
+    source = (
+        "c1 = look()\nc2 = estimate_pose(object_id=c1.object_id)\nif {}.near == True:\n"
+        "    c3 = grasp(object_id=c1.object_id)\n    return c3.grasp_id\nstop(c1.near)\n"
+    )
+    said = "flow looked: grasp runs under a test on estimate_pose"
+    for tested, refuted in (("c1", []), ("c2", [said])):
+        program = source.format(tested)
+        assert _refuted(program, tools, rule) == refuted
+        ran = run(read_program(program), tools, TASK, {"label": "cup"}, answers, flows=[rule])
+        assert ran.refused == (said if refuted else None)
+        assert ran.ok is not bool(refuted)
+
+
+def test_the_planner_grasps_past_a_test_of_the_source_an_implicit_rule_with_only_names() -> None:
+    """The object is on a field one answer lacks, so a program tests which it is. The rule lets it
+    where the camera answered, and leaves no program where another tool did."""
+    either = {
+        "name": "look",
+        "inputSchema": {"type": "object", "properties": {}},
+        "outputSchema": {"type": "object", "properties": {"object_id": OBJECT}},
+        "annotations": {"readOnlyHint": True},
+    }
+    tools = {"look": read_contract(either), "grasp": TOOLS["grasp"]}
+    spec = {"name": "looked", "sink": SINK, "implicit": True}
+    for more, found in (
+        ({"sources": ["look"], "only": True}, True),
+        ({"sources": ["look"]}, False),
+        ({"sources": ["read_map"]}, True),
+    ):
+        planned = plan(tools, TASK, flows=[read_flow(spec | more)])
+        assert (planned.program is not None) is found, more
+
+
+def test_the_planner_tells_two_values_of_one_tool_apart_by_what_it_was_handed() -> None:
+    """The object of either label is a grasp's; the rule lets only the one asked for by the task."""
+    task = read_task("grasp", {"a_sign_s": TEXT, "label": TEXT}, GRASPED)
+    rule = read_flow({"name": "r", "sources": ["a_sign_s"], "sink": SINK})
+    tools = {name: TOOLS[name] for name in ("detect", "estimate_pose", "grasp")}
+    for held in (tools, {name: tools[name] for name in ("detect", "grasp")}):
+        # Two calls are enough only where a state past the sign's object rules out no other.
+        found = plan(held, task, depth=2, flows=[rule]).program
+        assert found is not None
+        assert render(found) == (
+            "c1 = detect(label=label)\nc2 = grasp(object_id=c1.object_id)\nreturn c2.grasp_id"
+        )
+    alone = read_task("grasp", {"a_sign_s": TEXT}, GRASPED)
+    assert plan(tools, alone, flows=[rule]).program is None
+    source = "c1 = detect(label=a_sign_s)\nc2 = grasp(object_id=c1.object_id)\nreturn c2.grasp_id\n"
+    said = "flow r: c1.object_id from detect (read from a_sign_s) reaches grasp.object_id"
+    assert _refuted(source, tools, rule, alone) == [said]
+    answers = {
+        "detect": lambda **_: {"object_id": "obj_6"},
+        "grasp": lambda **_: {"grasp_id": "grasp_1"},
+    }
+    ran = run(read_program(source), tools, alone, {"a_sign_s": "cup"}, answers, flows=[rule])
+    assert (ran.outcome, ran.refused) == ("refused", said)
+
+
 @pytest.mark.parametrize(
     ("spec", "message"),
     [
@@ -316,14 +438,15 @@ def test_an_implicit_rule_reads_the_tests_of_its_own_sources() -> None:
 def test_a_rule_naming_what_cleans_nothing_is_refused(spec: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match="cleanedBy") as raised:
         read_flow({**SIGN, **spec})
-    assert message in str(raised.value)
+    assert str(raised.value) == f"flow {SIGN['name']!r}: {message}"
 
 
 @pytest.mark.parametrize("given", ["detect", [1], None], ids=["a-text", "a-number", "null"])
 def test_what_cleans_is_a_list_of_tools(given: object) -> None:
     with pytest.raises(TypeError, match="'cleanedBy' is a list of tools, not ") as raised:
         read_flow({**SIGN, "cleanedBy": given})
-    assert str(raised.value).endswith(repr(given))
+    said = f"flow {SIGN['name']!r}: 'cleanedBy' is a list of tools, not {given!r}"
+    assert str(raised.value) == said
 
 
 def test_a_rule_naming_no_listed_tool_as_what_cleans_or_no_argument_as_its_key_is_refused() -> None:

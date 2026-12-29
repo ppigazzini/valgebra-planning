@@ -947,6 +947,107 @@ def test_no_lost_call_acts_again_in_the_order_seen(monkeypatch: pytest.MonkeyPat
     assert "bad" in session.gate.monitors[0].held()
 
 
+def test_a_state_a_call_lapses_into_lapses_in_its_turn() -> None:
+    """A walk moves for two seconds, coasts for three and stops, all before anything is read."""
+    spec = _told(("still", "walk", "moving"), ("still", "halt", "still"))
+    spec["transitions"] += [
+        {"from": "moving", "after_s": 2, "to": "coasting"},
+        {"from": "coasting", "after_s": 3, "to": "stopped"},
+    ]
+    session = Session(spec)
+    assert session.send("walk", None)
+    session.ends(session.calls[0], "yes")
+    for _ in range(2):
+        assert session.send("halt", None)
+    for seconds, held in ((4, {"coasting"}), (5, {"stopped"})):
+        session.now = seconds
+        monitor = session.gate.monitors[0]
+        assert monitor.race is not None
+        assert monitor.race.passed(seconds).states() == held
+
+
+def test_the_end_of_a_run_reads_what_its_lost_call_lapsed_into() -> None:
+    """A walk timed out and may be moving since, and a robot moving for ten seconds is a fault."""
+    spec = _told(("still", "walk", "moving"))
+    spec["transitions"] += [{"from": "moving", "after_s": 10, "to": "bad"}]
+    spec["bad"] = ["bad"]
+    for seconds, broken in ((9, False), (10, True)):
+        session = Session(spec)
+        assert session.send("walk", None)
+        session.ends(session.calls[0], "lost")
+        session.now = seconds
+        assert _orders.closing(session.gate.monitors[0]) is broken
+
+
+def test_a_call_that_answered_with_an_error_may_not_have_acted_in_the_order_seen() -> None:
+    """The stop moves a walking robot to rest and faults one at rest, so where the walk answers that
+    it did not start, the order the gate saw is one the stop faulted in."""
+    steps = [("still", "walk", "moving"), ("moving", "stop", "still"), ("still", "stop", "bad")]
+    for end, broken in (("error", True), ("yes", False)):
+        session = Session(_told(*steps))
+        for tool in ("walk", "stop"):
+            assert session.send(tool, None)
+        [monitor], walk = session.gate.monitors, session.calls[0].ticket
+        value = "yes" if end == "yes" else None
+        how = "result" if end == "yes" else end
+        assert _orders.ended(monitor, walk, how, value) is broken
+
+
+@pytest.mark.parametrize("positions", [_orders.POSITIONS, 1], ids=["told-apart", "past-the-bound"])
+def test_an_error_meets_no_guard_on_an_answer(
+    monkeypatch: pytest.MonkeyPatch, positions: int
+) -> None:
+    """The guard takes any answer, null among them. An error is none."""
+    monkeypatch.setattr(_orders, "POSITIONS", positions)
+    session = Session(_told(("still", "walk", "arrived", {}), ("still", "halt", "still")))
+    for tool in ("halt", "walk"):
+        assert session.send(tool, None)
+    monitor = session.gate.monitors[0]
+    assert _orders.ended(monitor, session.calls[1].ticket, "error") is False
+    assert monitor.race is not None
+    seen = {state for held in monitor.race.seen.values() for state in held}
+    assert seen == {"still"}
+
+
+def test_a_question_no_one_answers_beside_another_call_returned_no_result() -> None:
+    """The walk is bad once it answers yes. It asked a person, who answered nothing in time."""
+    session = Session(_told(("still", "walk", "bad", YES), ("still", "halt", "still")))
+    for tool in ("halt", "walk"):
+        assert session.send(tool, None)
+    session.ends(session.calls[1], "asked")
+    session.now = SEALED_SECONDS
+    session.gate.expire()
+    [monitor] = session.gate.monitors
+    assert (monitor.violations, monitor.held()) == ([], {"still"})
+
+
+def test_a_walk_lost_after_a_stop_ended_one_is_ended_by_the_next() -> None:
+    """The halt may act yet, so the calls are held beside each other all along."""
+    steps = [("still", "walk", "moving"), ("moving", "stop", "still"), ("still", "halt", "shut")]
+    session = Session(_told(*steps), settles={"stop": frozenset({"walk"})})
+    assert session.send("halt", None)
+    session.ends(session.calls[0], "lost")
+    for _ in range(2):
+        for tool, end in (("walk", "lost"), ("stop", "yes")):
+            assert session.send(tool, None)
+            session.ends(session.calls[-1], end)
+        assert session.gate.monitors[0].held() == {"still", "shut"}
+
+
+def test_a_stop_still_out_ends_the_lost_walk_whatever_other_call_was_answered() -> None:
+    """The stop is out as the halt beside it is answered. Once the stop has acted the walk that
+    timed out moves nothing, so the robot is at rest or was never stopped."""
+    steps = [("still", "stop", "at rest"), ("at rest", "walk", "gone"), ("still", "halt", "still")]
+    session = Session(_told(*steps), settles={"stop": frozenset({"walk"})})
+    assert session.send("walk", None)
+    session.ends(session.calls[0], "lost")
+    for tool in ("stop", "halt"):
+        assert session.send(tool, None)
+    session.ends(session.calls[2], "yes")
+    assert session.send("halt", None)
+    assert session.gate.monitors[0].held() == {"still", "at rest"}
+
+
 def test_an_order_no_answer_showed_is_logged_with_each_bad_state_it_reaches(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

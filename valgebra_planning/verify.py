@@ -39,6 +39,7 @@ from valgebra_planning._carried import (
     came,
     lets,
     relayed,
+    told,
 )
 from valgebra_planning._instances import Instances, Mint, Past
 from valgebra_planning._valgebra import (
@@ -2126,21 +2127,25 @@ class _Walk:
         and none past a tool that says by itself what its result carries.
         """
         self.labels = labels = {} if self.labels is None else self.labels
-        flow, pending, needed = self.flows[at], [version], set[int]()
+        flow, pending = self.flows[at], [version]
+        itself, handed = flow.sources | flow.cleaned_by, dict[int, list[_Held]]()
         while pending:
-            if (each := pending.pop()) in needed or (at, each) in labels:
+            if (each := pending.pop()) in handed or (at, each) in labels:
                 continue
-            needed.add(each)
             made = self.given.get(each)
-            if made and made.call.tool not in flow.sources | flow.cleaned_by:
-                pending += [held.returned for held in made.bound.values() if held.returned]
-        for each in sorted(needed):
-            made = self.given.get(each)
+            handed[each] = (
+                []
+                if made is None or made.call.tool in itself
+                else [held for held in made.bound.values() if held.returned]
+            )
+            pending += [held.returned for held in handed[each]]
+        for each in sorted(handed):
             given = [
                 carried._replace(answer=not apart(held.values, HOLDS_ANSWER))
-                for held in (made.bound.values() if made else ())
-                if held.returned and (carried := self.label(at, held)).sources
+                for held in handed[each]
+                if (carried := self.label(at, held)).sources
             ]
+            made = self.given.get(each)
             tool = made.call.tool if made else self.inputs[each]
             labels[at, each] = relayed(flow, tool, given)
         return labels[at, version]
@@ -2152,7 +2157,7 @@ class _Walk:
             if flow.implicit:
                 at = self.flows.index(flow)
                 carried = self.label(at, held)
-                if flow.holds(tool) or carried.sources:
+                if told(flow, tool, carried):
                     tested |= {(at, came(tool, carried))}
         return tested
 
@@ -2192,7 +2197,7 @@ class _Walk:
             return
         tool = held.origin.tool
         carried = self.label(at, held)
-        if not flow.holds(tool) and not carried.sources:
+        if not told(flow, tool, carried):
             return
         claim = f"flow {flow.name}: {ref} from {came(tool, carried)} reaches {flow.sink}"
         if flow.endorsed is None:
@@ -2222,9 +2227,7 @@ class _Walk:
         version the path holds under a name, not the name (`_Walk.version`). A value failing
         either reaches the sink only inside the endorsed set, as a value from elsewhere does.
         """
-        root = env.get(_ref(ref.variable))
-        returner = held.returned if root is None else root.returned
-        tool = held.origin.tool
+        returner, tool = held.returned, held.origin.tool
         said = f"flow {flow.name}: {ref} from {tool} was returned"
         read: list[tuple[str, bool, tuple[str, ...]]] = []
         if flow.fresh:

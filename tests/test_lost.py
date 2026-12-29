@@ -371,6 +371,15 @@ def test_a_proof_past_a_walk_that_failed_rests_on_an_answer_having_come() -> Non
     assert _assumed(READ.format("c4"), task=FRESH) == {fresh: [(READ_ONLY, ANSWERED)]}
 
 
+def test_a_link_not_proven_past_a_walk_that_failed_rests_on_nothing() -> None:
+    """The walk may have started, so the path past its error may owe a stop."""
+    owing = replace(STILL, pending=frozenset({"moving"}))
+    source = "try:\n    c1 = walk_to(place=o)\nexcept ToolError:\n    return o\nreturn o\n"
+    links = critique(source, TOOLS, TASK, policies=[owing]).verification.links
+    ends = [(link.verdict, link.assumed) for link in links if link.claim.startswith("policy ")]
+    assert ends == [("undecided", ()), ("refuted", ())]
+
+
 def test_a_proof_past_a_call_its_rule_does_not_read_names_no_answer() -> None:
     walked = PICK.replace("walk_to(place=o)", "estimate_pose(object_id=o)")
     assert _assumed(walked, policies=[STILL]) == {"policy no grasp while moving": [(), ()]}
@@ -984,6 +993,94 @@ def test_a_stop_past_a_lost_walk_is_read_by_its_own_answer(stop: Any, why: Refus
     does not break."""
     ran, _ = _ran(PICK, {"walk_to": [TIMED_OUT], "stop": [stop]}, policies=[HOLDS])
     assert ran.why == why
+
+
+def test_no_call_after_a_stop_that_ends_a_lost_walk_is_read_beside_it() -> None:
+    """The walk moves nothing once the stop is answered, however many calls follow."""
+    source = PICK.replace("    return c3", "    c4 = grasp(distance_m=d)\n    return c4")
+    ran, made = _ran(source, {"walk_to": [TIMED_OUT]}, policies=[STILL], settles=ENDS_WALKS)
+    assert (ran.why, made) == (None, ["walk_to", "stop", "grasp", "grasp"])
+    ran, made = _ran(source, {"walk_to": [TIMED_OUT]}, policies=[STILL])
+    assert made == ["walk_to", "stop"]
+
+
+def test_a_state_held_once_a_stop_ended_a_lost_walk_lapses_as_any_does() -> None:
+    """A robot stopped for five seconds is cold, and a cold one grasps nothing."""
+    cold = read_policy(
+        {
+            "name": "no cold grasp",
+            "initial": "still",
+            "bad": ["strained"],
+            "transitions": [
+                {"from": "still", "tool": "walk_to", "to": "moving"},
+                {"from": "still", "tool": "stop", "to": "stopped"},
+                {"from": "moving", "tool": "stop", "to": "stopped"},
+                {"from": "stopped", "after_s": 5, "to": "cold"},
+                {"from": "cold", "tool": "grasp", "to": "strained"},
+            ],
+        }
+    )
+    source = PICK.replace("    c3", "    c4 = estimate_pose(object_id=o)\n    c3")
+    for seconds, why in ((4, None), (5, Refusal("policy", "grasp", lapsed=True))):
+        now = [0]
+
+        def looked(now: list[int] = now, seconds: int = seconds, **_: Any) -> Any:
+            now[0] = seconds
+            return ANSWERS["estimate_pose"]
+
+        def walked(**_: Any) -> Any:
+            raise TIMED_OUT
+
+        tools = {name: (lambda name=name, **_: ANSWERS[name]) for name in ("stop", "grasp")}
+        ran = run(
+            read_program(source),
+            TOOLS,
+            TASK,
+            GIVEN,
+            tools | {"walk_to": walked, "estimate_pose": looked},
+            policies=[cold],
+            settles=ENDS_WALKS,
+            clock=lambda now=now: float(now[0]),
+        )
+        assert ran.why == why
+
+
+GRASPED = read_policy(
+    {
+        "name": "nothing is stopped with an object held",
+        "initial": "empty",
+        "bad": ["dropped"],
+        "transitions": [
+            {"from": "empty", "tool": "grasp", "result": {"type": "object"}, "to": "held"},
+            {"from": "held", "tool": "stop", "to": "dropped"},
+        ],
+    }
+)
+NEVER = replace(GRASPED, transitions=(replace(GRASPED.transitions[0], target="dropped"),))
+
+
+@pytest.mark.parametrize(
+    ("grasp", "policy", "why", "calls"),
+    [
+        (ToolError("missed"), GRASPED, None, 3),
+        (OVER, GRASPED, Refusal("policy", "stop", lost="walk_to"), 2),
+        (ToolError("missed"), NEVER, None, 3),
+        (OVER, NEVER, Refusal("policy", "grasp", lost="walk_to"), 2),
+    ],
+    ids=["an-error", "unread", "an-error-into-no-bad-state", "unread-into-a-bad-one"],
+)
+def test_a_grasp_that_fails_beside_a_lost_walk_is_over(
+    grasp: Exception, policy: Any, why: Refusal | None, calls: int
+) -> None:
+    """The walk may act yet, and the grasp may not: one that answered with an error returned no
+    grasp, and one whose outcome is not read may have, which refuses what follows or the grasp."""
+    source = (
+        "try:\n    c1 = walk_to(place=o)\nexcept ToolError:\n"
+        "    try:\n        c2 = grasp(distance_m=d)\n    except ToolError:\n"
+        "        c3 = stop()\n        stop(o)\n    return c2.grasp_id\nreturn o\n"
+    )
+    ran, made = _ran(source, {"walk_to": [TIMED_OUT], "grasp": [grasp]}, policies=[policy])
+    assert (ran.why, len(made)) == (why, calls)
 
 
 def test_a_stop_that_settles_a_walk_into_a_lapsed_state_is_the_one_refused() -> None:

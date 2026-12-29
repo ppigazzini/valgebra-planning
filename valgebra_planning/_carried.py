@@ -78,6 +78,14 @@ def relayed(flow: Flow, tool: str, given: Iterable[Carried]) -> Carried:
     return Carried(sources, answer=any(each.answer for each in held))
 
 
+def told(flow: Flow, origin: str | None, carried: Carried) -> bool:
+    """Return whether a rule holds a value of ``origin``, None a literal, that carries ``carried``.
+
+    A rule with ``only`` holds what any tool but its sources returned, whatever that tool took.
+    """
+    return flow.holds(origin) if flow.only else bool(carried.sources)
+
+
 def lets(flow: Flow, carried: Carried) -> bool:
     """Return whether a rule lets a yes, a no or a null carrying ``carried`` through.
 
