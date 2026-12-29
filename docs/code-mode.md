@@ -34,7 +34,10 @@ refuses as a keyword's name; a tool of that name is written `__debug___`, as Pyt
 before the tools, as one class `sets` whose docstring gives the test of each and its schema,
 `if value in sets.within_reach:`. Each function takes them as `library.sets`:
 `stubs(library.tools, library.sets)`, and `critique`, `repair` and `run_on_server` with
-`sets=library.sets`. A `try` holds one call and one
+`sets=library.sets`. The policies and the flow rules a program is held to are named before the sets,
+each with its `reason`, where `stubs` is given them, `policies=[*library.policies.values()]` and
+`flows=[*library.flows.values()]`, as `valgebra-planning stubs` gives them: a model given none first
+reads of a rule in the critique that refuses its program. A `try` holds one call and one
 `except ToolError:`, as the preamble says: two calls in one, an `else` or a `finally` is refused at
 the `try`'s line, and two calls are written as two blocks, or with the `return` after the `try`
 where its handler ends the path. A handler is read as Python reads it (The Python Language
@@ -126,8 +129,8 @@ print(result.broken, result.value.startswith("lbl_"))
 
 ```text
 False
-refuted: c1.parcel.state <= book_return.state; 'returned' lies outside; test `if c1.parcel.state in book_return.state:` and make the call in that branch
-refuted: c1.parcel.weight_g <= book_return.weight_g; 26325 lies outside; test `if c1.parcel.weight_g in book_return.weight_g:` and make the call in that branch
+refuted: c1.parcel.state <= book_return.state (line 2); 'returned' lies outside; test `if c1.parcel.state in book_return.state:` and make the call in that branch
+refuted: c1.parcel.weight_g <= book_return.weight_g (line 2); 26325 lies outside; test `if c1.parcel.weight_g in book_return.weight_g:` and make the call in that branch
 True
 () True
 ```
@@ -158,7 +161,10 @@ c1.x, it on the way, so no execution is proven to return there`.
 program stopping on every path returns on none and is never accepted so. A return under a test
 valgebra proves no value meets, as one naming a constant outside a field's `enum`, is reached on
 no execution and counts as no return: its note names it, `unreached: return c2 (at
-for:row.then)`, with the references tested, and decides nothing, as a note on types does.
+for:row.then)`, with the references tested, and decides nothing, as a note on types does. A stop no
+value reaches is noted so too, and leaves nothing uncovered: past `if c1 in sets.near:`, the note
+`unreached: stop c1 (at else)` says that every measurement lies in the set, so the test guards
+nothing.
 
 ## What makes the proof hold
 

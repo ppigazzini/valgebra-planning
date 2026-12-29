@@ -88,6 +88,15 @@ class Instances(NamedTuple):
         """Return every state some instance may be in."""
         return self.base.union(*(states for _, states in self.held))
 
+    def of(self, key: Hashable) -> frozenset[str]:
+        """Return the states of the instances whose value ``key`` holds, once it is resolved.
+
+        Past `KEYS` no key is told apart, and they are every instance's.
+        """
+        if self.weak:
+            return self.base
+        return frozenset().union(*(states for keys, states in self.held if key in keys))
+
     def collapsed(self) -> Instances:
         """Return the instances as one set of states, as a walk read them with no key."""
         return Instances(self.every(), weak=True, rests=self.rests)

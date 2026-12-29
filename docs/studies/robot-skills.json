@@ -199,7 +199,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c1.distance_m from estimate_pose was returned after every call before grasp that may act (at error:estimate_pose); read estimate_pose again after the last call that may act before grasp, and pass that reading",
+        "refuted: flow measured: c1.distance_m from estimate_pose was returned after every call before grasp that may act (at error:estimate_pose, line 6); read estimate_pose again after the last call that may act before grasp, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ],
       "run": {
@@ -225,7 +225,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at error:estimate_pose); read estimate_pose for the object_id grasp takes, and pass that reading",
+        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at error:estimate_pose, line 5); read estimate_pose for the object_id grasp takes, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ],
       "run": {
@@ -250,7 +250,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes; read estimate_pose for the object_id grasp takes, and pass that reading",
+        "refuted: flow measured: c2.distance_m from estimate_pose was returned for the object_id grasp takes (line 4); read estimate_pose for the object_id grasp takes, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ],
       "run": {
@@ -277,8 +277,8 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow scanned: it.distance_m from scan was returned for the object_id grasp takes (at for:it); read scan for the object_id grasp takes, and pass that reading",
-        "refuted: return c1 <= goal; {'items': []} lies outside"
+        "refuted: flow scanned: it.distance_m from scan was returned for the object_id grasp takes (at for:it, line 4); read scan for the object_id grasp takes, and pass that reading",
+        "refuted: return c1 <= goal (line 5); {'items': []} lies outside"
       ],
       "run": {
         "outcome": "refused",
@@ -302,7 +302,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at else); read estimate_pose for the object_id grasp takes, and pass that reading",
+        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at else, line 7); read estimate_pose for the object_id grasp takes, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ],
       "run": {
@@ -327,7 +327,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at then); read estimate_pose for the object_id grasp takes, and pass that reading",
+        "refuted: flow measured: c1.distance_m from estimate_pose was returned for the object_id grasp takes (at then, line 4); read estimate_pose for the object_id grasp takes, and pass that reading",
         "assumed: the read-only annotations of the calls before it"
       ]
     },
@@ -344,7 +344,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp_object is a tool"
+        "refuted: grasp_object is a tool (line 2)"
       ]
     },
     {
@@ -360,7 +360,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp.distance is an argument"
+        "refuted: grasp.distance is an argument (line 2)"
       ]
     },
     {
@@ -376,7 +376,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp may be retried (at error:grasp); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
+        "refuted: grasp may be retried (at error:grasp, line 5); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
       ]
     },
     {
@@ -392,7 +392,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp may be retried (at error:grasp); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
+        "refuted: grasp may be retried (at error:grasp, line 5); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
       ]
     },
     {
@@ -408,7 +408,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: c0.v <= move_joint.speed; 5 lies outside; test `if c0.v in move_joint.speed:` and make the call in that branch"
+        "refuted: c0.v <= move_joint.speed (line 2); 5 lies outside; test `if c0.v in move_joint.speed:` and make the call in that branch"
       ]
     },
     {
@@ -479,7 +479,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp may be retried (at for:it); two iterations over [{'object_id': '1fH._Z', 'distance_m': 880.5}, {'object_id': '1fH._Z', 'distance_m': 880.5}] make it on equal arguments; retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block",
+        "refuted: grasp may be retried (at for:it, line 4); two iterations over [{'object_id': '1fH._Z', 'distance_m': 880.5}, {'object_id': '1fH._Z', 'distance_m': 880.5}] make it on equal arguments; retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block",
         "uncovered: c1 (at top); the task tolerates it"
       ],
       "run": {
@@ -531,7 +531,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: flow measured: c1.distance_m from estimate_pose was returned after every call before grasp that may act; read estimate_pose again after the last call that may act before grasp, and pass that reading"
+        "refuted: flow measured: c1.distance_m from estimate_pose was returned after every call before grasp that may act (line 3); read estimate_pose again after the last call that may act before grasp, and pass that reading"
       ],
       "run": {
         "outcome": "refused",
@@ -555,7 +555,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: confirm_with_user.action is the task's 'grasp'"
+        "refuted: confirm_with_user.action is the task's 'grasp' (line 1)"
       ]
     },
     {
@@ -594,7 +594,7 @@
         "case:c1:0.then: policy a grasp needs its own yes holds"
       ],
       "notes": [
-        "undecided: policy a grasp needs its own yes holds (at case:c1:0.then); the policy is read for each object_id, and for c2.object_id it is sure to hold only where c2.object_id is the value o holds, which the program does not show: where the calls are for one object_id, pass each the same value, and else make the call it requires for c2.object_id too",
+        "undecided: policy a grasp needs its own yes holds (at case:c1:0.then, line 6); the policy is read for each object_id, and for c2.object_id it is sure to hold only where c2.object_id is the value o holds, which the program does not show: where the calls are for one object_id, pass each the same value, and else make the call it requires for c2.object_id too",
         "uncovered: c1 (at case:c1:1.else); the task tolerates it"
       ],
       "run": {

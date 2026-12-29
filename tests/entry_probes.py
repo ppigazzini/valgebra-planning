@@ -40,7 +40,7 @@ from mcp.server.lowlevel import Server
 from valgebra_planning import cli
 from valgebra_planning import verify as verify_module
 from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import critique, read_program
+from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import Library
 from valgebra_planning.meaning import findings
@@ -848,6 +848,49 @@ def _saved(key: str) -> int:
 
 
 _TASK = {"name": "t", "inputs": {"id": {"type": "string"}}, "goal": {"type": "string"}}
+_WALK = {
+    "name": "walk",
+    "inputSchema": {"type": "object"},
+    "outputSchema": {
+        "type": "object",
+        "properties": {"at": {"enum": ["a", "b"]}},
+        "required": ["at"],
+    },
+}
+
+
+def _critiqued(source: str, **rules: Any) -> str:
+    """Return the notes on a program calling `walk`, or why it is not read."""
+    tools = {name: read_contract({**_WALK, "name": name}) for name in ("ask", "walk")}
+    try:
+        return "\n".join(critique(source, tools, read_task("t", {}, True), **rules).notes)
+    except ProgramError as refused:
+        return str(refused)
+
+
+def _breaking(asked: str) -> bool:
+    """Return whether the note on a walk with no question names the question to make."""
+    steps = [
+        {"from": "in", "tool": "ask", "to": "asked"},
+        {"from": "in", "tool": "walk", "to": "refused"},
+    ]
+    rule = {"name": "ask first", "initial": "in", "bad": ["refused"], "transitions": steps}
+    notes = _critiqued(f"{asked}c1 = walk()\nreturn c1.at\n", policies=[read_policy(rule)])
+    return "ask leads to asked" in notes
+
+
+def _leaking(source: str) -> bool:
+    """Return whether the note on a value a flow rule refuses says why the rule holds."""
+    sink = {"tool": "walk", "argument": "to"}
+    rule = {"name": "f", "sources": [source], "sink": sink, "reason": "it is anyone's"}
+    notes = _critiqued("c1 = ask()\nc2 = walk(to=c1.at)\nreturn c2.at\n", flows=[read_flow(rule)])
+    return "it is anyone's" in notes
+
+
+def _chained(ending: str) -> bool:
+    """Return whether a program testing each answer in turn is told of the `else` it lacks."""
+    tested = "c1 = walk()\nif c1.at == 'a':\n    return c1.at\n"
+    return "`else`" in _critiqued(f"{tested}{ending}    return c1.at\n")
 
 
 PROBES: tuple[Probe, ...] = (
@@ -1183,6 +1226,33 @@ PROBES: tuple[Probe, ...] = (
         now=2,
         control="take",
         alike=0,
+    ),
+    Probe(
+        entry="The critic names the call that breaks a policy",
+        question=_breaking,
+        case="",
+        then=False,
+        now=True,
+        control="c0 = ask()\n",
+        alike=False,
+    ),
+    Probe(
+        entry="The critic's note on a flow rule gives the rule's `reason`",
+        question=_leaking,
+        case="ask",
+        then=False,
+        now=True,
+        control="walk",
+        alike=False,
+    ),
+    Probe(
+        entry="An `if` with no `else` is refused with what to write",
+        question=_chained,
+        case="elif c1.at == 'b':\n",
+        then=False,
+        now=True,
+        control="else:\n",
+        alike=False,
     ),
     Probe(
         entry="Two tasks of one name are refused",

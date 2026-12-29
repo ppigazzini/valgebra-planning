@@ -227,6 +227,18 @@ unasked, and is named with the code that owns it.
   that asks for a yes takes 0.993 of the instructions naming each place takes.
   Forty drawn programs of up to 14 lines take 1.00 of the instructions reading each path takes, and
   fifty of 15 to 26 lines 0.87. Comparing at every place takes 1.28 on the small ones.
+- **What breaks a policy is read back, not carried forward.** Each call of a path is kept
+  as one plain tuple of what it was sent with and what it left, linked to the one before it.
+  The call that broke a policy is found by stepping back over them, only where a link is not proven, and
+  once for each however many paths hold it. Judging each call as it is walked takes 1.015 of the
+  instructions on `verify:robot-skills:9`, which proves every link (`_Trail`, `_Walk.call` and
+  `_Walk.breaking` in `valgebra_planning/verify.py`,
+  `test_each_trail_is_read_once_however_many_loops_come_before_the_breach`).
+- **An end no value reaches is told once the walk is over.** Another case of a result may reach what one
+  leaves, so a side not walked is kept as the block and its place, and its returns and stops are read and
+  named only where no walk reached them. Naming each as its side is left takes 1.016 of the instructions
+  on `verify:robot-skills:9` (`_unreached` in `valgebra_planning/verify.py`,
+  `test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does`).
 - **One value shows a path reached.** A return past tests on several fields is reached where the
   meet of the whole result and each tested field holds a value. `_Walk.holds` in
   `valgebra_planning/verify.py` builds a value of the contract's fields, `Contract.shown`, moves

@@ -66,7 +66,11 @@ def _unreturned(verification: Verification) -> str:
     neither of, with the references a test on the way narrowed.
     """
     notes = [
-        *((note, "valgebra proves no value meets") for note in verification.unreached),
+        *(
+            (note, "valgebra proves no value meets")
+            for note in verification.unreached
+            if not note.stops
+        ),
         *(
             (note, "valgebra proves neither some value meets nor none does")
             for note in verification.unproven

@@ -585,13 +585,28 @@ an earlier transition of that state takes its calls first, and under `per` anoth
 none of its events. One of the refused tool is named only where its guard refuses the arguments
 refused and the state it leads to admits them, since a nearer step by that tool may be what was
 denied. Where no state is found, or a bad state may be held, which no call leaves, the refusal names
-none. An author's `reason` is no part of this: a denial's free text is one of the ways a hint
+none. The critic names the same steps for a program, read before it runs: those toward a state
+where the call that broke the policy, whatever it may pass there, reaches no bad one, and, where a
+path ends in a pending state, those toward one a path may end in. An author's `reason` is no part of this: a denial's free text is one of the ways a hint
 reaches an agent (Lian et al. 2026, §1), so the guide has it say why and name no other route.
 **[LOAD-BEARING: refusals-name-ways-out]**
 
-IMPLEMENTED-BY: policy.py::Monitor.ways_out
+IMPLEMENTED-BY: policy.py::Monitor.ways_out, policy.py::Policy.ways
 
-HELD-BY: test_a_way_out_is_a_call_the_policy_takes_there, test_each_call_leading_out_of_a_refusal_is_named_and_no_other_is, test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it, test_a_way_out_leads_on_to_where_the_refused_call_is_made, test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one, test_a_refusal_no_call_lifts_names_none, test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call, test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named, test_a_refusal_names_no_way_out_the_refused_call_itself_takes
+HELD-BY: test_a_policy_names_each_way_to_where_a_call_keeps_it, test_a_policy_names_each_way_out_of_a_pending_state, test_a_way_out_is_a_call_the_policy_takes_there, test_each_call_leading_out_of_a_refusal_is_named_and_no_other_is, test_a_policy_s_refusal_gives_its_reason_and_then_the_calls_that_admit_it, test_a_way_out_leads_on_to_where_the_refused_call_is_made, test_a_call_whose_first_transition_allows_it_is_refused_by_no_later_one, test_a_refusal_no_call_lifts_names_none, test_the_way_out_named_is_the_one_into_a_state_admitting_the_refused_call, test_a_way_into_a_state_refusing_the_call_by_its_hint_is_not_named, test_a_refusal_names_no_way_out_the_refused_call_itself_takes
+
+**A broken policy names the call that broke it.** A bad state is never left, so the path to an end
+that breaks a policy holds one call where it was first entered, and every end past that call breaks
+the policy by it. The walk keeps the calls of each path as the path is taken, one record of each,
+and reads them back only where a link is not proven: the first call whose step reaches a bad state,
+or a later one whose every step does. A path to the place and the value found alone gain a repair
+little, and the edit named most of what it gains (Ray and Goyal 2026, §4.2), so the note gives the
+call, its line, the state and each step that leads on, once for every end.
+**[LOAD-BEARING: breaches-name-the-call]**
+
+IMPLEMENTED-BY: critic.py::_breach, verify.py::_Walk.unkept
+
+HELD-BY: test_each_end_names_the_first_call_of_its_path_that_breaks_the_policy, test_a_breach_names_the_call_the_state_it_reaches_and_each_way_on, test_a_breach_names_the_value_whose_instance_the_call_steps, test_a_call_that_surely_breaks_a_policy_is_named_before_one_that_may, test_a_call_an_answer_breaks_the_policy_with_is_named_in_the_case_of_that_answer, test_a_path_that_ends_pending_names_what_it_owes, test_a_call_a_loop_makes_is_named_past_it, test_a_call_only_the_first_iteration_breaks_a_policy_with_is_named_past_it, test_what_a_kept_walk_of_a_loop_called_is_named_past_it, test_a_run_ending_in_a_loop_names_the_call_an_earlier_iteration_made, test_a_note_names_what_breaks_the_policy_why_and_the_way_on
 
 **A state may lapse, by an event-recording clock.** A run is a timed word, each event with the time
 it occurred (Bauer et al. 2011, Def. 4.1), and the time since an event occurred last is its
@@ -796,7 +811,7 @@ meets, or every result, is no such specification, as replacing it by false may c
 (Kupferman and Vardi 1999, Thm. 1); the transition takes every call as one with no guard does,
 though, so the guard tests none of what it was written to, and where some JSON value fails it, it
 is named with them, beside each key it reads that the schema's `properties` do not list. A
-program's own test is one more: a return
+program's own test is one more: a return or a stop
 under tests valgebra proves no value meets holds its link of no value, as a property of every
 request holds where no request is sent, and such a pass is suspected and reported beside it,
 never turned into a failure (Kupferman and Vardi 1999, §1): every run of the program meets every
@@ -804,7 +819,7 @@ link. A return past a call of a tool whose result valgebra proves holds no value
 
 IMPLEMENTED-BY: vacuity.py, vacuity.py::_moves, vacuity.py::_postcondition, verify.py::Unreached
 
-HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_state_mistyped_in_a_policy_is_found, test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_a_transition_is_found_dead_exactly_where_no_call_takes_it, test_check_names_a_guard_on_a_result_whose_call_leaves_its_state, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does, test_a_call_no_value_is_a_result_of_goes_on_through_its_error_block_alone, test_a_guard_every_value_of_its_tool_meets_or_none_names_the_keys_no_properties_lists, test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found, test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_meets_it
+HELD-BY: test_an_empty_goal_and_a_universal_goal_are_found, test_a_state_mistyped_in_a_policy_is_found, test_a_guard_on_a_result_is_met_as_surely_as_valgebra_says_unless_one_drawn_meets_it, test_a_guard_no_record_meets_leaves_the_policy_unbreakable, test_a_transition_the_ones_before_it_take_every_record_of_never_fires, test_a_transition_is_found_dead_exactly_where_no_call_takes_it, test_check_names_a_guard_on_a_result_whose_call_leaves_its_state, test_an_endorsed_set_that_admits_nothing_or_everything_is_found, test_a_guard_valgebra_cannot_part_is_undecided_and_the_policy_kept_live, test_the_parcel_library_holds_no_vacuous_specification, test_a_postcondition_covering_nothing_or_narrowing_nothing_is_found, test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing, test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does, test_a_stop_no_value_reaches_is_noted_where_every_value_meets_the_tests, test_a_call_no_value_is_a_result_of_goes_on_through_its_error_block_alone, test_a_guard_every_value_of_its_tool_meets_or_none_names_the_keys_no_properties_lists, test_a_guard_some_value_of_its_tool_fails_and_another_meets_is_not_found, test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_meets_it
 
 ## Mined types
 

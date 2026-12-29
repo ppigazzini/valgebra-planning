@@ -31,7 +31,7 @@ from valgebra_planning._ranking import (
     _shortest,
     _ties,
 )
-from valgebra_planning._reasons import _literal, _needed
+from valgebra_planning._reasons import _literal, _needed, _unreturned
 from valgebra_planning._search import (
     MAX_BINDINGS,
     _Argument,
@@ -100,7 +100,7 @@ from valgebra_planning.program import (
     steps,
 )
 from valgebra_planning.run import run
-from valgebra_planning.verify import verify
+from valgebra_planning.verify import Unproven, Unreached, Verification, verify
 
 ORDER_ID = {"type": "string", "pattern": "^ord_[0-9]+$"}
 CLAIM = {"type": "string", "pattern": "^cl_[0-9]+$"}
@@ -1236,6 +1236,15 @@ def test_a_reason_says_where_valgebra_leaves_a_return_open() -> None:
     assert found.program is None
     assert found.reason is not None
     assert found.reason.endswith(
+        "; one it writes returns c1.w.u past the tests of c1.w, which valgebra proves neither "
+        "some value meets nor none does"
+    )
+
+
+def test_a_reason_names_a_return_and_never_a_stop_no_value_reaches() -> None:
+    stop = Unreached("else", "c1.y", ("c1.y",), stops=True)
+    tested = Unproven("then", "c1.w.u", ("c1.w",))
+    assert _unreturned(Verification((), (), unreached=(stop,), unproven=(tested,))) == (
         "; one it writes returns c1.w.u past the tests of c1.w, which valgebra proves neither "
         "some value meets nor none does"
     )
@@ -9507,8 +9516,8 @@ def test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart(
     wrong = critique('c1 = a(**{"b.c": n})\nreturn c1.v', tools, task)
     assert not wrong.accepted
     assert wrong.notes[0] == (
-        'refuted: n <= a["b.c"]; 0 lies outside; no value n may hold lies in a["b.c"]: pass '
-        "another value"
+        'refuted: n <= a["b.c"] (line 1); 0 lies outside; no value n may hold lies in a["b.c"]: '
+        "pass another value"
     )
 
 

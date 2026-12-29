@@ -95,7 +95,7 @@ def test_the_naive_chain_gets_its_counterexamples_and_the_guards_to_add() -> Non
     assert not result.accepted
     assert len(result.notes) == 2
     state, weight = result.notes
-    assert state.startswith("refuted: c1.parcel.state <= book_return.state; ")
+    assert state.startswith("refuted: c1.parcel.state <= book_return.state (line 2); ")
     assert "lies outside" in state
     assert state.endswith(
         "test `if c1.parcel.state in book_return.state:` and make the call in that branch"
@@ -114,6 +114,10 @@ def test_a_construct_the_reader_does_not_read_is_refused_by_line() -> None:
 
 _FOUND = "c1 = find_parcel(tracking=tracking)\n"
 #: Why a program reads no `continue` and no `break`, wherever one stands.
+_NO_ELSE = (
+    "a block ends in a return, a stop or a test, and this one has no `else`: write one, or, where "
+    "the tests before it leave no other value, write it as their `else`"
+)
 _CONTINUE = "a program reads no `continue`: a loop's body ends each iteration where it ends"
 _BREAK = "a program reads no `break`: a loop runs over every item of its array"
 
@@ -182,7 +186,11 @@ def _caught(handler: str) -> str:
         ),
         (
             f"{_FOUND}if c1.parcel.state in ('lost',):\n    return c1\n",
-            "line 2: a block ends in a return, a stop or a test",
+            f"line 2: {_NO_ELSE}",
+        ),
+        (
+            f"{_FOUND}if c1.parcel.state in ('lost',):\n    c2 = notify(tracking=c1)\n",
+            "line 3: a block ends in a return, a stop or a test",
         ),
         (
             f"{_FOUND}for e in c1.parcel.events:\n    continue\nreturn c1\n",
@@ -244,6 +252,7 @@ def _caught(handler: str) -> str:
         "a-call-last",
         "two-calls-last",
         "an-if-running-out",
+        "an-if-ending-in-a-call",
         "a-continue",
         "a-break",
         "a-continue-in-a-handler",
@@ -390,7 +399,7 @@ _SIDES = {
             "x = h(k=9)\n    return x",
             "stop(r)",
             (
-                "refuted: 9 <= h.k (at then); 9 lies outside; write a constant h.k admits",
+                "refuted: 9 <= h.k (at then, line 3); 9 lies outside; write a constant h.k admits",
                 "uncovered: r (at else)",
             ),
         )
@@ -402,7 +411,7 @@ _SIDES = {
             "stop(r)",
             "y = h(k=8)\n    return y",
             (
-                "refuted: 8 <= h.k (at else); 8 lies outside; write a constant h.k admits",
+                "refuted: 8 <= h.k (at else, line 5); 8 lies outside; write a constant h.k admits",
                 "uncovered: r (at then)",
             ),
         ),
@@ -411,8 +420,8 @@ _SIDES = {
             "x = h(k=9)\n    return x",
             "y = h(k=8)\n    return y",
             (
-                "refuted: 9 <= h.k (at then); 9 lies outside; write a constant h.k admits",
-                "refuted: 8 <= h.k (at else); 8 lies outside; write a constant h.k admits",
+                "refuted: 9 <= h.k (at then, line 3); 9 lies outside; write a constant h.k admits",
+                "refuted: 8 <= h.k (at else, line 6); 8 lies outside; write a constant h.k admits",
             ),
         ),
     ],
@@ -545,10 +554,12 @@ def test_a_policy_the_program_breaks_is_refuted_with_its_remedy() -> None:
     assert plain is not None
     checked = critique(render(plain), TOOLS, TASKS["settle a parcel"], policies=[FREIGHT])
     assert not checked.accepted
-    refused = [note for note in checked.notes if "policy freight approved first holds" in note]
-    assert refused
-    assert all(note.startswith("refuted: ") for note in refused)
-    assert all("make the call it requires where it requires it" in note for note in refused)
+    assert checked.notes == (
+        (
+            "refuted: policy freight approved first (at then.then, line 4): book_freight_return "
+            "reaches violated; from start, approve_freight leads to approved"
+        ),
+    )
 
 
 def test_a_flow_the_program_breaks_is_refuted_with_its_remedy() -> None:
@@ -561,8 +572,8 @@ def test_a_flow_the_program_breaks_is_refuted_with_its_remedy() -> None:
     [note] = [note for note in checked.notes if note.startswith("refuted: flow ")]
     assert note == (
         "refuted: flow notices go to verified addresses: c1.parcel.contact from find_parcel "
-        "reaches notify.email; pass a value not from find_parcel, or what verify_contact returns "
-        "for it"
+        "reaches notify.email (line 2); pass a value not from find_parcel, or what "
+        "verify_contact returns for it"
     )
 
 
@@ -581,7 +592,7 @@ def test_an_error_nothing_handles_names_the_block_to_add() -> None:
     )
     checked = critique(retried, TOOLS, TASKS["notify a parcel's contact"], errors=True)
     assert any(
-        note.startswith("refuted: notify may be retried; retry only a read-only")
+        note.startswith("refuted: notify may be retried (line 2); retry only a read-only")
         for note in checked.notes
     )
 
@@ -679,7 +690,7 @@ def test_a_sink_called_under_a_test_on_an_untrusted_value_is_moved_out_of_the_br
     checked = critique(branched, TOOLS, TASKS["notify a parcel's contact"], flows=[implicit])
     refuted = (
         "refuted: flow notices go to verified addresses: notify runs under a test on find_parcel "
-        "(at then); make the sink call outside the branch that tests the untrusted value"
+        "(at then, line 4); make the sink call outside the branch that tests the untrusted value"
     )
     assert checked.notes == (refuted, "uncovered: c1.parcel.state (at else)")
 
@@ -738,7 +749,7 @@ def test_a_constant_is_read_rendered_and_proven_by_membership() -> None:
 def test_a_constant_outside_its_argument_is_refuted_by_itself() -> None:
     checked = critique(LITERAL.replace("500", "99999"), TOOLS, TASKS["return a parcel"])
     assert not checked.accepted
-    note = "refuted: 99999 <= book_return.weight_g; 99999 lies outside"
+    note = "refuted: 99999 <= book_return.weight_g (line 2); 99999 lies outside"
     assert checked.notes == (f"{note}; write a constant book_return.weight_g admits",)
 
 
@@ -918,6 +929,7 @@ LISTING = {
     )
 }
 _KEYED = "test a key on an object alone: `in` an array is membership, and a loop reads one"
+_READS = "reads (line 2)"
 _LOOPED = "loop over an array alone: Python walks a string's characters and an object's keys"
 
 
@@ -926,15 +938,15 @@ _LOOPED = "loop over an array alone: Python walks a string's characters and an o
     [
         (
             'r = g()\nif "p" in r.xs:\n    return r.s\nstop(r)\n',
-            f"refuted: r.xs is an object, whose keys `in` reads; [] lies outside; {_KEYED}",
+            f"refuted: r.xs is an object, whose keys `in` {_READS}; [] lies outside; {_KEYED}",
         ),
         (
             'r = g()\nif "a" in r.s:\n    return r.s\nstop(r)\n',
-            f"refuted: r.s is an object, whose keys `in` reads; '' lies outside; {_KEYED}",
+            f"refuted: r.s is an object, whose keys `in` {_READS}; '' lies outside; {_KEYED}",
         ),
         (
             "r = g()\nfor ch in r.s:\n    return ch\nstop(r)\n",
-            f"refuted: r.s is an array, whose items `for` reads; '' lies outside; {_LOOPED}",
+            f"refuted: r.s is an array, whose items `for` {_READS}; '' lies outside; {_LOOPED}",
         ),
     ],
 )
@@ -1612,12 +1624,10 @@ def test_an_input_handed_to_the_reader_as_toolerror_holds_the_class_a_handler_re
 
 def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
     # A policy may be named anything: its claim ending as a held value's names no reference the
-    # program reads, and takes the policy's remedy, where it took a key test of `policy`.
+    # program reads, and takes no key test, what breaks it being its note.
     named = Link("", "policy .a is a value the program holds", "undecided", ())
     read = Link("", "c1.a is a value the program holds", "undecided", ())
-    remedy = critic._remedy(named, frozenset())
-    assert remedy is not None
-    assert remedy.startswith("this path may reach a bad state of the policy")
+    assert critic._remedy(named, frozenset()) is None
     assert (
         critic._remedy(read, frozenset()) == 'test `if "a" in c1:` and read `c1.a` in that branch'
     )
@@ -1626,15 +1636,12 @@ def test_a_claim_ending_as_a_held_value_s_is_no_read_of_a_field() -> None:
 def test_a_claim_ending_as_a_held_value_s_over_no_expression_offers_no_key_test() -> None:
     # The walk writes a held value's claim over a reference the program wrote, which Python
     # reads; a claim only ending alike may name none, as an undecided policy's named to end so.
-    # The guard keeps such a claim from raising out of the remedy: it offers no key test, and
-    # the policy's claim takes the policy's remedy.
+    # The guard keeps such a claim from raising out of the remedy: it offers no key test.
     unparsed = Link("", "a b is a value the program holds", "undecided", ())
     named = Link("", "policy never twice is a value the program holds", "undecided", ())
     assert critic._keyed(unparsed) is None
     assert critic._keyed(named) is None
-    remedy = critic._remedy(named, frozenset())
-    assert remedy is not None
-    assert remedy.startswith("this path may reach a bad state of the policy")
+    assert critic._remedy(named, frozenset()) is None
 
 
 @pytest.mark.parametrize(
@@ -1839,7 +1846,7 @@ def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_
     remedy = "test `if c1.n in take.k:` and make the call in that branch"
     for examples, witness in ((None, 11), ({"c1.n": [77]}, 9)):
         assert critique(source, tools, task, examples=examples).notes == (
-            f"refuted: c1.n <= take.k; {witness} lies outside; {remedy}",
+            f"refuted: c1.n <= take.k (line 2); {witness} lies outside; {remedy}",
             "uncovered: c1 (at top)",
         )
 
@@ -2191,9 +2198,9 @@ def test_a_return_past_a_call_no_value_is_a_result_of_is_noted_and_the_call_refu
     task = read_task("a record", {"r": _ONE}, _ONE)
     checked = critique("c1 = empty(id=r.id)\nreturn c1", _emptied(), task, errors=errors)
     refuted = (
-        "refuted: empty returns a value; valgebra proves no value is a result of the tool, so the "
-        "call returns none: call another tool, or give the call a `try:`/`except ToolError:` "
-        "block for the error it ends in"
+        "refuted: empty returns a value (line 1); valgebra proves no value is a result of the "
+        "tool, so the call returns none: call another tool, or give the call a "
+        "`try:`/`except ToolError:` block for the error it ends in"
     )
     ended = (
         "uncovered: an error of empty; give the call a `try:`/`except ToolError:` block; valgebra "
@@ -2300,6 +2307,42 @@ def test_a_return_under_a_test_no_value_meets_is_noted_and_decides_nothing(
     )
 
 
+def _listing(*members: str) -> dict[str, Contract]:
+    """Return a tool of no argument whose `k` lists ``members``, beside a number `n`."""
+    fields = {"k": {"enum": [*members]}, "n": {"type": "number"}}
+    record = {"type": "object", "properties": fields, "required": ["k", "n"]}
+    return {"look": read_contract(_spec("look", {}, record))}
+
+
+@pytest.mark.parametrize(
+    ("tests", "where"),
+    [
+        ("if c1.k in ('a', 'b'):\n    return c1.n\nstop(c1.k)\n", "else"),
+        (
+            (
+                "if c1.k == 'a':\n    return c1.n\n"
+                "elif c1.k == 'b':\n    return c1.n\nelse:\n    stop(c1.k)\n"
+            ),
+            "else.else",
+        ),
+    ],
+    ids=["one test", "a chain"],
+)
+def test_a_stop_no_value_reaches_is_noted_where_every_value_meets_the_tests(
+    tests: str, where: str
+) -> None:
+    task = read_task("a number", {}, {"type": "number"})
+    checked = critique(f"c1 = look()\n{tests}", _listing("a", "b"), task)
+    assert checked.accepted
+    left = (
+        "valgebra proves no value meets the tests of c1.k on the way, so no execution stops there"
+    )
+    assert checked.notes == (f"unreached: stop c1.k (at {where}); {left}",)
+    # One value past the tests reaches the stop, and it is a gap.
+    checked = critique(f"c1 = look()\n{tests}", _listing("a", "b", "c"), task)
+    assert checked.notes == (f"uncovered: c1.k (at {where})",)
+
+
 #: A side no case enters holding a return in an error block, in a loop's body and in a test's.
 _NESTED = (
     "    try:\n        c2 = peek()\n    except ToolError:\n        return c1\n"
@@ -2321,21 +2364,27 @@ _BESIDE = (
         (
             '"c"',
             _NESTED,
-            tuple(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2", "c1")),
+            (
+                *(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2", "c1")),
+                ("case:c1:0.then", "c2", ("c1.k",), "", True),
+            ),
         ),
         (
             '"c"',
             _BESIDE,
-            tuple(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2")),
+            (
+                *(("case:c1:0.then", returned, ("c1.k",)) for returned in ("c1", "c2")),
+                ("case:c1:0.then", "c2", ("c1.k",), "", True),
+            ),
         ),
     ],
     ids=["reached-in-one-case", "reached-in-none", "nested", "beside-a-test"],
 )
 def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
-    listed: str, side: str, unreached: tuple[tuple[str, str, tuple[str, ...]], ...]
+    listed: str, side: str, unreached: tuple[tuple[Any, ...], ...]
 ) -> None:
     """A policy splitting the result walks each case: a return one case reaches is reached, and
-    a side a case's value misses is not walked, its returns left at the side's place."""
+    a side a case's value misses is not walked, its ends left at the side's place."""
     peek = read_contract(
         {
             "name": "peek",
@@ -2366,9 +2415,8 @@ def test_a_return_a_policy_case_reaches_is_noted_only_where_no_case_does(
     checked = critique(source, {"peek": peek}, read_task("t", {}, True), policies=[split])
     assert checked.verification.unreached == tuple(Unreached(*one) for one in unreached)
     notes = [note for note in checked.notes if note.startswith("unreached: ")]
-    assert notes == [
-        f"unreached: return {returned} (at {where}); {_LEFT.format(', '.join(tested))}"
-        for where, returned, tested in unreached
+    assert [(note.split(" ", 2)[1], *note.split(" ")[2:5:2]) for note in notes] == [
+        ("stop" if end[3:] else "return", end[1], f"{end[0]});") for end in unreached
     ]
 
 
@@ -2460,7 +2508,8 @@ _LIMITED = {
     ),
 }
 _LIMIT = (
-    "refuted: 500 <= one.limit (at for:r.then); 500 lies outside; write a constant one.limit admits"
+    "refuted: 500 <= one.limit (at for:r.then, line 4); 500 lies outside; write a constant "
+    "one.limit admits"
 )
 
 
@@ -2472,7 +2521,7 @@ _LIMIT = (
         ("r.c.d in ('x',)", "r.c.d", "c", _LIMIT),
         ("'b' in r.a", "r.a", "a", _LIMIT),
         ("r.tag not in ('x',)", "r.tag", "tag", _LIMIT),
-        ("r.tag in nowhere.x", "r.tag", "tag", "refuted: nowhere is a tool (at for:r)"),
+        ("r.tag in nowhere.x", "r.tag", "tag", "refuted: nowhere is a tool (at for:r, line 3)"),
         ("zz.tag in ('x',)", "zz.tag", "", ""),
     ],
     ids=[
@@ -2496,8 +2545,7 @@ def test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key
         f"    if {test}:\n        c2 = one(id=r.id, limit=500)\n        return c2\nstop(c1)\n"
     )
     notes = critique(source, _LIMITED, read_task("t", {}, _ONE)).notes
-    # A key test's note names the line of the test reading the field; another names none.
-    holds = f"refuted: {read} is a value the program holds (at for:r{', line 3' * bool(key)})"
+    holds = f"refuted: {read} is a value the program holds (at for:r, line 3)"
     keyed = (
         f"; {{'id': ''}} lies outside; test `if \"{key}\" in r:` and read `{read}` in that branch"
     )
@@ -2511,6 +2559,11 @@ def test_a_test_on_a_field_the_program_may_not_hold_walks_its_sides_with_the_key
 _READ_TWICE = "refuted: r.tag is a value the program holds (at for:r, lines 3, 4 and 5)"
 _KEY_TAG = '; test `if "tag" in r:` and read `r.tag` in that branch'
 _THRICE = "    c2 = one(id=r.tag)\n    c3 = one(id=r.tag)\n    c4 = one(id=r.tag)\n    return c4\n"
+#: The call the field is passed to is asked of it as though it were there.
+_LACKED = (
+    "refuted: r.a.c <= one.limit (at for:r, line {line}); [] lies outside; test `if r.a.c in "
+    "one.limit:` and make the call in that branch"
+)
 _TWO_PLACES = (
     "    if 'a' in r:\n        c2 = one(id=r.tag)\n        return c2\n"
     "    c3 = one(id=r.tag)\n    return c3\n"
@@ -2551,6 +2604,7 @@ _TWO_PLACES = (
                     "and 4); {'id': ''} lies outside; test `if \"a\" in r:` and read `r.a.b` and "
                     "`r.a.c` in that branch"
                 ),
+                _LACKED.format(line=4),
             ),
         ),
         (
@@ -2561,6 +2615,7 @@ _TWO_PLACES = (
                     "{'id': ''} lies outside; test `if \"a\" in r:` and read `r.a.b` and `r.a.c` "
                     "in that branch"
                 ),
+                _LACKED.format(line=3),
             ),
         ),
         (
@@ -2654,7 +2709,9 @@ def test_a_field_below_an_empty_key_a_record_may_lack_is_noted_with_no_key_test(
         'c1 = look()\nc2 = send(m=c1[""].x)\nreturn c2\n', tools, read_task("t", {}, True)
     )
     assert found.verification.lacking == {0: ("",)}
-    assert found.notes == ('refuted: c1[""].x is a value the program holds; {} lies outside',)
+    assert found.notes == (
+        'refuted: c1[""].x is a value the program holds (line 2); {} lies outside',
+    )
 
 
 _BODY = (

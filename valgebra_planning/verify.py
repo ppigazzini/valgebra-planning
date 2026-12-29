@@ -110,6 +110,7 @@ from valgebra_planning.program import (
 )
 
 __all__ = [
+    "Breach",
     "Gap",
     "Link",
     "Parted",
@@ -229,6 +230,29 @@ class Sameness(NamedTuple):
     mint: tuple[str, str] | None = None
 
 
+class Breach(NamedTuple):
+    """What breaks a policy on a path: the call that takes it to a bad state, or a debt at its end.
+
+    A path that ends in a pending state owes the call that leaves it, and names no tool.
+    """
+
+    #: The policy's name.
+    policy: str
+    #: The bad states the call takes it to, or the pending ones the path ends in.
+    states: tuple[str, ...]
+    #: The tool called, "" at the end of a path.
+    tool: str
+    #: The line of the call, or of the end; 0 in a program built rather than read.
+    line: int
+    #: The value whose instance it is, under a policy with ``per``: the argument and what the
+    #: program passes there.
+    of: str
+    #: Each call that leads from the states before to where the call, or the end, keeps the policy.
+    ways: tuple[str, ...]
+    #: Why the policy holds, in its author's words.
+    reason: str
+
+
 class Parted(NamedTuple):
     """A test against constants where Python's equality and a run's may part on a value tested.
 
@@ -243,24 +267,27 @@ class Parted(NamedTuple):
 
 
 class Unreached(NamedTuple):
-    """A return no execution reaches, and the values tested on the way that leave it none.
+    """A return or a stop no execution reaches, and the values tested on the way that leave it none.
 
     Its link holds of no value, so it holds vacuously, as a property of every request holds
-    where no request is sent (Kupferman and Vardi 1999, §1): the return is noted beside the
-    verdict and changes none, since every run of the program meets every link. A call on the
-    way whose result valgebra proves empty leaves it none as well, with no test.
+    where no request is sent (Kupferman and Vardi 1999, §1): the end is noted beside the
+    verdict and changes none, since every run of the program meets every link. A test every value
+    meets guards nothing, and a stop on its other side shows it. A call on the way whose result
+    valgebra proves empty leaves the end none as well, with no test.
     """
 
-    #: Where the return stands, as a link names it, or the side holding it where the walk did not
+    #: Where the end stands, as a link names it, or the side holding it where the walk did not
     #: enter the side: the first place a walk left it unreached.
     where: str
-    #: The value returned, as the program writes it.
+    #: The value returned or stopped on, as the program writes it.
     returned: str
     #: Each reference a test on the way narrowed, of the value valgebra proves none meets them.
     tested: tuple[str, ...]
     #: The tool a call on the way calls whose result valgebra proves empty (`Contract.empty`),
-    #: or empty where tests leave the return no value.
+    #: or empty where tests leave the end no value.
     tool: str = ""
+    #: Whether the program stops there rather than returns.
+    stops: bool = False
 
 
 class Unproven(NamedTuple):
@@ -302,8 +329,9 @@ class Verification:
     #: Where asked, each return at which another value the program holds lies in the goal: the
     #: goal does not tell that value from the one returned (`_Walk.tied`).
     tied: tuple[Tie, ...] = ()
-    #: Each return no execution reaches, on any path the walk takes to it: the tests on the way
-    #: leave a value valgebra proves has no member, so the return is left out of ``returns``.
+    #: Each return and each stop no execution reaches, on any path the walk takes to it: the tests
+    #: on the way leave a value valgebra proves has no member, so a return is left out of
+    #: ``returns`` and a stop out of ``gaps``.
     unreached: tuple[Unreached, ...] = ()
     #: Each test against constants where the value tested may hold a boolean where a constant
     #: holds the number it behaves as, or that number where it holds the boolean, by its line.
@@ -314,6 +342,8 @@ class Verification:
     #: For an undecided link of a policy with ``per``, by its place in ``links``, the values it
     #: turns on, where whether two are one is what leaves it open.
     sameness: Mapping[int, Sameness] = field(default_factory=dict)
+    #: For any other link of a policy not proven, by its place in ``links``, what breaks it.
+    broken: Mapping[int, Breach] = field(default_factory=dict)
 
     @property
     def proven(self) -> bool:
@@ -482,8 +512,11 @@ class _Walk:
     #: finds them.
     missing: dict[int, tuple[str, ...]] | None = None
     disjoint: set[int] | None = None
-    #: `Verification.sameness`, as the walk finds it.
+    #: `Verification.sameness` and `Verification.broken`, as the walk finds them.
     alike: dict[int, Sameness] | None = None
+    broken: dict[int, Breach] | None = None
+    #: The call each trail read shows broke a policy, by the policy's place and the trail's id.
+    broke: dict[tuple[int, int], tuple[_Trail, _Breaking | None]] | None = None
     #: Whether some call passed a policy's ``per`` argument a value the walk cannot name.
     unnamed: bool = False
     #: The policy states, instances and attempts each iteration of the loop being walked ends in.
@@ -540,7 +573,7 @@ class _Walk:
     #: unproven, at the first place it was: those no walk reaches are `Verification.unreached`,
     #: or `Verification.unproven` where a walk left them unproven.
     reaching: set[int] = field(default_factory=set)
-    left: dict[int, Unreached] = field(default_factory=dict)
+    left: dict[int, _Unwalked] = field(default_factory=dict)
     unproven: dict[int, Unproven] = field(default_factory=dict)
     #: Each test against constants Python's equality and a run's may part on (`Parted`).
     parted: dict[Parted, None] = field(default_factory=dict)
@@ -879,9 +912,7 @@ class _Walk:
             cases = self.call(call, env, where, path)
             if self.returns_none(call, where):
                 rest = Block(block.calls[index + 1 :], block.end)
-                for unwalked in _returns_in(rest):
-                    left = Unreached(where, str(unwalked.ref), (), call.tool)
-                    self.left.setdefault(id(unwalked), left)
+                self.unwalked(rest, where, (), call.tool)
                 return
             if len(cases) > 1:
                 self.cases(block, index + 1, cases, _join(where, f"case:{call.result}"))
@@ -946,13 +977,16 @@ class _Walk:
         elif isinstance(end, Stop):
             # A stop hands back the value it names, which the run reads as it reads a return's.
             self.held(env, end.ref, where)
-            if not self.emptied(env):
+            if empty := self.emptied(env):
+                self.unwalked(end, where, empty)
+            else:
                 self.gaps.append(Gap(where, str(end.ref), self.tolerated(env, end.ref)))
+                self.reaching.add(id(end))
             self.obeyed(where, path)
             self.ended(path, env)
         elif isinstance(end, Next):
             if self.ends is not None:
-                self.ends.append((path.states, path.instances, path.acted, env))
+                self.ends.append((path.states, path.instances, path.acted, env, path.trail))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
                 self.misread(where, "next ends an iteration of a loop")
@@ -973,7 +1007,7 @@ class _Walk:
             if unmet is not None:
                 # A value's belief holds the beliefs of the items read from it, at any depth.
                 tested = _narrowed(env, lambda variable: unmet in _chain(env, variable))
-                self.left.setdefault(id(end), Unreached(where, str(end.ref), tested))
+                self.unwalked(end, where, tested)
             elif unproven is not None:
                 one = set(_chain(env, unproven))
                 tested = _narrowed(env, lambda variable: not one.isdisjoint(_chain(env, variable)))
@@ -1046,7 +1080,7 @@ class _Walk:
         elif apart(held.values, _HOLDING):
             # No iteration runs, so the body is on no path, as a side no value of a case reaches:
             # its belief is empty (Bertoli et al. 2006, Def. 3.4).
-            self.unwalked(end.body, _join(where, f"for:{end.item}"), end.ref)
+            self.unwalked(end.body, _join(where, f"for:{end.item}"), (end.ref,))
             self.followed(end, path, [])
             self.block(end.after, env, where, path)
             return
@@ -1064,32 +1098,37 @@ class _Walk:
             path, self.flows, inner, lambda flow: _makes(end.body, self.contracts, flow.withdraws)
         )
         path = path._replace(withdrawn=listed)
-        body = first if path != first and apart(held.values, _TWICE) else path
-        body = body._replace(tested=tested)
+        body = (first if path != first and apart(held.values, _TWICE) else path)._replace(
+            tested=tested
+        )
         states, entry, read = path.states, path.instances, len(self.awaits)
         holding, kept = reach, reaching = states, entry
+        trail = path.trail
         if self.policies:
-            holding, kept = self.settled(end, inner, body_at, body, born, held.values)
+            holding, kept, left = self.settled(end, inner, body_at, body, born, held.values)
             if not apart(held.values, _TWICE):
-                reach = tuple(before | then for before, then in zip(states, holding, strict=True))
-                reaching = tuple(
-                    self.joined(env, one, other) for one, other in zip(entry, kept, strict=True)
-                )
+                reach, reaching = self.either(env, path, holding, kept)
+                # An iteration past the first starts where an earlier one left a policy.
+                trail = left
         made, carried = self.carried(end, looped, inner, body_at, body, held)
         walked = self.repeated_tests(
             end.body,
             inner,
             body_at,
-            body._replace(states=reach, instances=reaching, acted=path.acted | carried),
+            body._replace(
+                states=reach, instances=reaching, acted=path.acted | carried, trail=trail
+            ),
             held,
         )
         ends, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
         after = self.followed(end, path, exits)
         passed = env
         if exits:
-            lefts = [left for *_, left in ends if not self.emptied(left)]
+            lefts = [left for *_, left, _ in ends if not self.emptied(left)]
             env, passed = self.passed(end, held, env, inner, lefts)
-        path = path._replace(awaited=path.awaited.union(self.awaits[read:]), tested=after)
+        path = path._replace(
+            awaited=path.awaited.union(self.awaits[read:]), tested=after, trail=_turned(path, ends)
+        )
         # What the iterations left a value in holds where the array holds an item, which a loop on
         # it after this one shows: the two sides are walked apart for it.
         split = passed is not env and _reads_again(end.after, end.ref)
@@ -1172,14 +1211,14 @@ class _Walk:
         path: _Path,
         born: int,
         array: Validator[Any],
-    ) -> tuple[_States, _Instanced]:
+    ) -> tuple[_States, _Instanced, _Trail]:
         """Return each policy's states and instances once a loop's body ran at least once.
 
         They are taken to a fixpoint from the first iteration's, which is the last where ``array``,
         the set of the loop's, holds one item at most. The values an iteration read, whose versions
         are newer than ``born``, are a past item's once it is over: no key holds them. Where
         valgebra proves the array holds no item twice, the past items are none the next one is
-        (`Past`).
+        (`Past`). The calls that moved a policy up to there are returned beside them.
         """
 
         def gone(key: Hashable) -> bool:
@@ -1196,7 +1235,7 @@ class _Walk:
             widened = kept
             # A call has passed the item by the end of the first iteration, or none passes it.
             single = item in self.first and inside(array, _UNIQUE) == "subset"
-            for _, ended, _, _ in ends:
+            for _, ended, *_ in ends:
                 widened = tuple(
                     self.joined(
                         inner,
@@ -1207,10 +1246,11 @@ class _Walk:
                     )
                     for one, other in zip(widened, ended, strict=True)
                 )
+            trail = _turned(path, ends)
             if once or (grown == holding and widened == kept):
-                return grown, widened
+                return grown, widened, trail
             holding, kept = grown, widened
-            path = path._replace(states=grown, instances=widened)
+            path = path._replace(states=grown, instances=widened, trail=trail)
 
     def carried(
         self,
@@ -1234,7 +1274,7 @@ class _Walk:
         if not _handles(end.body) or apart(held.values, _HOLDING):
             return frozenset(), frozenset()
         ends, _ = self.iterate(end.body, inner, where, path, silent=True)
-        made = frozenset[_Attempt]().union(*(acted for _, _, acted, _ in ends)) - path.acted
+        made = frozenset[_Attempt]().union(*(acted for _, _, acted, *_ in ends)) - path.acted
         across = _Across(looped, held.values, inner[_ref(end.item)])
         return made, frozenset(replace(attempt, across=across) for attempt in made)
 
@@ -1322,7 +1362,10 @@ class _Walk:
             ends, exits = self.iterated(body, env, where, path, silent=True)
             if met or silent.long(self, before):
                 left = Ended(
-                    tuple((states, ones, made - path.acted) for states, ones, made, _ in ends),
+                    tuple(
+                        (states, ones, made - path.acted, trail)
+                        for states, ones, made, _, trail in ends
+                    ),
                     tuple(exits),
                     began,
                     self.versions,
@@ -1344,8 +1387,9 @@ class _Walk:
                 tuple(each and reheld(each, renamed) for each in ones),
                 path.acted | {remade(one, renamed) for one in made},
                 env,
+                trail,
             )
-            for states, ones, made in kept.ends
+            for states, ones, made, trail in kept.ends
         ], list(kept.exits)
 
     def iterated(
@@ -1353,7 +1397,7 @@ class _Walk:
     ) -> tuple[list[_End], list[frozenset[Tested]]]:
         """Walk a loop's body, as `iterate` returns it, on facts no walk kept."""
         recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
-        alike = self.alike
+        alike, broken = self.alike, self.broken
         reached = self.reaching, self.left, self.unproven
         ends, exits, walked, born = self.ends, self.exits, self.places(), self.born
         # What follows the loop reads what the body left each value held before it in.
@@ -1363,7 +1407,7 @@ class _Walk:
             # The hints are keyed by a link's index, so a silent walk keeps its own beside its
             # own links: kept in the walk's, they would name the links at its indices.
             self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
-            self.alike = None
+            self.alike = self.broken = None
             self.returns, self.ties = [], None
             self.reaching, self.left, self.unproven = set(), {}, {}
         self.block(body, env, where, path)
@@ -1371,7 +1415,7 @@ class _Walk:
         self.ends, self.exits, self.walked, self.born = ends, exits, walked, born
         if silent:
             self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
-            self.alike = alike
+            self.alike, self.broken = alike, broken
             self.reaching, self.left, self.unproven = reached
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
@@ -1470,8 +1514,95 @@ class _Walk:
             if verdict == "proven" and path.acted:
                 assumed += self.answered(path, policy.moved_by)
             self.add(where, f"policy {policy.name} holds", verdict, (), tuple(assumed))
-            if ones is not None and self.links[-1].verdict == "undecided":
-                self.turned(policy, ones)
+            if self.links[-1].verdict != "proven":
+                self.unkept(at, policy, path, ones)
+
+    def unkept(self, at: int, policy: Policy, path: _Path, ones: Instances | None) -> None:
+        """Keep what the last link, one of ``policy`` not proven, turns on, or what breaks it.
+
+        Most of what a repair gains from a note is the edit it names (Ray and Goyal 2026, §4.2),
+        and the walk knows the call that broke the policy and the states it was made from. Whether
+        two values are one is what a link turns on where no call surely breaks the policy.
+        """
+        place, broke = len(self.links) - 1, self.breaking(at, path.trail)
+        sure = broke is not None and broke.surely
+        if ones is not None and self.links[-1].verdict == "undecided" and not sure:
+            self.turned(policy, ones)
+            if self.alike is not None and place in self.alike:
+                return
+        held = path.states[at]
+        if broke is not None:
+            _, _, call, contract, record, _, _, _, line = broke.moved
+            ways = policy.kept(broke.before, contract.name, record, contract.hints)
+            passed = dict(call.bindings).get(policy.per or "")
+            of = "" if passed is None else f"{policy.per} {passed}"
+            found = Breach(policy.name, broke.states, call.tool, line, of, (*ways,), policy.reason)
+        else:
+            of = "" if ones is None else self.owing(policy, ones)
+            states, ways = (*sorted(held & policy.pending),), policy.owed(held)
+            found = Breach(policy.name, states, "", self.line, of, (*ways,), policy.reason)
+        if self.broken is None:
+            self.broken = {}
+        self.broken[place] = found
+
+    def owing(self, policy: Policy, ones: Instances) -> str:
+        """Return a value the program passed whose instance is pending, "" where it names none."""
+        named = {
+            str(self.first[key][1])
+            for keys, states in ones.held
+            if not policy.pending.isdisjoint(states)
+            for key in keys
+            if key in self.first
+        }
+        return f"{policy.per} {min(named)}" if named else ""
+
+    def breaking(self, at: int, trail: _Trail) -> _Breaking | None:
+        """Return the call on ``trail`` that broke the policy at ``at``, None where none did.
+
+        The first to reach a bad state is taken, but for a later one that surely does. Each trail
+        is read once, however many paths hold it.
+        """
+        known = self.broke = {} if self.broke is None else self.broke
+        back: list[_Moved | _Turns] = []
+        while trail is not None and (at, id(trail)) not in known:
+            back.append(trail)
+            trail = trail.before if isinstance(trail, _Turns) else trail[0].trail
+        found = None if trail is None else known[at, id(trail)][1]
+        for each in reversed(back):
+            if isinstance(each, _Turns):
+                read = (self.breaking(at, turn) for turn in each.turns)
+                found = found or next(filter(None, read), None)
+            elif found is None or not found.surely:
+                broke = self.breaks(at, each)
+                found = broke if broke and (found is None or broke.surely) else found
+            # The trail is kept beside what it shows, so no other takes its id.
+            known[at, id(each)] = each, found
+        return found
+
+    def breaks(self, at: int, moved: _Moved) -> _Breaking | None:
+        """Return how a call took the policy at ``at`` to a bad state, None where it did not.
+
+        A bad state is never left, so it is asked of the states that are not bad.
+        """
+        sent, after, _, contract, record, keys, env, result, _ = moved
+        policy = self.policies[at]
+        if policy.bad.isdisjoint(after[at]):
+            return None
+        ones = self.stepping(at, keys, env, sent)
+        before = (sent.states[at] if ones is None else ones.of(keys[at])) - policy.bad
+        alone = ones is not None and not ones.weak
+        stepped = policy.step(before, contract.name, record, contract.hints, result, instance=alone)
+        reached = (*sorted(stepped & policy.bad),)
+        return _Breaking(moved, before, reached, stepped <= policy.bad) if reached else None
+
+    def stepping(
+        self, at: int, keys: tuple[Any, ...], env: Mapping[Ref, _Held], path: _Path
+    ) -> Instances | None:
+        """Return a policy's instances with the call's own told apart, None where it steps all."""
+        ones = path.instances[at] if path.instances else None
+        if ones is None or keys[at] in (instances.NO_VALUE, instances.UNNAMED):
+            return None
+        return instances.resolved(ones, keys[at], partial(self.apart, env))
 
     def answered(
         self, path: _Path, moves: Callable[[str, frozenset[str]], bool]
@@ -1579,20 +1710,25 @@ class _Walk:
             narrowed = kept if inside_set else left
             branched = {**env, test.ref: narrowed}
             if not self.reached(branched, test.ref.variable):
-                self.unwalked(side, _join(where, name), test.ref)
+                self.unwalked(side, _join(where, name), (test.ref,))
                 continue
             self.within.append(branched)
             self.block(side, branched, _join(where, name), tested)
             self.within.pop()
 
-    def unwalked(self, block: Block, where: str, tested: Ref) -> None:
-        """Record each return of a block no execution enters, ``tested`` holding no value there."""
-        for end in _returns_in(block):
-            self.left.setdefault(id(end), Unreached(where, str(end.ref), (str(tested),)))
+    def unwalked(
+        self,
+        ends: Block | Return | Stop,
+        where: str,
+        tested: tuple[Ref | str, ...],
+        tool: str = "",
+    ) -> None:
+        """Record what no execution enters, for want of a value there: `_unreached` reads it."""
+        self.left.setdefault(id(ends), (ends, where, tested, tool))
 
     @staticmethod
-    def emptied(env: dict[Ref, _Held]) -> bool:
-        """Return whether a test on the way left a value the program holds no member.
+    def emptied(env: dict[Ref, _Held]) -> tuple[Ref, ...]:
+        """Return each value the program holds that a test on the way left no member.
 
         A path no value reaches is no execution, and its stop no terminal state: its belief is
         empty and adds nothing to the final beliefs a strong solution is read from (Bertoli et
@@ -1601,8 +1737,10 @@ class _Walk:
         whole belief, which `unmet` asks of a return: a side only two tests empty together
         keeps its stop.
         """
-        return any(
-            held.values is not held.origin.values and _proven_empty(held) for held in env.values()
+        return tuple(
+            ref
+            for ref, held in env.items()
+            if held.values is not held.origin.values and _proven_empty(held)
         )
 
     def unentered(self, within: Sequence[Mapping[Ref, _Held]]) -> bool:
@@ -1812,6 +1950,9 @@ class _Walk:
         # The result is a new version, so no value held under its name before is made fresh, as
         # the error's block, which reads that value, reads it.
         observed = frozenset() if acts else _unnamed(path.observed, call.result)
+        # A link not proven reads the calls back, and no other does: they are kept as they come.
+        moved = (sending, after, call, contract, record, keys, env, None, self.line)
+        trail = moved if self.policies else None
         erred = path
         # A retry rests on the fairness under which an attempt answers, and one of a tool that may
         # refuse is a link refuted, so an error ends the run at neither.
@@ -1819,13 +1960,7 @@ class _Walk:
         if ends or call.on_error is not None:
             # A tool that answered with an error may still have acted, so its block, or the end
             # of the run where it has none, reads both.
-            either = tuple(
-                before | then for before, then in zip(sending.states, after, strict=True)
-            )
-            joined = path.instances and tuple(
-                self.joined(env, before, then)
-                for before, then in zip(sending.instances, after_instances, strict=True)
-            )
+            either, joined = self.either(env, sending, after, after_instances)
             erred = _Path(
                 either,
                 path.tested,
@@ -1837,6 +1972,7 @@ class _Walk:
                 awaited,
                 joined,
                 path.cased,
+                trail,
             )
         self.failure(call, contract, env, where, erred, ends=ends)
         observed = self.observing(call, env, path, observed, acts=acts)
@@ -1866,9 +2002,22 @@ class _Walk:
             awaited,
             after_instances,
             path.cased,
+            trail,
         )
         if whole is None or not cells:
             return [(defined, made)]
+        return self.split(cells, whole, defined, made, moved)
+
+    def split(
+        self,
+        cells: Sequence[tuple[Validator[Any], Any]],
+        whole: _Held,
+        defined: Mapping[Ref, _Held],
+        made: _Path,
+        moved: _Moved,
+    ) -> list[tuple[dict[Ref, _Held], _Path]]:
+        """Return the path past a call in each cell of its result, the policies stepped on it."""
+        sending, _, call, contract, record, keys, env, _, line = moved
         cases = []
         for cell, lying in cells:
             held = _Held(
@@ -1881,10 +2030,13 @@ class _Walk:
             )
             narrowed = {**defined, _ref(call.result): held}
             stepped, instanced = self.stepped(env, sending, contract, record, keys, cell)
-            cased = (*path.cased, (id(call), lying))
-            cases.append(
-                (narrowed, made._replace(states=stepped, instances=instanced, cased=cased))
+            left = made._replace(
+                states=stepped,
+                instances=instanced,
+                cased=(*made.cased, (id(call), lying)),
+                trail=(sending, stepped, call, contract, record, keys, env, cell, line),
             )
+            cases.append((narrowed, left))
         return cases
 
     def sent(
@@ -1929,16 +2081,23 @@ class _Walk:
         """
         after, ones = left
         for _ in range(ATTEMPTS - 1):
-            states = tuple(before | then for before, then in zip(path.states, after, strict=True))
-            instances = path.instances and tuple(
-                self.joined(env, before, then)
-                for before, then in zip(path.instances, ones, strict=True)
-            )
+            states, instances = self.either(env, path, after, ones)
             if states == path.states and instances == path.instances:
                 break
             path = path._replace(states=states, instances=instances)
             after, ones = self.stepped(env, path, contract, record, keys)
         return path, after, ones
+
+    def either(
+        self, env: Mapping[Ref, _Held], path: _Path, after: _States, ones: _Instanced
+    ) -> tuple[_States, _Instanced]:
+        """Return the states and the instances ``path`` holds or a call on it left."""
+        states = tuple(before | then for before, then in zip(path.states, after, strict=True))
+        joined = path.instances and tuple(
+            self.joined(env, before, then)
+            for before, then in zip(path.instances, ones, strict=True)
+        )
+        return states, joined
 
     def repeated(
         self, call: Call, contract: Contract, where: str, env: dict[Ref, _Held], path: _Path
@@ -2224,12 +2383,16 @@ class _Walk:
                         written = place(slot.tool, slot.path)
                         self.unread(env, ref, held, formats[name], written)
                 continue
-            held = self.held(env, ref, where)
+            held, read = self.held(env, ref, where), env
+            if held is None:
+                # The read is refuted, and the call is walked with the field taken as there, so
+                # what else it breaks is said in the same round, as past a test (`with_keys`).
+                read, held = self.with_keys(env, ref)
             if slot is None or held is None:
                 continue
             bound[name] = held
             written = place(slot.tool, slot.path)
-            self.inclusion(where, f"{ref} <= {written}", ref, held, slot.values, env)
+            self.inclusion(where, f"{ref} <= {written}", ref, held, slot.values, read)
             if name in formats:
                 self.unread(env, ref, held, formats[name], written)
         given = dict(call.bindings)
@@ -3580,16 +3743,35 @@ def _resting(contract: Contract) -> tuple[str, ...]:
     return tuple(named)
 
 
-def _returns_in(block: Block) -> list[Return]:
-    """Return each return in ``block``: its end's, its error blocks', its sides' and its loop's."""
-    found = [end for call in block.calls if call.on_error for end in _returns_in(call.on_error)]
+#: What a walk left as no execution enters it: a block or an end, where it stands, each reference
+#: a test on the way narrowed, and the tool whose result holds no value, or an empty name.
+_Unwalked = tuple[Block | Return | Stop, str, tuple[Ref | str, ...], str]
+
+
+def _unreached(walk: _Walk) -> Iterator[Unreached]:
+    """Return each return and stop no walk reached, at the first place one was left.
+
+    A walk of one case leaves what another enters, so an end is told once the walk is over.
+    """
+    told = {*walk.reaching, *walk.unproven}
+    for ends, where, tested, tool in walk.left.values():
+        for end in _ends_in(ends) if isinstance(ends, Block) else (ends,):
+            if id(end) not in told:
+                told.add(id(end))
+                named = tuple(map(str, tested))
+                yield Unreached(where, str(end.ref), named, tool, isinstance(end, Stop))
+
+
+def _ends_in(block: Block) -> list[Return | Stop]:
+    """Return each return and stop in ``block``: its error blocks', then its end's or its sides'."""
+    found = [end for call in block.calls if call.on_error for end in _ends_in(call.on_error)]
     end = block.end
-    if isinstance(end, Return):
+    if isinstance(end, (Return, Stop)):
         found.append(end)
     elif isinstance(end, Branch):
-        found += [*_returns_in(end.then), *_returns_in(end.otherwise)]
+        found += [*_ends_in(end.then), *_ends_in(end.otherwise)]
     elif isinstance(end, For):
-        found += [*_returns_in(end.body), *_returns_in(end.after)]
+        found += [*_ends_in(end.body), *_ends_in(end.after)]
     return found
 
 
@@ -3800,6 +3982,48 @@ def _withdrawn(
     )
 
 
+#: A call a policy was stepped on: the path it was sent on, which holds the calls before it, the
+#: states it left, the call, its contract and record, the keys of the instances it steps, what the
+#: program held, the set its result lies in, in one case of a split on it, and its line.
+_Moved = tuple[
+    "_Path",
+    _States,
+    Call,
+    Contract,
+    Validator[Any],
+    tuple[Any, ...],
+    Mapping[Ref, _Held],
+    Validator[Any] | None,
+    int,
+]
+
+
+class _Turns(NamedTuple):
+    """The calls made up to a loop's head: those before the loop, and those of each iteration."""
+
+    before: _Trail
+    turns: tuple[_Trail, ...]
+
+
+#: The calls made on a path, the last first.
+_Trail = _Moved | _Turns | None
+
+
+def _turned(path: _Path, ends: Sequence[_End]) -> _Trail:
+    """Return the calls made up to a loop's head, ``path`` reaching it and ``ends`` its body's."""
+    return _Turns(path.trail, tuple(trail for *_, trail in ends))
+
+
+class _Breaking(NamedTuple):
+    """The call that took a policy to a bad state: the states before it, and the bad ones."""
+
+    moved: _Moved
+    before: frozenset[str]
+    states: tuple[str, ...]
+    #: Whether every state it was made from leads to a bad one.
+    surely: bool
+
+
 class _Path(NamedTuple):
     """What a path carries beside its values: policy states, and the tests it is under."""
 
@@ -3827,13 +4051,16 @@ class _Path(NamedTuple):
     instances: _Instanced = ()
     #: The cell each result a policy reads lies in on the way here: the case of the path.
     cased: Cells = ()
+    #: The calls made on the way here, under a policy. Two paths that part in it alone are read on
+    #: once, so it tells no fact apart (`_facts.facts`).
+    trail: _Trail = None
 
 
 #: The instances of each policy a path holds, None for a policy with no ``per``.
 _Instanced = tuple[Instances | None, ...]
-#: What an iteration ends in: each policy's states and instances, the attempts made and the values
-#: held.
-_End = tuple[_States, _Instanced, _Acted, dict[Ref, _Held]]
+#: What an iteration ends in: each policy's states and instances, the attempts made, the values
+#: held and the calls made.
+_End = tuple[_States, _Instanced, _Acted, dict[Ref, _Held], _Trail]
 #: What a side of a loop holds: the values held, and each policy's states and instances.
 _Side = tuple[dict[Ref, _Held], _States, _Instanced]
 
@@ -4110,14 +4337,11 @@ def verify(
         walk.missing or {},
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
-        tuple(
-            left
-            for end, left in walk.left.items()
-            if end not in walk.reaching and end not in walk.unproven
-        ),
+        tuple(_unreached(walk)),
         tuple(sorted(walk.parted)),
         tuple(left for end, left in walk.unproven.items() if end not in walk.reaching),
         walk.alike or {},
+        walk.broken or {},
     )
 
 

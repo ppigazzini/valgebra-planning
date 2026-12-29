@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from valgebra_planning.contracts import Contract, Slot, Task, unshadowed
 from valgebra_planning.critic import Critique, ProgramError, critique
+from valgebra_planning.flows import Flow
+from valgebra_planning.policy import Policy
 from valgebra_planning.program import SETS, alias, aliases, place, quoted, spelled
 
 __all__ = ["Repair", "feedback", "repair", "stub", "stubs"]
@@ -214,20 +216,41 @@ def _named(sets: Mapping[str, Slot]) -> str:
     return f'class {SETS}:\n    r"""{doc.strip()}\n    """\n'
 
 
-def stubs(contracts: Mapping[str, Contract], sets: Mapping[str, Slot] | None = None) -> str:
+def _ruled(rules: Sequence[Policy | Flow]) -> str:
+    """Return what a program is held to beside the schemas: each rule's name, and why it holds.
+
+    Each is a comment, whose line ends where Python's source ends one, so a name or a reason of
+    several lines goes on in comments of its own.
+    """
+    told = [_docstring(rule.refused(rule.name)).split("\n    ") for rule in rules]
+    listed = [f"# - {line}" for line in map("\n#   ".join, told)]
+    return "\n".join(["# Rules a program is held to:", *listed, ""])
+
+
+def stubs(
+    contracts: Mapping[str, Contract],
+    sets: Mapping[str, Slot] | None = None,
+    *,
+    policies: Sequence[Policy] = (),
+    flows: Sequence[Flow] = (),
+) -> str:
     """Return the stubs of every tool, after the preamble stating the language a program uses.
 
-    The ``sets`` a library names follow the preamble, each with its JSON Schema and the test a
-    program writes of it. Raises `ValueError` for two tools one alias spells, as
-    `valgebra_planning.program.aliases` refuses them, and for a tool named ``sets`` beside sets
-    the library names: the stubs would define one name twice.
+    The ``policies`` and ``flows`` a program is held to follow the preamble, each by its name and
+    its ``reason``, so a model reads a rule before a refusal names it. The ``sets`` a library
+    names come next, each with its JSON Schema and the test a program writes of it. Raises
+    `ValueError` for two tools one alias spells, as `valgebra_planning.program.aliases` refuses
+    them, and for a tool named ``sets`` beside sets the library names: the stubs would define one
+    name twice.
     """
     unshadowed(contracts, sets or {})
     # Two aliases collide only where one differs from its tool's name.
     if any(alias(name) != name for name in contracts):
         aliases(contracts)
-    named = [_named(sets)] if sets else []
-    return "\n\n".join([PREAMBLE, *named, *(stub(contracts[name]) for name in sorted(contracts))])
+    rules = (*policies, *flows)
+    told = [_ruled(rules)] if rules else []
+    told += [_named(sets)] if sets else []
+    return "\n\n".join([PREAMBLE, *told, *(stub(contracts[name]) for name in sorted(contracts))])
 
 
 @dataclass(frozen=True, slots=True)

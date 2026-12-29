@@ -35,9 +35,18 @@ import re
 import sys
 import unicodedata
 import warnings
-from collections.abc import Collection, Container, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Container,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, overload
 
 from valgebra_planning._instances import KEYS
@@ -61,7 +70,7 @@ from valgebra_planning.program import (
     quoted,
     slot,
 )
-from valgebra_planning.verify import Gap, Link, Sameness, Verification, WalkError, verify
+from valgebra_planning.verify import Breach, Gap, Link, Sameness, Verification, WalkError, verify
 
 __all__ = ["Critique", "ProgramError", "critique", "read_program"]
 
@@ -789,10 +798,13 @@ def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, loopi
             return Block(tuple(calls), _ending(statement, looping=looping))
     if looping:
         return Block(tuple(calls), Next())
-    raise _fail(
-        statements[-1] if statements else parent or ast.Pass(),
-        "a block ends in a return, a stop or a test",
-    )
+    what = "a block ends in a return, a stop or a test"
+    if not statements and isinstance(parent, ast.If) and not parent.orelse:
+        what += (
+            ", and this one has no `else`: write one, or, where the tests before it leave no "
+            "other value, write it as their `else`"
+        )
+    raise _fail(statements[-1] if statements else parent or ast.Pass(), what)
 
 
 #: The file name every text the reader parses is given: Python names the module a warning of the
@@ -1363,7 +1375,6 @@ def _guard(link: Link, places: frozenset[str], *, apart: bool = False) -> str | 
     return f"test `if {subject} in {argument}:` and make the call in that branch"
 
 
-_POLICY = "make the call it requires where it requires it, or leave out the call it forbids"
 _IMPLICIT = "make the sink call outside the branch that tests the untrusted value"
 _EMPTY = (
     "valgebra proves no value is a result of the tool, so the call returns none: call another "
@@ -1407,7 +1418,7 @@ def _witnessed(link: Link) -> str:
     return f"{found!r} lies outside"
 
 
-def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
+def _keyed(link: Link, lacking: tuple[str, ...] | None = None) -> str | None:
     """Return the key test that holds a field a link reads untested, if the link is one."""
     found = _key_test(link, lacking)
     if found is None:
@@ -1416,7 +1427,7 @@ def _keyed(link: Link, lacking: tuple[str, ...] = ()) -> str | None:
     return f"test `{test}` and read `{read}` in that branch"
 
 
-def _key_test(link: Link, lacking: tuple[str, ...] = ()) -> tuple[str, str] | None:
+def _key_test(link: Link, lacking: tuple[str, ...] | None = None) -> tuple[str, str] | None:
     """Return the key test that holds a field a link reads untested, and the read, if it is one.
 
     A record found lacking the key, or one whose key valgebra leaves undecided, holds the field
@@ -1460,9 +1471,7 @@ def _key_note(link: Link, test: str, reads: list[str], lines: list[int]) -> str:
     held = (
         f"{reads[0]}{_HELD}" if len(reads) == 1 else f"{_and(reads)} are values the program holds"
     )
-    at = [f"at {link.where}"] if link.where else []
-    at.append(f"line{'s' * (len(lines) > 1)} {_and([str(line) for line in sorted(lines)])}")
-    placed = f" ({', '.join(at)})"
+    placed = _placed(link.where, lines)
     shown = f"; {_witnessed(link)}" if link.counterexample else ""
     reading = _and([f"`{read}`" for read in reads])
     return f"{link.verdict}: {held}{placed}{shown}; test `{test}` and read {reading} in that branch"
@@ -1524,23 +1533,47 @@ def _flowing(claim: str, flow: Flow, tools: Container[str]) -> str:
 #: What the walk adds to a link a remedy reads: the path to the key a record may lack, whether
 #: no value of the reference lies in the argument, and the values a policy's link turns on. Most
 #: links carry none.
-_Hint = tuple[tuple[str, ...], bool, Sameness | None]
-_NO_HINT: _Hint = ((), False, None)
+_Hint = tuple[tuple[str, ...] | None, bool, Sameness | None]
+_NO_HINT: _Hint = (None, False, None)
 
 
-def _kept(link: Link, turned: Sameness | None) -> str:
-    """Return what keeps a policy whose link is not proven.
+def _breach(verdict: str, breach: Breach, ends: Sequence[str]) -> str:
+    """Return the note on a policy not kept at ``ends``: what breaks it, why, and the way on.
 
     Most of what a repair gains from a note is the edit it names, and the place and the value
-    found alone gain little (Ray and Goyal 2026, §4.2). So where the link turns on whether two
-    values are one, the note names the two and what makes them one or two, and no call to make.
+    found alone gain little (Ray and Goyal 2026, §4.2): so the call that breaks the policy is
+    named, its line, the state it reaches, the author's ``reason`` and each call that leads on.
     """
-    if turned is None:
-        if link.verdict == "undecided":
-            reached = "this path may reach a bad state of the policy or end in a pending one"
-        else:
-            reached = "this path reaches a bad state of the policy or ends in a pending one"
-        return f"{reached}: {_POLICY}"
+    policy, states, tool, line, of, ways, reason = breach
+    sure, named = verdict == "refuted", " or ".join(states)
+    if tool:
+        said = f"{tool} {'reaches' if sure else 'may reach'} {named}"
+    else:
+        said = f"the path {'ends' if sure else 'may end'} in {named}, which is pending"
+    said += f": {reason}" if reason else ""
+    out = f"leave {tool} out" + (
+        "" if sure else ", or test what the policy reads of it before the call"
+    )
+    on = [*ways] or ([out] if tool else [])
+    about = f"{policy} for {of}" if of else policy
+    # The top level is a place of no name, told only beside another: alone, the line is enough.
+    at = _and([end or "the top level" for end in ends]) if len(ends) > 1 else ends[0]
+    return "; ".join([f"{verdict}: policy {about}{_placed(at, [line])}: {said}", *on])
+
+
+def _placed(where: str, lines: Iterable[int]) -> str:
+    """Return where a note's link stands: its place in the tree, if it names one, and its lines."""
+    read = [str(line) for line in lines]
+    at = f"at {where}, " if where else ""
+    return f" ({at}line{'s' * (len(read) > 1)} {_and(read)})"
+
+
+def _kept(turned: Sameness) -> str:
+    """Return what keeps a policy whose link turns on whether two values are one.
+
+    The note names the two and what makes them one or two, and no call to make (Ray and Goyal
+    2026, §4.2).
+    """
     per, value, others, one, mint = turned
     if not others:
         return (
@@ -1593,13 +1626,13 @@ def _remedy(
     keyed = _keyed(link, lacking)
     if keyed is not None:
         return keyed
-    if claim.startswith("policy "):
-        return _kept(link, turned)
+    if turned is not None:
+        return _kept(turned)
     if claim.endswith(" returns a value"):
         return _EMPTY
     flow = next((flow for flow in flows if claim.startswith(f"flow {flow.name}: ")), None)
     if flow is not None:
-        return _flowing(claim, flow, contracts or {})
+        return flow.refused(_flowing(claim, flow, contracts or {}))
     if f"error:{claim.removesuffix(' may be retried')}" in link.where.split("."):
         return _AGAIN
     ended = next((done for end, done in _ENDINGS.items() if claim.endswith(end)), None)
@@ -1706,6 +1739,50 @@ def _compared_alike(checked: Verification) -> None:
         raise ProgramError(what)
 
 
+def _linked(
+    checked: Verification, contracts: Mapping[str, Contract], flows: Sequence[Flow]
+) -> list[str]:
+    """Return a note for each link not proven, one for those a single edit proves."""
+    unproven = [
+        (place, link) for place, link in enumerate(checked.links) if link.verdict != "proven"
+    ]
+    if not unproven:
+        return []
+    places = frozenset(
+        slot(contract.name, argument.path[0])
+        for contract in contracts.values()
+        for argument in contract.arguments
+    )
+    # Each read of a field a record may lack is a link, and one key test holds every read of it
+    # at one place: such reads take one note, which names each line reading them. A call that
+    # breaks a policy breaks it at each end past it, and takes one note naming them. Each is
+    # written once the last read or end of it is known, where the first stands.
+    notes: dict[object, Callable[[], str]] = {}
+    keyed: dict[tuple[str, str, str], tuple[Link, list[str], list[int]]] = {}
+    broken: dict[tuple[str, Breach], list[str]] = {}
+    for place, link in unproven:
+        lacking = checked.lacking.get(place)
+        if (breach := checked.broken.get(place)) is not None:
+            ends = broken.setdefault((link.verdict, breach), [])
+            ends.append(link.where)
+            notes[link.verdict, breach] = partial(_breach, link.verdict, breach, ends)
+        elif (found := _key_test(link, lacking)) is not None:
+            test, read = found
+            at = link.verdict, link.where, test
+            first, reads, lines = keyed.setdefault(at, (link, [], []))
+            reads += [read] * (read not in reads)
+            lines += [link.line] * (link.line not in lines)
+            notes[at] = partial(_key_note, first, test, reads, lines)
+        else:
+            note = f"{link.verdict}: {link.claim}{_placed(link.where, [link.line])}"
+            shown = [_witnessed(link)] if link.counterexample else []
+            hint = lacking, place in checked.apart, checked.sameness.get(place)
+            remedy = _remedy(link, places, contracts, hint, flows)
+            said = [note, *shown, *([] if remedy is None else [remedy])]
+            notes[place] = partial("; ".join, said)
+    return [written() for written in notes.values()]
+
+
 def critique(
     source: str,
     contracts: Mapping[str, Contract],
@@ -1749,58 +1826,22 @@ def critique(
     except WalkError as long:
         raise ProgramError(str(long)) from None
     _compared_alike(checked)
-    notes = []
-    places: frozenset[str] = frozenset()
-    lacking, apart = checked.lacking, checked.apart
-    turned = checked.sameness
-    hinted = bool(lacking or apart or turned)
-    # Each read of a field a record may lack is a link, and one key test holds every read of it
-    # at one place: such reads take one note, which names each line reading them.
-    keyed: dict[tuple[str, str, str], tuple[int, Link, list[str], list[int]]] = {}
-    for place, link in enumerate(checked.links):
-        if link.verdict == "proven":
-            continue
-        found = _key_test(link, lacking.get(place, ()) if hinted else ())
-        if found is not None:
-            test, read = found
-            if (group := keyed.get((link.verdict, link.where, test))) is None:
-                keyed[link.verdict, link.where, test] = (len(notes), link, [read], [])
-                notes.append("")
-                group = keyed[link.verdict, link.where, test]
-            _, _, reads, lines = group
-            reads += [read] * (read not in reads)
-            lines += [link.line] * (bool(link.line) and link.line not in lines)
-            continue
-        places = places or frozenset(
-            slot(contract.name, argument.path[0])
-            for contract in contracts.values()
-            for argument in contract.arguments
-        )
-        where = f" (at {link.where})" if link.where else ""
-        note = f"{link.verdict}: {link.claim}{where}"
-        if link.counterexample:
-            note += f"; {_witnessed(link)}"
-        hint = (lacking.get(place, ()), place in apart, turned.get(place)) if hinted else _NO_HINT
-        remedy = _remedy(link, places, contracts, hint, flows)
-        if remedy is not None:
-            note += f"; {remedy}"
-        notes.append(note)
-    for (_, _, test), (at, first, reads, lines) in keyed.items():
-        notes[at] = _key_note(first, test, reads, lines)
+    notes = _linked(checked, contracts, flows)
     notes += [
         f"{_gap(gap, contracts)} (at {gap.where or 'top'})"
         + ("; the task tolerates it" * gap.tolerated)
         for gap in checked.gaps
     ]
-    # A return no execution reaches holds its link vacuously: it is noted, and refutes nothing.
+    # An end no execution reaches holds its link vacuously: it is noted, and refutes nothing.
     notes += [
-        f"unreached: return {left.returned} (at {left.where or 'top'}); valgebra proves "
+        f"unreached: {'stop' if left.stops else 'return'} {left.returned} "
+        f"(at {left.where or 'top'}); valgebra proves "
         + (
             f"no value is a result of {left.tool}"
             if left.tool
             else f"no value meets the tests of {', '.join(left.tested)} on the way"
         )
-        + ", so no execution returns there"
+        + f", so no execution {'stops' if left.stops else 'returns'} there"
         for left in checked.unreached
     ]
     # A return valgebra proves neither reached nor unreached counts toward no weak program.

@@ -167,14 +167,14 @@ def test_a_name_the_library_gives_no_set_is_refuted_naming_it(tmp_path: Path) ->
     library = read_library(_library(tmp_path))
     source = WHOLE.format(test="c1 in sets.in_reach")
     checked = critique(source, library.tools, library.problems[0].task, sets=library.sets)
-    assert checked.notes == ("refuted: sets.in_reach is a set the library names",)
+    assert checked.notes == ("refuted: sets.in_reach is a set the library names (line 2)",)
     nested = FIELDS.replace("position.x in sets.inside", "position.x in sets.fence")
     checked = critique(nested, library.tools, library.problems[0].task, sets=library.sets)
     [refuted] = [link for link in checked.verification.links if link.verdict == "refuted"]
     assert (refuted.where, refuted.claim) == ("then", "sets.fence is a set the library names")
     # A library naming none reads the name as a tool's, as it reads every other.
     checked = critique(source, library.tools, library.problems[0].task)
-    assert checked.notes == ("refuted: sets is a tool",)
+    assert checked.notes == ("refuted: sets is a tool (line 2)",)
 
 
 #: Schemas a set is named by and a value drawn from, nested and not, that overlap in part.

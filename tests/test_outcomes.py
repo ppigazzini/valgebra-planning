@@ -289,9 +289,9 @@ def test_the_remedy_of_a_call_made_again_names_the_test_that_tells_it_apart() ->
     )
     [note] = [note for note in notes.notes if "retried" in note]
     assert note == (
-        "refuted: grasp may be retried (at error:grasp.then); the call that failed may have acted "
-        "on the same values: make this one under a test showing that one took another value, or "
-        "after a read showing that it did not act"
+        "refuted: grasp may be retried (at error:grasp.then, line 6); the call that failed may "
+        "have acted on the same values: make this one under a test showing that one took another "
+        "value, or after a read showing that it did not act"
     )
 
 

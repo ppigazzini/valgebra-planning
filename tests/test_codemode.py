@@ -15,11 +15,14 @@ from hypothesis import strategies as st
 
 from valgebra_planning import codemode
 from valgebra_planning.codemode import PREAMBLE, feedback, repair, stub, stubs
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.contracts import read_contract, read_sets, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
+from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.planner import plan
+from valgebra_planning.policy import read_policy
 from valgebra_planning.program import (
+    SETS,
     Block,
     Branch,
     Call,
@@ -655,6 +658,29 @@ def _tool(name: str, inputs: dict[str, Any], outputs: dict[str, Any]) -> Any:
     )
 
 
+def test_the_stubs_name_each_rule_a_program_is_held_to_and_why_it_holds() -> None:
+    steps = [{"from": "in", "tool": "look", "to": "out"}]
+    policy = {"initial": "in", "bad": ["out"], "transitions": steps}
+    policies = [
+        read_policy({"name": "no look", "reason": 'say """no"""\r\n  and why\x00\n', **policy}),
+        read_policy({"name": "a rule", **policy}),
+    ]
+    sink = {"tool": "walk", "argument": "n"}
+    flow = {"name": "a flow", "sources": ["look"], "sink": sink, "reason": "it leaks"}
+    flows = [read_flow(flow)]
+    tools = {"look": _tool("look", {}, {"n": {"type": "integer"}})}
+    sets = read_sets({"few": {"maximum": 3}})
+    told = stubs(tools, sets, policies=policies, flows=flows)
+    heading = "\n\n# Rules a program is held to:\n"
+    first = '# - no look: say \\"\\"\\"no\\"\\"\\"\n#     and why\\u0000\n# - a rule\n'
+    before, after = stubs(tools, sets).split(f"\n\nclass {SETS}:")
+    assert told == f"{before}{heading}{first}# - a flow: it leaks\n\n\nclass {SETS}:{after}"
+    exec(compile(told, "<stubs>", "exec", dont_inherit=True), {})  # noqa: S102
+    # Named without a set, the rules come before the tools.
+    alone = stubs(tools).replace("\n\ndef look", f"{heading}{first}\n\ndef look")
+    assert stubs(tools, policies=policies) == alone
+
+
 def test_a_library_one_alias_spells_twice_is_refused_by_stubs_and_by_plan() -> None:
     twins = {name: _tool(name, {}, {"n": {"type": "integer"}}) for name in ("a.b", "a-b")}
     with pytest.raises(ValueError, match=r"'a-b' and 'a\.b' are both called 'a_b'"):
@@ -840,8 +866,8 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
     assert feedback(critique("return x\n", {}, task)) == "accepted"
     noted = critique('if x in ("a",):\n    return y\nreturn z\n', {}, task)
     assert feedback(noted) == (
-        "refuted: y is a value the program holds (at then)\n"
-        "refuted: z is a value the program holds (at else)"
+        "refuted: y is a value the program holds (at then, line 2)\n"
+        "refuted: z is a value the program holds (at else, line 3)"
     )
 
 

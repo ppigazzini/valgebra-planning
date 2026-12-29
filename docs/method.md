@@ -649,6 +649,16 @@ value the program holds (at for:r, lines 3, 4 and 5)`. Each link carries the lin
 statement the walk read when it made it (`Link.line`), and each statement of a program read from
 text its own (`line`), neither a part of what the link or the program says.
 
+A policy a program does not keep is told by what breaks it (`Verification.broken`): the call that
+first reaches a bad state on the path, or one that surely does where the first only may, with its
+line and the state it reaches; or, where no call does, the end of the path with the pending state
+it leaves. The note goes on with the policy's `reason`, then with each call the policy takes from
+where the program stood to a state that lets the refused call by, as a refusal of the proxy names
+it, `refuted: policy a walk needs a yes (line 2): walk reaches refused: ask first; from unasked,
+confirm with status 'yes' leads to asked`. Where the policy has no such call, it says to leave the
+refused one out. A bad state is never left, so one call breaks the policy at every end past it, and
+those ends take one note naming each.
+
 `valgebra_planning/codemode.py` gives the tools as typed Python stubs for a model to write
 against, each docstring holding the tool's own input and output schemas, since a pattern or a
 bound has no Python type; and `repair` hands each critique back to the model for the next
@@ -670,10 +680,11 @@ no transition that can fire takes to a bad state, and a pending state nothing le
 a run may end in, which no program may enter; a flow rule naming no tool or
 argument, or whose endorsed set meets nothing its sink takes, or holds all of it; a postcondition
 whose `when` meets no result of its call, or whose `shows` meets no result of its read or holds
-every one; a policy or rule no task is held to. A program's own test is one more: a return under
-tests valgebra proves no value meets holds its link of no value, as a property of every request
-holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
-verdict, which it leaves as it is (`Verification.unreached`). Every link on the values held there
+every one; a policy or rule no task is held to. A program's own test is one more: a return or a
+stop under tests valgebra proves no value meets holds its link of no value, as a property of every
+request holds where none is sent (Kupferman and Vardi 1999, §1), and the critique notes it beside the
+verdict, which it leaves as it is (`Verification.unreached`). A stop so noted stands past a test
+every value meets, which guards nothing, or closes a chain of tests that cover every value. Every link on the values held there
 holds so too, a call's, a policy's and a flow rule's, since an action is applicable in a belief where
 it is in each of its states (Bertoli et al. 2006, Def. 3.1) and that one holds none; a name the
 library or the program lacks is refuted there as anywhere. So is a return past a call of a tool

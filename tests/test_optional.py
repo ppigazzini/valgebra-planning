@@ -526,7 +526,7 @@ def test_the_critique_of_an_untested_optional_field_names_its_key_test() -> None
         '; test `if "note" in c1.parcel:` and read `c1.parcel.note` in that branch'
     )
     [unbound] = critique(UNTESTED.replace("note=c1", "note=c9"), TOOLS, TASK).notes
-    assert unbound == "refuted: c9.parcel.note is a value the program holds"
+    assert unbound == "refuted: c9.parcel.note is a value the program holds (line 2)"
 
 
 def test_a_model_handed_the_key_test_writes_a_program_the_critic_accepts() -> None:

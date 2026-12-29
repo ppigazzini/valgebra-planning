@@ -600,7 +600,8 @@ def test_a_loop_item_reads_no_field_of_a_value_its_name_held(
     source = f"{first}m = many()\nfor x in m.rs:\n    hits = find_by_tag(tag=x.tag)\nreturn m"
     program = read_program(source)
     checked = verify(program, tools, task)
-    assert [link.verdict for link in checked.links if link.claim.startswith("x.tag")] == ["refuted"]
+    # The read is a link, and so is the call it is passed to.
+    assert {link.verdict for link in checked.links if link.claim.startswith("x.tag")} == {"refuted"}
     calls = {
         "one": lambda **_: {"tag": "a"},
         "many": lambda **_: {"rs": [{"tag": "zz"}]},
@@ -2918,7 +2919,8 @@ def test_a_loop_s_hints_name_its_own_links_where_a_policy_walks_it_silently_firs
     source = f"c1 = search(query=query)\n{body}{body}return c1.count"
     checked = verify(read_program(source), TOOLS, TASK, policies=[policy] * held)
     hinted = set(checked.lacking) if field == "entity.id" else set(checked.apart)
-    assert hinted == {1, 2}
+    # A field the item may lack is a link on the read and one on the call it is passed to.
+    assert hinted == ({1, 3} if field == "entity.id" else {1, 2})
     assert {checked.links[at].claim for at in hinted} == {
         "entity.id is a value the program holds"
         if field == "entity.id"
@@ -4739,8 +4741,8 @@ def test_a_retry_s_note_names_the_array_two_iterations_make_the_call_alike_over(
     checked = critique(source, _booking(STRINGS), ANY_OBJECT, errors=True)
     assert any(
         note.startswith(
-            "refuted: book may be retried (at for:it); two iterations over ['', ''] make it on "
-            "equal arguments; "
+            "refuted: book may be retried (at for:it, line 4); two iterations over ['', ''] make "
+            "it on equal arguments; "
         )
         for note in checked.notes
     )

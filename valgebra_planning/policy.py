@@ -255,6 +255,93 @@ class Policy:
         """Return every annotation hint a transition reads."""
         return frozenset(transition.hint for transition in self.transitions if transition.hint)
 
+    def entered(self) -> set[str]:
+        """Return each state a transition or a lapse leads to that is not bad."""
+        return {step.target for step in (*self.transitions, *self.lapses)} - self.bad
+
+    def ways(
+        self, held: frozenset[str], leading: set[str], named: Callable[[Transition], bool]
+    ) -> list[str]:
+        """Return each step from a state of ``held`` toward one of ``leading``, as a refusal says.
+
+        Those into ``leading`` are named alone where there are any, and otherwise those the fewest
+        steps short of it; one that leads back is no way on. A transition is one where ``named``
+        says so, and a lapse always. A step that reaches no state of ``leading`` is not named, since
+        what a refusal names is what is tried next (Lian et al. 2026, §7.3).
+        """
+        steps, bad = [*self.transitions, *self.lapses], self.bad
+        ways: dict[str, str] = {}
+        for lapse in self.lapses:
+            if lapse.source in held and lapse.target not in bad:
+                way = f"from {lapse.source}, {lapse.seconds:g} s lead to {lapse.target}"
+                ways[way] = lapse.target
+        for transition in self.transitions:
+            if transition.source not in held or transition.target in bad | {transition.source}:
+                continue
+            if named(transition):
+                way = f"from {transition.source}, {_called(transition)} leads to"
+                ways[f"{way} {transition.target}"] = transition.target
+        while not (found := [way for way, target in ways.items() if target in leading]):
+            more = {step.source for step in steps if step.target in leading} - leading - bad
+            if not more:
+                break
+            leading = leading | more
+        return found
+
+    def kept(
+        self, held: frozenset[str], tool: str, record: Validator[Any], hints: frozenset[str]
+    ) -> list[str]:
+        """Return each step toward a state where a call of ``record`` to ``tool`` keeps the policy.
+
+        ``held`` is the states a program may be in as it makes the call, which may break the policy
+        there. A call of ``tool`` itself is one where its guard does not take all of ``record``.
+        """
+        leading = {
+            at
+            for at in self.entered()
+            if self.bad.isdisjoint(self.step(frozenset({at}), tool, record, hints, instance=True))
+        }
+
+        def named(transition: Transition) -> bool:
+            if not transition.reads(tool, hints):
+                return self.leads(transition, None, None)
+            if transition.target not in leading or inside(record, transition.guard) == "subset":
+                return False
+            return self.leads(transition, (tool, hints), None)
+
+        return self.ways(held, leading, named)
+
+    def owed(self, held: frozenset[str]) -> list[str]:
+        """Return each step from a pending state of ``held`` toward one a path may end in."""
+        leading = self.entered() - self.pending
+        return self.ways(held & self.pending, leading, lambda step: self.leads(step, None, None))
+
+    def leads(
+        self,
+        transition: Transition,
+        call: tuple[str, frozenset[str]] | None,
+        arguments: Mapping[str, Any] | None,
+    ) -> bool:
+        """Return whether a call named as ``transition`` reads it may lead to its target.
+
+        The policy steps on such a call as the walk steps on one (`Policy.sent`, `Policy.answered`),
+        so an earlier transition of the state takes its calls first, whatever a later one says.
+        The call holds each argument the guard lists, and the ``per`` argument, where it is given,
+        at the value in ``arguments``, since another's is another instance's event. ``call`` is its
+        tool and the hints that sets, or None for a tool of which the transition says all there is
+        to read.
+        """
+        tool, hints = call or (transition.tool, frozenset({transition.hint}))
+        per, held = self.per, arguments or {}
+        at = {per: {"const": held[per]}} if per and per in held else {}
+        given = _given(tuple(_passed(transition) or ()), json.dumps(at))
+        record = intersection(transition.guard, given)
+        source = frozenset({transition.source})
+        states = self.sent(source, tool, record, hints, instance=True)
+        if transition.result is not None:
+            states = self.answered(states, tool, record, hints, transition.result)
+        return transition.target in states
+
     def step(
         self,
         states: frozenset[str],
@@ -1200,62 +1287,21 @@ class Monitor:
         2012, Def. 11), so the states read are that instance's, or, for a value no call has carried,
         the states a new instance starts in; no instance is made.
         """
-        held, bad = self.instance_held(arguments), self.policy.bad
-        if held & bad:
+        policy, held = self.policy, self.instance_held(arguments)
+        if held & policy.bad:
             return []
-        steps = [*self.policy.transitions, *self.policy.lapses]
-        leading = {step.target for step in steps} - bad
-        leading = {at for at in leading if not self.refuses(at, tool, hints, arguments)}
-        ways: dict[str, str] = {}
-        for lapse in self.policy.lapses:
-            if lapse.source in held and lapse.target not in bad:
-                way = f"from {lapse.source}, {lapse.seconds:g} s lead to {lapse.target}"
-                ways[way] = lapse.target
-        for transition in self.policy.transitions:
-            if transition.source not in held or transition.target in bad | {transition.source}:
-                continue
-            again = transition.reads(tool, hints)
-            if again and (
-                arguments is None
-                or transition.target not in leading
-                or transition.guard.is_valid(dict(arguments))
-            ):
-                continue
-            if self.leads(transition, (tool, hints) if again else None, arguments):
-                way = f"from {transition.source}, {_called(transition)} leads to"
-                ways[f"{way} {transition.target}"] = transition.target
-        while not (named := [way for way, target in ways.items() if target in leading]):
-            more = {step.source for step in steps if step.target in leading} - leading - bad
-            if not more:
-                break
-            leading |= more
-        return named
+        leading = {at for at in policy.entered() if not self.refuses(at, tool, hints, arguments)}
 
-    def leads(
-        self,
-        transition: Transition,
-        call: tuple[str, frozenset[str]] | None,
-        arguments: Mapping[str, Any] | None,
-    ) -> bool:
-        """Return whether a call named as ``transition`` reads it may lead to its target.
+        def named(transition: Transition) -> bool:
+            if not transition.reads(tool, hints):
+                return policy.leads(transition, None, arguments)
+            if arguments is None or transition.target not in leading:
+                return False
+            if transition.guard.is_valid(dict(arguments)):
+                return False
+            return policy.leads(transition, (tool, hints), arguments)
 
-        The policy steps on such a call as the walk steps on one (`Policy.sent`, `Policy.answered`),
-        so an earlier transition of the state takes its calls first, whatever a later one says.
-        The call holds each argument the guard lists, and the ``per`` argument, where it is given,
-        at the value in ``arguments``, since another's is another instance's event. ``call`` is its
-        tool and the hints that sets, or None for a tool of which the transition says all there is
-        to read.
-        """
-        tool, hints = call or (transition.tool, frozenset({transition.hint}))
-        per, held = self.policy.per, arguments or {}
-        at = {per: {"const": held[per]}} if per and per in held else {}
-        given = _given(tuple(_passed(transition) or ()), json.dumps(at))
-        record = intersection(transition.guard, given)
-        source = frozenset({transition.source})
-        states = self.policy.sent(source, tool, record, hints, instance=True)
-        if transition.result is not None:
-            states = self.policy.answered(states, tool, record, hints, transition.result)
-        return transition.target in states
+        return policy.ways(held, leading, named)
 
     def instance_held(self, arguments: Mapping[str, Any] | None = None) -> frozenset[str]:
         """Return the states a call carrying ``arguments`` steps from, every instance's for none.

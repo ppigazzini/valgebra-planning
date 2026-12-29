@@ -113,6 +113,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `run` command passes a library's `"preempts"`.
 - A link proven past an error on a policy the failed call moves, or on a value it may outdate, names
   what it rests on: "the run gets an answer to each call to walk_to". `Plan.timing` lists it.
+- `Verification.broken` and `Breach`: for a link of a policy a program does not keep, the call that breaks
+  it or the pending states its path ends in, the line, and each call that leads on.
+- `stubs` takes `policies` and `flows`, and names each with its `reason` before the tools, as the `stubs`
+  command does. A model read of a rule first in the critique that refused its program.
 
 - `--server-env NAME` and `--server-env NAME=VALUE` start a server's command with a variable, and
   `--server-token-env NAME` asks a URL with the token that variable holds, on every command that takes
@@ -164,12 +168,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A proxy refuses a value of an untrusted tool as one "read from" it, where it said the tool returned it.
 - A `key` that an argument of the sink's tool or of a source tool does not name is refused where the rule
   is read against its tools, and so is one beside a source that is a task's input: no value met it.
+- Each note of a critique on a link carries the line of the statement it is about, `(at then, line 3)`.
+- `Verification.unreached` holds each stop no value reaches beside each return, told apart by
+  `Unreached.stops`, and a critique notes it: past a test every value meets, `unreached: stop c1 (at else)`
+  shows that the test guards nothing.
 - `Gate` takes `after_violation`, `non_text_blocks`, `error_texts`, `forwards_elicitation`, `instances`,
   `preempts` and `minted` without `seen` before them. `Gate.after` takes as `content` the blocks an agent
   reads beside the value.
 
 ### Removed
 
+- `Monitor.leads`: `Policy.leads` answers for a policy's transition, with no monitor.
 - `Gate.opened`, `Gate.overtaken`, `Gate.ahead`, `Gate.completed`, `Gate.current` and `Gate.now`, and
   `Monitor.join`, `Monitor.holds`, `Monitor.imaged` and `Monitor.settle`, which held the order a
   stop took beside one walk: a gate holds every order of its calls by itself.
@@ -243,6 +252,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A task whose `stops` names neither a tool nor an input is refused as its library is read. It tolerated
   nothing, so a right program was read as leaving a value uncovered. `plan` still takes such a task over
   fewer tools than the library's, which asks whether a program needs the one left out.
+- The critic names the call that breaks a policy. Each refusal under a policy gave one text, "make the call
+  it requires where it requires it, or leave out the call it forbids", with no call, no line and no
+  `reason`. It gives them, and each call that leads on, as the proxy does: `refuted: policy a walk needs a
+  yes (line 2): walk reaches refused: ask first; from unasked, confirm with status 'yes' leads to asked`.
+- The critic's note on a flow rule gives the rule's `reason`, as a run's refusal and the proxy's do.
+- An `if` with no `else` is refused with what to write. A program testing each status by `if` and `elif` was
+  told that "a block ends in a return, a stop or a test". It is told that the test has no `else`, and that
+  the last `elif` of a chain covering every value is written as one.
 - Two tasks of one name are refused. `critique --task` held a program to the first in the file, which may
   be the copy held to fewer rules.
 - A server's `tools/list` result, saved as it came, is a `tools.json`. MCP's own keys beside `tools`, such

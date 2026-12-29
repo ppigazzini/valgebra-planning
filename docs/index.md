@@ -56,7 +56,7 @@ print(checked.notes[0])
 
 ```text
 False
-refuted: c1.status <= refund.status; 'open' lies outside; test `if c1.status in refund.status:` and make the call in that branch
+refuted: c1.status <= refund.status (line 2); 'open' lies outside; test `if c1.status in refund.status:` and make the call in that branch
 ```
 
 ```bash

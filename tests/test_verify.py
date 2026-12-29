@@ -979,6 +979,17 @@ def test_the_returns_reached_are_the_ones_the_whole_belief_shows(
     assert replace(asked, unproven=()) == replace(shown, returns=kept, unproven=())
 
 
+def test_each_loop_over_an_array_of_no_item_leaves_its_own_return_unreached() -> None:
+    none = {"type": "array", "maxItems": 0}
+    task = read_task("t", {"xs": none, "ys": none}, True)
+    source = "for x in xs:\n    return x\nfor y in ys:\n    return y\nreturn xs\n"
+    checked = verify(read_program(source, task.held), {}, task)
+    assert [(left.where, left.returned) for left in checked.unreached] == [
+        ("for:x", "x"),
+        ("for:y", "y"),
+    ]
+
+
 @pytest.mark.left_open
 def test_a_value_proven_empty_is_read_past_one_a_value_drawn_holds() -> None:
     """Under the exclusive union valgebra leaves `c1`'s belief open, and a value drawn holds
@@ -2172,11 +2183,14 @@ def test_an_argument_the_task_fixes_is_proven_of_a_held_value_only_inside_the_co
     (refuted,) = [link for link in verify(naive, TOOLS, fixed).links if link.claim == claim]
     assert refuted.verdict == "refuted"
     assert refuted.counterexample[0] in {"open", "lost"}
-    # A value the program does not hold is refuted where it is bound, and the task's constant
-    # is asked of no set.
+    # A value the program does not hold is refuted where it is bound, and asked of its argument
+    # as though it were there; the task's constant is asked of no set.
     noted = Call("refund", (("order_id", Ref("order_id")), ("status", Ref("c1", ("note",)))), "c2")
     unheld = verify(Block((FIND, noted), Return(Ref("c2", ("refund_id",)))), TOOLS, fixed)
-    assert {claim for _, claim, _ in _unproven(unheld)} == {"c1.note is a value the program holds"}
+    assert {claim for _, claim, _ in _unproven(unheld)} == {
+        "c1.note is a value the program holds",
+        "c1.note <= refund.status",
+    }
 
 
 @pytest.mark.parametrize(

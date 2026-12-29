@@ -490,26 +490,8 @@ def test_the_values_named_decide_each_run_of_a_drawn_program(
                 "into sets with no value in common"
             ),
         ),
-        (
-            DOORS,
-            RED,
-            _calls(("open_door", "mine")),
-            (
-                "this path may reach a bad state of the policy or end in a pending one: make the "
-                "call it requires where it requires it, or leave out the call it forbids"
-            ),
-        ),
-        (
-            DOORS,
-            ALLOWED,
-            _calls(("open_door", "mine")),
-            (
-                "this path reaches a bad state of the policy or ends in a pending one: make the "
-                "call it requires where it requires it, or leave out the call it forbids"
-            ),
-        ),
     ],
-    ids=["one", "two", "two, read-only", "a guard", "surely"],
+    ids=["one", "two", "two, read-only"],
 )
 def test_a_note_names_the_edit_the_policy_turns_on(
     contracts: dict[str, Contract], policy: Policy, source: str, remedy: str

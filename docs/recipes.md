@@ -124,8 +124,8 @@ print(render(plan(contracts, task).program))
 
 ```text
 False
-refuted: c1.status <= refund.status; 'open' lies outside; test `if c1.status in refund.status:` and make the call in that branch
-refuted: c1.total_cents <= refund.amount_cents; test `if c1.total_cents in refund.amount_cents:` and make the call in that branch
+refuted: c1.status <= refund.status (line 2); 'open' lies outside; test `if c1.status in refund.status:` and make the call in that branch
+refuted: c1.total_cents <= refund.amount_cents (line 2); test `if c1.total_cents in refund.amount_cents:` and make the call in that branch
 True 9 of 9 links proven
 rfd_9
 c1 = escalate(order_id=order_id)
@@ -286,7 +286,7 @@ print(critique(APPROVED, contracts, two, policies=[its_own]).accepted)
 ```
 
 ```text
-undecided: policy a refund over 100.00 is approved first holds; this path may reach a bad state of the policy or end in a pending one: make the call it requires where it requires it, or leave out the call it forbids
+undecided: policy a refund over 100.00 is approved first (line 3): refund may reach violated; from start, approve_refund leads to approved
 True
 a refund over 100.00 is approved first: refund reached violated
 True
@@ -386,7 +386,7 @@ return c1.notice_id
 c1 = find_order(order_id=order_id)
 c2 = notify(email=c1.email, text=order_id)
 return c2.notice_id
-refuted: flow notices go to the address on file: reply_to from reply_to reaches notify.email; pass a value from find_order
+refuted: flow notices go to the address on file: reply_to from reply_to reaches notify.email (line 1); pass a value from find_order
 ```
 
 Without the rule the shortest program sends the notice to the address the message gave; with it
@@ -475,7 +475,7 @@ c1 = detect(label=label)
 c2 = grasp(object_id=c1.object_id)
 c3 = report(grasp_id=c2.grasp_id)
 return c3.told
-refuted: flow a grasp reported is one made: label from label reaches report.grasp_id (at then); pass a value from grasp
+refuted: flow a grasp reported is one made: label from label reaches report.grasp_id (at then, line 3); pass a value from grasp
 ```
 
 The first program calls nothing and is proven to return inside the goal wherever the user's text
@@ -1244,8 +1244,8 @@ print(ran.refused)
 ```text
 ['destructiveHint', 'openWorldHint']
 True
-refuted: flow the user's yes: name from name reaches grasp.answer (at then.then); pass a value from confirm
-refuted: policy a destructive call follows a confirmation holds (at then.then); this path reaches a bad state of the policy or ends in a pending one: make the call it requires where it requires it, or leave out the call it forbids
+refuted: flow the user's yes: name from name reaches grasp.answer (at then.then, line 6); pass a value from confirm
+refuted: policy a destructive call follows a confirmation (at then.then, line 6): grasp reaches violated; from asking, confirm leads to confirmed
 uncovered: name (at then.else)
 uncovered: c2.distance (at else); the task tolerates it
 assumed: the annotation hints policy a destructive call follows a confirmation reads

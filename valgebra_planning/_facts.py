@@ -22,7 +22,7 @@ from valgebra_planning.program import Block, Branch, Const, For, Next, Ref
 
 if TYPE_CHECKING:
     from valgebra_planning.contracts import Slot
-    from valgebra_planning.verify import _Attempt, _Held, _Path, _Walk
+    from valgebra_planning.verify import _Attempt, _Held, _Path, _Trail, _Walk
 
 
 _Left = TypeVar("_Left")
@@ -369,20 +369,20 @@ def _told(walk: _Walk, version: int, path: _Path, stale: frozenset[int], named: 
 class Ended(NamedTuple):
     """What a silent walk of a loop's body left.
 
-    ``ends`` are its iterations' ends, each with the attempts it made alone, and ``exits`` the
-    tests of each path ending the run. ``began`` and ``over`` are the walk's versions before and
-    after it.
+    ``ends`` are its iterations' ends, each with the attempts it made alone and the calls made up
+    to it, and ``exits`` the tests of each path ending the run. ``began`` and ``over`` are the
+    walk's versions before and after it.
     """
 
-    ends: tuple[tuple[tuple[frozenset[str], ...], Any, frozenset[_Attempt]], ...]
+    ends: tuple[tuple[tuple[frozenset[str], ...], Any, frozenset[_Attempt], _Trail], ...]
     exits: tuple[frozenset[Any], ...]
     began: int
     over: int
 
     def named(self) -> set[Any]:
         """Return each key a policy's instances or an attempt at an end hold."""
-        held = {key for _, ones, _ in self.ends for each in ones if each for key in each.resolved}
-        return held.union(key for _, _, made in self.ends for one in made for _, key in one.keys)
+        held = {key for _, ones, *_ in self.ends for each in ones if each for key in each.resolved}
+        return held.union(key for _, _, made, _ in self.ends for one in made for _, key in one.keys)
 
     def renamed(
         self, own: tuple[int, ...], versions: tuple[int, ...], began: int

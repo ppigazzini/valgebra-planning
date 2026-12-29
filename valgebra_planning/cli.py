@@ -773,6 +773,7 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
         drifted = () if tools is None else drifts(read_library(args.library).tools, tools)
         return _check(library, as_json=args.json, drifted=drifted)
     if args.command == "stubs":
-        print(stubs(library.tools, library.sets))
+        rules = {"policies": [*library.policies.values()], "flows": [*library.flows.values()]}
+        print(stubs(library.tools, library.sets, **rules))
         return 0
     return _critique(library, args.task, args.program, as_json=args.json)
