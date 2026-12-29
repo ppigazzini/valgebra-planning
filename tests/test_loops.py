@@ -3944,6 +3944,34 @@ def test_a_record_the_candidates_asked_is_not_asked_again_by_the_listing(
     assert len(asked) == len(set(asked)) == 4
 
 
+def test_a_holder_asked_for_an_item_holds_it_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The item asked for is placed in its holder's array, met with its own belief, so the
+    holder's belief is read without it: read with it, the question names one item twice."""
+    read: list[bool] = []
+    asking: list[None] = []
+    built, carrying = verifier._Walk.built, verifier._Walk.carrying
+
+    def asked(self: Any, *placed: Any) -> str:
+        asking.append(None)
+        try:
+            return built(self, *placed)
+        finally:
+            asking.pop()
+
+    def carried(self: Any, env: Any, variable: str, meet: Any, skip: Any = None) -> Any:
+        belief = carrying(self, env, variable, meet, skip)
+        if asking and variable == "c1" and not isinstance(skip, str):
+            read.append(belief is meet)
+        return belief
+
+    monkeypatch.setattr(verifier._Walk, "built", asked)
+    monkeypatch.setattr(verifier._Walk, "carrying", carried)
+    source = "c1 = get()\nfor it in c1.items:\n    u = f(a=c1.x, b=it)\nstop(c1)"
+    verify(read_program(source), _paired(), read_task("t", {}, True))
+    assert read
+    assert all(read)
+
+
 def test_a_value_given_whole_twice_is_tried_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """`h(a=it, b=it)` refuses an item read twice, so the listing asks of records placing one
     item whole twice: the value given whole is the one tried, once, and made once
