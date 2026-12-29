@@ -58,6 +58,13 @@ def _answering(monkeypatch: pytest.MonkeyPatch, code: int = 0) -> list[dict[str,
     return runs
 
 
+def test_a_release_reads_the_examples_unpacked_beside_it(tmp_path: Path) -> None:
+    """A key a rule gained since is one no older release reads, so it counts on its own library."""
+    assert perf.examples(tmp_path) == perf.EXAMPLES
+    (tmp_path / "examples").mkdir()
+    assert perf.examples(tmp_path) == tmp_path / "examples"
+
+
 def test_a_call_is_the_difference_of_two_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     _answering(monkeypatch)
     here = Path()

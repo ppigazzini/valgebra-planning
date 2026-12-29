@@ -30,6 +30,16 @@ from functools import lru_cache, partial
 from typing import Any, Literal, NamedTuple
 
 from valgebra_planning import _instances as instances
+from valgebra_planning._carried import (
+    ANSWER,
+    CLEAN,
+    HOLDS_ANSWER,
+    Carried,
+    Tested,
+    came,
+    lets,
+    relayed,
+)
 from valgebra_planning._instances import Instances, Mint, Past
 from valgebra_planning._valgebra import (
     ARRAY,
@@ -330,6 +340,16 @@ class _Held(NamedTuple):
     shown: tuple[Any, ...] = ()
 
 
+class _Given(NamedTuple):
+    """What a call was given, as a rule reading its result asks."""
+
+    call: Call
+    #: What the program held where it made the call, in which a key names what an argument read
+    #: (`_Walk.keyed`), and the set each argument held.
+    env: Mapping[Ref, _Held]
+    bound: Mapping[str, _Held]
+
+
 @lru_cache(maxsize=_REFS)
 def _ref(variable: str, path: tuple[str, ...] = ()) -> Ref:
     """Return the reference a walk reads a value under, one kept for each name and path."""
@@ -441,12 +461,12 @@ class _Walk:
     unnamed: bool = False
     #: The policy states, instances and attempts each iteration of the loop being walked ends in.
     ends: list[_End] | None = None
-    #: The origins tested on each path that ends the run inside the loop being walked.
-    exits: list[frozenset[str]] | None = None
-    #: The origins what follows each loop, and its body from the second item on, is walked under
-    #: a test on, by the id of the loop's node and the case the walk reached it in, over every
-    #: walk reaching it: a silent walk's are a subset of those the walk read aloud records.
-    exited: dict[int, dict[Cells, frozenset[str]]] = field(default_factory=dict)
+    #: The tests each path that ends the run inside the loop being walked is under.
+    exits: list[frozenset[Tested]] | None = None
+    #: The tests what follows each loop, and its body from the second item on, is walked under,
+    #: by the id of the loop's node and the case the walk reached it in, over every walk reaching
+    #: it: a silent walk's are a subset of those the walk read aloud records.
+    exited: dict[int, dict[Cells, frozenset[Tested]]] = field(default_factory=dict)
     gaps: list[Gap] = field(default_factory=list)
     #: The values drawn for each value holding a loop's array, by the set held for it; drawn
     #: apart from `rng`, so a witness drawn elsewhere is the same with loops or without.
@@ -462,9 +482,10 @@ class _Walk:
     sets: Mapping[str, Slot] | None = None
     #: Each return's `Tie`, where the walk is asked for them; None where it is not.
     ties: list[Tie] | None = None
-    #: The arguments each call was given, by its result's version, each a literal or the
-    #: version and path of the value it read, which a flow rule's ``key`` reads of a source call.
-    given: dict[int, tuple[tuple[str, _Key], ...]] = field(default_factory=dict)
+    #: What each call was given, by its result's version, and what a result or a task input
+    #: carries of a rule, by the rule's place and its version, made at the first one read.
+    given: dict[int, _Given] = field(default_factory=dict)
+    labels: dict[tuple[int, int], Carried] | None = None
     #: The array `_Walk.twice` found for a loop, by the loop and whether its items are equal.
     witnessed: dict[tuple[_Across, bool], tuple[Any, ...]] = field(default_factory=dict)
     #: How many versions were given out: a version names one value on every path.
@@ -760,9 +781,10 @@ class _Walk:
                 inputs.add(self.inputs[version])
             if version in self.items:
                 pending.append(self.items[version])
-            for _, key in self.given.get(version, ()):
-                if isinstance(key, tuple):
-                    pending.append(key[0])
+            if version in self.given:
+                call, env, _ = self.given[version]
+                keys = [self.keyed(env, ref) for _, ref in call.bindings]
+                pending += [key[0] for key in keys if isinstance(key, tuple)]
         return inputs
 
     def keyed(self, env: Mapping[Ref, _Held], ref: Ref | Const | None) -> _Key:
@@ -962,7 +984,7 @@ class _Walk:
         # A key read in the body is one value in one iteration: its version is newer than this.
         born, looped = self.versions, _Loop(end.ref, end.item, env)
         inner = self.entered(end, held, env, looped)
-        body_at, tested = _join(where, f"for:{end.item}"), path.tested | {held.origin.tool}
+        body_at, tested = _join(where, f"for:{end.item}"), self.under(path, held)
         first = _rebound(path, end.item)
         if _acts(end.body, self.contracts):
             stale = path.stale | {held.returned for ref, held in inner.items() if not ref.path}
@@ -1197,7 +1219,7 @@ class _Walk:
 
     def iterate(
         self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
-    ) -> tuple[list[_End], list[frozenset[str]]]:
+    ) -> tuple[list[_End], list[frozenset[Tested]]]:
         """Walk a loop's body; return what its iterations end in, and what ends the run.
 
         The second list holds, for each path ending the run in the body, the origins it tested.
@@ -1254,10 +1276,10 @@ class _Walk:
         _, exits = self.iterate(body, env, where, path, silent=True)
         return path._replace(tested=path.tested.union(*exits))
 
-    def followed(self, end: For, path: _Path, exits: list[frozenset[str]]) -> frozenset[str]:
-        """Return the origins what follows a loop is walked under a test on, and record them.
+    def followed(self, end: For, path: _Path, exits: list[frozenset[Tested]]) -> frozenset[Tested]:
+        """Return the tests what follows a loop is walked under, and record them.
 
-        ``path`` reached the loop, and ``exits`` holds the origins of each path of its body
+        ``path`` reached the loop, and ``exits`` holds the tests of each path of its body
         ending the run (`_Walk.ended`). `exit_tests` hands a run what the walk recorded for the
         loop in the case the run is in, the walk's ids being its nodes'.
         """
@@ -1267,7 +1289,7 @@ class _Walk:
         return after
 
     def ended(self, path: _Path, env: dict[Ref, _Held]) -> None:
-        """Record the origins a path ending the run inside a loop tested, for what follows it.
+        """Record the tests a path ending the run inside a loop is under, for what follows it.
 
         A path on which a test left a value the program holds no member, `_Walk.emptied`, is
         reached on no execution and ends no run: its belief is empty and adds nothing to the
@@ -1422,7 +1444,7 @@ class _Walk:
         kept = held._replace(values=inside_values, shown=test.values or held.shown)
         left = held._replace(values=outside_values)
         # Which branch runs carries the tested value's influence: an implicit flow.
-        tested = path._replace(tested=path.tested | {held.origin.tool})
+        tested = path._replace(tested=self.under(path, held))
         # Each side is walked, and named, as the program writes it: a negated test writes the
         # side outside the set first, as its `if`'s body.
         for side, inside_set, name in test.written:
@@ -1612,16 +1634,15 @@ class _Walk:
             return [(env, path)]
         self.flowing(call, env, where, path)
         version = self.version(contract)
-        if self.flows or self.task.reads:
-            # A flow rule and a task's required inputs alone read what a call was given.
-            keys = ((name, self.keyed(env, ref)) for name, ref in call.bindings)
-            self.given[version] = tuple(keys)
         acted = path.acted
         failing = (
             self.repeated(call, contract, where, env, path) if acted or call.on_error else acted
         )
         states = path.states
         bound = self.bind(call, contract, env, where)
+        if self.flows or self.task.reads:
+            # A flow rule and a task's required inputs alone read what a call was given.
+            self.given[version] = _Given(call, env, bound)
         self.fixed(call, env, where)
         self.read_fresh(call, env, where, path)
         if not contract.plain and len(bound) == len(call.bindings):
@@ -2011,28 +2032,83 @@ class _Walk:
                 self.misread(where, f"{place(slot.tool, slot.path)} is bound")
         return bound
 
+    def label(self, at: int, held: _Held) -> Carried:
+        """Return what a value ``held`` carries of the rule at ``at``.
+
+        It carries what its result does, but for a yes, a no or a null no source gave the tool
+        (`valgebra_planning._carried.lets`), too little for an instruction (Costa et al. 2025,
+        §5.2).
+        """
+        flow = self.flows[at]
+        if flow.only or held.origin.tool in flow.cleaned_by:
+            return CLEAN
+        known = None if self.labels is None else self.labels.get((at, held.returned))
+        carried = known or self.labeling(at, held.returned)
+        if not carried.sources or not lets(flow, carried):
+            return carried
+        return CLEAN if inside(held.values, ANSWER) == "subset" else carried
+
+    def labeling(self, at: int, version: int) -> Carried:
+        """Return what the result ``version`` names carries of the rule at ``at``.
+
+        Each result it was made from is read before those made from it, whose versions are later,
+        and none past a tool that says by itself what its result carries.
+        """
+        self.labels = labels = {} if self.labels is None else self.labels
+        flow, pending, needed = self.flows[at], [version], set[int]()
+        while pending:
+            if (each := pending.pop()) in needed or (at, each) in labels:
+                continue
+            needed.add(each)
+            made = self.given.get(each)
+            if made and made.call.tool not in flow.sources | flow.cleaned_by:
+                pending += [held.returned for held in made.bound.values() if held.returned]
+        for each in sorted(needed):
+            made = self.given.get(each)
+            given = [
+                carried._replace(answer=not apart(held.values, HOLDS_ANSWER))
+                for held in (made.bound.values() if made else ())
+                if held.returned and (carried := self.label(at, held)).sources
+            ]
+            tool = made.call.tool if made else self.inputs[each]
+            labels[at, each] = relayed(flow, tool, given)
+        return labels[at, version]
+
+    def under(self, path: _Path, held: _Held) -> frozenset[Tested]:
+        """Return the tests what follows one on ``held`` is under, for the rules that read them."""
+        tested, tool = path.tested, held.origin.tool
+        for flow in self.flows:
+            if flow.implicit:
+                at = self.flows.index(flow)
+                carried = self.label(at, held)
+                if flow.holds(tool) or carried.sources:
+                    tested |= {(at, came(tool, carried))}
+        return tested
+
     def flowing(self, call: Call, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Add a link for every flow rule whose sink this call fills."""
         for flow in self.flows:
             if flow.tool != call.tool:
                 continue
-            if flow.implicit and (tested := sorted(filter(flow.holds, path.tested))):
+            at = self.flows.index(flow)
+            if flow.implicit and (tested := sorted([on for rule, on in path.tested if rule == at])):
                 claim = f"flow {flow.name}: {call.tool} runs under a test on {', '.join(tested)}"
                 self.add(where, claim, "refuted")
             for name, ref in call.bindings:
                 if name == flow.argument:
-                    self.flowed(flow, call, ref, env, where, path)
+                    self.flowed(at, call, ref, env, where, path)
 
     def flowed(
         self,
-        flow: Flow,
+        at: int,
         call: Call,
         ref: Ref | Const,
         env: dict[Ref, _Held],
         where: str,
         path: _Path,
     ) -> None:
-        """Add the links of one value reaching a rule's sink."""
+        """Add the links of one value reaching the sink of the rule at ``at``."""
+        flow = self.flows[at]
         if isinstance(ref, Const):
             if flow.holds(None):
                 self.literal(where, flow, ref)
@@ -2043,9 +2119,11 @@ class _Walk:
         if (flow.fresh or flow.key) and held.origin.tool in flow.sources:
             self.current(flow, call, ref, held, env, where, path)
             return
-        if not flow.holds(held.origin.tool):
+        tool = held.origin.tool
+        carried = self.label(at, held)
+        if not flow.holds(tool) and not carried.sources:
             return
-        claim = f"flow {flow.name}: {ref} from {held.origin.tool} reaches {flow.sink}"
+        claim = f"flow {flow.name}: {ref} from {came(tool, carried)} reaches {flow.sink}"
         if flow.endorsed is None:
             self.add(where, claim, "refuted")
         else:
@@ -2082,7 +2160,8 @@ class _Walk:
             read.append(self.fresh_read(flow, call, said, returner, path))
         if flow.key:
             # The same version read at the same path, or the same literal: one value.
-            source = dict(self.given.get(returner, ())).get(flow.key)
+            made = self.given.get(returner)
+            source = made and self.keyed(made.env, dict(made.call.bindings).get(flow.key))
             sink = self.keyed(env, dict(call.bindings).get(flow.key))
             same = source is not None and source == sink
             read.append((f"{said} for the {flow.key} {call.tool} takes", same, ()))
@@ -2437,7 +2516,7 @@ class _Walk:
                 if answer != "subset":
                     return _Read(None, answer, held, at)
                 slot = self.field(held, key)
-                held = _Held(slot.values, slot)
+                held = _Held(slot.values, slot, returned=held.returned)
             return _Read(held)
         return _Read(None)
 
@@ -3514,10 +3593,10 @@ def _withdrawn(
 
 
 class _Path(NamedTuple):
-    """What a path carries beside its values: policy states, and the sources it tested."""
+    """What a path carries beside its values: policy states, and the tests it is under."""
 
     states: _States
-    tested: frozenset[str] = frozenset()
+    tested: frozenset[Tested] = frozenset()
     #: The calls that answered with an error on the way here and may have acted, each with
     #: the values it was given (`_Attempt`).
     acted: _Acted = frozenset()
@@ -3851,11 +3930,11 @@ def exit_tests(
     flows: Sequence[Flow] = (),
     postconditions: Sequence[Postcondition] = (),
     sets: Mapping[str, Slot] | None = None,
-) -> dict[int, dict[Cells, frozenset[str]]]:
-    """Return the origins what follows each loop of ``program`` runs under a test on.
+) -> dict[int, dict[Cells, frozenset[Tested]]]:
+    """Return the tests what follows each loop of ``program`` runs under.
 
     Each loop is keyed by the id of its node, then by each case the walk reached it in, the
-    cells of the results a policy reads on the way (`Cells`), and given the origins tested on
+    cells of the results a policy reads on the way (`Cells`), and given the tests on
     the way and on the paths of its body that may end the run, each a dependency of what runs
     after such a path (Debenedetti et al. 2025, §7): `verify`'s reading (`_Walk.loop`,
     `_Walk.repeated_tests`), so a run in that case holds what follows, and the body from its

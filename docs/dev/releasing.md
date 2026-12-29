@@ -236,6 +236,7 @@ entry goes.
    uv sync --locked
    uv venv --python .venv/bin/python /tmp/last1
    VIRTUAL_ENV=/tmp/last1 uv pip install "valgebra-planning[mcp]==$LAST" -c constraints.txt
+   git archive "v$LAST" examples | tar -x -C /tmp/last1
    uv run --no-sync python tools/perf.py --against /tmp/last1 $CASES
    uv run --no-sync python tools/perf.py --against /tmp/last1 --first $CASES
    uv run --no-sync python tools/regressions.py --against /tmp/last1

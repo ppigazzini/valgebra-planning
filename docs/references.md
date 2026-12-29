@@ -209,6 +209,14 @@ directions.
   A. Salem, S. Tople, L. Wutschitz, S. Zanella-Béguelin. Securing AI agents with
   information-flow control. [arXiv:2505.23643v2](https://arxiv.org/abs/2505.23643v2), 2025.
   FIDES.
+- **Gregory et al. 2026.** J. Gregory, K. Domico, K. Li, J.-C. Noirot Ferrand, P. McDaniel. The
+  limits of information-flow control enforcement for agentic systems.
+  [arXiv:2611.10395v1](https://arxiv.org/abs/2611.10395v1), 2026. Label creep, which a rule's
+  `cleanedBy` ends.
+- **Bloom 1970.** B. H. Bloom. Space/time trade-offs in hash coding with allowable errors.
+  Communications of the ACM 13(7), 422–426, 1970.
+  [doi:10.1145/362686.362692](https://doi.org/10.1145/362686.362692). What a proxy marks the
+  values it drops in.
 - **Shi et al. 2025.** T. Shi, J. He, Z. Wang, H. Li, L. Wu, W. Guo, D. Song. Progent:
   securing AI agents with privilege control.
   [arXiv:2504.11703v3](https://arxiv.org/abs/2504.11703v3), 2025. The paper writes a rule as an

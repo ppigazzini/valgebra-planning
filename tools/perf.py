@@ -5,10 +5,10 @@
     uv run --no-sync python tools/perf.py --first --against /tmp/last1
 
 A case names a function, an example and one of its tasks, as ``verify:parcels:2``; with none named,
-each of ``CASES`` is counted. ``--against`` names an environment holding a release, as
-`docs/dev/releasing.md` makes one, and each count is read against the first named. A count is the
-difference of two runs of the case, so start-up and the reading of the library cancel: the
-instructions of one call among many on one library, or, with ``--first``, of the first call on
+each of ``CASES`` is counted. ``--against`` names an environment holding a release and its
+examples, as `docs/dev/releasing.md` makes one, and each count is read against the first named. A
+count is the difference of two runs of the case, so start-up and the reading of the library cancel:
+the instructions of one call among many on one library, or, with ``--first``, of the first call on
 contracts just read. The two runs are given their call counts in as many digits, ``DIGITS``, so they
 lay the heap out alike up to the first call counted. A run of the case before the two writes the
 bytecode both read: an environment just installed holds none, and another program running in it
@@ -174,10 +174,19 @@ def answered(
     raise LookupError(message)
 
 
+def examples(environment: Path) -> Path:
+    """Return the examples an environment reads: its release's where it holds them, or the tree's.
+
+    A library here may name what a release does not read, as a new key of a rule.
+    """
+    own = environment / "examples"
+    return own if own.is_dir() else EXAMPLES
+
+
 def workload(case: str, source: str | None) -> Callable[[], object]:
     """Return the call a case names, on a library read here; ``source`` is the program it reads."""
     function, example, task = case.split(":")
-    library = read_library(EXAMPLES / example)
+    library = read_library(examples(Path(sys.prefix)) / example)
     problem = library.problems[int(task)]
     rules: dict[str, Any] = {
         "policies": problem.policies,

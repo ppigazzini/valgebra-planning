@@ -554,12 +554,15 @@ def test_a_policy_the_program_breaks_is_refuted_with_its_remedy() -> None:
 def test_a_flow_the_program_breaks_is_refuted_with_its_remedy() -> None:
     task = TASKS["notify a parcel's contact"]
     assert critique(DIRECT_NOTICE, TOOLS, task).accepted
-    checked = critique(DIRECT_NOTICE, TOOLS, task, flows=[VERIFIED])
+    # Of two rules, the note reads the one the link is of.
+    made = replace(VERIFIED, name="another rule", tool="find_parcel", argument="tracking")
+    checked = critique(DIRECT_NOTICE, TOOLS, task, flows=[made, VERIFIED])
     assert not checked.accepted
-    assert any(
-        note.startswith("refuted: flow notices go to verified addresses")
-        and "from a source the rule trusts" in note
-        for note in checked.notes
+    [note] = [note for note in checked.notes if note.startswith("refuted: flow ")]
+    assert note == (
+        "refuted: flow notices go to verified addresses: c1.parcel.contact from find_parcel "
+        "reaches notify.email; pass a value not from find_parcel, or what verify_contact returns "
+        "for it"
     )
 
 
@@ -1944,21 +1947,71 @@ def test_a_program_runs_one_path_per_end_each_block_shared_counted_once(
 
 
 @pytest.mark.parametrize(
-    ("claim", "remedy"),
+    ("claim", "sources", "remedy"),
     [
         (
-            "flow measured: c1.d from pose was returned after every call to walk_to before grasp",
+            "c1.d from pose was returned after every call to walk_to before grasp",
+            ["pose"],
             "read pose again after the last call to walk_to before grasp, and pass that reading",
         ),
         (
-            "flow measured: c1.d from pose was returned after every call before grasp that may act",
+            "c1.d from pose was returned after every call before grasp that may act",
+            ["pose"],
             "read pose again after the last call that may act before grasp, and pass that reading",
         ),
+        (
+            "d from d was returned after every call to walk_to before grasp",
+            ["d", "pose"],
+            (
+                "d is the task's and is read once: pass what pose returns after the last call to "
+                "walk_to, or call grasp before any call to walk_to"
+            ),
+        ),
+        (
+            "d from d was returned after every call before grasp that may act",
+            ["d"],
+            "d is the task's and is read once: call grasp before any call that may act",
+        ),
     ],
-    ids=["calls-the-rule-names", "any-call-that-may-act"],
+    ids=[
+        "calls-the-rule-names",
+        "any-call-that-may-act",
+        "an-input-a-tool-reads-too",
+        "an-input-no-tool-reads",
+    ],
 )
-def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(claim: str, remedy: str) -> None:
-    assert critic._reread(claim) == remedy
+def test_a_stale_reading_s_remedy_names_the_calls_it_must_follow(
+    claim: str, sources: list[str], remedy: str
+) -> None:
+    """A task's input is read once, so no program reads it again: the remedy names a tool the
+    rule takes a reading from, or the place of the call it is fresh for."""
+    sink = {"tool": "grasp", "argument": "d"}
+    flow = read_flow({"name": "measured", "sources": sources, "sink": sink, "only": True})
+    assert critic._reread(f"flow measured: {claim}", flow, {"pose", "grasp"}) == remedy
+
+
+@pytest.mark.parametrize(
+    ("more", "remedy"),
+    [
+        ({}, "pass a value not from find or look"),
+        ({"only": True}, "pass a value from find or look"),
+        (
+            {"cleanedBy": ["check"]},
+            "pass a value not from find or look, or what check returns for it",
+        ),
+        (
+            {"only": True, "endorsed": {"type": "string"}},
+            "pass a value from find or look, or test it into the rule's endorsed set first",
+        ),
+    ],
+    ids=["sources", "only", "cleaned", "endorsed"],
+)
+def test_a_flow_s_remedy_names_each_edit_its_rule_lets_by(
+    more: dict[str, Any], remedy: str
+) -> None:
+    sink = {"tool": "send", "argument": "to"}
+    flow = read_flow({"name": "r", "sources": ["look", "find"], "sink": sink, **more})
+    assert critic._flowing("flow r: c1.a from find reaches send.to", flow, {"find"}) == remedy
 
 
 @pytest.mark.parametrize(

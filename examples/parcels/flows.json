@@ -8,7 +8,10 @@
       "sink": {
         "tool": "notify",
         "argument": "email"
-      }
+      },
+      "cleanedBy": [
+        "verify_contact"
+      ]
     }
   ]
 }

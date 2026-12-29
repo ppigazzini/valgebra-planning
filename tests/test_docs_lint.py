@@ -313,6 +313,10 @@ def test_an_entry_names_its_own_places_and_another_work_s() -> None:
         ("Theorem 12.3. Let\n", "Thm. 12", False),
         ("by Theorem 12. Let\n", "Thm. 12", False),
         ("Fig. 9. Rules\n", "Fig. 9", True),
+        ("P = (1 - q)^d. (17)\n", "Eq. 17", True),
+        ("P = (1 - q)^d. (16)\n", "Eq. 17", False),
+        ("sides of eq. (17)\n", "Eq. 17", False),
+        ("P = q as (17) says\n", "Eq. 17", False),
         ("Types\n", "Types", False),
     ],
 )

@@ -246,8 +246,8 @@ title, venue and identifier are written.
 
 **In the package, a citation names the result by its place.** After the key comes the place
 in the work: `(Cimatti et al. 2003, Def. 2.10)`, `(Shi et al. 2025, §4.2, Alg. 2)`. A place is
-`§` and a section number, or `Def.`, `Thm.`, `Lem.`, `Prop.`, `Cor.`, `Ex.`, `Alg.` or `Fig.`
-and a number, several separated by commas, and the number is the one the copy the references
+`§` and a section number, or `Def.`, `Thm.`, `Lem.`, `Prop.`, `Cor.`, `Ex.`, `Alg.`, `Fig.` or
+`Eq.` and a number, several separated by commas, and the number is the one the copy the references
 page lists prints: a conference version and its journal version can number a result apart, so
 the entry names the copy read. A key alone leaves a reader to search a whole work for the line
 a step rests on. A user page may cite a work whole.

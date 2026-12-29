@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
+from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed
 from valgebra_planning._distance import Distances, Tool
 from valgebra_planning._instances import Instances, Mint
 from valgebra_planning._tidying import _refs
@@ -314,9 +315,20 @@ _NO_MINTS: _Mints = MappingProxyType({})
 _Kind = tuple[frozenset[int], Ref | Mint | None]
 
 
+class _Label(NamedTuple):
+    """What the flow rules read of every value of one result, or of one task input.
+
+    ``carried`` is what it carries of each rule, and ``tested`` the implicit rules that hold what
+    runs under a test on one, each by its place among the rules.
+    """
+
+    carried: tuple[Carried, ...] = ()
+    tested: frozenset[int] = frozenset()
+
+
 #: Where the values of one result came from: its tool or its input's name, what the call was given,
-#: and the required inputs it was read from, None where the task requires none.
-_Came = tuple[str, tuple[tuple[str, Ref], ...], frozenset[str] | None]
+#: the required inputs it was read from, None where the task requires none, and its label.
+_Came = tuple[str, tuple[tuple[str, Ref], ...], frozenset[str] | None, _Label]
 
 
 #: The class of a value among those a state tells apart by their names alone, and its place there
@@ -351,8 +363,8 @@ class _State(NamedTuple):
     policed: tuple[frozenset[str], ...] = ()
     #: Where each variable came from: a task input's name, or the tool whose result it is.
     origins: tuple[tuple[str, str], ...] = ()
-    #: The sources of every value tested on the path so far.
-    tested: frozenset[str] = frozenset()
+    #: The implicit rules that hold what runs from here on, by a value tested on the path.
+    tested: frozenset[int] = frozenset()
     #: The variables held before the last call on the path that may act.
     stale: frozenset[str] = frozenset()
     #: The arguments each call was given, by the variable its result is bound to.
@@ -378,6 +390,9 @@ class _State(NamedTuple):
     #: Whether two values of one input, or of one result, were held in the same cells, without
     #: which no two are each other's twin (`_Search.twins`).
     paired: bool = False
+    #: What the flow rules read of each input's and each result's values, by its variable, and
+    #: none where each rule reads the tool that returned a value alone (`_Search.labeling`).
+    labels: tuple[tuple[str, _Label], ...] = ()
 
     def cells(self, ref: Ref) -> frozenset[int]:
         for held, cells in self.refs:
@@ -387,6 +402,23 @@ class _State(NamedTuple):
 
     def origin(self, ref: Ref) -> str:
         return dict(self.origins).get(ref.variable, ref.variable)
+
+    def label(self, variable: str) -> _Label:
+        """Return what the flow rules read of the values of ``variable``."""
+        for held, label in self.labels:
+            if held == variable:
+                return label
+        return _UNREAD
+
+    def under(self, variable: str) -> _State:
+        """Return the state past a test on a value or a key of ``variable``, on either side.
+
+        The side that runs carries the value's influence (Debenedetti et al. 2025, §5.4), so an
+        implicit rule holding the value refuses its sink there. A test no such rule reads leaves
+        the state as it was: a program not found from it is not found from the state before.
+        """
+        tested = self.label(variable).tested
+        return self._replace(tested=self.tested | tested) if tested else self
 
     def stepped(self, policed: _Policed) -> _State:
         """Return the state with each policy's states and instances a call left."""
@@ -402,7 +434,7 @@ class _State(NamedTuple):
             [(r, cells if (r is ref if own else r == ref) else held) for r, held in self.refs]
         )
         read = self.read | ({ref.variable} & self.reading)
-        tested = self.tested | {self.origin(ref)}
+        tested = self.tested | self.label(ref.variable).tested
         return self._replace(refs=refs, tested=tested, read=read, known=known or self.known)
 
     def tested_for(self, ref: Ref, taken: frozenset[int]) -> tuple[_State, _State]:
@@ -496,6 +528,10 @@ class _State(NamedTuple):
         return self.reading & {variable}
 
 
+#: What the rules read of a value no label is held for.
+_UNREAD = _Label()
+
+
 class _Solved(NamedTuple):
     """A strong program `_Search.solve` found, and where it found it.
 
@@ -570,6 +606,10 @@ class _Search:
     instance_steps: dict[tuple[Any, ...], frozenset[str]] = field(default_factory=dict)
     #: Whether each flow rule holds a value to it, by the value's origin (`_Search.ruled`).
     rulings: dict[str, tuple[bool, ...]] = field(default_factory=dict)
+    #: Whether a flow rule reads more of a value than the tool that returned it, and each label
+    #: made, one kept for each tool or input and what its values carry (`_Search.labeling`).
+    labeled: bool | None = None
+    labels: dict[tuple[str, tuple[Carried, ...]], _Label] = field(default_factory=dict)
     #: What the rules read of the values of one result beside their cells, by its tool, what its
     #: call was given and the required inputs it was read from (`_Search.read`).
     sourced: dict[_Came, tuple[object, ...]] = field(default_factory=dict)
@@ -914,10 +954,11 @@ class _Search:
                 origins.get(variable, variable),
                 given.get(variable, ()),
                 state.lineage(variable) if state.reading else None,
+                state.label(variable),
             )
             if came not in self.sourced:
-                origin, taken, inputs = came
-                self.sourced[came] = self.ruled(origin), self.keys(taken), inputs
+                origin, taken, inputs, label = came
+                self.sourced[came] = self.ruled(origin), self.keys(taken), inputs, label
             read[variable] = self.sourced[came]
         values = frozenset(
             [
@@ -952,6 +993,49 @@ class _Search:
         if origin not in self.rulings:
             self.rulings[origin] = tuple([flow.holds(origin) for flow in self.flows])
         return self.rulings[origin]
+
+    def labeling(self, name: str, given: Sequence[Sequence[Carried]] = ()) -> _Label:
+        """Return the label of a result of the tool ``name``, or of the task input so named.
+
+        ``given`` holds what each value the call took carries of each rule.
+        """
+        carried = tuple(
+            [
+                relayed(flow, name, [each[at] for each in given])
+                for at, flow in enumerate(self.flows)
+            ]
+        )
+        label = self.labels.get((name, carried))
+        if label is None:
+            tested = [
+                at
+                for at, flow in enumerate(self.flows)
+                if flow.implicit and (flow.holds(name) or carried[at].sources)
+            ]
+            label = self.labels[name, carried] = _Label(carried, frozenset(tested))
+        return label
+
+    def reads_labels(self) -> bool:
+        """Return whether a flow rule reads what a value was read from, or the tests on it."""
+        if self.labeled is None:
+            self.labeled = any(flow.implicit or not flow.only for flow in self.flows)
+        return self.labeled
+
+    def carried(self, state: _State, at: int, ref: Ref) -> Carried:
+        """Return what the value ``ref`` holds carries of the rule at ``at``, as `_Walk.label`."""
+        label = state.label(ref.variable)
+        carried = label.carried[at] if label.carried else CLEAN
+        if carried.sources and lets(self.flows[at], carried):
+            return CLEAN if inside(self.bound(state, ref), ANSWER) == "subset" else carried
+        return carried
+
+    def handed(self, state: _State, ref: Ref) -> list[Carried]:
+        """Return what a call given the value ``ref`` holds is handed of each rule's sources."""
+        found = [self.carried(state, at, ref) for at in range(len(self.flows))]
+        if not any(carried.sources for carried in found):
+            return found
+        answer = not apart(self.bound(state, ref), HOLDS_ANSWER)
+        return [carried._replace(answer=answer) for carried in found]
 
     def keys(self, given: Iterable[tuple[str, Ref]]) -> tuple[Ref | None, ...]:
         """Return what a call was given at each key a flow rule names, or None where nothing."""
@@ -1370,8 +1454,8 @@ class _Search:
         call taking one is on no path, and is left out before it is built (`flowing`).
         """
         refused = [
-            (at, {ref for ref in refs if flow.holds(self.origin(state, ref))})
-            for flow in self.flows
+            (at, {ref for ref in refs if self.ruled_out(state, rule, ref)})
+            for rule, flow in enumerate(self.flows)
             if flow.tool == contract.name and flow.endorsed is None
             for at, (name, refs) in enumerate(choices.items())
             if name == flow.argument
@@ -1719,7 +1803,7 @@ class _Search:
         for test in meeting:
             if self.clashing(contract, [*passed, test], failed):
                 continue
-            after = self.testing(after, contract.name)
+            after = after.under(result)
             then = self.solve(self.opened_by([test], after, result), depth - _GUARD, weak=True)
             program = (
                 None if then is None else self.under([test], then, after, result, depth, failed)
@@ -1749,7 +1833,7 @@ class _Search:
         fields = [one for test in tests for one in test.fields]
         if not fields:
             return None
-        marked = self.testing(after, contract.name)
+        marked = after.under(result)
         past, many = self.opened_by(tests, marked, result), 1
         while many < depth:
             found = None
@@ -1823,7 +1907,7 @@ class _Search:
         for test in openings:
             if test.after or not (test.members or relates(test.record)):
                 continue
-            marked = self.testing(after, contract.name)
+            marked = after.under(result)
             then = self.solve(self.opened_by([test], marked, result), depth - _GUARD, weak=False)
             if then is None or self.clashing(contract, [test], failed):
                 continue
@@ -1994,17 +2078,6 @@ class _Search:
         """
         passed = tuple((test.path, test.members) for test in tests)
         return not contract.carries(passed, tuple((test.path, test.members) for test in failed))
-
-    def testing(self, state: _State, tool: str) -> _State:
-        """Return the state past a test of a key of ``tool``'s result, on either side of it.
-
-        The side that runs carries the result's influence (Debenedetti et al. 2025, §5.4), so an
-        implicit rule naming the tool refuses its sink there. A test no such rule reads leaves the
-        state as it was: a program not found from it is not found from the state before the test.
-        """
-        if any(flow.implicit and flow.holds(tool) for flow in self.flows):
-            return state._replace(tested=state.tested | {tool})
-        return state
 
     def parts(self, cells: frozenset[int], values: tuple[Any, ...]) -> bool:
         """Return whether Python's equality and a run's may part on a test of ``cells``.
@@ -2209,7 +2282,7 @@ class _Search:
             made = self.failure(state, policed, reader, reading, read, left, weak=True)
             if made is None:
                 continue
-            seen = self.testing(self.after(state, reader, reading, read, policed), reader.name)
+            seen = self.after(state, reader, reading, read, policed).under(read)
             name = _result_name(field_slot(reader.result(), key))
             then = None
             if self.holds(name):
@@ -2629,6 +2702,10 @@ class _Search:
         if state.reading:
             inputs = frozenset[str]().union(*(state.lineage(ref.variable) for _, ref in bindings))
             sources = (*sources, (result, inputs))
+        labels = state.labels
+        if self.reads_labels():
+            given = [self.handed(state, ref) for _, ref in bindings]
+            labels = (*labels, (result, self.labeling(contract.name, given)))
         return _State(
             state.refs + results,
             made,
@@ -2646,6 +2723,7 @@ class _Search:
             sources,
             state.known,
             state.paired or paired,
+            labels,
         )
 
     def agree(self, state: _State, ref: Ref, slot: Slot) -> bool:
@@ -2685,20 +2763,29 @@ class _Search:
         """
         return None if ref in self.literals else state.origin(ref)
 
+    def ruled_out(self, state: _State, at: int, ref: Ref) -> bool:
+        """Return whether the rule at ``at`` holds the value ``ref`` holds, by what it carries."""
+        flow, origin = self.flows[at], self.origin(state, ref)
+        if origin is None or flow.holds(origin):
+            return flow.holds(origin)
+        return bool(self.carried(state, at, ref).sources)
+
     def flowing(
         self, state: _State, contract: Contract, bindings: tuple[tuple[str, Ref], ...]
     ) -> bool:
         """Return whether every flow rule lets this call's arguments reach it."""
-        for flow in self.flows:
+        for at, flow in enumerate(self.flows):
             if flow.tool != contract.name:
                 continue
-            if flow.implicit and any(map(flow.holds, state.tested)):
+            if at in state.tested:
                 return False
             for name, ref in bindings:
                 if name != flow.argument:
                     continue
                 origin = self.origin(state, ref)
-                if not flow.holds(origin) and self.current(state, flow, bindings, ref, origin):
+                if not self.ruled_out(state, at, ref) and self.current(
+                    state, flow, bindings, ref, origin
+                ):
                     continue
                 if flow.endorsed is None:
                     return False

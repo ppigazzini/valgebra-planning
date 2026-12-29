@@ -490,7 +490,10 @@ verifier, which adds a link for it.
   annotations say it is read-only or idempotent, since calling that again may return the same
   handle.
 - **Flows** (`valgebra_planning/flows.py`). A value from an untrusted source reaches a sink
-  argument only inside the rule's endorsed set, and with `implicit` no sink call runs under a
+  argument only inside the rule's endorsed set, and so does what any tool returns to a call handed
+  one, but for a tool the rule names under `cleanedBy` and for a yes, a no or a null no source gave
+  that tool to repeat; an `implicit` rule lets no such answer pass. With `implicit` no sink call
+  runs under a
   test on such a value, in a loop over an array from such a source, or after a path of a loop's
   body that may end the run under such a test, what follows the loop and the body from its
   second item on alike, since how many times a call is made tells what the body tested; a stop
@@ -515,7 +518,8 @@ verifier, which adds a link for it.
   `1` and `1.0` are one, as the runner compares them. A source's value failing either
   reaches the sink only inside the endorsed set, as a value from elsewhere does. Where every
   link of an `implicit` rule is proven, two runs whose sources answer apart and whose other
-  tools answer alike make the same calls to the sink, each run ending without an error. The
+  tools each answer by what they are handed make the same calls to the sink, each run ending
+  without an error. The
   guarantee is termination-insensitive: a call failing in a loop's body with no error block or
   retry to take it ends the run, and whether a sink after it is called then tells how many
   items the array held. With `errors`, the verifier names each such call as a gap.
@@ -906,6 +910,11 @@ difference.
   answered as the server wrote it, so its text reaches an agent held to no contract, and a
   result field any string fills reaches it inside the checked value: enums, and patterns anchored
   at both ends, on the output schema bound what an agent reads, as they bound what a plan means.
+- **A flow rule follows a value through calls, not through a server's store.** A tool that saves a
+  text and one that reads it back share no argument, so what the second returns carries nothing of
+  the first's: name the reader among the rule's sources. An error a tool answers with is no value,
+  so a branch taken on one tests nothing. Under `only`, a source that returns what it was handed
+  makes that value its own: name as a source a tool that looks a value up, not one that repeats it.
 - **A privilege update holding `\d`, `\w`, `\s` or `\b` is undecided.** Progent's runtime reads a
   string restriction and a schema's `pattern` in Python's dialect, which parts from ECMA-262's at
   `$`, `.`, `\d`, `\w`, `\s` and `\b` without a refusal. An update is a narrowing only where it

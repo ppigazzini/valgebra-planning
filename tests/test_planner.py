@@ -38,6 +38,7 @@ from valgebra_planning._search import (
     _branch,
     _guards,
     _keyed,
+    _Label,
     _Search,
     _State,
     _telling,
@@ -4435,6 +4436,7 @@ def test_the_planner_makes_no_sink_call_under_a_test_on_an_untrusted_value_a_rul
         "name": "loss notices go to verified addresses",
         "sources": ["find_parcel"],
         "sink": {"tool": "notify_loss", "argument": "email"},
+        "cleanedBy": ["verify_contact"],
     }
     task = read_task("notify a loss", {"tracking": TRACKING}, NOTICE)
     explicit = plan(_losses(), task, flows=[read_flow(rule)])
@@ -4501,7 +4503,10 @@ def test_the_planner_makes_no_sink_call_on_a_side_of_a_key_test_an_implicit_rule
 
 @pytest.mark.parametrize(
     "rule",
-    [{"sources": ["find_first"]}, {"sources": ["name"], "implicit": True}],
+    [
+        {"sources": ["find_first"]},
+        {"sources": ["name"], "implicit": True, "cleanedBy": ["find_first", "find_second"]},
+    ],
     ids=["an-explicit-rule", "an-implicit-rule-on-an-input"],
 )
 def test_a_key_test_no_rule_reads_leaves_a_failure_past_it_one_failure(
@@ -7375,7 +7380,8 @@ def test_a_state_s_memo_key_reads_what_each_flow_rule_reads_of_its_values() -> N
     )
     assert _Search(tools, abstraction, frozenset()).read(state, state.refs) is None
     ruled = _Search(tools, abstraction, frozenset(), flows=(rule,))
-    assert ruled.read(state, state.refs) == {(frozenset({1}), ((False,), (Ref("k"),), None), None)}
+    read = ((False,), (Ref("k"),), None, _Label())
+    assert ruled.read(state, state.refs) == {(frozenset({1}), read, None)}
 
 
 def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -7404,7 +7410,7 @@ def test_a_flow_rule_reads_each_origin_once_a_search(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(Flow, "holds", counted)
     monkeypatch.setattr(_Search, "keys", taken)
     search = _Search(tools, abstraction, frozenset(), flows=(rule,))
-    tainted, own = ((True,), (), None), ((False,), (), None)
+    tainted, own = ((True,), (), None, _Label()), ((False,), (), None, _Label())
     for held in (refs, refs[:2]):
         kept = {(one, tainted, None), (two, tainted, None), (one, own, None)}
         assert search.read(state, held) == (kept if held is refs else kept - {(one, own, None)})
@@ -7488,18 +7494,18 @@ def test_whether_a_program_is_found_does_not_depend_on_the_order_of_the_inputs(f
 
 def test_a_state_narrows_the_reference_it_holds_and_reads_it() -> None:
     """A reference the state holds is narrowed as that one, though another it holds is equal to
-    it, and testing it reads it for a task requiring it read, and tests its origin."""
+    it, and testing it reads it, for a task requiring it read and for an implicit rule."""
     mine, equal = Ref("x"), Ref("x")
     state = _State(
         ((mine, frozenset({1})), (equal, frozenset({2}))),
         frozenset(),
         1,
-        origins=(("x", "look"),),
+        labels=(("x", _Label(tested=frozenset({2}))),),
         reading=frozenset({"x", "q"}),
     )
     narrowed = state.narrowed(mine, frozenset({9}))
     assert narrowed.refs == ((mine, frozenset({9})), (equal, frozenset({2})))
-    assert (narrowed.read, narrowed.tested) == (frozenset({"x"}), frozenset({"look"}))
+    assert (narrowed.read, narrowed.tested) == (frozenset({"x"}), frozenset({2}))
 
 
 def test_a_call_that_may_act_leaves_every_value_held_before_it_stale() -> None:
@@ -8136,11 +8142,11 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
 @pytest.mark.parametrize(
     ("task", "errors", "expanded"),
     [
-        ("move a joint", False, 79),
+        ("move a joint", False, 75),
         ("say", False, 85),
         ("pick, never grasping", False, 32),
-        ("grasp the object confirmed", False, 1471),
-        ("grasp the object confirmed", True, 586),
+        ("grasp the object confirmed", False, 1461),
+        ("grasp the object confirmed", True, 582),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(

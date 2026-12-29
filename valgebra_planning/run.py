@@ -27,6 +27,7 @@ from types import MappingProxyType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
 from valgebra_planning import _orders
+from valgebra_planning._carried import CLEAN, Carried, Tested, answers, came, lets, parts, relayed
 from valgebra_planning._orders import NoResult, Unfinished
 from valgebra_planning._valgebra import Validator, compile_schema, json_key
 from valgebra_planning.contracts import (
@@ -191,14 +192,16 @@ class _Origin:
     ``name`` is a task input's, or the tool of the call that returned it; ``made`` is that
     call's place among the calls made, ``-1`` for an input, and ``arguments`` what it was given.
     ``read`` is the task inputs it was read from: an input its own, a call's result every input
-    its arguments were, as the verifier reads a value's lineage. A loop's item came from the call
-    that returned the array.
+    its arguments were, as the verifier reads a value's lineage, and ``carried`` what it carries of
+    each flow rule, none where no rule reads it. A loop's item came from the call that returned
+    the array.
     """
 
     name: str
     made: int = -1
     arguments: Mapping[str, Any] | None = None
     read: frozenset[str] = frozenset()
+    carried: tuple[Carried, ...] = ()
 
 
 #: The values a run holds by name, each beside where it came from. A name holds the value its
@@ -304,12 +307,15 @@ class _Runner:
     #: fresh rule naming the calls that withdraw it, of the last of those, by the rule's name.
     acted: tuple[int, str] = (-1, "")
     withdrawn: dict[str, tuple[int, str]] = field(default_factory=dict)
-    #: Where the values the tests on the path to this point read came from.
-    tested: frozenset[str] = frozenset()
-    #: The origins what follows each loop, and its body from the second item on, runs under a
-    #: test on, by the id of the loop's node and the case: the verifier's (`exit_tests`), read
-    #: for an implicit rule.
-    exited: Mapping[int, Mapping[Cells, frozenset[str]]] = field(default_factory=dict)
+    #: Whether a flow rule reads what a value was read from, one without ``only``, and whether
+    #: one reads the tests a call is made under.
+    labels: bool = False
+    implicit: bool = False
+    #: The tests on the path to this point, as an implicit rule reads them.
+    tested: frozenset[Tested] = frozenset()
+    #: The tests what follows each loop, and its body from the second item on, runs under, by the
+    #: id of the loop's node and the case: the verifier's (`exit_tests`), read for an implicit rule.
+    exited: Mapping[int, Mapping[Cells, frozenset[Tested]]] = field(default_factory=dict)
     #: The guards a policy reads each tool's result by, where ``exited`` is read, and the cell
     #: each result on the path lies in: the case of the run.
     guards: Mapping[str, tuple[Validator[Any], ...]] = field(default_factory=dict)
@@ -424,7 +430,7 @@ class _Runner:
         before, cells, exited = self.tested, self.cells, self.exits(end)
         for index, item in enumerate(items if isinstance(items, list) else ()):
             # From the second item on, the body runs only where no iteration ended the run.
-            self.tested = before | {origin.name} | (exited if index else frozenset())
+            self.tested = self.under(before, origin, items) | (exited if index else frozenset())
             self.cells = cells
             ended = yield from self.block(end.body, {**env, end.item: (item, origin)})
             if ended is not None:
@@ -432,16 +438,16 @@ class _Runner:
         self.tested, self.cells = before | exited, cells
         return (yield from self.block(end.after, env))
 
-    def exits(self, end: For) -> frozenset[str]:
-        """Return the origins what follows a loop runs under a test on, in the run's case.
+    def exits(self, end: For) -> frozenset[Tested]:
+        """Return the tests what follows a loop runs under, in the run's case.
 
         The verifier's walk read the loop in each case of the cells of the results a policy
         reads, and a run is in the case its results lie in; where the walk read the loop in no
-        case the run is in, the run takes every case's, a test on each origin any of them read.
+        case the run is in, the run takes every case's, each test any of them read.
         """
         cases = self.exited.get(id(end), {})
         found = cases.get(self.cells)
-        return frozenset[str]().union(*cases.values()) if found is None else found
+        return frozenset[Tested]().union(*cases.values()) if found is None else found
 
     def settled(self) -> Run | None:
         """Check each policy where the run ends; return the run a pending state ends."""
@@ -463,7 +469,8 @@ class _Runner:
         result = _owned(made[0])
         # The call that answered is the last one made: an error block's calls end no result.
         read = [env[ref.variable][1].read for _, ref in call.bindings if isinstance(ref, Ref)]
-        origin = _Origin(call.tool, self.made - 1, arguments, frozenset().union(*read))
+        carried = self.labeled(call, arguments, env)
+        origin = _Origin(call.tool, self.made - 1, arguments, frozenset().union(*read), carried)
         refused = self.returned(call, contract, arguments, result) or self.shows(
             call, arguments, result
         )
@@ -651,6 +658,48 @@ class _Runner:
                 broken.append(f"{place(tool, (argument,))} reads {ref}, and {yet}")
         return broken
 
+    def label(self, at: int, origin: _Origin, value: Any) -> Carried:
+        """Return what ``value``, held from ``origin``, carries of the flow rule at ``at``.
+
+        The verifier's reading (`valgebra_planning.verify`), on the value: a yes, a no or a null no
+        source gave the tool carries nothing (Costa et al. 2025, §5.2).
+        """
+        carried = origin.carried[at] if origin.carried else CLEAN
+        if carried.sources and answers(value) and lets(self.flows[at], carried):
+            return CLEAN
+        return carried
+
+    def sourced(self, name: str) -> tuple[Carried, ...]:
+        """Return what the task input ``name`` carries of each flow rule."""
+        return tuple([relayed(flow, name, ()) for flow in self.flows]) if self.labels else ()
+
+    def labeled(self, call: Call, arguments: dict[str, Any], env: _Env) -> tuple[Carried, ...]:
+        """Return what a call's result carries of each flow rule, by what the call was given."""
+        if not self.labels:
+            return ()
+        found = []
+        for at, flow in enumerate(self.flows):
+            handed: list[Carried] = []
+            for name, ref in call.bindings:
+                if isinstance(ref, Ref):
+                    value = arguments[name]
+                    carried = self.label(at, env[ref.variable][1], value)
+                    answer = any(map(answers, parts(value)))
+                    handed.append(carried._replace(answer=answer))
+            found.append(relayed(flow, call.tool, handed))
+        return tuple(found)
+
+    def under(self, tested: frozenset[Tested], origin: _Origin, value: Any) -> frozenset[Tested]:
+        """Return the tests a run is under past one on ``value``, for the rules that read them."""
+        if not self.implicit:
+            return tested
+        found = set(tested)
+        for at, flow in enumerate(self.flows):
+            carried = self.label(at, origin, value)
+            if flow.implicit and (carried.sources or flow.holds(origin.name)):
+                found.add((at, came(origin.name, carried)))
+        return frozenset(found)
+
     def flowing(self, call: Call, arguments: dict[str, Any], env: _Env) -> list[str]:
         """Return each flow rule whose sink the call fills that it breaks, as its message.
 
@@ -658,30 +707,30 @@ class _Runner:
         the values, as CaMeL tags each value (Debenedetti et al. 2025, §5.3) and a key slices a
         trace by its value (Roşu and Chen 2012, Def. 11), where the verifier reads the sets a
         program's references may hold (`valgebra_planning.flows`): a value from an
-        origin the rule holds reaches the sink only inside the endorsed set; under ``fresh`` a
+        origin the rule holds, or read from one, reaches the sink only inside the endorsed set;
+        under ``fresh`` a
         source's value is one no call that may act came after, and under ``key`` one its call
         returned for the value the sink's call takes at the key, as JSON values; under
         ``implicit`` the sink's call runs under no test on a value the rule holds.
         """
         broken = []
-        for flow in self.flows:
+        for at, flow in enumerate(self.flows):
             if flow.tool != call.tool:
                 continue
-            if flow.implicit and (tested := sorted(filter(flow.holds, self.tested))):
+            if flow.implicit and (tested := sorted([on for rule, on in self.tested if rule == at])):
                 broken.append(
                     f"flow {flow.name}: {call.tool} runs under a test on {', '.join(tested)}"
                 )
             for name, ref in call.bindings:
                 if name == flow.argument:
-                    why = self.flowed(flow, ref, arguments, env)
+                    why = self.flowed(at, ref, arguments, env)
                     if why is not None:
                         broken.append(flow.refused(why))
         return broken
 
-    def flowed(
-        self, flow: Flow, ref: Ref | Const, arguments: dict[str, Any], env: _Env
-    ) -> str | None:
-        """Return why the value ``ref`` binds at a rule's sink breaks the rule, or None."""
+    def flowed(self, at: int, ref: Ref | Const, arguments: dict[str, Any], env: _Env) -> str | None:
+        """Return why the value ``ref`` binds at its sink breaks the rule at ``at``, or None."""
+        flow = self.flows[at]
         if flow.endorsed is not None and flow.endorsed.is_valid(arguments[flow.argument]):
             return None
         if isinstance(ref, Const):
@@ -708,8 +757,9 @@ class _Runner:
             ):
                 return f"{said} for another {flow.key} than {flow.tool} takes"
             return None
-        if flow.holds(origin.name):
-            return f"flow {flow.name}: {ref} from {origin.name} reaches {flow.sink}"
+        carried = self.label(at, origin, arguments[flow.argument])
+        if flow.holds(origin.name) or carried.sources:
+            return f"flow {flow.name}: {ref} from {came(origin.name, carried)} reaches {flow.sink}"
         return None
 
     def attempts(
@@ -895,7 +945,7 @@ class _Runner:
         else:
             holds = listed(branch.values).is_valid(value)
         before = self.tested
-        self.tested = before | {env[branch.ref.variable][1].name}
+        self.tested = self.under(before, env[branch.ref.variable][1], value)
         ended = yield from self.block(branch.then if holds else branch.otherwise, env)
         self.tested = before
         return ended
@@ -934,7 +984,8 @@ def _program(runner: _Runner, program: Block, inputs: Mapping[str, Any]) -> _Ste
         return refused
     try:
         held = {
-            name: (value, _Origin(name, read=frozenset({name}))) for name, value in given.items()
+            name: (value, _Origin(name, read=frozenset({name}), carried=runner.sourced(name)))
+            for name, value in given.items()
         }
         ended = yield from runner.block(program, held)
     except _AbsentError as absent:
@@ -1102,6 +1153,7 @@ def _runner(
     ):
         message = f"refusal_texts names a tool whose contract does not refuse: {unknown}"
         raise ValueError(message)
+    implicit = any(flow.implicit for flow in flows)
     exited = (
         exit_tests(
             program,
@@ -1112,7 +1164,7 @@ def _runner(
             postconditions=postconditions,
             sets=sets,
         )
-        if any(flow.implicit for flow in flows)
+        if implicit
         else {}
     )
     return _Runner(
@@ -1129,6 +1181,8 @@ def _runner(
         enforce,
         postconditions=tuple(postconditions),
         flows=tuple(flows),
+        labels=any(not flow.only for flow in flows),
+        implicit=implicit,
         sets=sets,
         error_texts=_compiled(kept) if kept else _NO_TEXTS,
         refusal_texts=_compiled(refusing) if refusing else _NO_TEXTS,

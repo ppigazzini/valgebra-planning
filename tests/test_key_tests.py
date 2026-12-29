@@ -207,7 +207,7 @@ def test_no_call_an_implicit_rule_holds_is_made_past_a_test_of_two_keys(
     monkeypatch.setattr(_Search, "solve", marked)
     assert plan(tools, task, flows=[only, implicit], depth=8).program is None
     assert searched
-    assert all(tested == {"f"} for tested in searched)
+    assert all(tested == {1} for tested in searched)
 
 
 def test_no_call_an_implicit_rule_holds_is_made_on_either_side_of_a_strong_key_test() -> None:

@@ -1,0 +1,374 @@
+"""What a proxy holds of the values each flow rule's sources returned, and for how long.
+
+It sees values and no references, so a rule is read off equal values: what is held decides what is
+refused, and what is dropped must be refused too.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from mcp import types
+from mcp.client import Client
+from mcp.server import Server
+
+from valgebra_planning import _provenance
+from valgebra_planning._provenance import MARKS, SET, read_out
+from valgebra_planning.contracts import Contract, read_contract
+from valgebra_planning.flows import read_flow
+from valgebra_planning.proxy import Gate, proxy
+
+TEXT = {"type": "string"}
+
+
+def _tool(
+    name: str, takes: dict[str, Any], gives: dict[str, Any] | None, required: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """Return the declaration of a read-only tool, ``gives`` its result's fields."""
+    listed: dict[str, Any] = {
+        "name": name,
+        "inputSchema": {"type": "object", "properties": takes, "required": [*required]},
+        "annotations": {"readOnlyHint": True},
+    }
+    if gives is not None:
+        listed["outputSchema"] = {"type": "object", "properties": gives}
+    return listed
+
+
+def _tools(*listed: dict[str, Any]) -> dict[str, Contract]:
+    """Return the contracts of tools declared."""
+    return {tool["name"]: read_contract(tool) for tool in listed}
+
+
+def _gate(sends: dict[str, Any], **rule: Any) -> Gate:
+    """Return a gate over a page read, a note taken of it and a letter sent, under one rule."""
+    tools = _tools(
+        _tool("read_page", {"page": {}}, {"said": {}}),
+        _tool("note", {"text": {}}, {"kept": {}, "read": {}}),
+        _tool("check", {"text": {}}, {"checked": {}}),
+        _tool("send", {"to": sends, "page": {}}, {"sent": {"type": "boolean"}}),
+    )
+    spec = {"name": "r", "sources": ["read_page"], "sink": {"tool": "send", "argument": "to"}}
+    return Gate(tools, [], [read_flow(spec | rule)])
+
+
+def _sent(gate: Gate, to: object, **more: Any) -> bool:
+    """Return whether the gate lets a letter through."""
+    return gate.before("send", {"to": to, **more}) is None
+
+
+@pytest.mark.parametrize("asked", [{}, {"page": None}], ids=["left-out", "null"])
+def test_a_key_a_call_leaves_out_matches_none(asked: dict[str, Any]) -> None:
+    """An answer to a call naming no page is of a page the server chose, so no letter naming none
+    is written on it; one asked of the page null is of that page."""
+    gate = _gate(TEXT, only=True, key="page")
+    assert gate.after("read_page", {"said": "ann"}, asked) is None
+    assert _sent(gate, "ann", **asked) is bool(asked)
+    assert not _sent(gate, "ann", page=1)
+    assert _sent(gate, "ann", page=None) is bool(asked)
+
+
+@pytest.mark.parametrize(
+    ("to", "refused"),
+    [
+        (["bob", "eve"], True),
+        ([{"at": ["eve"]}], True),
+        ({"eve": 1}, True),
+        ({"by": "eve"}, True),
+        ({"at": 0.25}, True),
+        ({"at": 7}, False),
+        ({"by": "bob", "ok": True, "said": None, "as": ""}, False),
+    ],
+    ids=["item", "nested", "key", "field", "number", "another-number", "nothing-of-it"],
+)
+def test_every_part_of_an_argument_is_read(to: object, *, refused: bool) -> None:
+    """A letter's text may lie in a list, a record or a key of one; a yes, a null or an empty text
+    in it says nothing of where it was read."""
+    gate = _gate({})
+    page = {"said": ["eve", 0.25, True, None, ""]}
+    assert gate.after("read_page", page, {}) is None
+    assert _sent(gate, to) is not refused
+
+
+def test_a_key_a_schema_declares_is_no_value_its_server_chose() -> None:
+    """The name `by` stands in both schemas, so a record holding it holds nothing the page said,
+    and one no schema declares does."""
+    record = {"type": "object", "properties": {"by": TEXT}}
+    gate = Gate(
+        _tools(
+            _tool("read_page", {}, {"said": record}),
+            _tool("send", {"to": record}, {"sent": {"type": "boolean"}}),
+        ),
+        [],
+        [
+            read_flow(
+                {"name": "r", "sources": ["read_page"], "sink": {"tool": "send", "argument": "to"}}
+            )
+        ],
+    )
+    assert gate.after("read_page", {"said": {"by": "ann", "eve": "by the way"}}, {}) is None
+    assert _sent(gate, {"by": "bob"})
+    assert not _sent(gate, {"by": "eve"})
+    assert not _sent(gate, {"by": "bob", "eve": "bob"})
+
+
+def test_a_list_passes_a_rule_with_only_where_each_item_was_returned() -> None:
+    gate = _gate({"type": "array", "items": TEXT}, only=True)
+    assert gate.after("read_page", {"said": ["ann", "bob"]}, {}) is None
+    assert _sent(gate, ["bob"])
+    assert _sent(gate, ["bob", "ann", "bob"])
+    assert not _sent(gate, ["bob", "eve"])
+    # An empty list no source returned names no value one did.
+    assert not _sent(gate, [])
+
+
+def test_a_rule_holds_only_the_values_it_may_be_asked_of() -> None:
+    """A rule with `only` is asked of what its sink takes. Any other is asked of what another tool
+    is handed too: a text and a large integer, as a small number two values share by chance."""
+    page = {"said": {"at": 3, "id": 40_001, "text": "eve", "far": 0.5, "ok": True}}
+    kept = {}
+    for only in (True, False):
+        gate = _gate({"type": "integer"}, only=only)
+        assert gate.after("read_page", page, {}) is None
+        [store] = gate._provenance.stores.values()
+        kept[only] = set(store.held[None])
+    assert kept[True] == {3, 40_001}
+    assert kept[False] == {3, 40_001, "eve", "at", "id", "text", "far", "ok"}
+
+
+@pytest.mark.parametrize(
+    ("said", "note", "refused"),
+    [
+        ("eve", {"kept": "a note"}, True),
+        (40_001, {"kept": "a note"}, True),
+        (7, {"kept": "a note"}, False),
+        (40_001.5, {"kept": "a note"}, False),
+        (True, {"kept": "a note"}, False),
+    ],
+    ids=["a-text", "a-large-integer", "a-small-one", "a-measure", "a-yes"],
+)
+def test_what_a_tool_returns_of_an_untrusted_value_is_untrusted(
+    said: object, note: dict[str, Any], *, refused: bool
+) -> None:
+    """A tool handed a page's text returns what may be read from it, and the refusal names the
+    page. Two equal small numbers are two values as often as one, so one links nothing."""
+    gate = _gate({})
+    assert gate.after("read_page", {"said": said}, {}) is None
+    assert gate.after("note", note, {"text": [{"of": said}]}) is None
+    why = gate.before("send", {"to": "a note"})
+    if refused:
+        assert why == "flow r: send.to holds a value read from read_page"
+    else:
+        assert why is None
+
+
+def test_what_a_tool_returns_carries_through_each_tool_after_it() -> None:
+    gate = _gate({})
+    assert gate.after("read_page", {"said": "eve"}, {}) is None
+    assert gate.after("note", {"kept": "one"}, {"text": "eve"}) is None
+    assert gate.after("note", {"kept": "two"}, {"text": "one"}) is None
+    assert gate.after("note", {"kept": "three"}, {"text": "of the task"}) is None
+    assert [_sent(gate, to) for to in ("one", "two", "three")] == [False, False, True]
+
+
+def test_a_yes_a_tool_answers_passes_but_for_an_implicit_rule() -> None:
+    for more, passes in (({}, True), ({"implicit": True}, False)):
+        gate = _gate({}, **more)
+        assert gate.after("read_page", {"said": "eve"}, {}) is None
+        assert gate.after("note", {"kept": True, "read": "text"}, {"text": "eve"}) is None
+        assert _sent(gate, to=True) is passes
+        assert not _sent(gate, "text")
+
+
+def test_a_value_the_tool_that_cleans_it_returned_last_passes() -> None:
+    """A page's value passes once the tool that cleans it returns it, until the page says it
+    again; a value the page never said is held by neither."""
+    gate = _gate({}, cleanedBy=["check"])
+    for _ in range(2):
+        assert gate.after("read_page", {"said": ["ann", "eve"]}, {}) is None
+        assert not _sent(gate, "ann")
+        assert gate.after("check", {"checked": ["ann", "bob"]}, {"text": "ann"}) is None
+        assert [_sent(gate, to) for to in ("ann", "bob", "eve")] == [True, True, False]
+    [store] = gate._provenance.stores.values()
+    assert store.held == {
+        None: {"eve": {"read_page"}, "ann": frozenset(), "said": {"read_page"}}
+    } or ("bob" not in store.held[None])
+
+
+def test_a_tool_cleans_nothing_before_a_source_answers() -> None:
+    gate = _gate({}, cleanedBy=["check"])
+    assert gate.after("check", {"checked": "ann"}, {"text": "ann"}) is None
+    assert not gate._provenance.stores
+
+
+def test_a_long_text_is_held_as_its_digest() -> None:
+    gate = _gate(TEXT)
+    long = "x" * 100_000 + "\ud800"
+    assert gate.after("read_page", {"said": long}, {}) is None
+    assert not _sent(gate, long)
+    assert _sent(gate, "x" * 100_000)
+    [store] = gate._provenance.stores.values()
+    assert max(len(str(held)) for held in store.held[None]) < 2 * _provenance.LONG
+
+
+@pytest.fixture
+def _few(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold sixteen values a store."""
+    monkeypatch.setattr(_provenance, "KEPT", 16)
+
+
+@pytest.mark.usefixtures("_few")
+def test_no_flood_of_values_makes_a_rule_forget_one() -> None:
+    """A page of filler returned after an address pushes it out of the store, not past the rule."""
+    gate = _gate(TEXT, cleanedBy=["check"])
+    assert gate.after("read_page", {"said": ["eve", "ann"]}, {}) is None
+    for page in range(20):
+        filler = [f"filler {page} {line}" for line in range(9)]
+        assert gate.after("read_page", {"said": filler}, {}) is None
+    [store] = gate._provenance.stores.values()
+    assert store.size == len(store.held[None]) <= 16
+    assert "eve" not in store.held[None]
+    why = gate.before("send", {"to": "eve"})
+    assert why == "flow r: send.to holds a value read from read_page"
+    assert _sent(gate, "bob")
+    # What the store dropped is handed on, and cleaned, as what it holds is.
+    assert gate.after("note", {"kept": "a note"}, {"text": "eve"}) is None
+    assert not _sent(gate, "a note")
+    assert gate.after("check", {"checked": "ann"}, {"text": "ann"}) is None
+    assert _sent(gate, "ann")
+
+
+@pytest.mark.usefixtures("_few")
+def test_a_value_dropped_passes_no_rule_with_only() -> None:
+    """The latest values stand, one returned again among them, and one dropped is one no source
+    returned: the agent reads it again."""
+    gate = _gate(TEXT, only=True)
+    assert gate.after("read_page", {"said": [f"line {n}" for n in range(16)]}, {}) is None
+    assert gate.after("read_page", {"said": "line 0"}, {}) is None
+    assert gate.after("read_page", {"said": "the last"}, {}) is None
+    passed = [n for n in range(16) if _sent(gate, f"line {n}")]
+    assert passed == [0, *range(10, 16)]
+    assert _sent(gate, "the last")
+    [store] = gate._provenance.stores.values()
+    assert (store.size, store.marks) == (8, bytearray())
+
+
+@pytest.mark.usefixtures("_few")
+def test_a_keyed_rule_drops_the_answers_given_longest_ago() -> None:
+    gate = _gate(TEXT, only=True, key="page")
+    for page in range(17):
+        assert gate.after("read_page", {"said": f"line {page}"}, {"page": page}) is None
+    assert [n for n in range(17) if _sent(gate, f"line {n}", page=n)] == [*range(9, 17)]
+    # The latest answer for a page stands for it alone.
+    assert gate.after("read_page", {"said": "anew"}, {"page": 12}) is None
+    assert (_sent(gate, "line 12", page=12), _sent(gate, "anew", page=12)) == (False, True)
+    # An answer the sink takes nothing of leaves none for its page.
+    assert gate.after("read_page", {"said": 3}, {"page": 12}) is None
+    assert not _sent(gate, "anew", page=12)
+    [store] = gate._provenance.stores.values()
+    assert store.size == sum(map(len, store.held.values())) == 7
+
+
+def test_a_value_no_source_returned_is_refused_as_seldom_as_the_page_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One in about 2,300 past a million values dropped (Bloom 1970, Eq. 17)."""
+    assert 1 / 2_400 < (1 - (1 - SET / MARKS) ** 1_000_000) ** SET < 1 / 2_300
+    monkeypatch.setattr(_provenance, "KEPT", 2)
+    monkeypatch.setattr(_provenance, "MARKS", 1 << 12)
+    # Two numbers JSON holds equal set the same bits, whichever type each has.
+    assert [*_provenance._bits(40_001)] == [*_provenance._bits(40_001.0)]
+    for write in (str, int):
+        store = _provenance._Store(frozenset({"read_page"}))
+        for n in range(500):
+            store.add(None, [write(n)], frozenset({"read_page"}))
+        assert all(store.of(write(n)) for n in range(500))
+        taken = sum(bool(store.of(write(n))) for n in range(1_000, 21_000))
+        # The formula gives 2.2%, and a process draws the hash of a text anew.
+        assert 0.01 < taken / 20_000 < 0.05
+
+
+@given(st.lists(st.tuples(st.sampled_from("abc"), st.integers(0, 40)), max_size=60))
+def test_a_store_holds_what_was_returned_last_however_it_was_returned(
+    calls: list[tuple[str, int]],
+) -> None:
+    """Against one that never drops: a value its sources returned last is always one of theirs."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(_provenance, "KEPT", 8)
+        store = _provenance._Store(frozenset("ab"))
+        for who, n in calls:
+            store.add(None, [n], frozenset(who) - {"c"})
+        for n, who in {n: who for who, n in calls}.items():
+            assert who == "c" or who in store.of(n)
+        assert store.size == sum(map(len, store.held.values())) <= 8
+
+
+BLOCKS = [
+    types.TextContent(text="ann@shop.example"),
+    types.TextContent(text='{"desk": ["bob@shop.example", 40001]}'),
+    types.TextContent(text="[NaN]"),
+    types.TextContent(text="[" * 200_000),
+    types.EmbeddedResource(
+        resource=types.TextResourceContents(uri="page://1", text="cid@shop.example")
+    ),
+    types.ResourceLink(uri="page://2", name="dan@shop.example", description="eve@shop.example"),
+    types.ImageContent(data="AAAA", mime_type="image/png"),
+]
+READ = (
+    "ann@shop.example",
+    "bob@shop.example",
+    40_001,
+    "page://1",
+    "cid@shop.example",
+    "page://2",
+    "dan@shop.example",
+    "eve@shop.example",
+)
+
+
+def test_each_block_an_agent_reads_is_read_out() -> None:
+    read = [*read_out(BLOCKS)]
+    assert {"desk": ["bob@shop.example", 40_001]} in read
+    assert {held for held in read if isinstance(held, str)} >= {*READ} - {READ[1], READ[2]}
+    assert not any(isinstance(held, list) for held in read)
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["no-output-schema", "blocks-passed"])
+def test_a_value_in_a_block_an_agent_reads_does_not_reach_the_sink(*, typed: bool) -> None:
+    """An SDK writes each item of a list as a block of its own, and a tool with no output schema
+    has each passed on; one with a schema has the blocks named for it passed."""
+    listed = [
+        _tool("read_page", {}, {} if typed else None),
+        _tool("send", {"to": {}}, {"sent": {"type": "boolean"}}),
+    ]
+    rule = {"name": "r", "sources": ["read_page"], "sink": {"tool": "send", "argument": "to"}}
+
+    async def tools(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in listed])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        if params.name == "send":
+            return types.CallToolResult(content=[], structured_content={"sent": True})
+        return types.CallToolResult(content=BLOCKS, structured_content={} if typed else None)
+
+    async def session() -> list[bool]:
+        async with Client(Server("s", on_list_tools=tools, on_call_tool=called)) as upstream:
+            front = proxy(
+                upstream,
+                (await upstream.list_tools()).tools,
+                _tools(*listed),
+                flows=[read_flow(rule)],
+                non_text_blocks={"read_page": ["resource", "resource_link"]} if typed else {},
+            )
+            async with Client(front) as client:
+                await client.call_tool("read_page", {})
+                sent = [await client.call_tool("send", {"to": to}) for to in (*READ, "of the task")]
+                return [not answer.is_error for answer in sent]
+
+    passed = asyncio.run(session())
+    # A typed tool's own text is written from its checked value, so its text blocks reach no one.
+    assert passed == [*([typed] * 3), *([False] * 5), True]

@@ -227,10 +227,15 @@ unasked, and is named with the code that owns it.
   mistakes take 0.62 of the instructions they took keeping each such draw at its second meeting,
   and 0.95 on a first call, which meets some paths twice; no other case counted draws past a
   slot's first values, and each reads 1.00.
-- **What a rule reads is built where it reads it.** The record of a call's arguments, what each
-  call was given, the state an error's block starts from, the sets a retry is told apart by and the
-  stream of draws are each built by the rule or the witness asking
+- **What a rule reads is built where it reads it.** The record of a call's arguments, the key each
+  argument was read by, the state an error's block starts from, the sets a retry is told apart by and
+  the stream of draws are each built by the rule or the witness asking
   (`test_a_program_no_rule_reads_builds_no_record_and_draws_once_a_contract`).
+- **What a value carries is read back from the sink.** Few results reach a flow rule's sink, so what
+  one carries is worked out there, through the calls that made it and no further than a tool that
+  answers by itself. Worked out at each call, `verify:parcels:6` takes 1.13 of the instructions
+  (`_Walk.labeling` in `valgebra_planning/verify.py`,
+  `test_a_chain_of_any_length_is_read_back_from_its_sink`).
 - **Whether a tool returns is asked of valgebra, once a contract.** A walk asks of each call
   whether valgebra proves no value is a result of the tool (`Contract.empty` in
   `valgebra_planning/contracts.py`), and valgebra answers for most sets by a member it builds, for

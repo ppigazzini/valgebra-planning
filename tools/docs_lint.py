@@ -171,13 +171,13 @@ NAME = r"(?:De )?[A-Z][\w'\u2019-]*[a-z]"
 #: A line break inside prose, a comment or a docstring, with what continues it.
 BREAK = re.compile(r"\s*\n\s*(?:#+:?\s*)?")
 #: One place in a work: a section, or a numbered statement of a form the writing rule lists.
-ONE_PLACE = r"§[0-9]+(?:\.[0-9]+)*|(?:Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig)\. [0-9]+(?:\.[0-9]+)*"
+ONE_PLACE = r"§[0-9]+(?:\.[0-9]+)*|(?:Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig|Eq)\. [0-9]+(?:\.[0-9]+)*"
 #: The places after a key: a comma, then one place or more, a comma between two.
 PLACES = re.compile(rf", (?:{ONE_PLACE})(?:, (?:{ONE_PLACE}))*")
 #: One place, read into its parts.
 PLACE = re.compile(
     r"§(?P<section>[0-9]+(?:\.[0-9]+)*)"
-    r"|(?P<form>Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig)\. (?P<number>[0-9]+(?:\.[0-9]+)*)"
+    r"|(?P<form>Def|Thm|Lem|Prop|Cor|Ex|Alg|Fig|Eq)\. (?P<number>[0-9]+(?:\.[0-9]+)*)"
 )
 YEAR = r"(?:19|20)[0-9]{2}"
 #: A citation key read anywhere: two surnames, or one with `et al.`, and the year. A key of one
@@ -196,9 +196,9 @@ STANDARD = (
 WHOLE = re.compile(rf"(?:{CITATION.pattern}|{STANDARD})(?:{PLACES.pattern})?")
 #: What a citation in another form leaves where each whole one is taken out.
 STRAY = re.compile(
-    rf"(?:{ONE_PLACE})|§ [0-9]+|\b(?:Defs|Thms|Lems|Props|Cors|Exs|Algs|Figs)\. [0-9]+"
+    rf"(?:{ONE_PLACE})|§ [0-9]+|\b(?:Defs|Thms|Lems|Props|Cors|Exs|Algs|Figs|Eqs)\. [0-9]+"
     r"|\b[Ss]ection [0-9]+(?:\.[0-9]+)*"
-    r"|\b(?:Definition|Theorem|Lemma|Proposition|Corollary|Algorithm|Figure) [0-9]+"
+    r"|\b(?:Definition|Theorem|Lemma|Proposition|Corollary|Algorithm|Figure|Equation) [0-9]+"
     rf"|\bet al\b(?!\. {YEAR}\b)"
     r"|\[[A-Z][A-Za-z]{0,3}\+?[0-9]{2}[a-z]?, [^\]]+\]"
 )
@@ -722,7 +722,8 @@ def states(text: str, place: str) -> bool:
     """Answer whether a paper's text prints a place: the section's heading, or the statement.
 
     Each opens a line: a heading by its number and then its title, a statement by its word and
-    its number and then a stop or its name in parentheses. A mention inside a sentence is
+    its number and then a stop or its name in parentheses. An equation ends its line with its
+    number in parentheses. A mention inside a sentence is
     neither, also where the text breaks a line before it. Some papers print no stop, and the
     statement's first word is then a capital past the work it is from, `Theorem 4 [5] Let`. A
     line of an algorithm is numbered as a whole section is, and is told from its heading by the
@@ -734,6 +735,8 @@ def states(text: str, place: str) -> bool:
     if part["section"]:
         code = "" if "." in part["section"] else r"(?!.*(?::=|\(| : ))"
         pattern = rf"^[ \t]*{re.escape(part['section'])}\.?\s+{code}[A-Z]"
+    elif part["form"] == "Eq":
+        pattern = rf"=[^\n]*\({re.escape(part['number'])}\)[ \t]*$"
     else:
         opening = rf"^[ \t]*(?i:{STATEMENT[part['form']]})[ \t]+{re.escape(part['number'])}"
         pattern = rf"{opening}(?:[ \t]*(?:[.:](?![0-9])|\(|$)|(?:[ \t]+\[[0-9, ]+\])?[ \t]+[A-Z])"

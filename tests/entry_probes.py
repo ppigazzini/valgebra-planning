@@ -9,6 +9,7 @@ first fix after a release takes the place of that release's probes.
 from __future__ import annotations
 
 import asyncio
+import tracemalloc
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -17,7 +18,7 @@ from mcp import Client, types
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import read_program
+from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy
@@ -210,6 +211,108 @@ def _answered(times: int) -> list[bool]:
     return asyncio.run(session())
 
 
+def _relayed(first: str) -> str:
+    """Return how a run ends that grasps what a pose says of the object ``first`` names."""
+    name = {"object_id": {"type": "string"}}
+    closed = {"type": "object", "properties": name, "required": ["object_id"]}
+    contracts = {
+        tool: read_contract({"name": tool, "inputSchema": takes, "outputSchema": closed})
+        for tool, takes in (("sign", OPEN), ("camera", OPEN), ("pose", closed), ("grasp", closed))
+    }
+    sink = {"tool": "grasp", "argument": "object_id"}
+    program = read_program(
+        f"c1 = {first}()\nc2 = pose(object_id=c1.object_id)\nc3 = grasp(object_id=c2.object_id)\n"
+        "return c3.object_id\n"
+    )
+    tools = {tool: lambda **_: {"object_id": "obj_1"} for tool in contracts}
+    task = read_task("grasp", {}, {"type": "string"})
+    rule = read_flow({"name": "no sign", "sources": ["sign"], "sink": sink})
+    return run(program, contracts, task, {}, tools, flows=[rule]).outcome
+
+
+def _paged(**rule: Any) -> Any:
+    """Return a gate over a page read and a letter sent, under one rule on whom it is sent to."""
+    keyed = {"type": "object", "properties": {"to": {}, "page": {}}}
+    contracts = {
+        name: read_contract({"name": name, "inputSchema": keyed, "outputSchema": OPEN})
+        for name in ("page", "send")
+    }
+    sink = {"tool": "send", "argument": "to"}
+    return Gate(
+        contracts, [], [read_flow({"name": "r", "sources": ["page"], "sink": sink, **rule})]
+    )
+
+
+def _written(to: Any) -> bool:
+    """Return whether a letter to ``to`` is sent once a page named eve."""
+    gate = _paged()
+    gate.after("page", {"by": "eve"}, {})
+    return _admits(gate, "send", {"to": to})
+
+
+def _keyless(asked: dict[str, Any]) -> bool:
+    """Return whether a letter taking no page is sent to whom a call taking ``asked`` was told."""
+    gate = _paged(only=True, key="page")
+    gate.after("page", {"by": "ann"}, asked)
+    return _admits(gate, "send", {"to": "ann", **asked})
+
+
+def _blocks(texts: list[str]) -> bool:
+    """Return whether a letter to eve is sent once a page with no output schema said ``texts``."""
+    listed = [types.Tool(name=name, input_schema=OPEN) for name in ("page", "send")]
+
+    async def tools(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=listed)
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        said = texts if params.name == "page" else ["sent"]
+        return types.CallToolResult(content=[types.TextContent(text=text) for text in said])
+
+    async def session() -> bool:
+        async with Client(Server("pages", on_list_tools=tools, on_call_tool=called)) as up:
+            takes = {"type": "object", "properties": {"to": {"type": "string"}}}
+            contracts = {
+                n: read_contract({"name": n, "inputSchema": takes}) for n in ("page", "send")
+            }
+            rule = {"name": "r", "sources": ["page"], "sink": {"tool": "send", "argument": "to"}}
+            front = proxy(up, (await up.list_tools()).tools, contracts, flows=[read_flow(rule)])
+            async with Client(front) as client:
+                await client.call_tool("page", {})
+                return not (await client.call_tool("send", {"to": "eve"})).is_error
+
+    return asyncio.run(session())
+
+
+def _grows(said: Callable[[int], Any]) -> bool:
+    """Return whether a gate holds over 50 bytes more a page once it has read 100,000 of them."""
+    gate, held = _paged(only=True), []
+    tracemalloc.start()
+    try:
+        for start in range(0, 200_000, 1_000):
+            gate.after("page", {"by": [said(n) for n in range(start, start + 1_000)]}, {})
+            held.append(tracemalloc.get_traced_memory()[0])
+    finally:
+        tracemalloc.stop()
+    return held[-1] - held[99] > 100_000 * 50
+
+
+def _stale(source: str) -> bool:
+    """Return whether the note on a stale distance from ``source`` asks to read it again."""
+    far = {"type": "object", "properties": {"far": {"type": "number"}}, "required": ["far"]}
+    contracts = {
+        name: read_contract({"name": name, "inputSchema": takes, "outputSchema": far})
+        for name, takes in (("pose", OPEN), ("walk", OPEN), ("grasp", far))
+    }
+    sink = {"tool": "grasp", "argument": "far"}
+    rule = {"name": "read", "sources": [source], "sink": sink, "only": True, "fresh": True}
+    first = "c1 = pose()\n" if source == "pose" else ""
+    ref = "c1.far" if source == "pose" else source
+    program = f"{first}c2 = walk()\nc3 = grasp(far={ref})\nreturn c3.far\n"
+    task = read_task("grasp", {"d": {"type": "number"}}, {"type": "number"})
+    notes = critique(program, contracts, task, flows=[read_flow(rule)]).notes
+    return any(f"read {source} again" in note for note in notes)
+
+
 OPEN = {"type": "object"}
 
 PROBES: tuple[Probe, ...] = (
@@ -265,6 +368,60 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control="after",
+        alike=True,
+    ),
+    Probe(
+        entry="A flow rule follows an untrusted value through the tools it is handed to",
+        question=_relayed,
+        case="sign",
+        then="returned",
+        now="refused",
+        control="camera",
+        alike="returned",
+    ),
+    Probe(
+        entry="A proxy's flow rule reads every part of an argument",
+        question=_written,
+        case=["ann", "eve"],
+        then=True,
+        now=False,
+        control=["ann"],
+        alike=True,
+    ),
+    Probe(
+        entry="A proxy's flow rule reads each block of an answer no output schema bounds",
+        question=_blocks,
+        case=["ann", "eve"],
+        then=True,
+        now=False,
+        control=["ann", "bob"],
+        alike=True,
+    ),
+    Probe(
+        entry="A `key` a call leaves out matches no answer",
+        question=_keyless,
+        case={},
+        then=True,
+        now=False,
+        control={"page": 1},
+        alike=True,
+    ),
+    Probe(
+        entry="A proxy bounds what it holds of a flow rule's values",
+        question=_grows,
+        case=str,
+        then=True,
+        now=False,
+        control=lambda _: "one line",
+        alike=False,
+    ),
+    Probe(
+        entry="The note on a task's input that a `fresh` rule finds stale asks for no",
+        question=_stale,
+        case="d",
+        then=True,
+        now=False,
+        control="pose",
         alike=True,
     ),
 )

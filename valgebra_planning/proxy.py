@@ -58,12 +58,12 @@ from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
 from mcp.server.transport_security import TransportSecuritySettings
 
 from valgebra_planning import _orders
+from valgebra_planning._provenance import Provenance, read_out
 from valgebra_planning._valgebra import (
     Unsupported,
     Validator,
     closed,
     compile_schema,
-    json_key,
     read_tool,
 )
 from valgebra_planning.contracts import (
@@ -142,17 +142,6 @@ _LISTED = frozenset({"allOf", "anyOf", "items", "oneOf", "prefixItems"})
 
 #: How long a forwarded request for input stays answerable, in seconds: a person's answer.
 SEALED_SECONDS = 600
-
-
-def _leaves(value: Any) -> Iterable[Any]:
-    """Return every value a result holds, the whole and each part, for provenance."""
-    yield value
-    if isinstance(value, dict):
-        for item in value.values():
-            yield from _leaves(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _leaves(item)
 
 
 def _principal() -> tuple[str, str | None, str | None] | None:
@@ -269,7 +258,6 @@ class Gate:
     contracts: Mapping[str, Contract]
     monitors: list[Monitor]
     flows: Sequence[Flow]
-    seen: dict[object, set[str]] = field(default_factory=dict)
     #: The tools a call may be made to after a result took a policy to a bad state, as a robot's
     #: stop: each is a tool no policy reads, so admitting it changes no policy's verdict.
     after_violation: frozenset[str] = frozenset()
@@ -280,16 +268,9 @@ class Gate:
     error_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
     #: What each tool's server may ask a person, whose requests the proxy forwards to its client.
     forwards_elicitation: Mapping[str, Asking] = field(default_factory=dict)
-    #: For a rule with ``fresh`` or ``key``, the values its sources returned, by the rule's name
-    #: and the principal it holds them for (None for a shared rule), then by the JSON text of the
-    #: key's value the source call took, None for a rule with no key.
-    returned: dict[tuple[str, object], dict[object, set[object]]] = field(default_factory=dict)
     #: A policy of ``scope`` ``"principal"``'s monitor for each principal, by its index among
     #: ``monitors``, whose own monitor is never stepped.
     instances: dict[object, dict[int, Monitor]] = field(default_factory=dict)
-    #: What the sources of a rule of ``scope`` ``"principal"`` returned, by principal, as
-    #: ``seen`` holds it for the shared rules.
-    seen_by: dict[object, dict[object, set[str]]] = field(default_factory=dict)
     #: The tools a call is made to at once, past the order a policy's calls hold, as a robot's
     #: stop; every tool of ``after_violation`` is one too.
     preempts: frozenset[str] = frozenset()
@@ -321,6 +302,8 @@ class Gate:
     #: waited in order while one was made was sent before it (`Gate.superseded`).
     _preempted: int = field(default=0, init=False, repr=False)
     _preempter: str = field(default="", init=False, repr=False)
+    #: What each flow rule holds of the values its sources returned.
+    _provenance: Provenance = field(init=False, repr=False)
     #: Which policies read each tool, by their index among ``monitors``.
     _readers: dict[str, tuple[int, ...]] = field(default_factory=dict, init=False, repr=False)
 
@@ -337,7 +320,7 @@ class Gate:
             check_policy(monitor.policy, self.contracts)
         for flow in self.flows:
             check_flow(flow, self.contracts)
-        # What a fresh rule's sources returned is kept by the rule's name (`returned`), so two
+        # What a rule's sources returned is kept by the rule's name (`Provenance`), so two
         # rules of one name would share it: each is one rule's.
         for kinds, names in (
             ("policies", [monitor.policy.name for monitor in self.monitors]),
@@ -360,6 +343,7 @@ class Gate:
                 msg = f"{tool} {why}, and the proxy holds no such tool"
                 raise ValueError(msg)
         check_settles(self.settles, self.contracts)
+        self._provenance = Provenance(self.flows, self.contracts)
         self.preempts |= self.after_violation
         for tool in sorted(self.after_violation):
             hints = self.contracts[tool].hints
@@ -393,19 +377,27 @@ class Gate:
 
         Its text is the checked value, its JSON where the tool answered with structured content,
         and no other text the upstream wrote: a client hands a model the text, and the gate
-        checks the value. A block that is not text is kept only for a tool of
-        ``non_text_blocks``, and only of a type named for it. A tool declaring no output schema
-        answers text no check reads, and is answered as the upstream wrote it.
+        checks the value. A tool declaring no output schema answers text no check reads, and is
+        answered as the upstream wrote it.
         """
         if self.contracts[tool].returns is None:
             return result
         text = value if result.structured_content is None else json.dumps(value)
-        passed = self.non_text_blocks.get(tool, frozenset())
-        blocks = [block for block in result.content if block.type in passed]
         return types.CallToolResult(
-            content=[types.TextContent(text=text), *blocks],
+            content=[types.TextContent(text=text), *self.beside(tool, result)],
             structured_content=result.structured_content,
         )
+
+    def beside(self, tool: str, result: types.CallToolResult) -> Sequence[types.ContentBlock]:
+        """Return the blocks of a result the agent reads beside its checked value.
+
+        A block that is not text is one only for a tool of ``non_text_blocks``, and only of a type
+        named for it. Of a tool declaring no output schema each is one.
+        """
+        if self.contracts[tool].returns is None:
+            return result.content
+        passed = self.non_text_blocks.get(tool, frozenset())
+        return [block for block in result.content if block.type in passed]
 
     def erred(self, tool: str, result: types.CallToolResult) -> types.CallToolResult:
         """Return an error the server answered, as the agent reads it.
@@ -550,31 +542,27 @@ class Gate:
     def returned_for(
         self, flow: Flow, arguments: Mapping[str, Any], value: Any, *, passed: bool = False
     ) -> str | None:
-        """Return why a rule with ``fresh`` or ``key`` refuses ``value`` at its sink, or None.
+        """Return why a rule with ``only`` refuses ``value`` at its sink, or None.
 
-        The value is one a source returned since the last call that may act, where the rule is
-        ``fresh``, and in the latest answer of a source call that took the sink's call's value at
-        the rule's ``key``, where it has one; a value inside the endorsed set passes too, and so
-        does one that ``passed`` in the call's first round and that no other call withdrew.
+        The value, or each item of the array it is, is one a source returned since the last call
+        that may act, where the rule is ``fresh``, and in the latest answer of a source call that
+        took the sink's call's value at the rule's ``key``, where it has one. One that ``passed`` in
+        the call's first round and that no other call withdrew passes too, where the rule has no
+        later answer for the key.
         """
-        if flow.endorsed is not None and flow.endorsed.is_valid(value):
+        principal = _principal()
+        if self._provenance.admits(flow, value, arguments, principal):
             return None
-        kept = self.returned.get(self.holder(flow), {})
-        held = (
-            kept.get(json_key(arguments.get(flow.key)), set())
-            if flow.key
-            else set().union(*kept.values())
-        )
-        if json_key(value) in held or (passed and not (flow.key and held)):
+        if passed and not (flow.key and self._provenance.answer(flow, arguments, principal)):
             return None
         named = ", ".join(sorted(flow.sources))
         when = [
             *([_since(flow)] if flow.fresh else []),
             *([f"for this {flow.key}"] if flow.key else []),
         ]
-        said = " and ".join(when)
+        said = "".join([" ", " and ".join(when)] if when else [])
         lost = (call for call in self._lost.values() if flow.name in call.withdraws)
-        refused = f"flow {flow.name}: {flow.sink} holds a value none of {named} returned {said}"
+        refused = f"flow {flow.name}: {flow.sink} holds a value none of {named} returned{said}"
         return flow.refused("; ".join([refused, *self.unsettled(lost)]))
 
     def unsettled(self, lost: Iterable[Call]) -> list[str]:
@@ -608,8 +596,8 @@ class Gate:
             return call
         # A rule naming the calls that withdraw it is withdrawn by those alone.
         call.withdraws = frozenset(flow.name for flow in self.flows if flow.withdraws(tool, hints))
-        for held in [held for held in self.returned if held[0] in call.withdraws]:
-            del self.returned[held]
+        if call.withdraws:
+            self._provenance.withdraw(call.withdraws)
         for other in (*self._reading, *self._asked.values()):
             other.fresh = (other.fresh or set()) - call.withdraws
             other.passed -= call.withdraws
@@ -648,11 +636,6 @@ class Gate:
             f"{tool} was sent before {self._preempter}, which was made while it waited: "
             "send it again if it is still wanted"
         )
-
-    @staticmethod
-    def holder(flow: Flow) -> tuple[str, object]:
-        """Return whom a rule's returned values are held for: its name and the call's principal."""
-        return flow.name, _principal() if flow.scope == "principal" else None
 
     def ordered(self, tool: str) -> bool:
         """Return whether a call to ``tool`` is held in order: a policy or an ordered rule reads it.
@@ -838,26 +821,18 @@ class Gate:
             if flow.tool != tool or flow.argument not in arguments:
                 continue
             value = arguments[flow.argument]
-            if flow.fresh or flow.key:
+            if flow.endorsed is not None and flow.endorsed.is_valid(value):
+                continue
+            # A value equal to one a source returned is taken as that source's, and any other
+            # as from elsewhere: the rule holds the first, or with ``only`` the second.
+            if flow.only:
                 refused = self.returned_for(flow, arguments, value, passed=flow.name in passed)
                 if refused is not None:
                     return refused
-                continue
-            seen = self.seen if flow.scope != "principal" else self.seen_by.get(_principal(), {})
-            sources = seen.get(json_key(value), set()) & flow.sources
-            # A value equal to one a source returned is taken as that source's, and any other
-            # as from elsewhere: the rule holds the first, or with ``only`` the second.
-            if bool(sources) == flow.only or (
-                flow.endorsed is not None and flow.endorsed.is_valid(value)
-            ):
-                continue
-            if flow.only:
-                named = ", ".join(sorted(flow.sources))
-                return flow.refused(
-                    f"flow {flow.name}: {flow.sink} holds a value none of {named} returned"
-                )
-            named = ", ".join(sorted(sources))
-            return flow.refused(f"flow {flow.name}: {flow.sink} holds a value {named} returned")
+            elif sources := self._provenance.sources(flow, value, _principal()):
+                named = ", ".join(sorted(sources))
+                said = f"flow {flow.name}: {flow.sink} holds a value read from {named}"
+                return flow.refused(said)
         return None
 
     def ending(self, tool: str, arguments: Mapping[str, Any], call: Call | None) -> Call:
@@ -971,14 +946,16 @@ class Gate:
         value: Any,
         arguments: Mapping[str, Any] | None = None,
         call: Call | None = None,
+        content: Iterable[Any] = (),
     ) -> str | None:
-        """Return why a result may not be passed on, or None; remember untrusted tools' values.
+        """Return why a result may not be passed on, or None; hold what the flow rules read of it.
 
         Each policy steps on the result with the call's ``arguments``. A result refused is not
         read: each policy then holds every state a result of the call may reach (`unread`). A
         fresh rule keeps no value its source returned while a call that withdraws it was out
-        (`Gate.made`). A value a tool returns again at a field it mints is refused: every proof
-        over the library reads the two as two values.
+        (`Gate.made`). ``content`` is the blocks the agent reads beside ``value``. A value a tool
+        returns again at a field it mints is refused: every proof over the library reads the two
+        as two values.
         """
         contract, call = self.contracts[tool], self.ending(tool, arguments or {}, call)
         refused = self.outside(contract, value)
@@ -988,22 +965,14 @@ class Gate:
         refused = self.stepped_on(call, value)
         if refused is not None:
             return refused
-        principal = _principal()
-        for scope in sorted({flow.scope for flow in self.flows if tool in flow.sources}):
-            seen = self.seen if scope != "principal" else self.seen_by.setdefault(principal, {})
-            for leaf in _leaves(value):
-                seen.setdefault(json_key(leaf), set()).add(tool)
-        leaves = {json_key(leaf) for leaf in _leaves(value)}
-        for flow in self.flows:
-            current = not flow.fresh or call.fresh is None or flow.name in call.fresh
-            if tool in flow.sources and (flow.fresh or flow.key) and current:
-                kept = self.returned.setdefault(self.holder(flow), {})
-                # A keyed rule holds the latest value a source returned for each key, a rule with
-                # none every value its sources returned.
-                if flow.key:
-                    kept[json_key((arguments or {}).get(flow.key))] = leaves
-                else:
-                    kept.setdefault(None, set()).update(leaves)
+        if self.flows:
+            self._provenance.hold(
+                tool,
+                lambda: (value, *read_out(content)),
+                arguments or {},
+                _principal(),
+                lambda flow: not flow.fresh or call.fresh is None or flow.name in call.fresh,
+            )
         return None
 
 
@@ -1245,7 +1214,8 @@ def _read(
     value = result.structured_content
     if value is None:
         value = "".join(getattr(block, "text", "") for block in result.content)
-    refused = gate.after(call.tool, value, call.arguments, call)
+    beside = gate.beside(call.tool, result)
+    refused = gate.after(call.tool, value, call.arguments, call, beside)
     if refused is not None:
         return _refusal(refused)
     return gate.answered(call.tool, result, value)

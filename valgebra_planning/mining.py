@@ -82,7 +82,7 @@ def _seen(value: Any) -> bool:
 
 
 #: The integer past which a value is taken to name something rather than count it.
-_LARGE = 1000
+LARGE = 1000
 
 
 def _linking(value: Any, key: SlotKey) -> object:
@@ -96,8 +96,8 @@ def _linking(value: Any, key: SlotKey) -> object:
     if (
         isinstance(value, int | float)
         and not isinstance(value, bool)
-        and float(value).is_integer()
-        and value <= _LARGE
+        and (isinstance(value, int) or value.is_integer())
+        and value <= LARGE
     ):
         return ("alone", key)
     return json_key(value)

@@ -721,9 +721,9 @@ than the place and the value found alone (Ray and Goyal 2026, §4.2), so the not
 decides the link, and the library's claim that a field is minted only where the claim could be read.
 **[LOAD-BEARING: sameness-is-named]**
 
-IMPLEMENTED-BY: _instances.py::turning, critic.py::_kept
+IMPLEMENTED-BY: _instances.py::turning, critic.py::_kept, critic.py::_flowing
 
-HELD-BY: test_an_undecided_policy_names_the_values_that_may_be_one, test_the_values_named_decide_each_run_of_a_drawn_program, test_two_results_of_one_field_name_what_a_library_may_say_of_it, test_values_not_of_one_field_name_no_claim_a_library_may_make, test_a_field_a_result_may_lack_names_no_claim_a_library_may_make, test_each_link_keeps_its_own_values_through_a_loop, test_past_the_values_read_apart_a_policy_names_none, test_a_note_names_the_edit_the_policy_turns_on, test_the_edit_a_note_names_proves_the_policy
+HELD-BY: test_an_undecided_policy_names_the_values_that_may_be_one, test_the_values_named_decide_each_run_of_a_drawn_program, test_two_results_of_one_field_name_what_a_library_may_say_of_it, test_values_not_of_one_field_name_no_claim_a_library_may_make, test_a_field_a_result_may_lack_names_no_claim_a_library_may_make, test_each_link_keeps_its_own_values_through_a_loop, test_past_the_values_read_apart_a_policy_names_none, test_a_note_names_the_edit_the_policy_turns_on, test_the_edit_a_note_names_proves_the_policy, test_a_flow_s_remedy_names_each_edit_its_rule_lets_by
 
 **A value a tool mints is told from each other it minted.** A tool keeping state across calls
 returns an explicit handle from a creation tool, and the protocol has no concept of one (MCP
@@ -844,12 +844,34 @@ provenance is the capability it carries (Debenedetti et al. 2025, §5.3), its in
 (Costa et al. 2025, §4.1), and a privilege rule restricts a tool's arguments (Shi et al. 2025,
 §4.1). A program's control flow is fixed before any tool runs, so the origin of every value is
 known from the program, and a flow rule is decided over sets: a value from a source reaches the
-sink only where valgebra proves it inside the endorsed set, the narrowing a test or a
-sanitizing tool performs. **[LOAD-BEARING: integrity-flows]**
+sink only where valgebra proves it inside the endorsed set, the narrowing a test performs.
+**[LOAD-BEARING: integrity-flows]**
 
 IMPLEMENTED-BY: flows.py
 
 HELD-BY: test_a_value_from_an_untrusted_source_does_not_reach_the_sink, test_the_planner_routes_the_value_through_the_sanitizer, test_a_test_narrowing_the_value_into_the_endorsed_set_lets_it_through, test_a_constant_is_from_no_source_though_one_is_named_like_its_reference
+
+**A tool's result carries every source its arguments carry.** A result's label over-approximates
+those of the call that made it and of what the tool may read (Costa et al. 2025, §4.2, Alg. 5), and
+CaMeL follows each variable's dependencies through the calls between (Debenedetti et al. 2025,
+§5.4). So a text read from a source stays the source's past any tool that repeats, translates or
+looks it up, and a refusal names both, "estimate_pose (read from read_sign)". No contract says what
+a server stores, so a tool that reads back what another wrote is named a source by the rule's
+author. Labels that only grow end in a rule no program meets, label creep
+(Gregory et al. 2026, §1), so a rule's label ends in two places. `cleanedBy` names the tools whose
+results the rule's author trusts whatever they were handed. And a yes, a no or a null passes, since
+the source chose one bit of it (Costa et al. 2025, §5.2), but for an `implicit` rule, which holds
+that bit too, and for a tool whose argument may itself be or hold one, which may be the source's
+own handed back. An enumeration of texts carries more than a yes (Costa et al. 2025, §5.2), and an
+identifier from a short list is what a sink acts on, so it does not pass by itself. A
+rule with `only` reads which tool returned a value, and nothing of what that tool took. Where an
+`implicit` rule is proven, two runs whose sources answer apart send alike, each other tool
+answering by what it is handed, which is noninterference for the integrity of tool calls
+(Costa et al. 2025, Prop. 1). **[LOAD-BEARING: carried-sources]**
+
+IMPLEMENTED-BY: flows.py, _carried.py, _carried.py::lets, verify.py::_Walk.label, run.py::_Runner.label
+
+HELD-BY: test_a_value_an_untrusted_one_was_read_from_does_not_reach_the_sink, test_a_tool_that_cleans_what_it_takes_returns_a_value_of_no_source, test_the_planner_takes_no_untrusted_value_through_another_tool, test_a_yes_or_a_no_passes_where_the_source_gave_the_tool_none_to_repeat, test_a_run_reads_the_yes_a_tool_was_handed_off_the_values, test_critic_run_and_proxy_refuse_the_same_calls_of_a_program, test_a_program_proven_implicit_sends_alike_where_each_tool_reads_what_it_is_handed
 
 **Which branch runs carries a tested value's influence.** A call made under a condition depends
 on what the condition read, the dependency CaMeL's STRICT mode adds (Debenedetti et al. 2025,
@@ -866,7 +888,7 @@ tests the verifier's walk found, in the case its results lie in, each case a cel
 a policy reads a result by, so one definition holds both.
 **[LOAD-BEARING: implicit-flows]**
 
-IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop, verify.py::_Walk.ended, verify.py::_Walk.repeated_tests, verify.py::exit_tests, run.py::_Runner.loop, _search.py::_Search.testing
+IMPLEMENTED-BY: flows.py, verify.py::_Walk.loop, verify.py::_Walk.ended, verify.py::_Walk.repeated_tests, verify.py::exit_tests, run.py::_Runner.loop, _search.py::_State.under
 
 HELD-BY: test_a_sink_called_under_a_test_on_an_untrusted_value_is_an_implicit_flow, test_a_call_in_a_loop_over_an_untrusted_array_is_an_implicit_flow, test_only_with_implicit_refutes_a_sink_under_a_test_on_any_other_origin, test_a_sink_after_a_loop_its_body_may_stop_runs_under_the_body_s_tests, test_an_early_return_from_a_loop_is_a_test_on_its_array, test_a_stop_in_a_loop_s_body_no_run_reaches_leaves_what_follows_untested, test_a_later_iteration_runs_under_the_tests_of_a_path_of_the_body_ending_the_run, test_a_proven_implicit_flow_sends_alike_whatever_its_sources_answer, test_a_run_reads_what_follows_a_loop_in_the_case_its_results_lie_in, test_what_follows_a_loop_runs_under_each_test_a_path_ending_the_run_took, test_the_planner_makes_no_sink_call_on_a_side_of_a_key_test_an_implicit_rule_reads, test_a_key_test_is_kept_past_another_for_the_rule_that_reads_it
 
@@ -982,16 +1004,33 @@ HELD-BY: test_adding_tools_is_an_expansion_shown_by_a_call, test_binding_an_argu
 checked as the fail-closed runner checks it, and a check that breaks answers the call with a
 tool error naming it, as a denied call is answered with its fallback message in Progent's proxy
 mode (Shi et al. 2025, §4.1, §7). The proxy sees values, not a program's references: an
-argument equal to a value an untrusted tool returned is taken as coming from it, and with
-`only` an argument equal to no value its sources returned is refused, the strict grounding gate
-(Sah et al. 2026, §4.8). A value the agent transforms equals none it was returned, so a flow
-rule here holds against no attacker who adapts, where the contract and policy checks hold
+argument that is, or holds, a value an untrusted tool returned is taken as coming from it, and with
+`only` an argument equal to no value its sources returned, nor a list of them, is refused, the
+strict grounding gate (Sah et al. 2026, §4.8). What another tool returns to a call handed such a
+value is taken as read from it, where the value is a text or a large integer: two small numbers are
+equal by chance (Guo et al. 2022, §7.4). A tool declaring no output schema has each block of its
+answer read, and a value written as JSON in one. Two values one tool cleaned and a source returned
+are told apart by which came last. A value the agent transforms equals none it was returned, so a
+flow rule here holds against no attacker who adapts, where the contract and policy checks hold
 against any. Every client of one proxy calls through its one gate, so policy state and
 provenance are the proxy's, not a client's. **[DEVIATION: provenance-by-value]**
 
-IMPLEMENTED-BY: proxy.py
+IMPLEMENTED-BY: proxy.py, _provenance.py::_links
 
-HELD-BY: test_a_call_inside_every_check_passes_through, test_an_argument_record_outside_the_input_set_never_reaches_the_server, test_a_value_an_untrusted_tool_returned_does_not_reach_the_sink, test_an_identifier_no_source_returned_never_reaches_the_server, test_every_client_of_one_proxy_over_http_calls_through_its_one_gate, test_a_proxy_per_client_holds_only_the_calls_made_through_it
+HELD-BY: test_a_call_inside_every_check_passes_through, test_an_argument_record_outside_the_input_set_never_reaches_the_server, test_a_value_an_untrusted_tool_returned_does_not_reach_the_sink, test_an_identifier_no_source_returned_never_reaches_the_server, test_every_client_of_one_proxy_over_http_calls_through_its_one_gate, test_a_proxy_per_client_holds_only_the_calls_made_through_it, test_every_part_of_an_argument_is_read, test_a_list_passes_a_rule_with_only_where_each_item_was_returned, test_what_a_tool_returns_of_an_untrusted_value_is_untrusted, test_a_value_the_tool_that_cleans_it_returned_last_passes, test_a_value_in_a_block_an_agent_reads_does_not_reach_the_sink, test_a_key_a_call_leaves_out_matches_none
+
+**A proxy forgets no value a rule refuses.** What it holds of a rule's sources is bounded, so it
+drops the half returned longest ago once the bound is passed. A rule with `only` then refuses a
+dropped value, as one no source returned. Any other rule would let it through, and a source that
+answers with enough filler would choose which value is dropped, so each is marked in a fixed area of
+bits before it is: a value stored is always found there, and one never stored is taken as stored
+with probability `(1 - (1 - d / N) ** n) ** d`, for `n` values of `d` bits in an area of `N` (Bloom
+1970, Eq. 17). With 8 bits in 2 MiB that refuses one other value in 2,300 past a million
+dropped. **[LOAD-BEARING: dropped-values]**
+
+IMPLEMENTED-BY: _provenance.py::_Store
+
+HELD-BY: test_no_flood_of_values_makes_a_rule_forget_one, test_a_value_dropped_passes_no_rule_with_only, test_a_value_no_source_returned_is_refused_as_seldom_as_the_page_says, test_a_store_holds_what_was_returned_last_however_it_was_returned
 
 ## Effects
 

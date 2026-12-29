@@ -386,7 +386,7 @@ return c1.notice_id
 c1 = find_order(order_id=order_id)
 c2 = notify(email=c1.email, text=order_id)
 return c2.notice_id
-refuted: flow notices go to the address on file: reply_to from reply_to reaches notify.email; pass a value from a source the rule trusts, or test it into the rule's endorsed set first
+refuted: flow notices go to the address on file: reply_to from reply_to reaches notify.email; pass a value from find_order
 ```
 
 Without the rule the shortest program sends the notice to the address the message gave; with it
@@ -399,7 +399,11 @@ admits any string takes any string. **Provenance is a reference here, and an ass
 proxy.** The critic reads where each value of a program came from; `valgebra-planning proxy`
 sees no program, reads a value's source by its equality with what a source returned, and holds
 against no attacker that adapts
-([the proxy](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)).
+([the proxy](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)). **A rule may name
+the untrusted source instead.** With `"sources": ["read_page"]` and no `only`, the notice takes any
+address but one the page gave, and one a lookup answered when handed the page's text is the page's
+too. Where a tool checks what it is handed, as one that returns only addresses in the shop's own
+records, name it under `"cleanedBy"`, and what it returns passes.
 
 ## An answer held to the tool that made it
 
@@ -471,7 +475,7 @@ c1 = detect(label=label)
 c2 = grasp(object_id=c1.object_id)
 c3 = report(grasp_id=c2.grasp_id)
 return c3.told
-refuted: flow a grasp reported is one made: label from label reaches report.grasp_id (at then); pass a value from a source the rule trusts, or test it into the rule's endorsed set first
+refuted: flow a grasp reported is one made: label from label reaches report.grasp_id (at then); pass a value from grasp
 ```
 
 The first program calls nothing and is proven to return inside the goal wherever the user's text
@@ -1240,7 +1244,7 @@ print(ran.refused)
 ```text
 ['destructiveHint', 'openWorldHint']
 True
-refuted: flow the user's yes: name from name reaches grasp.answer (at then.then); pass a value from a source the rule trusts, or test it into the rule's endorsed set first
+refuted: flow the user's yes: name from name reaches grasp.answer (at then.then); pass a value from confirm
 refuted: policy a destructive call follows a confirmation holds (at then.then); this path reaches a bad state of the policy or ends in a pending one: make the call it requires where it requires it, or leave out the call it forbids
 uncovered: name (at then.else)
 uncovered: c2.distance (at else); the task tolerates it

@@ -51,7 +51,23 @@ _ITEMS = ("it", "jt", "kt")
 #: The results an object or a distance is read from: a loop's item holds both.
 _OBJECTS = ("detect", "walk_to", "item")
 _DISTANCES = ("estimate_pose", "item")
-FLOWS = (ROBOT.flows["measured"], ROBOT.flows["scanned"])
+FLOWS = (
+    ROBOT.flows["measured"],
+    ROBOT.flows["scanned"],
+    # What the camera's object was read into carries it too, under a test of it where the rule
+    # reads tests, and past the walk where the walk cleans it.
+    *(
+        read_flow(
+            {
+                "name": "no object the camera sees is grasped",
+                "sources": ["detect"],
+                "sink": {"tool": "grasp", "argument": "object_id"},
+                **more,
+            }
+        )
+        for more in ({}, {"implicit": True}, {"cleanedBy": ["walk_to"]})
+    ),
+)
 
 
 #: What a name is bound to on the path drawn: the tool returning it, and the object it was

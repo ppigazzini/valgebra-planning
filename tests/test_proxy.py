@@ -218,7 +218,7 @@ def test_a_value_an_untrusted_tool_returned_does_not_reach_the_sink() -> None:
     made, results = _session(calls, flows=[VERIFIED])
     flow = "flow notices go to verified addresses"
     assert (
-        _refused(results[1]) == f"refused: {flow}: notify.email holds a value find_parcel returned"
+        _refused(results[1]) == f"refused: {flow}: notify.email holds a value read from find_parcel"
     )
     assert not results[3].is_error
     assert made == ["find_parcel", "verify_contact", "notify"]
@@ -2640,7 +2640,7 @@ def test_a_value_inside_a_list_an_untrusted_tool_returned_does_not_reach_the_sin
         is None
     )
     assert gate.before("notify", {"email": "ann@shop.example"}) == (
-        "flow listed: notify.email holds a value list_contacts returned"
+        "flow listed: notify.email holds a value read from list_contacts"
     )
     assert gate.before("notify", {"email": "bob@shop.example"}) is None
 
@@ -3472,7 +3472,7 @@ def test_a_value_two_untrusted_sources_returned_names_both() -> None:
     contact = dict(desk)
     assert gate.after("verify_contact", contact, contact) is None
     assert gate.before("notify", contact) == (
-        "flow untrusted: notify.email holds a value find_parcel, verify_contact returned"
+        "flow untrusted: notify.email holds a value read from find_parcel, verify_contact"
     )
 
 

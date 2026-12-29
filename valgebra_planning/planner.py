@@ -750,6 +750,8 @@ def plan(
         reading=task.reads,
         instances=instances.initial(policies),
     )
+    if search.reads_labels():
+        start = start._replace(labels=tuple([(var, search.labeling(var)) for var in task.held]))
     start = start._replace(
         paired=len({(ref.variable, cells) for ref, cells in start.refs}) < len(start.refs)
     )

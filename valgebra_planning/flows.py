@@ -10,6 +10,15 @@ capability (CaMeL, Debenedetti et al. 2025, §5.3) and its integrity as its labe
 et al. 2025, §4.1), and a privilege rule over arguments (Progent, Shi et al. 2025, §4.1),
 decided over sets rather than checked per value.
 
+A tool's result depends on what the tool was given, so a source's value handed to another tool is
+in what that tool returns: a result carries the sources its arguments carry (FIDES, Costa et al.
+2025, Alg. 5, and CaMeL, Debenedetti et al. 2025, §5.4), or a tool that returns what it was given
+would pass any rule. Labels that only join leave every value held in the end (Gregory et al.
+2026, §1), so two things end one. A tool the rule names in ``cleanedBy`` answers for what it
+returns, as a sanitizer does. And a yes, a no or a null passes, where no source gave the tool one
+to repeat: it holds too little for an instruction (Costa et al. 2025, §5.2). An ``implicit`` rule,
+against the influence itself, lets none pass.
+
 With ``implicit``, a sink call made under a test on a value from a source is refused too:
 which branch runs carries that value's influence, the dependency on a condition that CaMeL's
 STRICT mode adds (Debenedetti et al. 2025, §5.4).
@@ -67,6 +76,8 @@ class Flow:
     withdrawn_by: frozenset[str] = frozenset()
     #: Why the rule holds, in its author's words, which a refusal under it carries.
     reason: str = ""
+    #: The tools whose results carry none of the rule's sources, whatever they were given.
+    cleaned_by: frozenset[str] = frozenset()
 
     def refused(self, message: str) -> str:
         """Return a refusal under the rule, its ``reason`` after it: what an agent reads."""
@@ -100,7 +111,19 @@ _SINK_KEYS = frozenset({"tool", "argument"})
 
 #: The keys a flow rule reads.
 _FLOW_KEYS = frozenset(
-    {"name", "sources", "sink", "endorsed", "implicit", "only", "fresh", "key", "scope", "reason"}
+    {
+        "name",
+        "sources",
+        "sink",
+        "endorsed",
+        "implicit",
+        "only",
+        "fresh",
+        "key",
+        "scope",
+        "reason",
+        "cleanedBy",
+    }
 )
 
 
@@ -111,12 +134,14 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
     named apart since a tool's name may hold a dot, and optionally the
     ``endorsed`` JSON Schema, ``implicit`` and ``only``, and with ``only``, ``fresh`` and
     ``key``, ``fresh`` true or the tools and hints whose calls withdraw what the sources
-    returned, and ``reason``, why it holds, which a refusal under it carries. A source is a
+    returned, and ``reason``, why it holds, which a refusal under it carries. Without ``only`` it
+    may hold ``cleanedBy``, the tools whose results carry none of its sources. A source is a
     tool's name or a task input's. A key it does not read is a
-    `ValueError` naming it, and so are a sink lacking its tool or its argument and ``fresh`` or
+    `ValueError` naming it, and so are a sink lacking its tool or its argument, ``fresh`` or
     ``key`` without ``only``, which would admit a value a rule refusing its sources' values
-    refuses; a sink that is no object of two texts, a flag that is no boolean, and a ``key``
-    that is no argument's name, is a `TypeError`.
+    refuses, ``cleanedBy`` with it, which would end nothing, and a tool named both as a source and
+    in ``cleanedBy``; a sink that is no object of two texts, a flag that is no boolean, a ``key``
+    that is no argument's name and a ``cleanedBy`` that is no list of texts, is a `TypeError`.
     ``scope``, ``"shared"`` or ``"principal"``, names whom a proxy holds what the sources
     returned for, every client together or each principal apart. With
     ``assert_format``, ``format`` in the endorsed set is read as an assertion, as the library's
@@ -134,10 +159,10 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
     if (fresh or key) and not only:
         message = f"{where}: 'fresh' and 'key' read a value's return, so they need 'only'"
         raise ValueError(message)
-    endorsed = spec.get("endorsed")
+    endorsed, sources = spec.get("endorsed"), frozenset(spec["sources"])
     return Flow(
         name=spec["name"],
-        sources=frozenset(spec["sources"]),
+        sources=sources,
         tool=tool,
         argument=argument,
         endorsed=None
@@ -150,7 +175,22 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
         scope=scope_of(spec, where),
         withdrawn_by=withdrawn_by,
         reason=reason_of(spec, where),
+        cleaned_by=_cleaning(spec.get("cleanedBy", []), sources, where, only=only),
     )
+
+
+def _cleaning(given: object, sources: frozenset[str], where: str, *, only: bool) -> frozenset[str]:
+    """Return the tools that clean a value for a rule, or raise naming the rule."""
+    if not isinstance(given, list) or not all(isinstance(name, str) for name in given):
+        message = f"{where}: 'cleanedBy' is a list of tools, not {given!r}"
+        raise TypeError(message)
+    if given and only:
+        message = f"{where}: 'only' reads which tool returned a value, so 'cleanedBy' ends nothing"
+        raise ValueError(message)
+    if both := sorted(sources.intersection(given)):
+        message = f"{where}: {both[0]!r} is a source, and 'cleanedBy' says its results are clean"
+        raise ValueError(message)
+    return frozenset(given)
 
 
 def _sink(sink: object, where: str) -> tuple[str, str]:
@@ -186,12 +226,14 @@ def _fresh(given: object, where: str) -> tuple[bool, frozenset[str]]:
 def check_flow(
     flow: Flow, contracts: Mapping[str, Contract], inputs: frozenset[str] = frozenset()
 ) -> None:
-    """Refuse a flow rule naming a sink, an argument or a source the listing lacks.
+    """Refuse a flow rule naming a sink, an argument, a source or a cleaning tool that is none.
 
     A sink no tool listed is, an argument its tool does not take, or a source that is neither a
     listed tool nor one of ``inputs``, the inputs a library's tasks hold, makes the rule read
     nothing, so a value reaches the sink it guards unchecked: the argument ``dist`` of ``grasp``
-    for ``distance`` held no grasp. A rule here is refused naming it, a `ValueError`.
+    for ``distance`` held no grasp. A ``key`` its sink's tool or a source tool does not take admits
+    no value, and a tool in ``cleanedBy`` that no listing holds cleans none. A rule here is refused
+    naming it, a `ValueError`.
     """
     where = f"flow {flow.name!r}"
     contract = contracts.get(flow.tool)
@@ -200,6 +242,19 @@ def check_flow(
         raise ValueError(message)
     if flow.argument not in {slot.path[0] for slot in contract.arguments}:
         message = f"{where}: {flow.tool} takes no argument {flow.argument!r}"
+        raise ValueError(message)
+    if flow.key:
+        for tool in (flow.tool, *sorted(flow.sources & contracts.keys())):
+            if flow.key not in {slot.path[0] for slot in contracts[tool].arguments}:
+                message = f"{where}: 'key' names {flow.key!r}, which {tool} does not take"
+                raise ValueError(message)
+        for source in sorted(flow.sources & inputs - contracts.keys()):
+            message = (
+                f"{where}: 'key' names {flow.key!r}, and the input {source!r} is read for none"
+            )
+            raise ValueError(message)
+    for name in sorted(flow.cleaned_by - contracts.keys()):
+        message = f"{where}: 'cleanedBy' names {name!r}, no tool listed"
         raise ValueError(message)
     for source in sorted(flow.sources - contracts.keys() - inputs):
         named = "no tool listed and no task's input" if inputs else "no tool listed"

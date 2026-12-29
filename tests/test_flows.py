@@ -527,8 +527,8 @@ def test_a_rule_whose_sink_names_no_listed_tool_is_refused() -> None:
             {"onlyy": True},
             ValueError,
             (
-                "'onlyy' is no key it reads; it reads endorsed, fresh, implicit, key, name, only, "
-                "reason, scope, sink, sources"
+                "'onlyy' is no key it reads; it reads cleanedBy, endorsed, fresh, implicit, key, "
+                "name, only, reason, scope, sink, sources"
             ),
         ),
         ({"only": "x"}, TypeError, "'only' is true or false, not str"),

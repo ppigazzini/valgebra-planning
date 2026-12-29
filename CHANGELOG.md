@@ -34,8 +34,29 @@ All notable changes to valgebra-planning are recorded here. The format follows
   minutes, and the round that answers it is held to each policy beside the calls made since.
 - A `fresh` rule keeps no value whose reading was out beside a call that withdraws it, whichever was
   sent first, and none read after such a call no answer came for.
+- A flow rule follows an untrusted value through the tools it is handed to. An object a sign named was
+  refused at the grasp, and passed once a pose was estimated of it and the estimate's own `object_id`
+  was grasped. What a tool returns now carries the sources of its arguments, in `plan`, `verify`,
+  `critique`, `run` and the proxy, and a refusal names both, "estimate_pose (read from read_sign)". A
+  yes, a no or a null still passes where no source gave the tool one to repeat, but for an `implicit`
+  rule. A library whose rule rests on a tool that checks what it is handed names it under `cleanedBy`,
+  or its plans through that tool are gone.
+- A proxy's flow rule reads every part of an argument. An address an untrusted tool returned was refused
+  as the argument, and passed in a list or a record. A list passes an `only` rule where its sources
+  returned each item. A key of a record is read too, where no schema declares it.
+- A proxy's flow rule reads each block of an answer no output schema bounds. An SDK writes each item of a
+  list as a block, and the proxy read the blocks joined as one text, so no item was held to a rule. A
+  value written as JSON in a block is read, and an embedded resource and a link, as are the blocks a
+  tool of `"nonTextBlocks"` has passed on.
+- A `key` a call leaves out matches no answer. Where the source's call and the sink's both left the
+  argument out, a proxy and a run took the two as one key and let the value through, which the critic
+  refutes.
 
 ### Added
+
+- `"cleanedBy"` in a flow rule, `Flow.cleaned_by`, names the tools whose results are trusted whatever they
+  were handed, as one returning only addresses in the shop's own records. A name no tool has is refused,
+  and so are a source and a rule with `only`, which reads the returning tool alone.
 
 - `"settles"` in `tools.json` maps a tool to those whose lost calls it ends: with `{"stop":
   ["walk_to"]}`, a walk that timed out is over once a stop sent since answers with a result, for a
@@ -80,12 +101,34 @@ All notable changes to valgebra-planning are recorded here. The format follows
   answered "it was not done in as many rounds as the client makes", and one that asks a person
   through a tool the library names no asking for, that it asked and that the library names none.
 - Over tools that answer at once, a run takes 0.93 to 0.95 of the instructions.
+- A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not
+  from find_parcel, or what verify_contact returns for it". It said to pass a value from a source the rule
+  trusts, and to test it into an endorsed set where the rule has none.
+- A proxy refuses a value of an untrusted tool as one "read from" it, where it said the tool returned it.
+- A `key` that an argument of the sink's tool or of a source tool does not name is refused where the rule
+  is read against its tools, and so is one beside a source that is a task's input: no value met it.
+- `Gate` takes `after_violation`, `non_text_blocks`, `error_texts`, `forwards_elicitation`, `instances`,
+  `preempts` and `minted` without `seen` before them. `Gate.after` takes as `content` the blocks an agent
+  reads beside the value.
 
 ### Removed
 
 - `Gate.opened`, `Gate.overtaken`, `Gate.ahead`, `Gate.completed`, `Gate.current` and `Gate.now`, and
   `Monitor.join`, `Monitor.holds`, `Monitor.imaged` and `Monitor.settle`, which held the order a
   stop took beside one walk: a gate holds every order of its calls by itself.
+- `Gate.seen`, `Gate.seen_by`, `Gate.returned` and `Gate.holder`, and `Gate`'s arguments `seen` and
+  `seen_by`: what a gate holds of a rule's values is its own.
+
+### Fixed
+
+- A proxy bounds what it holds of a flow rule's values. It held each part of each result of a source for as
+  long as it ran, so a robot's gate reading a pose ten times a second grew without end. A rule holds
+  65,536 values, and those its sink cannot take are not held for an `only` rule. An `only` rule refuses a
+  value dropped, and any other still does, by a filter of 2 MiB that takes one other value in 2,300 for a
+  dropped one past a million.
+- The note on a task's input that a `fresh` rule finds stale asks for no second reading of it. "Read
+  distance_m again" is an edit no program can make, since an input is read once. The note names the tools
+  the rule takes a reading from, and the call the sink has to come before.
 
 ## [0.0.21] - 2026-12-27
 

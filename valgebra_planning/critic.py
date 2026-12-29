@@ -35,7 +35,7 @@ import re
 import sys
 import unicodedata
 import warnings
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Container, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, overload
@@ -1369,9 +1369,6 @@ _EMPTY = (
     "valgebra proves no value is a result of the tool, so the call returns none: call another "
     "tool, or give the call a `try:`/`except ToolError:` block for the error it ends in"
 )
-_EXPLICIT = (
-    "pass a value from a source the rule trusts, or test it into the rule's endorsed set first"
-)
 _RETRY = (
     "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block"
 )
@@ -1477,22 +1474,47 @@ _KEY = re.compile(
 )
 
 
-def _reread(claim: str) -> str | None:
+def _reread(claim: str, flow: Flow, tools: Container[str]) -> str | None:
     """Return the reading a fresh or keyed rule's refuted claim asks for, if the claim is one.
 
     The value came from a source the rule trusts, so passing another from it is no remedy: it
     is read again where the rule asks, after the last call that may act, or that the rule
-    names, before the sink, or for the key the sink's call takes.
+    names, before the sink, or for the key the sink's call takes. A task's input is read once,
+    so another source is read, or the sink is called while the input holds.
     """
     if (fresh := _FRESH.match(claim)) is not None:
-        named = fresh["named"]
-        after = f"the last call to {named}" if named else "the last call that may act"
-        source, sink = fresh["source"], fresh["sink"]
-        return f"read {source} again after {after} before {sink}, and pass that reading"
+        named, source, sink = fresh["named"], fresh["source"], fresh["sink"]
+        acting = f"call to {named}" if named else "call that may act"
+        if source in tools:
+            return (
+                f"read {source} again after the last {acting} before {sink}, and pass that reading"
+            )
+        read = " or ".join(sorted(name for name in flow.sources if name in tools))
+        reading = f"pass what {read} returns after the last {acting}, or " if read else ""
+        return f"{source} is the task's and is read once: {reading}call {sink} before any {acting}"
     if (keyed := _KEY.match(claim)) is not None:
         source, key, sink = keyed["source"], keyed["key"], keyed["sink"]
         return f"read {source} for the {key} {sink} takes, and pass that reading"
     return None
+
+
+def _flowing(claim: str, flow: Flow, tools: Container[str]) -> str:
+    """Return what keeps a value's flow whose claim is not proven, each edit the rule lets by.
+
+    It names the tools the rule reads: a note's gain is the edit it names (Ray and Goyal 2026,
+    §4.2).
+    """
+    if " runs under a test on " in claim:
+        return _IMPLICIT
+    if (reading := _reread(claim, flow, tools)) is not None:
+        return reading
+    sources = " or ".join(sorted(flow.sources))
+    edits = [f"pass a value from {sources}" if flow.only else f"pass a value not from {sources}"]
+    if flow.cleaned_by:
+        edits.append(f"what {' or '.join(sorted(flow.cleaned_by))} returns for it")
+    if flow.endorsed is not None:
+        edits.append("test it into the rule's endorsed set first")
+    return ", or ".join(edits)
 
 
 #: What the walk adds to a link a remedy reads: the path to the key a record may lack, whether
@@ -1546,6 +1568,7 @@ def _remedy(
     places: frozenset[str],
     contracts: Mapping[str, Contract] | None = None,
     hint: _Hint = _NO_HINT,
+    flows: Sequence[Flow] = (),
 ) -> str | None:
     """Return what a program's author can change to prove a link, if the claim is one.
 
@@ -1570,12 +1593,9 @@ def _remedy(
         return _kept(link, turned)
     if claim.endswith(" returns a value"):
         return _EMPTY
-    if claim.startswith("flow ") and " runs under a test on " in claim:
-        return _IMPLICIT
-    if claim.startswith("flow ") and (reading := _reread(claim)) is not None:
-        return reading
-    if claim.startswith("flow "):
-        return _EXPLICIT
+    flow = next((flow for flow in flows if claim.startswith(f"flow {flow.name}: ")), None)
+    if flow is not None:
+        return _flowing(claim, flow, contracts or {})
     ended = next((done for end, done in _ENDINGS.items() if claim.endswith(end)), None)
     return ended or _guard(link, places, apart=apart)
 
@@ -1751,7 +1771,7 @@ def critique(
         if link.counterexample:
             note += f"; {_witnessed(link)}"
         hint = (lacking.get(place, ()), place in apart, turned.get(place)) if hinted else _NO_HINT
-        remedy = _remedy(link, places, contracts, hint)
+        remedy = _remedy(link, places, contracts, hint, flows)
         if remedy is not None:
             note += f"; {remedy}"
         notes.append(note)
