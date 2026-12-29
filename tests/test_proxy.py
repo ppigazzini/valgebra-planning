@@ -1030,12 +1030,16 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     with monkeypatch.context() as broken:
         broken.setattr(Gate, at, failing)
         if isinstance(fault, Exception):
-            answer = asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
+            answer = asyncio.run(
+                _checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH))
+            )
             assert _refused(answer) == "approve_freight did not answer: its result was not read"
         else:
             with pytest.raises(asyncio.CancelledError):
-                asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
-    second = asyncio.run(_checked(gate, _client(answering), params, _Caller(BOTH)))
+                asyncio.run(
+                    _checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH))
+                )
+    second = asyncio.run(_checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH)))
     assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
     assert made == ["approve_freight"]
 
@@ -1050,7 +1054,7 @@ def test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it() -> None:
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_checked(gate, _client(canceling), params, _Caller(BOTH)))
+        asyncio.run(_checked(gate, partial(_made, _client(canceling)), params, _Caller(BOTH)))
     assert gate.before(*APPROVAL) == (
         f"one granted approval: approve_freight reached violated; {LATE_APPROVAL}"
     )
@@ -3639,11 +3643,19 @@ def test_each_answer_to_a_forwarded_request_is_checked_past_one_declined() -> No
     assert refused == "t answers b outside the schema it was asked under"
 
 
-def test_a_call_to_a_tool_forwarding_no_request_resumes_none_it_names() -> None:
-    sealed = '{"asked": {}, "state": null}'
-    params = types.CallToolRequestParams(name="find_parcel", arguments={}, request_state=sealed)
-    answered = _answered_input(Gate(TOOLS, [], []), params)
-    assert _refused(answered) == "refused: find_parcel answers no request the proxy forwarded"
+def test_a_call_answering_what_no_request_asked_resumes_none() -> None:
+    """An answer with no state is of no request, and a state names a call the gate holds open."""
+    gate, sealed = Gate(TOOLS, [], []), '{"asked": {}, "call": 1, "state": null}'
+    given: Any = {"input_responses": {"may": types.ElicitResult(action="decline")}}
+    for answers, said in (
+        (given, "answers no request the proxy forwarded"),
+        (
+            given | {"request_state": sealed},
+            "answers no request open for its caller: whom it asked answers once, in time",
+        ),
+    ):
+        params = types.CallToolRequestParams(name="find_parcel", arguments={}, **answers)
+        assert _refused(_answered_input(gate, params)) == f"refused: find_parcel {said}"
 
 
 def test_an_answer_with_no_structured_content_is_read_as_its_text_blocks_joined() -> None:
@@ -3750,7 +3762,7 @@ def test_a_call_no_answer_came_for_may_act_later_and_one_answered_may_not(
         raise error
 
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
-    checking = _checked(gate, _client(down), params, _Caller(BOTH))
+    checking = _checked(gate, partial(_made, _client(down)), params, _Caller(BOTH))
     if isinstance(error, Exception):
         assert getattr(asyncio.run(checking), "is_error", False)
     else:
@@ -3775,8 +3787,8 @@ def test_a_forwarding_tool_s_round_is_sent_its_arguments_and_the_state_it_resume
 
     params = types.CallToolRequestParams(name=QUESTION[0], arguments=QUESTION[1])
     asked = Call(*QUESTION, frozenset())
-    asyncio.run(_made(gate, _client(answering), params, asked, None, _Caller(BOTH)))
-    asyncio.run(_made(gate, _client(answering), params, asked, "s1", _Caller(BOTH)))
+    asyncio.run(_made(_client(answering), gate, params, asked, None, _Caller(BOTH)))
+    asyncio.run(_made(_client(answering), gate, params, asked, "s1", _Caller(BOTH)))
     assert [(name, arguments, options["request_state"]) for name, arguments, options in sent] == [
         (QUESTION[0], QUESTION[1], None),
         (QUESTION[0], QUESTION[1], "s1"),

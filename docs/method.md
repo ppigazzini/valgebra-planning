@@ -1181,7 +1181,10 @@ minutes its state is sealed for, after which the call ends as one that answered 
   starts it over stdio. The mcp SDK serves the same proxy over HTTP to every client its settings
   admit ([the proxy over HTTP](code-mode.md#the-proxy-over-http)), through one gate: a policy reads
   the calls of all of them, and a flow rule pools what each was returned
-  ([one gate](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)). A policy or a flow
+  ([one gate](code-mode.md#the-proxy-for-an-agent-whose-program-is-not-seen)). `GateMiddleware` puts
+  that gate inside a server ([the gate inside a
+  server](code-mode.md#the-gate-inside-a-server)), where it reads the tool calls alone: the
+  server's resources and prompts pass it by, and so does what a tool asks through its session. A policy or a flow
   rule naming `"scope": "principal"` holds each principal apart, the client, issuer and subject
   its token names as the mcp SDK reads them, a subject among its claims read there: two operators'
   consents do not mix, and nor do two agents' of one operator, since each agent is a client of its

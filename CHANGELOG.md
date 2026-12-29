@@ -131,6 +131,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   refused beside it.
 - `offers`, among the same rules, returns the tools a principal is listed and may call. Every token was
   listed the whole server. A tool left out is answered as one the proxy lacks.
+- `valgebra_planning.proxy.GateMiddleware` holds the calls of an mcp SDK server from inside it, as one of
+  its middleware, with the contracts and the rules `proxy` takes. A server had to run a second one in
+  front, with its own transport and tokens. A call costs the servers 0.5 ms of CPU more than with no gate,
+  where the proxy in front costs 2.6 ms.
 - `--server-env NAME` and `--server-env NAME=VALUE` start a server's command with a variable, and
   `--server-token-env NAME` asks a URL with the token that variable holds, on every command that takes
   `--server`. `servers.connect` takes them as `env` and `auth`. A variable that is not set stops the command.

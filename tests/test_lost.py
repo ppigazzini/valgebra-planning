@@ -11,6 +11,7 @@ import asyncio
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,8 +23,17 @@ from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
-from valgebra_planning.proxy import SEALED_SECONDS, Asking, Call, Gate, _Caller, _checked, _read
+from valgebra_planning.proxy import (
+    SEALED_SECONDS,
+    Asking,
+    Call,
+    Gate,
+    _Caller,
+    _checked,
+    _read,
+)
 from valgebra_planning.proxy import _gate as _gate_of
+from valgebra_planning.proxy import _made as _made_by
 from valgebra_planning.run import (
     ATTEMPTS,
     Refusal,
@@ -596,7 +606,9 @@ def _proxied(
         read_timeout_seconds=None,
     )
     params = types.CallToolRequestParams(name="walk_to", arguments={"place": "a"})
-    return asyncio.run(_checked(gate, client, params, _Caller(frozenset()))), sent
+    return asyncio.run(
+        _checked(gate, partial(_made_by, client), params, _Caller(frozenset()))
+    ), sent
 
 
 def _state(name: str) -> types.InputRequiredResult:

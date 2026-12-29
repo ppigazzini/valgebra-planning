@@ -33,16 +33,19 @@ value it never checked would reach the call, and forwards a request for a person
 for a tool its library names, its state sealed and the answers held to what was asked. A call
 made whose outcome the gate does not read, its result refused, the call canceled or answered by
 no result, may have acted and returned anything, so each policy holds every state the call may
-have reached, and one no answer came for may act at any later time. Requires the ``mcp`` extra.
+have reached, and one no answer came for may act at any later time. `GateMiddleware` puts the same
+gate inside a server of the mcp SDK. Requires the ``mcp`` extra.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import warnings
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Generator,
@@ -56,13 +59,15 @@ from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import count, islice
-from typing import Any, NamedTuple, TypedDict, Unpack
+from typing import Any, NamedTuple, TypeAlias, TypedDict, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
-from mcp.server import ServerRequestContext
+from mcp.server import MethodHandler, MethodMiddleware, ServerRequestContext
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import principal_components
+from mcp.server.context import CallNext, HandlerResult
 from mcp.server.lowlevel import Server
 from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
 
@@ -79,6 +84,7 @@ from valgebra_planning.contracts import (
     FINITE,
     Contract,
     nonfinite,
+    read_contract,
     unwritable,
 )
 from valgebra_planning.flows import Flow, check_flow
@@ -106,6 +112,7 @@ from valgebra_planning.servers import (
     Rounds,
     answered_by_server,
     answered_value,
+    answers,
     declaring,
     never_sent,
     read_listing,
@@ -118,6 +125,7 @@ __all__ = [
     "Asking",
     "Call",
     "Gate",
+    "GateMiddleware",
     "ProxyRules",
     "proxy",
     "read_proxy",
@@ -149,6 +157,7 @@ _NAMED = frozenset(
 _LISTED = frozenset({"allOf", "anyOf", "items", "oneOf", "prefixItems"})
 
 
+_LOG = logging.getLogger("valgebra_planning.proxy")
 #: How long a forwarded request for input stays answerable, in seconds: a person's answer.
 SEALED_SECONDS = 600
 
@@ -307,6 +316,8 @@ ANSWERED = "{tool} answers no request open for its caller: whom it asked answers
 UNNAMED = "{tool} is asked by {caller}, and each principal is held apart"
 #: Why a call to a tool the proxy does not list to its caller is refused, whoever else may call it.
 UNLISTED = "{tool} is no tool the proxy holds"
+#: What a tool that ran and gave the gate no result to read is answered with, beside the code.
+_UNREAD = "the tool returned no result the gate reads"
 
 
 @dataclass(slots=True, eq=False)
@@ -360,6 +371,8 @@ class Gate:
     clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
     #: The tools each tool settles: once a call to it acts, none of their calls lost before acts.
     settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: What a forwarded request's message opens with: nothing, inside the server that asks.
+    asker: str = field(default=ASKER, repr=False)
     #: The numbers forwarded requests are told by, one sequence for every gate of a proxy.
     numbers: Iterator[int] = field(default_factory=lambda: count(1), repr=False)
     #: The one call out a policy reads, where no other is; and each of them where several are, a
@@ -547,6 +560,9 @@ class Gate:
         declares, is answered with the error naming what the client lacks (`_undeclared`), as no
         server relies on what a client does not declare.
 
+        A server that works on answers its state alone, asking nothing: inside it (`GateMiddleware`)
+        that reaches the client, which sends the call again, and its state is sealed as well.
+
         The round ends with the request, and the call may have acted in it. One forwarded is a
         call still out until its answer: acted or not, and acting no more before the round that
         carries the answer. One not forwarded has ended, as with an error.
@@ -571,7 +587,9 @@ class Gate:
                 if isinstance(form, types.ElicitRequestFormParams)
                 else None
             )
-            opened = form.model_copy(update={"message": ASKER.format(tool=tool) + form.message})
+            opened = form.model_copy(
+                update={"message": self.asker.format(tool=tool) + form.message}
+            )
             sent[name] = request.model_copy(update={"params": opened})
         if refused is not None or lacked:
             self.ends(call, "error")
@@ -582,7 +600,9 @@ class Gate:
         # Its number names this call: a server's own state may be one text for two calls.
         self.waits(call)
         state = {"call": call.number, "state": result.request_state, "asked": asked}
-        return types.InputRequiredResult(input_requests=sent, request_state=json.dumps(state))
+        return types.InputRequiredResult(
+            input_requests=sent or None, request_state=json.dumps(state)
+        )
 
     def waits(self, call: Call) -> None:
         """Hold ``call`` as out between two rounds, for as long as a request's state is sealed.
@@ -1305,7 +1325,7 @@ def _answered_input(
     """
     if params.request_state is None and params.input_responses is None:
         return None
-    if params.name not in gate.forwards_elicitation or params.request_state is None:
+    if params.request_state is None:
         return _refusal(f"{params.name} answers no request the proxy forwarded")
     minted = json.loads(params.request_state)
     call = gate.question(minted["call"])
@@ -1330,9 +1350,17 @@ class _Caller(NamedTuple):
     longest: float | None = None
 
 
+#: How an admitted call is made: by the gate, its request, the call, the state it resumes and whom
+#: it is made for.
+_Makes: TypeAlias = Callable[
+    [Gate, types.CallToolRequestParams, Call, str | None, _Caller],
+    Awaitable[types.CallToolResult | types.InputRequiredResult],
+]
+
+
 async def _made(
-    gate: Gate,
     upstream: Client,
+    gate: Gate,
     params: types.CallToolRequestParams,
     call: Call,
     state: str | None,
@@ -1370,6 +1398,37 @@ async def _made(
         DECLARED.reset(declared)
 
 
+async def _within(
+    context: ServerRequestContext[Any, Any],
+    call_next: Callable[[Any, types.CallToolRequestParams], Awaitable[types.Result]],
+    gate: Gate,
+    params: types.CallToolRequestParams,
+    call: Call,
+    state: str | None,
+    caller: _Caller,
+) -> types.CallToolResult | types.InputRequiredResult:
+    """Make a checked call by the rest of its server's own chain, resuming the server's ``state``.
+
+    Its client's own declaration reaches the tool, and each round is the client's to send. A tool
+    that raises ran here and has ended, whatever a client of its own met, and the SDK answers it by
+    `INTERNAL_ERROR` and logs it: so is it answered and logged here, its outcome unread. A result of
+    a kind an extension defines is none the gate reads either.
+    """
+    del gate, call, caller
+    if state != params.request_state:
+        params = params.model_copy(update={"request_state": state})
+    try:
+        result = await call_next(context, params)
+    except Exception as error:
+        if isinstance(error, MCPError) and answers(error):
+            raise
+        _LOG.exception("%s raised", params.name)
+        raise MCPError(types.INTERNAL_ERROR, _UNREAD) from error
+    if isinstance(result, (types.CallToolResult, types.InputRequiredResult)):
+        return result
+    raise MCPError(types.INTERNAL_ERROR, _UNREAD)
+
+
 def _read(
     gate: Gate,
     call: Call,
@@ -1397,9 +1456,9 @@ def _read(
 
 
 async def _checked(
-    gate: Gate, upstream: Client, params: types.CallToolRequestParams, caller: _Caller
+    gate: Gate, makes: _Makes, params: types.CallToolRequestParams, caller: _Caller
 ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
-    """Check a call, make it through ``upstream`` and check its result: the proxy's answer.
+    """Check a call, make it as ``makes`` does and check its result: the gate's answer.
 
     An error is one the server raises, a mode of elicitation a request needs and the agent's
     client does not declare (`_undeclared`).
@@ -1418,7 +1477,7 @@ async def _checked(
         return _refusal(refused)
     call, answered = gate.made(params.name), False
     try:
-        result = await _made(gate, upstream, params, call, state, caller)
+        result = await makes(gate, params, call, state, caller)
         answered = True
         return _read(gate, call, result, caller.modes)
     except _WithdrawnError as refused_since:
@@ -1489,6 +1548,7 @@ def _gate(
     error_texts: Mapping[str, object] | None = None,
     forwards_elicitation: Mapping[str, Mapping[str, object]] | None = None,
     clock: Callable[[], float] = LAPSE_CLOCK,
+    asker: str = ASKER,
 ) -> Gate:
     """Return the gate of one proxy, held to `ProxyRules`; a rule it lacks is a `TypeError`.
 
@@ -1502,6 +1562,7 @@ def _gate(
         preempts=tool_names(preempts, "preempts"),
         settles=settled_tools({} if settles is None else settles, "settles"),
         clock=clock,
+        asker=asker,
         non_text_blocks=passed_blocks(non_text_blocks, "non_text_blocks"),
         error_texts={
             tool: compile_schema(schema)
@@ -1609,6 +1670,45 @@ class _Callers:
         finally:
             held.calls -= 1
 
+    async def answered(
+        self,
+        context: ServerRequestContext[Any, Any],
+        params: types.CallToolRequestParams,
+        makes: _Makes,
+        longest: float | None = None,
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        """Return the answer to a call, made as ``makes`` does where its caller's gate admits it.
+
+        Raises `MCPError` where the call asks a person in a mode its client does not declare.
+        """
+        refused = self.refuses(context, params.name)
+        if refused is not None:
+            return _refusal(refused)
+        # A report reaches a client that asked for the call's progress, and no other.
+        caller = _Caller(_askable(context), context.session.report_progress, longest)
+        with self.holding() as held:
+            answer = await self.checked(held, makes, params, caller)
+        if isinstance(answer, MCPError):
+            raise answer
+        return answer
+
+    @staticmethod
+    async def checked(
+        held: _Held, makes: _Makes, params: types.CallToolRequestParams, caller: _Caller
+    ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
+        """Check a call by ``held``, in its order where a rule reads the call (`Gate.ordered`)."""
+        gate = held.gate
+        # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
+        # call held in order is in flight, and the gate reads it in either order (`Gate.stepped`).
+        if params.name in gate.preempts or not gate.ordered(params.name):
+            return await _checked(gate, makes, params, caller)
+        arrived = gate.arrived()
+        async with held.order:
+            superseded = gate.superseded(params.name, arrived)
+            if superseded is not None:
+                return _refusal(superseded)
+            return await _checked(gate, makes, params, caller)
+
     def rest(self) -> None:
         """Drop each of the two gates read longest ago that answers no call and holds nothing.
 
@@ -1620,6 +1720,15 @@ class _Callers:
             held = self.own.pop(whose)
             if held.calls or not held.gate.resting():
                 self.own[whose] = held
+
+
+def _boundary() -> RequestStateBoundary:
+    """Return the middleware that seals the state of a forwarded request, as `proxy` says.
+
+    It names no audience: its key is its own, so no other service reads or writes what it seals.
+    """
+    security = RequestStateSecurity.ephemeral(ttl=SEALED_SECONDS)
+    return RequestStateBoundary(security, default_audience=None)
 
 
 def proxy(
@@ -1676,7 +1785,7 @@ def proxy(
     lacks. ``apart`` gives each principal a gate of its own (`_Callers`), and is refused beside a
     rule of ``scope`` ``"shared"``, which reads the calls of all of them.
     """
-    callers = _Callers(contracts, **rules)
+    callers, makes = _Callers(contracts, **rules), partial(_made, upstream)
     gate = callers.held.gate
     if gate.forwards_elicitation and not (
         upstream.elicitation_callback or declaring in (upstream.middleware or ())
@@ -1699,40 +1808,120 @@ def proxy(
     ) -> types.ListToolsResult:
         return types.ListToolsResult(tools=callers.listing(context, listing))
 
-    async def checked(
-        held: _Held, params: types.CallToolRequestParams, caller: _Caller
-    ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
-        gate = held.gate
-        # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
-        # call held in order is in flight, and the gate reads it in either order (`Gate.stepped`).
-        if params.name in gate.preempts or not gate.ordered(params.name):
-            return await _checked(gate, upstream, params, caller)
-        arrived = gate.arrived()
-        async with held.order:
-            superseded = gate.superseded(params.name, arrived)
-            if superseded is not None:
-                return _refusal(superseded)
-            return await _checked(gate, upstream, params, caller)
-
     async def called(
         context: ServerRequestContext[Any, Any], params: types.CallToolRequestParams
     ) -> types.CallToolResult | types.InputRequiredResult:
-        # A report reaches a client that asked for the call's progress, and no other.
-        heard = context.session.report_progress
-        refused = callers.refuses(context, params.name)
-        if refused is not None:
-            return _refusal(refused)
-        with callers.holding() as held:
-            made = _Caller(_askable(context), heard, max_timeout_seconds)
-            answer = await checked(held, params, made)
-        if isinstance(answer, MCPError):
-            raise answer
-        return answer
+        return await callers.answered(context, params, makes, max_timeout_seconds)
 
     server = Server("valgebra-planning proxy", on_list_tools=listed, on_call_tool=called)
-    security = RequestStateSecurity.ephemeral(ttl=SEALED_SECONDS)
-    server.middleware.append(RequestStateBoundary(security, default_audience=server.name))
+    server.middleware.append(_boundary())
     return server
+
+
+class GateMiddleware(MethodMiddleware):
+    """The checks of `proxy` inside a server of the mcp SDK, with no proxy in front of it.
+
+    Among a server's middleware, by ``MCPServer(middleware=[...])`` or ``server.middleware``, it
+    holds each call to ``contracts``, a library's by tool, and to ``rules``, as `proxy` takes them
+    (`ProxyRules`), by the same gate: a refused call reaches no tool, and no result outside its
+    contract the agent. Transport, tokens and sessions are the server's own. The last of the
+    middleware stands nearest the tools, so one after this sees the admitted calls alone.
+
+    The server lists each tool ``contracts`` holds as the library reads it (`_as_held`) and no
+    other, and a call to another is refused, so no tool the library leaves out passes its policies
+    by. Where the server's own listing parts from the library's, the log of
+    ``valgebra_planning.proxy`` names each way once, as the server is listed
+    (`valgebra_planning.meaning.drifts`), the server's schemas read with ``assert_format`` and
+    ``closed_results`` as the library's were. A tool whose library schemas hold a number the SDK
+    writes as null is left out with a `UserWarning`, as `read_proxy` leaves it out.
+
+    A tool that asks a person by its result is named in ``forwards_elicitation``, which holds its
+    question and the answers; one that asks through its session asks past the gate, which reads
+    calls and their results. No rule reads the server's resources and prompts either. The SDK marks
+    the class this one extends provisional.
+    """
+
+    def __init__(
+        self,
+        contracts: Mapping[str, Contract],
+        *,
+        assert_format: bool = False,
+        closed_results: bool = False,
+        **rules: Unpack[ProxyRules],
+    ) -> None:
+        """Hold a server's calls to ``contracts`` and ``rules``, each read as `proxy` reads it."""
+        self._contracts = _written(contracts)
+        self._callers = _Callers(self._contracts, asker="", **rules)
+        self._boundary = _boundary()
+        self._reads = partial(
+            read_contract, assert_format=assert_format, closed_results=closed_results
+        )
+        #: Each tool as the server listed it last, and as it is listed here, None where it is not.
+        self._listed: dict[str, tuple[types.Tool, types.Tool | None]] = {}
+        self._said: set[str] = set()
+
+    async def __call__(self, ctx: ServerRequestContext[Any], call_next: CallNext) -> HandlerResult:
+        """Answer a request, the state it carries or is answered with sealed (`proxy`)."""
+        return await self._boundary(ctx, partial(super().__call__, call_next=call_next))
+
+    async def on_call_tool(
+        self,
+        ctx: ServerRequestContext[Any],
+        params: types.CallToolRequestParams,
+        call_next: MethodHandler[types.CallToolRequestParams, types.Result],
+    ) -> types.Result:
+        """Answer a call, made where the gate admits it."""
+        return await self._callers.answered(ctx, params, partial(_within, ctx, call_next))
+
+    async def on_list_tools(
+        self,
+        ctx: ServerRequestContext[Any],
+        params: types.PaginatedRequestParams,
+        call_next: MethodHandler[types.PaginatedRequestParams, types.ListToolsResult],
+    ) -> types.ListToolsResult:
+        """List the tools held that the caller is offered, as the library reads them."""
+        result = await call_next(ctx, params)
+        held = [mine for tool in result.tools if (mine := self._held(tool)) is not None]
+        if params.cursor is None and result.next_cursor is None:
+            served = {tool.name for tool in result.tools}
+            left = {name: mine for name, mine in self._contracts.items() if name not in served}
+            self._names(left, {})
+        listed = {"tools": self._callers.listing(ctx, held)}
+        # A listing that turns on who reads it is that caller's alone, whatever the server says.
+        alone = {} if self._callers.offers is None else {"cache_scope": "private"}
+        return result.model_copy(update=listed | alone)
+
+    def _held(self, tool: types.Tool) -> types.Tool | None:
+        """Return ``tool`` as the library reads it, or None for one it lacks.
+
+        It is read again where the server lists it otherwise than it did.
+        """
+        listed, held = self._listed.get(tool.name, (None, None))
+        if listed == tool:
+            return held
+        mine = {name: self._contracts[name] for name in (tool.name,) if name in self._contracts}
+        try:
+            theirs = self._reads(tool.model_dump(by_alias=True, exclude_none=True))
+        except Unsupported as error:
+            kept = "read from the library alone" if mine else "left out"
+            self._says(f"{tool.name} is {kept}: {error}")
+        else:
+            self._names(mine, {tool.name: theirs})
+        held = _as_held(tool, mine[tool.name]) if mine else None
+        self._listed[tool.name] = tool, held
+        return held
+
+    def _names(self, mine: Mapping[str, Contract], served: Mapping[str, Contract]) -> None:
+        """Name each way the server's listing parts from the library's."""
+        for drift in drifts(mine, served):
+            undecided = "" if drift.certainty == "proven" else " (undecided)"
+            self._says(f"{drift.where}: {drift.finding}{undecided}")
+
+    def _says(self, text: str) -> None:
+        """Write ``text`` to the log, once."""
+        if text not in self._said:
+            self._said.add(text)
+            _LOG.warning(text)
 
 
 async def read_proxy(
@@ -1781,17 +1970,25 @@ async def read_proxy(
         for drift in drifts(library, contracts):
             undecided = "" if drift.certainty == "proven" else " (undecided)"
             warnings.warn(f"{drift.where}: {drift.finding}{undecided}", stacklevel=2)
-        unwritten = {name: _unwritten(library[name]) for name in contracts if name in library}
-        for name, where in unwritten.items():
-            if where is not None:
-                warnings.warn(f"{name} is left out: {where}", stacklevel=2)
-        contracts = {name: library[name] for name, where in unwritten.items() if where is None}
+        contracts = _written({name: library[name] for name in contracts if name in library})
         published = [
             _as_held(tool, contracts[tool.name]) for tool in published if tool.name in contracts
         ]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
     return proxy(upstream, listing, contracts, max_timeout_seconds=max_timeout_seconds, **rules)
+
+
+def _written(library: Mapping[str, Contract]) -> dict[str, Contract]:
+    """Return the tools of ``library`` whose schemas the SDK writes as they are.
+
+    Any other is named in a `UserWarning` to the caller of this one's caller (`_unwritten`).
+    """
+    unwritten = {name: _unwritten(contract) for name, contract in library.items()}
+    for name, where in unwritten.items():
+        if where is not None:
+            warnings.warn(f"{name} is left out: {where}", stacklevel=3)
+    return {name: library[name] for name, where in unwritten.items() if where is None}
 
 
 def _unwritten(contract: Contract) -> str | None:

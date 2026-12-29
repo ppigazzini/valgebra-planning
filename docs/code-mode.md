@@ -208,7 +208,8 @@ each call as it comes. What it holds is of two kinds.
   reference, and a heuristic in the proxy.
 
 **One gate, whatever reaches it.** `proxy()` returns an MCP server, which the mcp SDK serves over
-stdio or [over HTTP](#the-proxy-over-http). Every client of one proxy calls through its one gate: a policy reads the calls of all of them in order, and a flow rule takes a
+stdio or [over HTTP](#the-proxy-over-http), and `GateMiddleware` puts the same gate
+[inside a server of your own](#the-gate-inside-a-server). Every client of one proxy calls through its one gate: a policy reads the calls of all of them in order, and a flow rule takes a
 value any of them was returned as returned. A call a policy reads holds the gate from its check to
 its result, so a second one waits for the first's result before it is checked; a call no policy
 reads waits on none, and a call to a tool `tools.json` names under `"preempts"` or
@@ -390,6 +391,93 @@ every caller's calls, so `apart` refuses it by its name when the proxy is made.
 
 `offers` needs no `apart`. A tool it leaves out is answered as one the proxy lacks, a caller nothing names
 over HTTP is listed none, and a listing is marked private to its caller, so no shared cache keeps it.
+
+## The gate inside a server
+
+A server of your own, built on the mcp SDK, takes the gate among its middleware, with no proxy in front:
+
+```python
+import asyncio
+
+from mcp import Client, types
+from mcp.server import MCPServer
+from pydantic import BaseModel
+
+from valgebra_planning.policy import read_policy
+from valgebra_planning.proxy import GateMiddleware
+from valgebra_planning.servers import read_server
+
+server = MCPServer("fleet")
+
+
+class Done(BaseModel, extra="forbid"):
+    done: bool
+
+
+@server.tool(annotations=types.ToolAnnotations(read_only_hint=True))
+def read_fleet(days: int) -> Done:
+    return Done(done=0 < days < 32)
+
+
+@server.tool()
+def send_mail(body: str) -> Done:
+    return Done(done=bool(body))
+
+
+NOTHING_SENT = read_policy(
+    {
+        "name": "nothing is sent after a read",
+        "initial": "clean",
+        "bad": ["sent"],
+        "transitions": [
+            {"from": "clean", "tool": "read_fleet", "to": "read"},
+            {"from": "read", "tool": "send_mail", "to": "sent"},
+        ],
+    }
+)
+
+
+async def session():
+    async with Client(server) as client:
+        contracts = await read_server(client)
+    server.middleware.append(GateMiddleware(contracts, policies=[NOTHING_SENT]))
+    async with Client(server) as client:
+        for name, arguments in [
+            ("read_fleet", {"days": "7"}),
+            ("send_mail", {"body": "hello"}),
+            ("read_fleet", {"days": 7}),
+            ("send_mail", {"body": "hello"}),
+        ]:
+            answer = await client.call_tool(name, arguments)
+            print(name, answer.content[0].text.partition(";")[0])
+
+
+asyncio.run(session())
+```
+
+```text
+read_fleet refused: read_fleet refuses its arguments (days: type)
+send_mail {"done": true}
+read_fleet {"done": true}
+send_mail refused: nothing is sent after a read: send_mail reached sent
+```
+
+`GateMiddleware` holds each call as the proxy does, by the same code. It takes the contracts, a library's
+`library.tools` or what `read_server` reads, and every rule `proxy` takes, `principal`, `apart` and
+`offers` among them. Transport, tokens and sessions stay the server's own.
+
+- The server lists the tools the contracts name, as the library writes them, and no other. A tool the
+  library leaves out is refused, so none passes the policies by. Each difference between the two listings
+  is written once to the log `valgebra_planning.proxy`.
+- A tool that raises is held as a call that may have acted. The client is told an error by its code, and
+  the log has the exception.
+- The last middleware stands nearest the tools. One you add after the gate sees the admitted calls alone.
+- The gate reads tool calls. The server's resources and prompts, and a question a tool asks through its
+  session in the middle of a call, pass it by. A tool that asks by its result is held, where
+  `"forwardsElicitation"` names it.
+- Over HTTP the SDK checks the `Mcp-Param-*` headers of a call against the server's own schema. Keep each
+  `x-mcp-header` of that schema in the library, or every call that passes the argument is answered with an
+  error naming the header.
 
 ## Limits
 

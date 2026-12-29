@@ -567,11 +567,13 @@ it was asked of then goes on is a property of what asks it, apart from the polic
 Def. 3). The proxy makes the call itself, so one a check failed on is never sent, and one whose
 result a check failed on is an outcome not read: the result reaches no agent, and the monitor
 holds the call's whole image, since no observation narrows the belief (Bertoli et al. 2006,
-Def. 3.4). **[LOAD-BEARING: faults-block]**
+Def. 3.4). Inside a server the gate makes the call by the rest of the server's own chain, so the
+same holds of it, and a tool that raises there is an outcome not read.
+**[LOAD-BEARING: faults-block]**
 
 IMPLEMENTED-BY: proxy.py::_checked
 
-HELD-BY: test_a_fault_reading_a_result_is_an_outcome_unread, test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread, test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it
+HELD-BY: test_a_fault_reading_a_result_is_an_outcome_unread, test_an_end_of_a_sent_call_no_protocol_names_is_an_outcome_unread, test_a_cancel_of_a_sent_call_is_raised_after_the_gate_holds_it, test_a_tool_that_raises_ran_and_has_ended_whatever_a_client_of_its_own_met, test_the_gate_answers_a_call_alike_before_a_server_and_inside_it
 
 **A refusal names only what may lift it.** One sentence in a denial naming another tool that
 reaches what was denied is the main source of the calls that go around it: taken out of the
