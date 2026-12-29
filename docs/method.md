@@ -377,7 +377,8 @@ verifier, which adds a link for it.
   block on values that may be the ones it was given is a retry written out, and held as one:
   the values are read as sets, so another name for the same value, or one read again after the
   error, repeats the call, and only an argument whose set valgebra proves disjoint from the
-  failed call's shows the two apart. A handler that runs out runs on into the rest of the body,
+  failed call's shows the two apart. A test made since narrows what the failed call took: past
+  `if hand == "left":`, a grasp by the right hand repeats no failed `grasp(hand=hand)`. A handler that runs out runs on into the rest of the body,
   so in a loop the failed call comes before the next iteration's calls, and before what follows
   the loop where an item ran: one on the same arguments is the same operation wherever it is
   written (Mansoor et al. 2026, §4.5). Two iterations read two items, so a call reading the whole

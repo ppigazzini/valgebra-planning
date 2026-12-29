@@ -1372,6 +1372,10 @@ _EMPTY = (
 _RETRY = (
     "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block"
 )
+_AGAIN = (
+    "the call that failed may have acted on the same values: make this one under a test showing "
+    "that one took another value, or after a read showing that it did not act"
+)
 #: What the gap of an error no block handles is named for.
 _ERROR = "an error of "
 
@@ -1596,6 +1600,8 @@ def _remedy(
     flow = next((flow for flow in flows if claim.startswith(f"flow {flow.name}: ")), None)
     if flow is not None:
         return _flowing(claim, flow, contracts or {})
+    if f"error:{claim.removesuffix(' may be retried')}" in link.where.split("."):
+        return _AGAIN
     ended = next((done for end, done in _ENDINGS.items() if claim.endswith(end)), None)
     return ended or _guard(link, places, apart=apart)
 

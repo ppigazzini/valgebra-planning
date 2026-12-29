@@ -134,6 +134,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A call in an error block on another value than the failed call took is no retry. Past a test of the hand
+  the first grasp used, made in the block, a grasp by the other hand was refuted, and proven where the
+  same test came before the first grasp. The note on a call made again says what tells the two apart,
+  where it asked for the block the call was already in.
 - A proxy bounds what it holds of a flow rule's values. It held each part of each result of a source for as
   long as it ran, so a robot's gate reading a pose ten times a second grew without end. A rule holds
   65,536 values, and those its sink cannot take are not held for an `only` rule. An `only` rule refuses a

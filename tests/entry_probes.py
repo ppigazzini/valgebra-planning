@@ -330,6 +330,28 @@ def _stale(source: str) -> bool:
     return any(f"read {source} again" in note for note in notes)
 
 
+def _grasped(second: str) -> bool:
+    """Return whether a grasp by ``second`` is proven where one by the left hand failed."""
+    hand = {"enum": ["left", "right"]}
+    grasp = read_contract(
+        {
+            "name": "grasp",
+            "inputSchema": {"type": "object", "properties": {"hand": hand}, "required": ["hand"]},
+            "outputSchema": {"type": "object", "properties": {"at": AT}, "required": ["at"]},
+        }
+    )
+    source = (
+        "try:\n    c1 = grasp(hand=hand)\nexcept ToolError:\n"
+        '    if hand == "left":\n'
+        f'        try:\n            c2 = grasp(hand="{second}")\n'
+        "        except ToolError:\n            stop(hand)\n        return c2.at\n"
+        "    stop(hand)\nreturn c1.at\n"
+    )
+    task = read_task("grasp", {"hand": hand}, AT)
+    return verify(read_program(source), {"grasp": grasp}, task, errors=True).verified
+
+
+AT = {"type": "object", "properties": {"at": {"type": "number"}}, "required": ["at"]}
 OPEN = {"type": "object"}
 
 PROBES: tuple[Probe, ...] = (
@@ -449,5 +471,14 @@ PROBES: tuple[Probe, ...] = (
         now=False,
         control="pose",
         alike=True,
+    ),
+    Probe(
+        entry="A call in an error block on another value than the failed",
+        question=_grasped,
+        case="right",
+        then=False,
+        now=True,
+        control="left",
+        alike=False,
     ),
 )

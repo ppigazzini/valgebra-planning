@@ -1092,7 +1092,9 @@ partial effect included; after the call answers with an error the read observes 
 holding both sides, and a value outside that set rules out every state where it acted (Bertoli
 et al. 2006, §3). A call to the tool on values that may be the ones it was given is a repeat:
 valgebra must prove the two argument records disjoint at some argument to tell them apart, so
-another name for the same value is no new call. A repeat is the same logical operation wherever
+another name for the same value is no new call. A test made since the call narrows the belief of the
+value it was given (Bertoli et al. 2006, Def. 3.4), so its record is read in what the path shows at the
+repeat, but for an earlier iteration's, whose item was another. A repeat is the same logical operation wherever
 it is written (Mansoor et al. 2026, §4.5), so an attempt whose handler runs out comes before
 the next iteration of its loop and what follows the loop; two iterations read two items,
 another value each only where valgebra proves the array holds no item twice, and a repeat
@@ -1106,9 +1108,9 @@ where its arguments take them, a test of the key, and on its side lacking the ke
 once more, on the other no call that may repeat it.
 **[LOAD-BEARING: verify-before-retry]**
 
-IMPLEMENTED-BY: verify.py::_Walk.repeated, verify.py::_Walk.carried, _search.py::_Search.checked, _search.py::_Search.failing
+IMPLEMENTED-BY: verify.py::_Walk.repeated, verify.py::_Walk.known, verify.py::_Walk.carried, _search.py::_Search.checked, _search.py::_Search.failing
 
-HELD-BY: test_the_planner_reads_the_effect_before_it_makes_a_call_again, test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry, test_a_call_made_again_where_no_read_shows_it_did_not_act_is_a_retry, test_a_read_that_may_act_shows_nothing_of_the_call_before_it, test_a_retry_is_read_by_the_values_it_may_repeat, test_a_call_on_a_value_read_again_after_the_error_may_repeat_it, test_the_planner_writes_no_retry_its_verifier_refutes, test_the_planner_makes_no_call_again_where_the_read_shows_it_acted, test_the_planner_reads_no_effect_on_values_the_read_does_not_take, test_each_program_planned_under_an_acted_postcondition_is_verified, test_a_fallback_reads_again_what_the_failed_call_may_have_changed, test_an_attempt_whose_handler_runs_out_comes_before_the_next_iteration_s_call, test_an_item_of_two_values_is_refuted_on_the_array_repeating_one, test_an_attempt_a_loop_leaves_comes_before_what_follows_it_where_an_item_was_read, test_an_inner_loop_repeats_a_call_on_the_outer_item_and_two_outer_items_do_not, test_a_call_on_a_held_value_may_repeat_an_earlier_iteration_s_call_on_the_item, test_a_call_on_a_value_each_iteration_reads_again_may_repeat_with_no_array_shown, test_a_call_on_a_name_nothing_binds_may_repeat_with_no_array_shown, test_a_call_passing_an_argument_the_attempt_did_not_may_repeat_with_no_array_shown, test_a_retry_s_note_names_the_array_two_iterations_make_the_call_alike_over
+HELD-BY: test_the_planner_reads_the_effect_before_it_makes_a_call_again, test_a_call_made_again_where_its_read_shows_it_did_not_act_is_no_retry, test_a_call_made_again_where_no_read_shows_it_did_not_act_is_a_retry, test_a_call_in_its_error_block_is_a_retry_exactly_where_a_run_repeats_it, test_a_test_of_a_loop_s_item_shows_nothing_of_the_item_before_it, test_a_read_that_may_act_shows_nothing_of_the_call_before_it, test_a_retry_is_read_by_the_values_it_may_repeat, test_a_call_on_a_value_read_again_after_the_error_may_repeat_it, test_the_planner_writes_no_retry_its_verifier_refutes, test_the_planner_makes_no_call_again_where_the_read_shows_it_acted, test_the_planner_reads_no_effect_on_values_the_read_does_not_take, test_each_program_planned_under_an_acted_postcondition_is_verified, test_a_fallback_reads_again_what_the_failed_call_may_have_changed, test_an_attempt_whose_handler_runs_out_comes_before_the_next_iteration_s_call, test_an_item_of_two_values_is_refuted_on_the_array_repeating_one, test_an_attempt_a_loop_leaves_comes_before_what_follows_it_where_an_item_was_read, test_an_inner_loop_repeats_a_call_on_the_outer_item_and_two_outer_items_do_not, test_a_call_on_a_held_value_may_repeat_an_earlier_iteration_s_call_on_the_item, test_a_call_on_a_value_each_iteration_reads_again_may_repeat_with_no_array_shown, test_a_call_on_a_name_nothing_binds_may_repeat_with_no_array_shown, test_a_call_passing_an_argument_the_attempt_did_not_may_repeat_with_no_array_shown, test_a_retry_s_note_names_the_array_two_iterations_make_the_call_alike_over
 
 ## The critic and code mode
 

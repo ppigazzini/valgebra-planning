@@ -1879,11 +1879,29 @@ class _Walk:
             self.add(where, claim, "proven", (), assumed)
             return None
         if across is None:
-            return True, ()
+            return None if _disjoint(self.known(done, env), attempt.record) else (True, ())
         witness = self.twice(across, equal=bool(item))
         if not witness:
             return False, ()
         return True, witness if _repeats(done, attempt) else ()
+
+    def known(
+        self, done: _Attempt, env: Mapping[Ref, _Held]
+    ) -> tuple[tuple[str, Validator[Any]], ...]:
+        """Return the set each value ``done`` was given lies in here, where a name still holds it.
+
+        A test narrows the belief of the value it reads (Bertoli et al. 2006, Def. 3.4), which is
+        the value the attempt took where both read one version at one path: a test made since shows
+        what the attempt was made on.
+        """
+        roots = {held.version: ref for ref, held in env.items() if not ref.path}
+        found: list[tuple[str, Validator[Any]]] = []
+        for name, key in done.keys:
+            if isinstance(key, tuple) and key[0] in roots:
+                held = self.resolve(env, Ref(roots[key[0]].variable, key[1])).held
+                if held is not None:
+                    found.append((name, held.values))
+        return tuple(found)
 
     def twice(self, across: _Across, *, equal: bool) -> tuple[Any, ...]:
         """Return an array the program may hold where a loop reads two items, or none.

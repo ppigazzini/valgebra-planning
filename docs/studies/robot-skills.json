@@ -376,7 +376,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp may be retried (at error:grasp); retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block"
+        "refuted: grasp may be retried (at error:grasp); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
       ]
     },
     {
@@ -392,7 +392,7 @@
       ],
       "undecided": [],
       "notes": [
-        "refuted: grasp may be retried (at error:grasp); retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` block"
+        "refuted: grasp may be retried (at error:grasp); the call that failed may have acted on the same values: make this one under a test showing that one took another value, or after a read showing that it did not act"
       ]
     },
     {

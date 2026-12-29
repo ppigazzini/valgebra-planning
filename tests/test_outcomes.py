@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import itertools
 import json
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
 from valgebra_planning._valgebra import Sampler
 from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import read_program
+from valgebra_planning.critic import critique, read_program
 from valgebra_planning.planner import plan
 from valgebra_planning.program import Block, Call, Ref, Return, render
 from valgebra_planning.run import ToolError, run
@@ -192,3 +197,150 @@ def test_a_retry_of_a_refusing_tool_is_accepted_only_inside_a_block_that_takes_i
     assert [(link.verdict, link.assumed) for link in retried] == [
         ("proven", ("the annotations of find_parcel, a hint its server gives",))
     ]
+
+
+HAND = {"enum": ["left", "right", "both"]}
+HANDS = ("left", "right", "both")
+GRASP = {
+    "grasp": read_contract(
+        {
+            "name": "grasp",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"hand": HAND, "to": HAND},
+                "required": ["hand", "to"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {"grip": {"type": "string"}},
+                "required": ["grip"],
+            },
+        }
+    )
+}
+GRASPING = read_task("grasp", {"p": HAND, "q": HAND}, {"type": "string"})
+
+
+def _again(
+    first: Sequence[str], tests: Sequence[tuple[str, str, bool]], second: Sequence[str]
+) -> str:
+    """Return a program that grasps, and on an error grasps again past ``tests``, or stops."""
+    lines = ["try:", f"    c1 = grasp(hand={first[0]}, to={first[1]})", "except ToolError:"]
+    indent = "    "
+    for name, value, held in tests:
+        word = "==" if held else "!="
+        lines.append(f'{indent}if {name} {word} "{value}":')
+        indent += "    "
+    lines += [
+        f"{indent}try:",
+        f"{indent}    c2 = grasp(hand={second[0]}, to={second[1]})",
+        f"{indent}except ToolError:",
+        f"{indent}    stop(p)",
+        f"{indent}return c2.grip",
+    ]
+    lines += [f"{'    ' * depth}stop(p)" for depth in range(len(tests), 0, -1)]
+    return "\n".join([*lines, "return c1.grip", ""])
+
+
+def _read(name: str) -> st.SearchStrategy[str]:
+    return st.sampled_from((name, *(f'"{hand}"' for hand in HANDS)))
+
+
+@given(
+    first=st.tuples(_read("p"), _read("q")),
+    tests=st.lists(
+        st.tuples(st.sampled_from(("p", "q")), st.sampled_from(HANDS), st.booleans()), max_size=3
+    ),
+    second=st.tuples(_read("p"), _read("q")),
+)
+@settings(max_examples=300, deadline=None)
+def test_a_call_in_its_error_block_is_a_retry_exactly_where_a_run_repeats_it(
+    first: tuple[str, str], tests: list[tuple[str, str, bool]], second: tuple[str, str]
+) -> None:
+    """A test made since the call failed shows which values it was made on, and so whether the call
+    after it takes others: over every input, the verdict is what the runs do."""
+    program = read_program(_again(first, tests, second))
+    links = verify(program, GRASP, GRASPING, errors=True).links
+    held = {link.claim: link.verdict for link in links}
+    repeated = []
+    for p, q in itertools.product(HANDS, repeat=2):
+        made: list[dict[str, str]] = []
+
+        def grasp(made: list[dict[str, str]] = made, **arguments: str) -> Any:
+            made.append(arguments)
+            message = "it slipped"
+            raise ToolError(message)
+
+        run(program, GRASP, GRASPING, {"p": p, "q": q}, {"grasp": grasp})
+        repeated.append(len(made) == 2 and made[0] == made[1])
+    assert (held.get("grasp may be retried") == "refuted") is any(repeated)
+
+
+def test_the_remedy_of_a_call_made_again_names_the_test_that_tells_it_apart() -> None:
+    """A block around the second call is there already, and a test of the value the first took is
+    what is missing."""
+    told = [("p", "left", True)]
+    source = _again(("p", '"left"'), told, ('"right"', '"left"'))
+    assert not any(
+        "retried" in note for note in critique(source, GRASP, GRASPING, errors=True).notes
+    )
+    notes = critique(
+        source.replace('if p == "left"', 'if q == "left"'), GRASP, GRASPING, errors=True
+    )
+    [note] = [note for note in notes.notes if "retried" in note]
+    assert note == (
+        "refuted: grasp may be retried (at error:grasp.then); the call that failed may have acted "
+        "on the same values: make this one under a test showing that one took another value, or "
+        "after a read showing that it did not act"
+    )
+
+
+def test_a_test_shows_nothing_of_a_value_the_failed_call_could_not_read() -> None:
+    """The first call reads a key its record may lack: nothing here says what it took."""
+    maybe = read_contract(
+        {
+            "name": "look",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"hand": HAND}},
+        }
+    )
+    source = "c0 = look()\n" + _again(
+        ("c0.hand", '"left"'), [("p", "left", True)], ('"right"', '"left"')
+    )
+    links = verify(read_program(source), {**GRASP, "look": maybe}, GRASPING, errors=True).links
+    assert ("grasp may be retried", "refuted") in [(link.claim, link.verdict) for link in links]
+
+
+@pytest.mark.left_open
+def test_a_test_of_a_loop_s_item_shows_nothing_of_the_item_before_it() -> None:
+    """Of the hands right and left, the first grasp fails on the right, and the second iteration,
+    whose item is the left, makes it again."""
+    task = read_task("grasp", {"hands": {"type": "array", "items": HAND}}, {"type": "string"})
+    source = (
+        "for h in hands:\n"
+        '    if h == "left":\n'
+        "        try:\n"
+        '            c1 = grasp(hand="right", to="left")\n'
+        "        except ToolError:\n"
+        "            stop(hands)\n"
+        "    else:\n"
+        "        try:\n"
+        '            c2 = grasp(hand=h, to="left")\n'
+        "        except ToolError:\n"
+        "            pass\n"
+        "stop(hands)\n"
+    )
+    links = verify(read_program(source), GRASP, task, errors=True).links
+    assert [(link.where, link.verdict) for link in links if "retried" in link.claim] == [
+        ("for:h.then", "refuted"),
+        ("for:h.else", "refuted"),
+    ]
+    made: list[dict[str, str]] = []
+
+    def grasp(**arguments: str) -> Any:
+        made.append(arguments)
+        message = "it slipped"
+        raise ToolError(message)
+
+    run(read_program(source), GRASP, task, {"hands": ["right", "left"]}, {"grasp": grasp})
+    assert made[0] == made[1]

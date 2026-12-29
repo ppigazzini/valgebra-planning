@@ -2035,11 +2035,12 @@ def test_a_link_s_remedy_reads_no_contracts_where_none_are_given() -> None:
     assert critic._remedy(link, frozenset({"t.y"})) == (
         "test `if c1.x in t.y:` and make the call in that branch"
     )
-    retried = Link("w", "find_parcel may be retried", "refuted")
-    assert critic._remedy(retried, frozenset()) == (
-        "retry only a read-only or idempotent tool; give this call a `try:`/`except ToolError:` "
-        "block"
-    )
+    for where in ("w", "error:find_parcel_again.then", "for:parcel"):
+        retried = Link(where, "find_parcel may be retried", "refuted")
+        assert critic._remedy(retried, frozenset()) == (
+            "retry only a read-only or idempotent tool; give this call a "
+            "`try:`/`except ToolError:` block"
+        )
 
 
 @pytest.mark.parametrize(
