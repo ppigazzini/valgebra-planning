@@ -272,6 +272,7 @@ async def read_server(
     refuses: Collection[str] = (),
     mints: Mapping[str, Collection[str]] = MappingProxyType({}),
     idempotency_keys: Mapping[str, str] = MappingProxyType({}),
+    echoes: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
 ) -> dict[str, Contract]:
     """Return the contract of every tool the server lists that valgebra reads, by name.
 
@@ -279,22 +280,24 @@ async def read_server(
     the contracts of the tools it lists. With ``assert_format``, ``format`` is read as an
     assertion, with ``closed_results`` each whole result is read closed, and each tool
     ``refuses`` names is read refusing some arguments its schemas admit and each ``mints`` names
-    minting the fields given there, and each ``idempotency_keys`` names taking the argument given
-    there as its key, as `read_contract` reads them. Each tool is read apart: one
+    minting the fields given there, each ``idempotency_keys`` names taking the argument given there
+    as its key, and each ``echoes`` names repeating the arguments given there, as `read_contract`
+    reads them. Each tool is read apart: one
     `read_contract` refuses as `Unsupported` is left out, with a `UserWarning` naming it and the
     reason, and the others are read. A name the listing gives two tools is left out the same way,
     both its tools unread: a call names a tool by its name alone, the tool's unique identifier (MCP
     2026-07-28, Tools), so which of the two contracts the server holds it to is not known. A program
     cannot call a tool it holds no contract of, and a proxy neither lists nor sends one, so leaving
-    it out admits nothing. Raises `ValueError` where ``refuses``, ``mints`` or
-    ``idempotency_keys`` names a tool the server does not list, and for a field or a key
-    `read_contract` refuses.
+    it out admits nothing. Raises `ValueError` where ``refuses``, ``mints``,
+    ``idempotency_keys`` or ``echoes`` names a tool the server does not list, and for a field or a
+    key `read_contract` refuses.
     """
     tools = await read_listing(client) if listing is None else listing
     for key, names in (
         ("refuses", refuses),
         ("mints", mints),
         ("idempotency_keys", idempotency_keys),
+        ("echoes", echoes),
     ):
         if unknown := sorted(set(names) - {tool.name for tool in tools}):
             message = f"{key} names no tool the server lists: {', '.join(map(repr, unknown))}"
@@ -315,6 +318,7 @@ async def read_server(
                 refuses=tool.name in refuses,
                 mints=mints.get(tool.name, ()),
                 idempotency_key=idempotency_keys.get(tool.name),
+                echoes=echoes.get(tool.name),
             )
         except Unsupported as error:
             # The frame awaiting this coroutine is on the stack: the warning names that reader.

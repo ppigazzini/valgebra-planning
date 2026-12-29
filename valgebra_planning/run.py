@@ -161,11 +161,12 @@ class Refusal:
     """Which check ended a run.
 
     One of `inputs`, `arguments`, `flow`, `task`, `policy`, `given`, `result`, `closed`, `finite`,
-    `postcondition`, `minted`, `goal`, `error`, `raised`, `read`, `ended` or `canceled`: `task` is
-    a rule the task names, a constant, a fresh reading or an input the return is read from;
-    `closed` is a result inside the output schema its server declares and outside its closed
+    `postcondition`, `echoed`, `minted`, `goal`, `error`, `raised`, `read`, `ended` or `canceled`:
+    `task` is a rule the task names, a constant, a fresh reading or an input the return is read
+    from; `closed` is a result inside the output schema its server declares and outside its closed
     reading, `finite` one holding a number its client reads as null, `postcondition` a read
-    outside what a postcondition of the library says it shows, and `minted` a value a tool
+    outside what a postcondition of the library says it shows, `echoed` a field that repeats
+    another value than the argument the library says it repeats, and `minted` a value a tool
     returned twice at a field the library says it mints.
 
     ``tool`` is the tool the check was on, where it was on one. ``lapsed`` says a policy broke by
@@ -572,9 +573,8 @@ class _Runner:
             refused = self.breaks(message, check, call.tool)
             if refused is not None:
                 return self.unread(call, arguments, refused)
-        if contract.mints:
-            again = contract.returned_again(result, self.minted)
-            refused = None if again is None else self.breaks(again, "minted", call.tool)
+        if contract.echoes or contract.mints:
+            refused = self.belied(contract, arguments, result)
             if refused is not None:
                 return self.unread(call, arguments, refused)
         if self.late is not None and self.late.out is not None:
@@ -583,6 +583,14 @@ class _Runner:
             lambda monitor: monitor.returned(call.tool, arguments, result, contract.hints),
             call.tool,
         )
+
+    def belied(self, contract: Contract, arguments: dict[str, Any], result: Any) -> Run | None:
+        """Refuse a result that shows a claim of the library false, of a field echoed or minted."""
+        other = contract.about_another(result, arguments)
+        if other is not None and (refused := self.breaks(other, "echoed", contract.name)):
+            return refused
+        again = contract.returned_again(result, self.minted)
+        return None if again is None else self.breaks(again, "minted", contract.name)
 
     def unread(self, call: Call, arguments: dict[str, Any], refused: Run) -> Run:
         """Return ``refused``, each policy held where a result of the call may have left it."""
@@ -1561,7 +1569,8 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
     outside the output schema its server declared is the server's, one outside a schema shaped
     from observed calls is that assumption's, as one with a key its output schema does not
     declare is the closed reading's, a read outside what a postcondition says it shows is
-    that declaration's, as a value returned twice where one says each call mints a new one, and
+    that declaration's, as a value returned twice where one says each call mints a new one, or a
+    result about another call where one says which argument it repeats, and
     an error a retry could not outlast is the fairness a retry
     assumes, unless it was a refusal, which the program's own retry met. A policy broken by a
     lapse alone is the caller's timing, which the walk reads none of, and one broken past a call no
@@ -1593,6 +1602,8 @@ def blame(result: Run, contracts: Mapping[str, Contract], *, proven: bool) -> st
         "postcondition": f"{tool} read a value a postcondition of the library excludes: its"
         " declaration",
         "minted": f"{tool} returned twice a value the library says it mints: its declaration",
+        "echoed": f"{tool} answered about another argument than its call's: its server's, or the"
+        " declaration",
         "finite": f"{tool} returned a number past the float range, which JSON writes no text for:"
         " its server's",
         "error": refused

@@ -107,6 +107,9 @@ directions.
   [arXiv:2604.15533v2](https://arxiv.org/abs/2604.15533v2), 2026. A client is proven correct
   assuming its library's contracts, and the library passes testing against them in place of a
   proof (§1).
+- **Jhala and Vazou 2020.** R. Jhala, N. Vazou. Refinement types: a tutorial.
+  [arXiv:2010.07763v1](https://arxiv.org/abs/2010.07763v1), 2020. A function's output type may name
+  its input, so the set of a result turns on the call's argument (§3.3.2).
 
 ## Records and their fields
 

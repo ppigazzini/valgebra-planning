@@ -15,7 +15,8 @@ tools that refuse some arguments their contract admits, each read with its contr
 `refuses` set, and ``"refusalTexts"``, the set each of those tools' refusal text lies in, at
 which a run ends a retry's attempts (`refusal_texts`), and ``"mints"``, the fields of each tool's
 result where no two calls return one value, as a handle's a tool creates
-(`valgebra_planning.contracts.minting`). ``tasks.json``
+(`valgebra_planning.contracts.minting`), and ``"echoes"``, the fields that repeat an argument of the
+call (`valgebra_planning.contracts.echoing`). ``tasks.json``
 holds ``{"tasks": [...]}``, each task its ``name``, the JSON Schema of each input in ``inputs``
 and of the ``goal``, the rules it names, ``errors`` (any tool may fail), ``policies`` and
 ``flows`` by name, and ``types``, the file of observed calls its types are mined from, and
@@ -52,6 +53,7 @@ from valgebra_planning.contracts import (
     Slot,
     Task,
     by_name,
+    echoing,
     fixes,
     flag,
     keying,
@@ -222,6 +224,7 @@ _TASK_KEYS = frozenset(
 
 _TEXT = {"type": "string"}
 _TEXTS = {"type": "array", "items": _TEXT}
+_TEXT_BY_NAME = {"type": "object", "additionalProperties": _TEXT}
 _OBJECT = {"type": "object"}
 
 
@@ -249,7 +252,8 @@ _SHAPES: dict[str, dict[str, Any]] = {
         },
         postconditions={"items": _OBJECT},
         mints={"type": "object", "additionalProperties": _TEXTS},
-        idempotencyKeys={"type": "object", "additionalProperties": _TEXT},
+        idempotencyKeys=_TEXT_BY_NAME,
+        echoes={"type": "object", "additionalProperties": _TEXT_BY_NAME},
     ),
     "tasks": _file(
         "tasks",
@@ -415,6 +419,7 @@ _TOOLS_KEYS = frozenset(
         "refusalTexts",
         "mints",
         "idempotencyKeys",
+        "echoes",
     }
 )
 #: The keys MCP gives a ``tools/list`` result beside ``tools`` (MCP 2026-07-28, `ListToolsResult`):
@@ -748,7 +753,8 @@ def read_library(
     `valgebra_planning.contracts.read_postcondition` over the tools read; a tool its
     ``refuses`` lists is read with its contract's `refuses` set, and one its ``mints`` names with
     the fields it mints, and one its ``idempotencyKeys`` names with the argument naming the
-    operation a call asks for; a name in any that is no tool is a `ValueError`, and so is a field
+    operation a call asks for, and one its ``echoes`` names with the fields that repeat an
+    argument; a name in any that is no tool is a `ValueError`, and so is a field
     no result is shown to hold, one of a tool its annotations say is idempotent, an argument the
     tool does not require and a key of a tool its annotations do not say is idempotent.
     """
@@ -904,6 +910,15 @@ def _check_answering(
     check_after_violation(after, policies, tools)
 
 
+#: The keys of ``tools.json`` that say of a tool what no schema states, each with the field of its
+#: contract that keeps it and what reads it.
+_CLAIMS: dict[str, tuple[str, Callable[[Contract, Any], object]]] = {
+    "mints": ("mints", minting),
+    "idempotencyKeys": ("idempotency_key", keying),
+    "echoes": ("echoes", echoing),
+}
+
+
 def _claimed(
     tools: Mapping[str, Contract],
     refuses: frozenset[str],
@@ -912,30 +927,21 @@ def _claimed(
     trusted: bool,
 ) -> dict[str, Contract]:
     """Return ``tools`` holding what ``document``, ``tools.json``, says that no schema states."""
-    mints, keys = document.get("mints", {}), document.get("idempotencyKeys", {})
-    for key, names in (
-        ("refuses", refuses),
-        ("mints", mints.keys()),
-        ("idempotencyKeys", keys.keys()),
-    ):
-        _known(key, names, tools)
+    _known("refuses", refuses, tools)
+    for key in _CLAIMS:
+        _known(key, document.get(key, {}).keys(), tools)
     found = {}
     for name, contract in tools.items():
-        read = "mints"
-        try:
-            fields = minting(contract, mints[name]) if name in mints else ()
-            read = "idempotencyKeys"
-            keyed = keying(contract, keys[name]) if name in keys else ""
-        except ValueError as error:
-            message = f"tools.json: {read!r}: {error}"
-            raise ValueError(message) from error
-        found[name] = replace(
-            contract,
-            trusted=trusted,
-            refuses=name in refuses,
-            mints=fields,
-            idempotency_key=keyed,
-        )
+        said: dict[str, Any] = {}
+        for key, (kept, read) in _CLAIMS.items():
+            if name not in document.get(key, {}):
+                continue
+            try:
+                said[kept] = read(contract, document[key][name])
+            except ValueError as error:
+                message = f"tools.json: {key!r}: {error}"
+                raise ValueError(message) from error
+        found[name] = replace(contract, trusted=trusted, refuses=name in refuses, **said)
     return found
 
 

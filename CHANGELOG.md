@@ -104,6 +104,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `"cleanedBy"` in a flow rule, `Flow.cleaned_by`, names the tools whose results are trusted whatever they
   were handed, as one returning only addresses in the shop's own records. A name no tool has is refused,
   and so are a source and a rule with `only`, which reads the returning tool alone.
+- `"echoes"` in `tools.json` names the fields of a result that repeat an argument of the call, as
+  `{"days": {"van": "van"}}`. A run and a proxy refuse a reply about another van, which every schema
+  admits. `read_contract` and `read_server` take it as `echoes`, and `Contract.echoes` holds it.
 - `"idempotencyKeys"` in `tools.json` names the argument for each value of which a tool's server acts
   once, as `{"pay": "order"}`: the attempts of a `retry` of it are one call to a policy and to a `fresh`
   rule, each still held to a lapse. `read_contract` takes it as `idempotency_key`, `read_server` as

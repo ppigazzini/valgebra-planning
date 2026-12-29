@@ -360,6 +360,9 @@ class Contract:
     #: ``"idempotencyKeys"``: the server acts once for each value of it, whatever number of times
     #: the call is sent. Empty where none is named. An assumption each retry of the tool names.
     idempotency_key: str = ""
+    #: Each field of the result that repeats an argument of the call, its path and the argument, as
+    #: a library names them under ``"echoes"`` (`echoing`): a run refuses a result about another.
+    echoes: tuple[tuple[tuple[str, ...], str], ...] = ()
     #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
     #: contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -430,9 +433,7 @@ class Contract:
         """
         again = None
         for path in self.mints:
-            held: Any = value
-            for key in path:
-                held = held.get(key, _UNKNOWN) if isinstance(held, dict) else _UNKNOWN
+            held = _held(value, path)
             if held is _UNKNOWN:
                 continue
             one = (self.name, path, json_key(held))
@@ -442,6 +443,25 @@ class Contract:
                 )
             met.add(one)
         return again
+
+    def about_another(self, value: object, arguments: Mapping[str, object]) -> str | None:
+        """Return where ``value`` repeats another value than the call's own argument, or None.
+
+        The field's set is the argument's one value (Jhala and Vazou 2020, §3.3.2): the two are one
+        where they are one JSON value, 3 and 3.0 among them. An argument the call
+        leaves out is compared with nothing, nor is a field a result outside its set lacks. The text
+        names no value.
+        """
+        for path, argument in self.echoes:
+            held = _held(value, path)
+            if held is _UNKNOWN or argument not in arguments:
+                continue
+            if json_key(held) != json_key(arguments[argument]):
+                return (
+                    f"{self.name} answered about another {argument}: {place(self.name, path)} is "
+                    "not the one it was called with"
+                )
+        return None
 
     def names(self) -> frozenset[str]:
         """Return the property names the input and output schemas declare."""
@@ -627,6 +647,13 @@ def replayed(contract: Contract) -> tuple[str, ...]:
     return (*annotated(contract), *((f"{contract.name} acts once for each {key}",) if key else ()))
 
 
+def _held(value: Any, path: tuple[str, ...]) -> Any:
+    """Return what ``value`` holds at ``path``, `_UNKNOWN` where it holds nothing there."""
+    for key in path:
+        value = value.get(key, _UNKNOWN) if isinstance(value, dict) else _UNKNOWN
+    return value
+
+
 def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...], ...]:
     """Return the paths of the result fields ``fields`` names, each one the tool mints.
 
@@ -670,6 +697,31 @@ def keying(contract: Contract, argument: str) -> str:
         )
         raise ValueError(msg)
     return argument
+
+
+def echoing(
+    contract: Contract, fields: Mapping[str, str]
+) -> tuple[tuple[tuple[str, ...], str], ...]:
+    """Return the path of each result field ``fields`` names, with the argument it repeats.
+
+    A result's set may turn on the call's argument (Jhala and Vazou 2020, §3.3.2), as the days of
+    the van asked for do, and a schema of the result alone cannot say so. A field is named as a
+    program reads it off a result. Raises `ValueError` for a field the output schema does not
+    guarantee, for an argument the tool does not take, and where no value is both.
+    """
+    paths = named_fields(contract)
+    taken = {slot.path[0]: slot for slot in contract.arguments}
+    for name, argument in fields.items():
+        if name not in paths:
+            msg = f"no result of {contract.name} is shown to hold {name!r}"
+            raise ValueError(msg)
+        if argument not in taken:
+            msg = f"{contract.name} takes no argument {argument!r}"
+            raise ValueError(msg)
+        if apart(contract.result(*paths[name]).values, taken[argument].values):
+            msg = f"no value is both {name!r} of a result of {contract.name} and its {argument!r}"
+            raise ValueError(msg)
+    return tuple((paths[name], argument) for name, argument in fields.items())
 
 
 def named_fields(contract: Contract) -> dict[str, tuple[str, ...]]:
@@ -1640,6 +1692,7 @@ def read_contract(
     refuses: bool = False,
     mints: Collection[str] = (),
     idempotency_key: str | None = None,
+    echoes: Mapping[str, str] | None = None,
 ) -> Contract:
     """Read one entry of a server's tool list into its contract.
 
@@ -1658,7 +1711,8 @@ def read_contract(
     outcome no listing states. ``mints`` names the result's fields where no two calls return one
     value, as `minting` reads them into `Contract.mints`, and ``idempotency_key`` the argument
     naming the operation a call asks for, as `keying` reads it into `Contract.idempotency_key`,
-    which no listing states either.
+    and ``echoes`` each field of the result that repeats an argument, with the argument, as
+    `echoing` reads them into `Contract.echoes`, which no listing states either.
 
     An argument is each name the input schema's root lists, as `_names` reads it: a plain root
     names each itself, and any other is read through valgebra-jsonschema's `Compiler.properties`,
@@ -1669,7 +1723,7 @@ def read_contract(
     ``type: "object"`` itself, as the MCP SDK client refuses it (MCP 2026-07-28,
     `Tool.inputSchema`), and a closed result among them; `TypeError` for annotations that
     are no object or a hint that is no boolean; and `ValueError` for a name of ``mints`` that
-    `minting` refuses, or an ``idempotency_key`` `keying` does.
+    `minting` refuses, an ``idempotency_key`` `keying` does, or ``echoes`` `echoing` does.
     """
     tool = read_tool(spec, assert_format=assert_format)
     annotations = _annotations(spec, tool.name)
@@ -1725,6 +1779,8 @@ def read_contract(
     )
     if idempotency_key is not None:
         contract = replace(contract, idempotency_key=keying(contract, idempotency_key))
+    if echoes:
+        contract = replace(contract, echoes=echoing(contract, echoes))
     return replace(contract, mints=minting(contract, mints)) if mints else contract
 
 

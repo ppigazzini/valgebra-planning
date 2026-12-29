@@ -1099,7 +1099,7 @@ class Gate:
             for monitor in call.monitors:
                 _orders.lost(monitor, call)
 
-    def outside(self, contract: Contract, value: Any) -> str | None:
+    def outside(self, contract: Contract, value: Any, arguments: Mapping[str, Any]) -> str | None:
         """Return why ``value`` is no result ``contract`` lets a tool return, or None."""
         tool = contract.name
         if contract.returns is not None and not contract.returns.is_valid(value):
@@ -1111,6 +1111,8 @@ class Gate:
             where = unwritable(value, contract.names())
             read = f"{where}a number read as null"
             return f"{tool} returned a value its client reads as another ({read})"
+        if contract.echoes and (other := contract.about_another(value, arguments)) is not None:
+            return other
         return contract.returned_again(value, self.minted) if contract.mints else None
 
     def after(
@@ -1128,10 +1130,11 @@ class Gate:
         fresh rule keeps no value its source returned while a call that withdraws it was out
         (`Gate.made`). ``content`` is the blocks the agent reads beside ``value``. A value a tool
         returns again at a field it mints is refused: every proof over the library reads the two
-        as two values.
+        as two values. So is one about another call than this, where the library says which field
+        repeats an argument (`Contract.about_another`).
         """
         contract, call = self.contracts[tool], self.ending(tool, arguments or {}, call)
-        refused = self.outside(contract, value)
+        refused = self.outside(contract, value, call.arguments)
         if refused is not None:
             self.ends(call, "unread")
             return refused
