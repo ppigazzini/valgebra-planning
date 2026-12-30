@@ -12,6 +12,7 @@ remembered by what every rule reads of it.
 from __future__ import annotations
 
 import itertools
+import json
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
@@ -256,6 +257,68 @@ def _deciding(contract: Contract, transition: Transition, sets: Mapping[str, Slo
     return sorted(found, key=narrowness)
 
 
+class _Endorsing(NamedTuple):
+    """A test of a value into the set a flow rule endorses, or into one inside it.
+
+    ``slot`` holds the values it takes, by ``values``, the members it lists, or by ``named``, a set
+    the library names.
+    """
+
+    slot: Slot
+    values: tuple[Any, ...] = ()
+    named: str = ""
+
+
+def _endorsing(
+    contracts: Mapping[str, Contract], flows: Sequence[Flow], sets: Mapping[str, Slot] | None
+) -> dict[str, dict[int, _Endorsing]]:
+    """Return, by a sink's tool and a rule's place, the test that lets it a value of any origin.
+
+    A value held to a listed set carries little of its source's influence, an endorsement (Costa
+    et al. 2025, §5.2), so a program that tests one into the set hands it on. The test is of a set
+    the library names whose every value valgebra proves endorsed, or of the endorsed members the
+    sink takes that the rule, the sink, a named set or a tool the rule holds lists: the one the sink
+    takes most of, a named one before a listing as wide. A sink that takes no other value needs
+    none, and past a test on a value an `implicit` rule holds every call to its sink is refused, so
+    it has none.
+    """
+    found: dict[str, dict[int, _Endorsing]] = {}
+    for at, flow in enumerate(flows):
+        if flow.endorsed is None or flow.implicit or flow.tool not in contracts:
+            continue
+        sink = contracts[flow.tool].argument(flow.argument)
+        if inside(sink.values, flow.endorsed) == "subset":
+            continue
+        tests = [
+            _Endorsing(slot, named=name)
+            for name, slot in sorted((sets or {}).items())
+            if inside(slot.values, flow.endorsed) == "subset"
+            and not apart(slot.values, sink.values)
+        ]
+        schema = flow.endorsed_schema
+        rule = Slot(flow.name, (), schema, flow.endorsed, required=True, root=schema)
+        listing = [rule, sink, *(sets or {}).values()]
+        for name, contract in contracts.items():
+            listing += contract.results if flow.holds(name) else ()
+        # A member two of them list is kept once by its JSON text, which tells 1 from true.
+        held = {json.dumps(one): one for slot in listing for one in slot.alternatives()[0]}
+        if members := written(
+            [m for m in held.values() if flow.endorsed.is_valid(m) and sink.values.is_valid(m)]
+        ):
+            tests.append(_Endorsing(_listing(flow.name, members), members))
+        if tests:
+            wide = [intersection(test.slot.values, sink.values) for test in tests]
+            widths = [sum(inside(one, held) == "subset" for one in wide) for held in wide]
+            found.setdefault(flow.tool, {})[at] = tests[widths.index(max(widths))]
+    return found
+
+
+def _listing(name: str, members: Sequence[Any]) -> Slot:
+    """Return the slot of the set listing ``members``, under ``name``."""
+    schema = {"enum": list(members)}
+    return Slot(name, (), schema, listed(schema["enum"]), required=True, root=schema)
+
+
 def _carrying(path: tuple[str, ...], values: Validator[Any]) -> Validator[Any]:
     """Return the values holding one of ``values`` at ``path``, whatever else they hold."""
     for key in reversed(path):
@@ -286,6 +349,10 @@ def _result_name(slot: Slot) -> _Name:
 
 def _set_name(name: str) -> _Name:
     return ("set", name)
+
+
+def _endorsed_name(flow: Flow) -> _Name:
+    return ("endorsed", flow.name)
 
 
 #: The references a program holds values by, each with the cells its value may lie in.
@@ -592,6 +659,8 @@ class _Search:
     #: The tests of a set the library names that decide a guard on each tool's result (`split`).
     named: Mapping[str, tuple[_Named, ...]] = field(default_factory=dict)
     sets: Mapping[str, Slot] = field(default_factory=dict)
+    #: The test that puts a value in the set a flow rule endorses, by its sink's tool and its place.
+    endorsing: Mapping[str, Mapping[int, _Endorsing]] = field(default_factory=dict)
     #: The arguments the task reads fresh, as ``(tool, argument)``: no value held before the
     #: last call that may act fills one.
     fresh: frozenset[tuple[str, str]] = frozenset()
@@ -1254,6 +1323,10 @@ class _Search:
             block = self.direct(state, contract, full, depth, weak=weak)
             if block is not None:
                 return block
+        if contract.name in self.endorsing:
+            block = self.endorsed(state, contract, full, partial, depth, weak=weak)
+            if block is not None:
+                return block
         return self.tested(state, contract, partial, depth, weak=weak)
 
     def required(self, contract: Contract, reading: frozenset[str]) -> tuple[_Argument, ...]:
@@ -1329,6 +1402,44 @@ class _Search:
             if not _exchanged(picked, twins):
                 yield picked
 
+    def endorsed(
+        self,
+        state: _State,
+        contract: Contract,
+        full: dict[str, list[Ref]],
+        partial: dict[str, list[Ref]],
+        depth: int,
+        *,
+        weak: bool,
+    ) -> Block | None:
+        """Return the call made under a test of a value into the set a flow rule endorses, or None.
+
+        A value whose origin the rule holds, or that is not its source's latest, reaches the sink
+        only inside that set. As in `tested`, a test and a call past the bound are a path cut.
+        """
+        for at, test in self.endorsing[contract.name].items():
+            flow = self.flows[at]
+            name = _set_name(test.named) if test.named else _endorsed_name(flow)
+            taken = self.cells_of(name)
+            # An optional argument the call leaves out is given no value.
+            for ref in (*full.get(flow.argument, ()), *partial.get(flow.argument, ())):
+                cells = state.cells(ref)
+                if cells <= taken or cells.isdisjoint(taken):
+                    continue
+                # With no binding read, a rule with a key holds every value of its sources.
+                if not self.ruled_out(state, at, ref) and self.current(
+                    state, flow, (), ref, self.origin(state, ref)
+                ):
+                    continue
+                if depth < _GUARD:
+                    self.cut += 1
+                    return None
+                sides = self.guarded(state, contract, ref, taken, depth, weak=weak)
+                if sides is not None:
+                    read = SETS if test.named else ""
+                    return Block((), Branch(ref, read, test.named, *sides, test.values))
+        return None
+
     def tested(
         self,
         state: _State,
@@ -1352,9 +1463,10 @@ class _Search:
             for ref in refs:
                 if state.paired and ref is not refs[0] and self.twins(state)[ref][1]:
                     continue
-                block = self.guarded(state, contract, name, ref, depth, weak=weak)
-                if block is not None:
-                    return block
+                taken = self.cells_of(_argument_name(contract.argument(name)))
+                sides = self.guarded(state, contract, ref, taken, depth, weak=weak)
+                if sides is not None:
+                    return Block((), Branch(ref, contract.name, name, *sides))
         return None
 
     def filling(
@@ -2497,18 +2609,21 @@ class _Search:
         self,
         state: _State,
         contract: Contract,
-        name: str,
         ref: Ref,
+        taken: frozenset[int],
         depth: int,
         *,
         weak: bool,
-    ) -> Block | None:
-        arg = self.cells_of(_argument_name(contract.argument(name)))
-        inside, outside = state.tested_for(ref, arg)
+    ) -> tuple[Block, Block] | None:
+        """Return the sides of a test of ``ref`` into the cells ``taken``, or None.
+
+        The call is made on the side the test holds on, and a program goes on from the other.
+        """
+        inside, outside = state.tested_for(ref, taken)
         if self.cut and contract.name not in self.reaching(inside, depth - 1):
             return None
-        # The narrowed value now fills `name`; another argument still overlapping is guarded
-        # in turn, inside this branch. A tool no value is a result of is not called there.
+        # The narrowed value now fills its argument; another still overlapping is guarded in turn,
+        # inside this branch. A tool no value is a result of is not called there.
         if contract.empty():
             then = self.solve(inside, depth - 1, weak=weak)
         else:
@@ -2518,9 +2633,7 @@ class _Search:
         otherwise = self.solve(outside, depth - 1, weak=weak)
         if otherwise is None and weak and self.settled(outside):
             otherwise = self.stopping(outside, ref, depth - 1)
-        if otherwise is None:
-            return None
-        return Block((), Branch(ref, contract.name, name, then, otherwise))
+        return None if otherwise is None else (then, otherwise)
 
     def splits(self, state: _State) -> Iterator[tuple[Contract, str, Ref]]:
         """Yield each test of a value for an argument, the first of those leaving the same cells."""

@@ -215,6 +215,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   instructions, and 0.73 with `errors=True`.
 - `Policy.step`, `Policy.answered`, `Policy.kept`, `Monitor.unread` and `Monitor.reach` take `answers`, the set a
   result not read lies in, where whoever reads one holds it to the tool's contract.
+- `predicates` takes `flows`, and `Flow` keeps the JSON Schema of its endorsed set as `endorsed_schema`.
 - Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
   `run_on_server` 0.4 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not
@@ -357,6 +358,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   digits links as an integer past 1,000 does, and a shorter one an argument to what it was always taken from.
 - `plan` returns no program that `verify` leaves undecided on a policy. A policy bad at a status the tool's
   schema rules out was left open past an error of the call, so a run refused the program it was planned.
+- `plan` tests a value a flow rule holds into the set the rule endorses. It said that no program is found
+  where `critique` proves one that tests a sign's place against the open rooms before it walks there. A
+  reason names each rule that refuses all an argument may take.
 - A gate keeps the last violation of a policy alone. It kept the text of each, so an agent that repeated a
   refused call grew the proxy by a line a call.
 

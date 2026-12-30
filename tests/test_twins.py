@@ -204,7 +204,7 @@ def test_a_value_past_a_twin_is_tested_for_an_argument() -> None:
     state = mock.Mock(spec=_State, paired=True)
     use = _tool("use", {"x": TEXT}, {"n": DONE})
     assert _Search.tested(search, state, use, {"x": refs}, 3, weak=False) is None
-    assert [call.args[3] for call in search.guarded.call_args_list] == [a, c]
+    assert [call.args[2] for call in search.guarded.call_args_list] == [a, c]
 
 
 def test_a_value_a_tool_mints_is_no_twin_of_one_it_does_not() -> None:
@@ -270,7 +270,7 @@ def test_a_value_is_tested_for_an_argument_once_among_its_twins() -> None:
     ):
         with mock.patch.object(_Search, "guarded", autospec=True, return_value=None) as tested:
             assert plan(tools, task, depth=depth, weak=False).program is None
-        assert {str(call.args[4]) for call in tested.call_args_list} == {one}
+        assert {str(call.args[3]) for call in tested.call_args_list} == {one}
 
 
 def test_a_search_no_two_values_of_which_are_alike_reads_no_twins() -> None:

@@ -1276,6 +1276,19 @@ IMPLEMENTED-BY: _search.py::_deciding
 
 HELD-BY: test_a_plan_tests_a_result_against_the_set_that_settles_a_guard, test_a_guard_a_named_set_tests_is_planned_as_the_one_listing_its_members, test_a_plan_is_strong_where_a_named_set_tells_both_sides_apart, test_a_field_below_a_tested_result_is_read_within_the_set, test_a_guard_told_with_no_named_set_is_tested_against_none, test_a_reason_names_a_guard_no_named_set_settles_the_side_a_call_waits_on
 
+**A plan tests a value a flow rule holds into the set the rule endorses.** A type that lists its
+members bounds what a value of it carries, so a policy may accept one of low integrity there, an
+endorsement (Costa et al. 2025, §5.2). A test narrows a value's belief to the set tested (Bertoli et
+al. 2006, Def. 3.4), so past one into a set valgebra proves inside the endorsed set the value
+reaches the sink, and the call under it is one the verifier proves. The set is one the library names
+or the endorsed members the rule, the sink, a named set or a tool the rule holds lists, the one the
+sink takes most of. A rule against the influence of a value refuses the call under a test on it, and
+has none. The program found is verified as any other. **[LOAD-BEARING: endorsing-tests]**
+
+IMPLEMENTED-BY: _search.py::_endorsing
+
+HELD-BY: test_a_plan_under_a_rule_is_proven_and_none_is_missed_that_one_test_writes, test_the_test_is_of_the_widest_set_whose_every_value_is_endorsed, test_a_test_is_the_one_the_sink_takes_most_of, test_a_rule_has_a_test_only_where_one_lets_a_value_to_its_sink, test_a_value_two_rules_hold_is_tested_into_the_set_of_each
+
 **A test is read where Python's equality and JSON's agree.** A test narrows the belief of the
 value it reads to the values it holds of on each side (Bertoli et al. 2006, Def. 3.4), and a
 belief holds the real state only where the test the walk narrows by is the one the program

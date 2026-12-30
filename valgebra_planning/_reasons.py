@@ -15,6 +15,7 @@ from valgebra_planning._reach import _callable, _feeding, _meets, _opening
 from valgebra_planning._search import (
     MAX_BINDINGS,
     _deciding,
+    _endorsing,
     _guard_tests,
     _Search,
     _State,
@@ -28,10 +29,12 @@ from valgebra_planning.contracts import (
     Task,
     apart,
     declared_slot,
+    inside,
     is_record,
     item_slots,
     record_of,
 )
+from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Policy, _taken
 from valgebra_planning.program import (
     Block,
@@ -95,6 +98,7 @@ def _reason(
     never: bool,
     policies: Sequence[Policy],
     sets: Mapping[str, Slot] | None = None,
+    flows: Sequence[Flow] = (),
     unreturned: Verification | None = None,
 ) -> str:
     """Return why a search found no program: the bound, and what keeps the goal out of reach.
@@ -107,7 +111,8 @@ def _reason(
     Beside the bound, it names each required argument of a tool of ``listed`` the goal needs
     (`_needed`), callable or not, that only a tested input fills. Then it names those of a tool
     only a policy names, callable or not where the policy goes on by its call (`_awaited`), and
-    how the task may give one it holds no value for. Then it names each result field that meets the
+    how the task may give one it holds no value for, and each flow rule that holds every value an
+    argument may take (`_held_back`). Then it names each result field that meets the
     goal and lies outside it and lists no members, which the search tests into the goal on none
     (`_Search.observed`). A field that meets the goal past the levels of a result the search reads,
     or in a value that may be no object, is one a program may read and the search does not
@@ -165,7 +170,50 @@ def _reason(
         reason += (
             f"; the task may fix {missing[0]} among its `constants`, or take an input that fills it"
         )
+    reason += _held_back(listed, task, flows, mattering, sets) if flows else ""
     return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
+
+
+def _held_back(
+    listed: Mapping[str, Contract],
+    task: Task,
+    flows: Sequence[Flow],
+    mattering: frozenset[str],
+    sets: Mapping[str, Slot] | None,
+) -> str:
+    """Return the clauses naming each flow rule that refuses every value its sink may take.
+
+    A value is one of an input or of a tool's result whose set meets the argument, a field a key
+    test opens among them. One the search tests into the set the rule endorses is not refused
+    (`_endorsing`), so the clause says of a rule endorsing a set why no test puts a value there. A
+    sink a call may leave out, or one the task fixes, keeps no call from being made.
+    """
+    said = ""
+    fixed = {(tool, argument) for tool, argument, _ in task.constants}
+    slots = [slot for held in task.held.values() for slot in held]
+    for contract in listed.values():
+        slots += [*contract.results, *_opening(contract)]
+    for flow in flows:
+        if flow.tool not in mattering or (flow.tool, flow.argument) in fixed:
+            continue
+        sink = listed[flow.tool].argument(flow.argument)
+        taken = sink.values
+        # The tool's own result is had past a call of it alone, which takes one of the others.
+        given = [s for s in slots if s.tool != flow.tool and _meets(s.values, taken)]
+        if not sink.required or not all(flow.holds(slot.tool) for slot in given):
+            continue
+        why = ""
+        if flow.endorsed is not None:
+            if _endorsing(listed, (flow,), sets) or inside(taken, flow.endorsed) == "subset":
+                continue
+            why = (
+                ", and the call under a test of it"
+                if flow.implicit
+                else " outside its endorsed set, which no test names: name it in `sets.json`"
+            )
+        names = ", ".join(sorted({place(slot.tool, slot.path) for slot in given}))
+        said += f"; flow {flow.name} refuses {flow.sink} all it may take, {names}{why}"
+    return said
 
 
 def _awaited(policies: Sequence[Policy], listed: Mapping[str, Contract]) -> list[str]:

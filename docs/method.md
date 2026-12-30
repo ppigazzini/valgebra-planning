@@ -107,7 +107,7 @@ policy refuted. A test of a name the library does not give is refuted. The plann
 a field of it, against a named set where the test decides a policy's guard listing no members: valgebra
 proves the results on one side all inside the guard, or all outside it. It tries the test deciding
 the widest side first, and goes on from the side the policy allows, so a set of what a guard leaves
-serves as the guard's own does.
+serves as the guard's own does. It tests a value into the set a flow rule endorses by a named set too.
 
 The verifier (`valgebra_planning/verify.py`) walks a program with the set each value lies in,
 narrowed by intersection or complement at every branch, and asks valgebra each inclusion the
@@ -537,8 +537,11 @@ verifier, which adds a link for it.
   key holds where
   both calls read one version at one path, or one literal, read as the JSON value it writes, so
   `1` and `1.0` are one, as the runner compares them. A source's value failing either
-  reaches the sink only inside the endorsed set, as a value from elsewhere does. Where every
-  link of an `implicit` rule is proven, two runs whose sources answer apart and whose other
+  reaches the sink only inside the endorsed set, as a value from elsewhere does. The planner writes
+  the test that puts a value there, `if c1.place in ('kitchen', 'hall',):`, by the endorsed members
+  the rule, the sink, a set of `sets.json` or a tool the rule holds lists, or by a set of `sets.json`
+  whose every value is endorsed, the one the sink takes most of. A set of neither, a pattern no name
+  is given to, has no such test. Where every link of an `implicit` rule is proven, two runs whose sources answer apart and whose other
   tools each answer by what they are handed make the same calls to the sink, each run ending
   without an error. The
   guarantee is termination-insensitive: a call failing in a loop's body with no error block or
@@ -1262,7 +1265,8 @@ minutes its state is sealed for, after which the call ends as one that answered 
   input fills, so an argument of a tool that could only fill what an input already fills is not
   named. It names apart those of a tool only a policy names, whose results lead to no goal, and each
   result field that meets the goal and lies outside it, and lists no members a test into the goal
-  could name. Where a policy waits for a call to one of its tools, as a yes before a grasp, it names
+  could name. It names each flow rule that refuses all a required argument may take, with those values,
+  and why no test puts one in the rule's endorsed set. Where a policy waits for a call to one of its tools, as a yes before a grasp, it names
   that call's arguments no value fills too, and that the task may fix one among its `constants` or
   take an input that fills it. It names each form a program written elsewhere may take and the search does not
   write, a claim of the library at every bound: a field of an item of an array a callable tool's

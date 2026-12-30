@@ -78,6 +78,8 @@ class Flow:
     reason: str = ""
     #: The tools whose results carry none of the rule's sources, whatever they were given.
     cleaned_by: frozenset[str] = frozenset()
+    #: The JSON Schema ``endorsed`` compiles from, which the planner reads a test off.
+    endorsed_schema: object = None
 
     def refused(self, message: str) -> str:
         """Return a refusal under the rule, its ``reason`` after it: what an agent reads."""
@@ -176,6 +178,7 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
         withdrawn_by=withdrawn_by,
         reason=reason_of(spec, where),
         cleaned_by=_cleaning(spec.get("cleanedBy", []), sources, where, only=only),
+        endorsed_schema=endorsed,
     )
 
 

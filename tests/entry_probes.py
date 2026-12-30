@@ -1214,6 +1214,18 @@ def _proven(tool: str) -> bool:
     return all(link.verdict == "proven" for link in verify(found, looks, task, **rules).links)
 
 
+def _endorsed(source: str) -> bool:
+    """Return whether a walk is planned where a flow rule holds what ``source`` returns."""
+    text = {"type": "string"}
+    sign = {"name": "sign", "inputSchema": _record({}), "outputSchema": _record({"place": text})}
+    walk = {"name": "walk", "inputSchema": _record({"place": text}), **_ANSWERED}
+    tools = {tool.name: tool for tool in map(read_contract, (sign, walk))}
+    sink = {"tool": "walk", "argument": "place"}
+    rule = {"name": "open", "sources": [source], "sink": sink, "endorsed": {"enum": ["hall"]}}
+    task = read_task("walk", {}, {"const": "ok"})
+    return plan(tools, task, flows=[read_flow(rule)]).program is not None
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1856,6 +1868,15 @@ PROBES: tuple[Probe, ...] = (
         then=False,
         now=True,
         control="walk",
+        alike=True,
+    ),
+    Probe(
+        entry="`plan` tests a value a flow rule holds into the set the rule endorses",
+        question=_endorsed,
+        case="sign",
+        then=False,
+        now=True,
+        control="map",
         alike=True,
     ),
 )

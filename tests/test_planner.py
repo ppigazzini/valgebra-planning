@@ -1341,16 +1341,15 @@ def test_a_test_for_an_argument_of_a_tool_no_value_is_a_result_of_takes_a_step(
     assert plan(tools, task, depth=2).program is None
     guarded, found = _Search.guarded, []
 
-    def spied(search: _Search, *args: Any, weak: bool) -> Block | None:
-        block = guarded(search, *args, weak=weak)
-        found.append((args[1].name, args[-1], weak, block and render(block)))
-        return block
+    def spied(search: _Search, *args: Any, weak: bool) -> tuple[Block, Block] | None:
+        sides = guarded(search, *args, weak=weak)
+        found.append((args[1].name, args[-1], weak, sides and [*map(render, sides)]))
+        return sides
 
     monkeypatch.setattr(_Search, "guarded", spied)
     assert plan(tools, task, depth=3).program is not None
-    nested = 'if "n" in c1:\n        return c1.n\n    else:\n        stop(c1)'
-    written = f"if i in f.p:\n    c1 = g(p=i)\n    {nested}\nelse:\n    stop(i)"
-    assert ("f", 3, True, written) in found
+    held = 'c1 = g(p=i)\nif "n" in c1:\n    return c1.n\nelse:\n    stop(c1)'
+    assert ("f", 3, True, [held, "stop(i)"]) in found
 
 
 def test_no_booking_is_read_back_with_a_tool_no_value_is_a_result_of() -> None:
@@ -4675,13 +4674,17 @@ def test_an_untrusted_value_reaches_the_sink_where_its_whole_set_lies_in_the_end
         }
     )
     tools = {"notify": _closed("notify", {"email": EMAIL}, {"notice_id": NOTICE})}
-    for given, sent in ((EMAIL, False), (desk, True)):
-        task = read_task("notify", {"email": given}, NOTICE)
+    sent = "c1 = notify(email=email)\nreturn c1.notice_id"
+    tested = (
+        "if email in ('ops@parcels.example',):\n    c1 = notify(email=email)\n"
+        "    return c1.notice_id\nelse:\n    stop(email)"
+    )
+    for held, expected in ((EMAIL, tested), (desk, sent)):
+        task = read_task("notify", {"email": held}, NOTICE)
         found = plan(tools, task, flows=[rule])
-        assert (found.program is not None) is sent
-        if found.program is not None:
-            assert render(found.program) == "c1 = notify(email=email)\nreturn c1.notice_id"
-            assert verify(found.program, tools, task, flows=[rule]).proven
+        assert found.program is not None
+        assert render(found.program) == expected
+        assert verify(found.program, tools, task, flows=[rule]).verified
 
 
 def _level(index: int) -> dict[str, Any]:

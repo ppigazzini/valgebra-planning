@@ -37,6 +37,8 @@ from valgebra_planning._reasons import _given, _literal, _never, _reason, _spent
 from valgebra_planning._search import (
     _argument_name,
     _checked_key,
+    _endorsed_name,
+    _endorsing,
     _guards,
     _input_key,
     _Name,
@@ -436,6 +438,7 @@ def predicates(
     policies: Sequence[Policy] = (),
     postconditions: Sequence[Postcondition] = (),
     sets: Mapping[str, Slot] | None = None,
+    flows: Sequence[Flow] = (),
 ) -> list[Predicate]:
     """Return every argument and the goal, and each result or input some of them may read.
 
@@ -451,7 +454,9 @@ def predicates(
     policy's guard on a result lists cut the cells too, so the field it reads is held and a test
     can split on it, and so does the field a key test on an acted postcondition's read opens. So
     does each of ``sets``, which the library names, that a test decides a guard by
-    (`valgebra_planning._search._deciding`), and the result or the field that test reads is held.
+    (`valgebra_planning._search._deciding`), and the result or the field that test reads is held,
+    and the set each of ``flows`` endorses, where a test puts a value in it
+    (`valgebra_planning._search._endorsing`).
     """
     named = _named_tests(contracts, policies, sets)
     tested = {(tool, test.path) for tool, tests in named.items() for test in tests}
@@ -474,7 +479,11 @@ def predicates(
         )
         if (contract.name, slot.path) in tested or _readable(slot.values, consumers)
     ]
+    endorsing = [
+        rule for rules in _endorsing(contracts, flows, sets).values() for rule in rules.items()
+    ]
     slots = {test.slot.path[0]: test.slot for tests in named.values() for test in tests}
+    slots |= {test.named: test.slot for _, test in endorsing if test.named}
     entries += [
         (_set_name(name), slot.values, slot.schema, slot.root) for name, slot in slots.items()
     ]
@@ -483,6 +492,11 @@ def predicates(
         for slots in task.held.values()
         for slot in slots
         if _readable(slot.values, consumers)
+    ]
+    entries += [
+        (_endorsed_name(flows[at]), test.slot.values, test.slot.schema, test.slot.root)
+        for at, test in endorsing
+        if not test.named
     ]
     entries.append((_GOAL, task.goal, task.goal_schema, task.goal_schema))
     entries += [
@@ -716,7 +730,10 @@ def plan(
     contracts, mattering = _reachable(contracts, task, kept)
     guards = _guards(policies)
     named = _named_tests(contracts, policies, sets)
-    abstraction = abstract(predicates(contracts, task, policies, postconditions, sets), seed=seed)
+    endorsing = _endorsing(contracts, flows, sets) if flows else {}
+    abstraction = abstract(
+        predicates(contracts, task, policies, postconditions, sets, flows), seed=seed
+    )
     # A task naming goals in an order gets a search toward each, the first's stops filled from
     # the next's: one toward their union would return in whichever is shallowest.
     names = [(*_GOAL, str(index)) for index in range(len(task.preferred))] or [_GOAL]
@@ -744,7 +761,7 @@ def plan(
     goals = [values for values, _ in task.preferred] or [task.goal]
     for one, goal in zip(searches, goals, strict=True):
         one.fixed, one.literals, one.guards = fixed, literals, guards
-        one.named, one.sets = named, sets or {}
+        one.named, one.sets, one.endorsing = named, sets or {}, endorsing
         one.fresh, one.postconditions = frozenset(task.fresh), tuple(postconditions)
         one.mints, one.most = mints, most
         one.goal_values = goal
@@ -865,6 +882,7 @@ def plan(
             never=_never(searches, start),
             policies=policies,
             sets=sets,
+            flows=flows,
         )
         + _given(searches, start),
         cut=search.cut,
