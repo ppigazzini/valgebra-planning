@@ -1265,6 +1265,24 @@ def test_each_step_tells_once_of_a_lapse_that_came_due_since_the_last(
 
 
 @pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-halt"])
+@pytest.mark.parametrize("how", ["unread", "lost"])
+def test_a_walk_no_answer_came_for_returned_nothing_where_it_did_not_act(
+    how: str, *, beside: bool
+) -> None:
+    """A "no" leads from still to a bad state, and a walk that acted left it before it answered."""
+    spec = _told(
+        ("still", "walk", "moving"), ("still", "walk", "bad", NO), ("still", "halt", "still")
+    )
+    monitor = Monitor(read_policy(spec))
+    walk = Call("walk", {}, frozenset())
+    _orders.sent(monitor, walk, ordered=True)
+    if beside:
+        _orders.sent(monitor, Call("halt", {}, frozenset()), ordered=True)
+    assert not (_orders.lost(monitor, walk) if how == "lost" else _orders.ended(monitor, walk, how))
+    assert (monitor.held(), [*monitor.violations]) == ({"still", "moving"}, [])
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-halt"])
 def test_a_walk_that_failed_may_have_acted_and_lapse_whatever_is_out_beside_it(
     *, beside: bool
 ) -> None:

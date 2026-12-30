@@ -449,28 +449,29 @@ class Race:
         reached no result; or ``unread``, one that may have done any of it.
         """
         race = self.passed(now)
-        read = how == "result"
+        read, unread = how == "result", how == "unread"
         if call in race.loose:
             reading = race.loose[call]
             taken = reading.taken(value) if read else {}
             race = replace(race, loose={k: r for k, r in race.loose.items() if k is not call})
+            if unread:
+                race.seen = _imaged(race.seen, reading, now)
         elif call in race.calls:
             which = race.calls.index(call)
             reading = race.readings[which]
             taken = reading.taken(value) if read else {}
-            may = _EARLY if how == "error" else range(reading.size)
+            may = range(reading.size) if unread else _EARLY
+            seen = _imaged(race.seen, reading, now, which) if unread else race.seen
             race = race.without(
                 which,
                 reading.ended(taken) if read else may,
-                _without(race.seen, which, frozenset({_ACTED}) if read else _EARLY),
+                _without(seen, which, frozenset({_ACTED}) if read else _EARLY),
             )
         else:
             return race
         if taken:
             to = {state: step.target for state, step in taken.items()}
             race.seen = {where: self.moved(held, to.get, now) for where, held in race.seen.items()}
-        elif not read and how != "error":
-            race.seen = _imaged(race.seen, reading, now)
         return race
 
     def without(self, which: int, phases: Iterable[int], seen: Mapping[_Where, _Held]) -> Race:
@@ -528,21 +529,18 @@ class Race:
             reading = race.loose[call]
             loose = {other: read for other, read in race.loose.items() if other is not call}
             race = replace(race, loose=loose).beside(call, reading)
+            race.seen = _imaged(race.seen, reading, now)
         elif call in race.calls:
             which = race.calls.index(call)
             reading = race.readings[which]
+            imaged = _imaged(race.seen, reading, now, which)
             if any(race.readings[race.calls.index(of)] == reading for of in race.lost):
-                seen = _without(race.seen, which, _EARLY)
+                seen = _without(imaged, which, _EARLY)
                 race = race.without(which, range(reading.size), seen).beside(call, reading)
             else:
                 # In the order seen it acted or it did not, and no later step tells which.
-                seen = _joined(
-                    (_at(where, which, _ACTED), held) for where, held in race.seen.items()
-                )
+                seen = _joined((_at(where, which, _ACTED), held) for where, held in imaged.items())
                 race = replace(race, seen=seen, lost=race.lost | {call})
-        else:
-            return race
-        race.seen = _imaged(race.seen, reading, now)
         return race
 
     def beside(self, call: Sent, reading: Reading) -> Race:
@@ -702,11 +700,17 @@ def _without(
     )
 
 
-def _imaged(seen: Mapping[_Where, _Held], reading: Reading, now: float) -> Mapping[_Where, _Held]:
-    """Return ``seen`` with, beside its states, each a result of a call read so leads to at now."""
+def _imaged(
+    seen: Mapping[_Where, _Held], reading: Reading, now: float, which: int | None = None
+) -> Mapping[_Where, _Held]:
+    """Return ``seen`` with, beside its states, each a result of a call read so leads to at now.
+
+    The call ``which`` returned one only where it acted; None is a call no position tells of.
+    """
     images = (
         (where, {step.target: frozenset({(now, now)})})
         for where, held in seen.items()
+        if which is None or where[which] == _ACTED
         for state in held
         for step in reading.ends.get(state, ())
     )
