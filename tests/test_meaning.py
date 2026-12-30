@@ -1197,12 +1197,12 @@ def _alternatives(count: int) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(("count", "found"), [(4, True), (5, False)])
+@pytest.mark.parametrize(("count", "found"), [(6, True), (8, False)])
 def test_a_result_the_companion_cannot_close_is_not_asked_of_its_undeclared_keys(
     count: int, *, found: bool
 ) -> None:
     # A record of `z` meets the open result through a key it does not declare. The companion
-    # closes four alternatives, where the note is asked, and refuses five, where it is not.
+    # closes six alternatives, where the note is asked, and refuses eight, where it is not.
     look = {
         "name": "look",
         "inputSchema": {"type": "object"},
@@ -2125,12 +2125,12 @@ def test_a_guard_a_declared_key_parts_or_one_check_finds_vacuous_is_not_noted(
     assert _guard_notes(transition, **kwargs) == []
 
 
-@pytest.mark.parametrize(("count", "found"), [(4, True), (5, False)])
+@pytest.mark.parametrize(("count", "found"), [(6, True), (8, False)])
 def test_a_guard_on_a_result_the_companion_cannot_close_is_not_noted(
     count: int, *, found: bool
 ) -> None:
     # Each alternative requires a key of its own, and none declares `zz`: read closed, every
-    # result meets a guard on it, where the companion closes four alternatives and not five.
+    # result meets a guard on it, where the companion closes six alternatives and not eight.
     noted = _guard_notes(
         {"tool": "confirm", "result": {"properties": {"zz": {"const": 1}}}},
         output=_alternatives(count),

@@ -1086,7 +1086,7 @@ def test_a_result_the_companion_cannot_close_is_refused_naming_its_tool() -> Non
     wide = {
         "anyOf": [
             {"type": "object", "properties": {f"k{i}": {"type": "integer"}}, "required": [f"k{i}"]}
-            for i in range(5)
+            for i in range(8)
         ]
     }
     read_contract({**DETECTED, "outputSchema": wide})
@@ -2911,8 +2911,8 @@ def test_the_members_of_a_field_the_companion_refuses_apart_are_none() -> None:
 
 
 def test_a_chain_of_references_meeting_one_twice_reads_each_once_and_names_no_field() -> None:
-    # `read_contract` compiles first, and the companion refuses such a cycle as not contractive,
-    # so no listing reaches the walk with one: the call hands it one, and the walk ends on it.
+    # `read_contract` compiles first, and the companion refuses a reference that reaches itself at
+    # one instance, so no listing reaches the walk with one: the call hands it one, and it ends.
     cycle = {"$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"$ref": "#/$defs/a"}}, "$ref": "#/$defs/a"}
     nodes = contracts_module._objects(Compiler(cycle), cycle)
     assert nodes == [cycle, cycle["$defs"]["a"], cycle["$defs"]["b"]]

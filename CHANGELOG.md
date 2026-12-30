@@ -196,8 +196,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
-- valgebra's floor is 0.0.46, the release the studies are read on. It decides more, and every study
-  reads the counts it read on 0.0.45.
+- valgebra's floor is 0.0.46 and valgebra-jsonschema's 0.0.22, the releases the studies are read on.
+  They decide more, and every study reads the counts it read on 0.0.45 and 0.0.21. A result of six
+  alternatives, each requiring a key of its own, is read closed, where the companion refused five.
 - A plan names the choice among a call's optional arguments of one set in `Plan.alike`, where `Plan.assumed`
   held it and the command line said it was assumed from the observed calls.
 - A refusal under a contract says what the contract asks for: `days: maximum 31`, `status: enum

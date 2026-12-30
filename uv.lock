@@ -2233,16 +2233,16 @@ wheels = [
 
 [[package]]
 name = "valgebra-jsonschema"
-version = "0.0.21"
+version = "0.0.22"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "typing-extensions" },
     { name = "valgebra" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e7/9d/8d148897eb329630c00c8f4b6dab424fb7ab6354a110a3daac706d0b0740/valgebra_jsonschema-0.0.21.tar.gz", hash = "sha256:00aa865d25ef5138a8a70e472c9600ab1ad69a78b9976bcbe36bd85bc4fc8c88", size = 545252, upload-time = "2026-12-27T22:16:20.268Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ae/4e/bd5e12afd98ebca2eb6e3ec00e18abe2d7bc495e95bae0901e745514211e/valgebra_jsonschema-0.0.22.tar.gz", hash = "sha256:53887cbf8f11f89a42b5995522a0256fc1e50e64b80faf57fba557eda4c59e8f", size = 606592, upload-time = "2026-12-30T00:41:15.875Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/25/3c140a1c561453692ca888864f6b8d86bbdccdf82bc41b208fe3711861e8/valgebra_jsonschema-0.0.21-py3-none-any.whl", hash = "sha256:3406418a37a4fec0b04e383575ba6056aa9949b9e810b4d7d14be701933157a5", size = 130829, upload-time = "2026-12-27T22:16:19.083Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/18/1bf77e8b75c1dab0b27bde787c12730d4dfa81798cb7c609c8d57dd0693b/valgebra_jsonschema-0.0.22-py3-none-any.whl", hash = "sha256:9b6151cb2f1f30571de5ee23eee15242b5216c9f6fcaabd3d933623754c465c3", size = 143240, upload-time = "2026-12-30T00:41:14.29Z" },
 ]
 
 [[package]]
@@ -2295,7 +2295,7 @@ requires-dist = [
     { name = "annotated-types", specifier = ">=0.8.0" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4.0,<3" },
     { name = "valgebra", specifier = ">=0.0.46" },
-    { name = "valgebra-jsonschema", specifier = ">=0.0.21" },
+    { name = "valgebra-jsonschema", specifier = ">=0.0.22" },
 ]
 provides-extras = ["mcp"]
 
