@@ -6,6 +6,29 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-30
+
+A release for calls whose order or outcome is not known. A proxy and a run hold every order two
+calls out at once may act in, a call no answer came for as one that may still act, a retried call as
+each call it makes, and each round of a call a server asks a person about. Under `Security` stand,
+among others, the calls an earlier version let through there, and three ways an untrusted value
+passed a flow rule. A proxy keeps a gate for each customer with `apart=True`, offers each the tools
+it may call, and runs inside a server of the mcp SDK as `GateMiddleware`; it serves over HTTP no
+longer, which the SDK does. `check` names what is read in silence: a misspelled name, a guard no
+result meets, a place that may hold any text. A plan and a critique name each choice among a task's
+inputs that nothing settles. It is tested on valgebra 0.0.46 and valgebra-jsonschema 0.0.22, and no
+task of the regression corpus reads worse than on 0.0.21.
+
+Counted by `tools/perf.py` against 0.0.21 beside the same dependencies, over repeated calls a plan
+takes 0.39 to 0.99 of the instructions, a verification 0.91 to 0.96, a program with mistakes 0.51,
+`findings`, which `check` prints, 0.42 to 0.82, a run 0.91 to 0.94, a call through a gate under a
+lapse 0.13 to 0.43, importing the command line 0.41 and importing the proxy 0.78. On a first call a
+plan takes 0.40 to 1.00, a verification 0.99 to 1.00 and a program with mistakes 0.93. Two cases
+take more. A critique of the robot's grasp, which names three objects beside the one it takes, takes
+1.12, and 1.19 on a first call: it tells for each which other fits in its place. `findings` on the
+bookings takes 1.01 on a first call: it reads every place of each schema at every depth, where it
+read an argument alone. Every other case takes 0.94 to 1.00.
+
 ### Security
 
 - A proxy follows every order that calls out at once may act in. With a tool of `"preempts"` or
@@ -3577,7 +3600,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.21...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.22...HEAD
+[0.0.22]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.18...v0.0.19

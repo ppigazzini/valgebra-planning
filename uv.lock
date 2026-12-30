@@ -2270,7 +2270,7 @@ wheels = [
 
 [[package]]
 name = "valgebra-planning"
-version = "0.0.21"
+version = "0.0.22"
 source = { editable = "." }
 dependencies = [
     { name = "annotated-types" },
