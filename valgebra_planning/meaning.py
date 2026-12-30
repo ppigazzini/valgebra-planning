@@ -56,6 +56,7 @@ finding names is the author's to narrow or keep.
 
 from __future__ import annotations
 
+import itertools
 import json
 import random
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -553,6 +554,29 @@ _PROBES = ("x", "".join(map(chr, range(0x20, 0x7F))))
 _SIDES = ("after", "before")
 
 
+def _united(schema: object, kind: str) -> Iterator[object]:
+    """Yield ``schema``, or what each branch of its `anyOf` or `oneOf` admits of it.
+
+    One whose ``type`` does not name ``kind`` holds none, and is left out. A branch stands beside
+    the schema's other keywords and not the union, whose draw would take another branch.
+    """
+    if not isinstance(schema, dict):
+        yield schema
+        return
+    kinds = schema.get("type")
+    # A `type` is a kind's name or a list of them, and no name holds one but its own.
+    if kinds is not None and kind not in kinds:
+        return
+    union = next((key for key in ("anyOf", "oneOf") if key in schema), None)
+    if union is None:
+        yield schema
+        return
+    rest = {key: held for key, held in schema.items() if key != union}
+    for branch in schema[union]:
+        for one in _united(branch, kind):
+            yield {"allOf": [one, rest]}
+
+
 def _members(
     root: object, values: Validator[Any], schemas: tuple[object, ...], kind: str
 ) -> Iterator[Any]:
@@ -560,14 +584,10 @@ def _members(
 
     Each is drawn from as met with the kind, the first draw of a stream seeded alike for
     every place, so a schema of strings and others yields a string where its sampler reaches
-    one, and what a place yields is a function of its schemas. One whose ``type`` does not name
-    the kind holds none, and is not drawn from.
+    one, and what a place yields is a function of its schemas. A union is drawn from a branch at a
+    time (`_united`): one draw of the whole takes the branch it falls on, a null for a string.
     """
-    for schema in schemas:
-        kinds = schema.get("type") if isinstance(schema, dict) else None
-        # A `type` is a kind's name or a list of them, and no name holds one but its own.
-        if kinds is not None and kind not in kinds:
-            continue
+    for schema in itertools.chain.from_iterable(_united(one, kind) for one in schemas):
         try:
             drawn = Sampler(root, random.Random(0)).draw({"allOf": [schema, {"type": kind}]}, 1)
         except (Unsupported, RecursionError):

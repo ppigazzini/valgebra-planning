@@ -1379,6 +1379,23 @@ def _around(field: dict[str, Any]) -> Mapping[tuple[str, ...], tuple[str, str]]:
         ({"type": "string", "minLength": 1}, "around"),
         ({"type": ["string", "null"], "pattern": "^obj_[0-9]+"}, "after"),
         ({"anyOf": [{"type": "integer"}, {"type": "string", "pattern": "^a"}]}, "after"),
+        ({"anyOf": [{"type": "string", "pattern": "^a"}, {"type": "null"}]}, "after"),
+        ({"oneOf": [{"type": "string", "pattern": "^a"}, {"type": "null"}]}, "after"),
+        (
+            {
+                "anyOf": [
+                    {"anyOf": [{"type": "string", "pattern": "^a"}, {"type": "null"}]},
+                    {"type": "null"},
+                ]
+            },
+            "after",
+        ),
+        ({"pattern": "^a", "anyOf": [{"type": "string"}, {"type": "null"}]}, "after"),
+        ({"type": "string", "pattern": "^a", "anyOf": [True]}, "after"),
+        (
+            {"anyOf": [{"type": "string", "pattern": "^a$"}, {"type": "null", "title": "b"}]},
+            None,
+        ),
         ({"type": "string", "enum": ["obj_1", "obj_2"]}, None),
         ({"type": "integer"}, None),
         ({"type": "object", "properties": {"id": {"const": "a"}}}, None),
@@ -1394,6 +1411,12 @@ def _around(field: dict[str, Any]) -> Mapping[tuple[str, ...], tuple[str, str]]:
         "a-length-from-below",
         "a-type-list",
         "a-branch-of-strings",
+        "a-string-or-null",
+        "one-of-a-string-and-null",
+        "a-union-in-a-union",
+        "a-pattern-beside-a-union",
+        "a-union-with-true",
+        "a-branch-of-no-string",
         "listed",
         "no-string",
         "a-record",

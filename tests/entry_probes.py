@@ -1332,6 +1332,15 @@ def _tagged(names: list[str]) -> bool:
     return True
 
 
+def _beside(last: str) -> bool:
+    """Return whether a string or ``last`` is noted as a place holding text beside a string."""
+    place = {"anyOf": [{"type": "string", "pattern": "obj_[0-9]+"}, {"type": last}]}
+    find = {"name": "find", "inputSchema": _record({}), "outputSchema": _record({"id": place})}
+    contracts = {"find": read_contract(find)}
+    library = Library(contracts, ())
+    return any("any text on the lines" in one.finding for one in findings(library))
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -2038,6 +2047,15 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control=["a-b"],
         alike=True,
+    ),
+    Probe(
+        entry="`check` notes a place that may hold any text beside its strings",
+        question=_beside,
+        case="null",
+        then=False,
+        now=True,
+        control="string",
+        alike=False,
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",
