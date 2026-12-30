@@ -18,9 +18,9 @@ from urllib.parse import urlsplit
 
 import httpx2
 from mcp import Client, MCPError
-from mcp.client.oauth import OAuthError
 
 from valgebra_planning import servers
+from valgebra_planning.servers import _unauthorized
 
 _T = TypeVar("_T")
 
@@ -30,7 +30,7 @@ INTERRUPTED, TERMINATED = 130, 143
 #: The most of a server's own words a line holds.
 _MOST = 300
 #: How a session says that its server is not there, refuses it, or serves what cannot be held.
-_NAMED = (MCPError, OAuthError, httpx2.HTTPError, OSError, ValueError)
+_NAMED = (MCPError, httpx2.HTTPError, OSError, ValueError)
 
 
 def _leaves(error: BaseException) -> Iterator[BaseException]:
@@ -66,8 +66,8 @@ def ended(server: str, session: Coroutine[Any, Any, _T]) -> _T:
     try:
         return asyncio.run(session)
     except Exception as error:
-        leaves = [*_leaves(error)]
-        if not all(isinstance(one, _NAMED) for one in leaves):
+        leaves, named = [*_leaves(error)], (*_NAMED, *_unauthorized())
+        if not all(isinstance(one, named) for one in leaves):
             raise
         msg = f"--server {_name(server)}: {_line(leaves[0])}"
         raise ConnectionError(msg) from error

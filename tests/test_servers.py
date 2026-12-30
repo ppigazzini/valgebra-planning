@@ -6,12 +6,14 @@ import json
 import math
 import random
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict
 
 import pytest
-from mcp import Client, StdioServerParameters, types
+from mcp import Client, MCPError, StdioServerParameters, types
 from mcp.client import MCPMessage
 from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
@@ -376,6 +378,30 @@ def test_a_call_asking_for_input_fails_as_a_tool_error(answer: types.InputRequir
     result = asyncio.run(ran(program))
     assert result.value is None
     assert result.why == Refusal("error", "confirm")
+
+
+def test_a_server_is_read_with_no_authorization_loaded() -> None:
+    """Loading it takes longer than loading the rest, and a client asking for no token needs none:
+    an error is still told as what it is."""
+    entry = """\
+import sys
+from mcp import MCPError
+from valgebra_planning import servers
+print("mcp.client.oauth" in sys.modules, servers.never_sent(MCPError(-32000, "gone")))
+from mcp.client.oauth import OAuthError
+print(servers.never_sent(OAuthError("no token")))"""
+    ran = subprocess.run(  # noqa: S603 - this interpreter, this package
+        [sys.executable, "-c", entry], capture_output=True, text=True, encoding="locale", check=True
+    )
+    assert ran.stdout.split() == ["False", "False", "True"]
+
+
+@pytest.mark.parametrize("error", [MCPError(-32000, "gone"), ValueError("no such host")])
+def test_an_error_is_told_as_what_it_is_where_no_authorization_is_loaded(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    monkeypatch.delitem(sys.modules, "mcp.client.oauth", raising=False)
+    assert not servers.never_sent(error)
 
 
 def test_a_call_holding_a_number_the_sdk_writes_as_null_is_never_sent() -> None:

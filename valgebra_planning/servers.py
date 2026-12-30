@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import math
 import shlex
+import sys
 import warnings
 from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
@@ -42,7 +43,6 @@ from mcp import (
     types,
 )
 from mcp.client import ClaimContext
-from mcp.client.oauth import OAuthError
 from mcp.client.stdio import stdio_client
 
 from valgebra_planning._orders import Unfinished
@@ -533,6 +533,19 @@ def answered_by_server(error: BaseException, tool: str) -> bool:
     )
 
 
+def _unauthorized() -> tuple[type[Exception], ...]:
+    """Return the class of the errors a client's authorization raises, where one can have.
+
+    The module naming it loads 30 more, SQLite's among them, and a client asking for no token
+    loads none of them: no error is of a class whose module nothing has loaded.
+    """
+    if "mcp.client.oauth" not in sys.modules:
+        return ()
+    from mcp.client.oauth import OAuthError  # noqa: PLC0415 - loaded already
+
+    return (OAuthError,)
+
+
 def never_sent(error: BaseException) -> bool:
     """Return whether ``error`` says that the server was handed no call: it cannot have acted.
 
@@ -541,7 +554,7 @@ def never_sent(error: BaseException) -> bool:
     Session Management).
     """
     unopened = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
-    return isinstance(error, (OAuthError, SessionNotFoundError)) or (
+    return isinstance(error, (SessionNotFoundError, *_unauthorized())) or (
         isinstance(error, ConnectionClosedError) and isinstance(error.__cause__, unopened)
     )
 
@@ -566,7 +579,7 @@ async def _round(rounds: Rounds, contract: Contract) -> Any:
         if result is None:
             await rounds.pause()
             return Unfinished(lambda: _round(rounds, contract))
-    except (MCPError, InputRequiredRoundsExceededError, OAuthError) as error:
+    except (MCPError, InputRequiredRoundsExceededError, *_unauthorized()) as error:
         # Fail the call, as an error block or a refusal reads it: a raise would end the
         # run with no record of which call broke and why. No result answered it, so it
         # may have acted and returned anything, unless it was not sent.
