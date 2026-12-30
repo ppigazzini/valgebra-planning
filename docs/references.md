@@ -153,11 +153,12 @@ directions.
 
 - **Feng et al. 2017.** Y. Feng, R. Martins, Y. Wang, I. Dillig, T. W. Reps.
   Component-based synthesis for complex APIs. POPL 2017. The reachability pruning of
-  SyPet.
+  SyPet, whose programs use each input at least once.
 - **Guo et al. 2022.** Z. Guo, D. Cao, D. Tjong, J. Yang, C. Schlesinger, N. Polikarpova.
   Type-directed program synthesis for RESTful APIs. PLDI 2022.
-  [doi:10.1145/3519939.3523450](https://doi.org/10.1145/3519939.3523450). Semantic types
-  mined from observed calls, as APIphany.
+  [doi:10.1145/3519939.3523450](https://doi.org/10.1145/3519939.3523450), read in
+  [arXiv:2203.16697v2](https://arxiv.org/abs/2203.16697v2). Semantic types mined from observed
+  calls, as APIphany.
 - **Polikarpova et al. 2016.** N. Polikarpova, I. Kuraj, A. Solar-Lezama. Program synthesis
   from polymorphic refinement types. PLDI 2016.
   [arXiv:1510.08419v3](https://arxiv.org/abs/1510.08419v3). Synquid, which abduces the

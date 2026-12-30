@@ -945,6 +945,66 @@ and a walk still withdraws it. The list is the author's claim that nothing else 
 pose reads, so every link it decides names it, and `check` names each tool that may act and the
 list leaves out.
 
+## Two dates of one period
+
+A tool gives the totals from one date to another, and a task holds both. One set holds every date, so a
+program giving the first date twice is proven, and so is one giving the period backwards. The plan names
+the choice it made. A flow rule with `only` for each argument, naming the input it takes, settles it:
+
+```python
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import critique
+from valgebra_planning.flows import read_flow
+from valgebra_planning.planner import plan
+from valgebra_planning.program import render
+
+day = {"type": "string", "format": "date"}
+period = {
+    "type": "object",
+    "properties": {"since": day, "until": day},
+    "required": ["since", "until"],
+}
+kwh = {"type": "object", "properties": {"kwh": {"type": "number"}}, "required": ["kwh"]}
+tools = {"totals": read_contract({"name": "totals", "inputSchema": period, "outputSchema": kwh})}
+task = read_task("the totals of a period", {"since": day, "until": day}, kwh)
+
+found = plan(tools, task)
+print(render(found.program))
+print(*found.alike)
+
+rules = [
+    read_flow(
+        {
+            "name": f"the period's {end}",
+            "sources": [end],
+            "only": True,
+            "sink": {"tool": "totals", "argument": end},
+        }
+    )
+    for end in ("since", "until")
+]
+print(render(plan(tools, task, flows=rules).program))
+backwards = "c1 = totals(since=until, until=since)\nreturn c1"
+for flows in ((), rules):
+    checked = critique(backwards, tools, task, flows=flows)
+    print(checked.accepted, *(note for note in checked.notes if note.startswith("alike")))
+```
+
+```text
+c1 = totals(since=since, until=since)
+return c1
+until, passed to no call, is proven in place of since at totals.since or totals.until
+c1 = totals(since=since, until=until)
+return c1
+True alike: since and until are proven exchanged, at totals.until and totals.since
+False
+```
+
+In a library the two rules stand in `flows.json`, and the task names them under `"flows"`. `check`
+notes the two arguments until both do. A task's `"reads": ["since", "until"]` holds a program to
+both dates, and says nothing of which is which: a tool listing `until` first is then given the
+period backwards.
+
 ## A yes for one person
 
 A robot asks before it hands an object over, and a yes names the object and the person. The program

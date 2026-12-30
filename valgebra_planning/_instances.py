@@ -45,23 +45,35 @@ class Mint:
     path: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
 class Past:
     """The values a loop's item held in the iterations over, where its array holds none twice.
 
     ``item`` is the key of the item under way. The two are the block an allocation made last and
     the summary of those made before it (Balakrishnan and Reps 2006, §3), told apart by the array's
-    `uniqueItems` (JSON Schema 2020-12 Validation, §6.4.3): no value is held by both.
+    `uniqueItems` (JSON Schema 2020-12 Validation, §6.4.3): no value is held by both. A dataclass
+    would write these methods at each import, 2.4 M instructions of it, as those of `Placed`.
     """
 
-    item: Hashable
+    __slots__ = ("item",)
+
+    def __init__(self, item: Hashable) -> None:
+        self.item = item
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Past) and self.item == other.item
+
+    def __hash__(self) -> int:
+        return hash((Past, self.item))
+
+    def __repr__(self) -> str:
+        return f"Past(item={self.item!r})"
 
 
 class Placed:
     """A key beside the place of the name it was passed for, among the several ``per`` names.
 
     A set of them is the parameter instance binding each name to its key's value (Roşu and Chen
-    2012, Def. 11). A dataclass would write these methods at each import, 2.4 M instructions of it.
+    2012, Def. 11).
     """
 
     __slots__ = ("at", "key")

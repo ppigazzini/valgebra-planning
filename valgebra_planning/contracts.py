@@ -815,10 +815,48 @@ class Task:
     #: The inputs an object schema of the task's inputs declares and does not require: a value
     #: the agent may not hold, so no program reads it, and no slot holds it.
     optional: frozenset[str] = frozenset()
+    #: What `inside` found, by the set asked of: the arguments its library's calls give.
+    _inside: dict[Validator[Any], frozenset[str]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    #: What `kinds` found, kept from its first call.
+    _kinds: dict[str, int] = field(default_factory=dict, init=False, repr=False, compare=False)
     #: What `formatted` found, in a tuple of one, kept from its first call.
     _formatted: tuple[Validator[Any] | None, ...] = field(
         default=(), init=False, repr=False, compare=False
     )
+
+    def inside(self, values: Validator[Any]) -> frozenset[str]:
+        """Return the inputs whose sets lie inside ``values``, kept for each set asked of."""
+        found = self._inside.get(values)
+        if found is None:
+            found = self._inside[values] = frozenset(
+                [
+                    name
+                    for name, slots in self.held.items()
+                    if inside(slots[0].values, values) == "subset"
+                ]
+            )
+        return found
+
+    def kinds(self) -> dict[str, int]:
+        """Return a number for each input, the same for two the task holds alike.
+
+        It holds two alike where their schemas and sets are one, it requires both read or
+        neither, and tolerates a stop on both or neither: exchanging them is a symmetry of it,
+        which permutes what it holds and keeps its goal (Messa and Pereira 2026, §5.1).
+        """
+        if not self._kinds:
+            stops, found = dict(self.stops), {}
+            kept: list[tuple[object, ...]] = []
+            for name, slots in self.held.items():
+                whole = [(slot.path, slot.schema, slot.values) for slot in slots]
+                kind = (whole, name in self.reads, stops.get(name))
+                if kind not in kept:
+                    kept.append(kind)
+                found[name] = kept.index(kind)
+            object.__setattr__(self, "_kinds", found)
+        return self._kinds
 
     def formatted(self) -> Validator[Any] | None:
         """Return the goal's set with each ``format`` asserted, None as `formatted` is."""

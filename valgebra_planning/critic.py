@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal, overload
 
+from valgebra_planning._alike import exchangeable, proven_as
 from valgebra_planning._instances import KEYS
 from valgebra_planning.contracts import Contract, Postcondition, Slot, Task
 from valgebra_planning.flows import Flow
@@ -1908,18 +1909,19 @@ def critique(
     program = read_program(source, task.held)
     if any(alias(name) != name for name in contracts):
         program = named(program, aliases(contracts))
+    walked = partial(
+        verify,
+        contracts=contracts,
+        task=task,
+        examples=examples,
+        errors=errors,
+        policies=policies,
+        flows=flows,
+        postconditions=postconditions,
+        sets=sets,
+    )
     try:
-        checked = verify(
-            program,
-            contracts,
-            task,
-            examples=examples,
-            errors=errors,
-            policies=policies,
-            flows=flows,
-            postconditions=postconditions,
-            sets=sets,
-        )
+        checked = walked(program)
     except WalkError as long:
         raise ProgramError(str(long)) from None
     _compared_alike(checked)
@@ -1950,4 +1952,8 @@ def critique(
     ]
     notes += [f"assumed: {a}" for a in sorted({a for link in checked.links for a in link.assumed})]
     notes += [] if types is None else _crossed(program, {}, types, frozenset(task.held))
+    # One input is exchanged with none.
+    if len(task.held) > 1 and checked.verified:
+        same = partial(proven_as, checked, walked)
+        notes += [f"alike: {each}" for each in exchangeable(program, contracts, task, flows, same)]
     return Critique(program, checked, tuple(notes))

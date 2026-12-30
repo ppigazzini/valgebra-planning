@@ -246,7 +246,7 @@ task requires read, and no call has read yet, fills it: an argument whose set ho
 before one whose set only meets it, and of those holding it the narrowest, so a run's id fills
 `run_id` and not a `username` any string fills, whatever order the tool lists them in. Two arguments
 holding it alike, a `username` and a `branch` of one set, are a choice no set makes: the first
-listed is written and the plan names the choice in `assumed`. That argument then takes any value the
+listed is written and the plan names the choice in `alike`. That argument then takes any value the
 program holds that fills it, as a required one does. Any other optional argument is left to the
 tool's default, so a call whose optional argument must take a value a result holds, a search by the
 user a run names, is a program written elsewhere and checked like any other. A guarded call branches
@@ -352,6 +352,19 @@ act on its worst path, or as many there and fewer on its next dearest, and so on
 `ties` the tool each other one calls first, read below the tests it opens with, so a caller sees the
 choice made. A plan reaches a value, not an effect: where the effect is the task, a policy with a
 `pending` state holds the program to the call that makes it.
+
+An input is a choice of the same kind. Two dates have one set, so a plan giving a period backwards,
+or its first date twice, is proven as the right one is. A symmetry of a task exchanges what it holds
+alike, and what a program reaches is reached by its image (Messa and Pereira 2026). `Plan.alike`, a
+critique's notes and the command line name each such choice: two inputs the program with them
+exchanged is proven for too, and each input passed to no call, with the arguments another takes
+where it would do. The other program is walked where the task, its stops or a flow rule tells the
+two apart, and is named only where every link of it is proven, it returns where this one does and it
+stops nowhere this one does not. An input whose name the program binds anew is not read. A flow rule
+with `only` for each argument, naming its input, settles the choice, as [a
+recipe](recipes.md#two-dates-of-one-period) shows, and `check` notes the arguments of one tool that
+no such rule tells apart. Two fields of one result are not compared, nor an input with a result.
+
 A return is the first value held inside the goal, by the order the values were read, so `verify(...,
 ties=True)` names in `Verification.tied` each other value held there that valgebra proves inside the
 goal, a field counted only where it is shown present, and the command line's `plan` prints each such

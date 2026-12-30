@@ -844,6 +844,16 @@ unasked, and is named with the code that owns it.
   such call, so a policy whose calls all give both keeps none (`Tuples` and `Monitor.agreeing` in
   `valgebra_planning/policy.py`, `test_a_call_giving_one_value_reads_the_tuples_it_agrees_with_alone`,
   `test_the_index_reads_the_name_fewest_tuples_hold_and_keeps_none_dropped`).
+- **A choice between two inputs a task holds alike is named with no proof of the other program.** An
+  exchange of two inputs of one schema that no flow rule parts is a symmetry of the task (Messa and
+  Pereira 2026, §5.1), so the program exchanging them is proven as the first is. The inputs fall
+  into kinds once a task, and those lying in an argument's set are found once an argument, so a
+  critique asks a lookup for each place where it would walk a program for each two inputs. A
+  critique of the robot's grasp that names three objects beside the one it takes is 1.14 of one that
+  names none, and 1.37 with both asked at every pair. An exchange a rule or a set may refuse is
+  walked (`Task.kinds` and `Task.inside` in `valgebra_planning/contracts.py`, `_Choices` in
+  `valgebra_planning/_alike.py`, `test_a_symmetry_is_asked_of_no_walk`,
+  `test_a_program_is_walked_again_only_where_the_sets_let_an_input_in`).
 - **A state under a lapse is read as it is until the first lapse is due.** A state leaves by its lapse
   no sooner than its seconds past its earliest entry, so holding one works out that time, and each
   reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.43 of the

@@ -44,7 +44,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from valgebra_planning._valgebra import Validator, compile_schema
-from valgebra_planning.contracts import MCP_HINTS, Contract, flag, keys_read, reason_of, scope_of
+from valgebra_planning.contracts import (
+    MCP_HINTS,
+    Contract,
+    flag,
+    inside,
+    keys_read,
+    reason_of,
+    scope_of,
+)
 from valgebra_planning.program import place
 
 __all__ = ["Flow", "read_flow"]
@@ -84,6 +92,16 @@ class Flow:
     def refused(self, message: str) -> str:
         """Return a refusal under the rule, its ``reason`` after it: what an agent reads."""
         return f"{message}: {self.reason}" if self.reason else message
+
+    def bars(self, name: str, values: Validator[Any]) -> bool:
+        """Return whether the rule keeps the input ``name``, whose set is ``values``, from its sink.
+
+        It holds the sources it names, or with ``only`` every origin but them, and lets a value
+        of theirs through inside the set it endorses.
+        """
+        if (name in self.sources) == self.only:
+            return False
+        return self.endorsed is None or inside(values, self.endorsed) != "subset"
 
     def withdraws(self, tool: str, hints: frozenset[str]) -> bool:
         """Return whether a call to ``tool`` withdraws what the rule's sources returned.

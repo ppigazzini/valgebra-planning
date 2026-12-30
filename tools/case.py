@@ -183,6 +183,7 @@ def study(example: Path) -> tuple[dict[str, Any], list[str]]:
                 f"- uncovered at {u.where}: {u.ref}, {list(u.examples)}" for u in found.uncovered
             ]
             text += [f"- assumed from the observed calls: {binding}" for binding in found.assumed]
+            text += [f"- alike: {choice}" for choice in found.alike]
         rows.append(row)
     result: dict[str, Any] = {"format": FORMAT, "example": example.name, "rows": rows}
     written = example / "programs.json"

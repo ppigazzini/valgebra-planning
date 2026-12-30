@@ -454,7 +454,8 @@
       "refuted": [],
       "undecided": [],
       "notes": [
-        "uncovered: c1 (at top); the task tolerates it"
+        "uncovered: c1 (at top); the task tolerates it",
+        "alike: a, passed to no call, is proven in place of o at scan.object_id"
       ],
       "run": {
         "outcome": "stopped",

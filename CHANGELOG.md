@@ -187,8 +187,17 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `Contract.returned` lists each field of a result a program may read: those it guarantees, then those a
   test of it opens.
 
+- A plan, a critique and `check` name each choice among a task's inputs that nothing settles. A task
+  holding `since` and `until` was planned as `totals(since=since, until=since)`, proven, and one day
+  answered for a month. `Plan.alike` now says "until, passed to no call, is proven in place of since at
+  totals.since or totals.until", and a critique of the period given backwards that the two are proven
+  exchanged. The note goes away under a flow rule with `only` for each argument, a recipe on the site.
+  `Flow.bars` says whether a rule keeps an input from its sink.
+
 ### Changed
 
+- A plan names the choice among a call's optional arguments of one set in `Plan.alike`, where `Plan.assumed`
+  held it and the command line said it was assumed from the observed calls.
 - A refusal under a contract says what the contract asks for: `days: maximum 31`, `status: enum
   ["open", "paid"]`, `run_id: type string`, where it named the keyword alone. A bound, a type, a format,
   a `const` and an `enum` are written, up to 80 characters, a pattern is not, and no value of the call

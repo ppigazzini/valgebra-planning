@@ -258,6 +258,22 @@ IMPLEMENTED-BY: _search.py::_Search.twins
 
 HELD-BY: test_a_plan_is_the_one_a_search_trying_every_value_finds, test_the_values_a_result_gives_beside_the_one_used_cost_no_search, test_a_value_in_other_cells_is_no_twin, test_a_value_of_another_result_is_no_twin, test_a_value_a_call_was_given_is_no_twin, test_a_value_an_instance_is_held_for_is_no_twin, test_a_value_a_tool_mints_is_no_twin_of_one_it_does_not, test_a_value_the_mined_types_read_apart_is_no_twin, test_a_field_whose_members_tell_the_goal_is_no_twin_of_one_listing_none, test_one_way_to_take_the_values_is_kept_of_those_an_exchange_of_twins_makes, test_a_value_is_tested_for_an_argument_once_among_its_twins
 
+**The proof of a program does not tell which of two inputs held alike was meant.** A structural
+symmetry permutes what a task holds and keeps its goal, so what follows a state's image is the image
+of what follows the state (Messa and Pereira 2026, §5.1). Exchanging two inputs of one schema is one
+where the task and its flow rules name both or neither, policies, postconditions and constants
+naming arguments alone, so the program with the two exchanged is proven with no walk. Any other
+exchange is walked, where the sets or a test let the input in. A typed search holds each program to
+every input of its query (Feng et al. 2017, §7), which this planner does under a task's `reads`
+alone, since a task may leave an input unread on one path. So an input no call takes is named in the
+plan and the critique with the arguments it would do for, one argument at a time first, since the
+program so written reads both.
+**[LOAD-BEARING: inputs-alike-are-named]**
+
+IMPLEMENTED-BY: _alike.py, _alike.py::exchangeable, _alike.py::_Choices.throughout, contracts.py::Task.kinds
+
+HELD-BY: test_the_choices_named_are_those_a_walk_of_each_other_program_proves, test_two_dates_are_named_until_a_rule_for_each_settles_them, test_a_rule_for_one_date_leaves_the_other_named, test_a_symmetry_is_asked_of_no_walk, test_a_program_is_walked_again_only_where_the_sets_let_an_input_in, test_an_input_the_task_tolerates_no_stop_on_is_proven_in_place_of_none, test_a_program_that_would_stop_with_another_input_does_not_name_it, test_an_input_no_value_of_which_meets_the_test_is_in_place_of_none, test_an_input_whose_name_is_bound_anew_is_exchanged_with_none, test_a_plan_names_the_choice_it_made
+
 **A path that does not return stops on a value the program holds, or at an error nothing handles.**
 A weak plan need only reach the goal on some execution from each initial state, and a plan's
 execution ends in a terminal state, one the plan names no action in, which need not be a goal

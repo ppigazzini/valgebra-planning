@@ -73,7 +73,8 @@ uv run valgebra-planning plan examples/parcels --task "return a parcel"
 
 prints the program for each task (every task when no `--task` is given; `--task` repeats), whether
 it is strong or weak, how many of its links valgebra proves, each link not proven, each value a
-weak program's stops leave uncovered, and each binding resting on a mined type. A stop on the side
+weak program's stops leave uncovered, each binding resting on a mined type, and each choice among the
+task's inputs that nothing the task is held to makes, on a line starting `alike:`. A stop on the side
 of a key test a result's key is missing from names the key and a value of the result without it,
 `uncovered at else: c1 lacking 'name', [{'customer_id': 'cus_8jtgev49', 'tier': 'free'}]`, and
 the row's `lacks` gives the key. With `--json` it
@@ -135,6 +136,8 @@ pending state for one that is not, an obligation ended by the time, and each pol
 `per` two of whose tools take an argument of one name, which reads a call on one value of it as
 a call on any other: `"per": null` states that reading, and `"per"` the argument the other, each second argument that a call a
 policy refuses and one that admits it both take, which `"per"` listing both holds the rule per, and
+the arguments of one tool that take the same two inputs of a task, as two dates, with no flow rule of
+the task saying which each is given ([recipe](recipes.md#two-dates-of-one-period)), and
 each task's input that a test of it for an argument leaves inside the goal, where a program may
 answer with it ([recipe](recipes.md#an-answer-held-to-the-tool-that-made-it)). With
 `--server`

@@ -31,6 +31,7 @@ from functools import partial
 from typing import Any
 
 from valgebra_planning import _instances as instances
+from valgebra_planning._alike import exchangeable, proven_as
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _reachable
 from valgebra_planning._reasons import (
@@ -174,6 +175,9 @@ class Plan:
     #: it moves with the search's speed and never with the verdict: the reason says whether the
     #: bound cut a path.
     cut: int = 0
+    #: Each choice among the task's inputs or a call's arguments that no set, rule or constant
+    #: makes: the program making it the other way is proven too.
+    alike: tuple[str, ...] = ()
 
 
 def _united(search: _Search, goals: Iterable[frozenset[int]], task: Task) -> _Search:
@@ -833,6 +837,9 @@ def plan(
         program = _improved(tidy(_literal(program, literals)), reading, changes, tidy)
         return _aimed(program, contracts)
 
+    def alike(program: Block, other: Block) -> bool:
+        return proven_as(checked(program), checked, other)
+
     def planned(
         one: _Search, program: Block, *, strong: bool, gaps: tuple[Uncovered, ...] = ()
     ) -> Plan:
@@ -845,12 +852,15 @@ def plan(
             expanded=sum(each.expanded for each in [*searches, *search.settlers]),
             assumed=(
                 *_assumed(program, types, contracts),
-                *_alike(program, one.alike),
                 *_minted(program, mints, checked),
                 *_formats(program, calls, contracts, task, checked),
             ),
             preferred=_preferred(program, contracts, task, sets),
             timing=_timing(program, calls, policies, checked),
+            alike=(
+                *_alike(program, one.alike),
+                *exchangeable(program, contracts, task, flows, partial(alike, program)),
+            ),
         )
 
     found, spent = _within(

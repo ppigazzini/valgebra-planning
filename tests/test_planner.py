@@ -3844,7 +3844,8 @@ def test_an_input_two_arguments_hold_alike_names_the_choice() -> None:
     found = plan({"list_runs": runs}, task)
     assert found.program is not None
     assert render(found.program) == "c1 = list_runs(username=username)\nreturn c1.runs"
-    assert found.assumed == ("username -> list_runs.username, of username and branch, sets alike",)
+    assert found.alike == ("username -> list_runs.username, of username and branch, sets alike",)
+    assert found.assumed == ()
 
 
 def test_the_reason_names_what_keeps_the_goal_out() -> None:

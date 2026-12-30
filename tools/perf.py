@@ -70,6 +70,7 @@ CASES = (
     "critique:parcels:0",
     "critique:parcels:2",
     "critique:bookings:0",
+    "critique:robot-skills:0",
     "read_program:parcels:0",
     "render:parcels:0",
     "stubs:parcels:0",

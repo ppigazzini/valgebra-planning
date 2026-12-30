@@ -1210,6 +1210,7 @@ def findings(library: Library) -> list[Finding]:
         + _unsliced(library)
         + _unpaired(library)
         + _unkeyed(library)
+        + _untold(library)
         + _left(library)
         + _guards(library)
         + _given_back(library)
@@ -1575,6 +1576,49 @@ def _unkeyed(library: Library) -> list[Finding]:
                     f"call to {'it' if len(lacking) == 1 else 'one'} steps it for every {per}"
                 )
                 found.append(Finding(f"policy {name}", said, "proven"))
+    return found
+
+
+def _untold(library: Library) -> list[Finding]:
+    """Return the arguments of one tool that take the same inputs of a task, no rule saying which.
+
+    Two dates have one set, so a program giving a period backwards is proven, and one giving its
+    first date twice (`valgebra_planning._alike.exchangeable`). A flow rule with ``only`` on each
+    argument, naming the input it takes, settles them, as a constant does.
+    """
+    found = []
+    for problem in library.problems:
+        task = problem.task
+        held = {name: slots[0].values for name, slots in task.held.items()}
+        fixed = {(tool, argument) for tool, argument, _ in task.constants}
+        for tool, contract in sorted(library.tools.items()):
+            fitting = {
+                slot.path[0]: [
+                    one for one, values in held.items() if inside(values, slot.values) == "subset"
+                ]
+                for slot in contract.arguments
+                if (tool, slot.path[0]) not in fixed
+            }
+            several = {name: ones for name, ones in fitting.items() if len(ones) > 1}
+            if len(several) < 2:  # noqa: PLR2004 - one argument takes one input, whichever it is
+                continue
+            left: dict[tuple[str, ...], list[str]] = {}
+            for name, ones in several.items():
+                rules = [f for f in problem.flows if (f.tool, f.argument) == (tool, name)]
+                untold = tuple(
+                    [one for one in ones if not any(rule.bars(one, held[one]) for rule in rules)]
+                )
+                if len(untold) > 1:
+                    left.setdefault(untold, []).append(place(tool, (name,)))
+            found += [
+                Finding(
+                    f"task {task.name}",
+                    f"{_listed(places)} take{'s' * (len(places) == 1)} {' or '.join(ones)} alike, "
+                    "and no flow rule of the task says which each is given",
+                    "proven",
+                )
+                for ones, places in left.items()
+            ]
     return found
 
 
