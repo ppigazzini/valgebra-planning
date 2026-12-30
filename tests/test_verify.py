@@ -1516,7 +1516,10 @@ def test_a_program_verified_again_asks_no_difference_again() -> None:
 
 
 def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
-    """A field read off its record, and off the belief a test leaves, is asked of its sets once."""
+    """A field read off its record, and off the belief a test leaves, is asked of its sets once.
+
+    Past the read that may lack it, the record met with the objects holding the key lies in them, so
+    the key is not asked of it, and a value shown lacking it answers for its record."""
     look = read_contract(
         {
             "name": "look",
@@ -1538,7 +1541,163 @@ def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
     assert verify(program, {"look": look}, task) == first
     again = inside.cache_info()
     assert again.misses == asked.misses
-    assert again.hits - asked.hits == 7
+    assert again.hits - asked.hits == 3
+
+
+def test_a_record_lacking_a_key_is_shrunk_once_a_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The record is kept by all its shrinking reads, so no answer rests on one asked before."""
+    text = {"type": "string", "maxLength": 40}
+    fields = {"a": text, "b": {"enum": ["w", "x"]}, "c": text}
+    gives = {"type": "object", "properties": fields, "required": ["b", "c"]}
+    tried: list[Any] = []
+    smaller = verifier._smaller
+
+    def counted(value: Any) -> Any:
+        tried.append(value)
+        return smaller(value)
+
+    monkeypatch.setattr(verifier, "_smaller", counted)
+    look, other = (
+        read_contract({"name": "look", "inputSchema": {"type": "object"}, "outputSchema": gives})
+        for _ in range(2)
+    )
+    task = read_task("look", {}, text)
+
+    def found(contract: Any, program: str) -> tuple[Any, bool]:
+        tried.clear()
+        links = verify(read_program(program), {"look": contract}, task).links
+        (refuted,) = [link for link in links if link.verdict == "refuted"]
+        return refuted.counterexample, bool(tried)
+
+    plain = "c1 = look()\nreturn c1.a\n"
+    tested = 'c1 = look()\nif c1.b in ("w",):\n    return c1.a\nreturn c1.b\n'
+    assert found(look, plain) == (({"b": "x", "c": ""},), True)
+    assert found(look, plain) == (({"b": "x", "c": ""},), False)
+    assert found(look, tested) == (({"b": "w", "c": ""},), True)
+    assert found(other, plain) == (({"b": "x", "c": ""},), True)
+    full = len(other.kept)
+    monkeypatch.setattr(verifier, "_REFS", full)
+    assert found(other, tested) == (({"b": "w", "c": ""},), True)
+    assert found(other, tested) == (({"b": "w", "c": ""},), True)
+    assert len(other.kept) == full
+
+
+def test_a_key_is_sought_in_the_values_a_contract_shows_once_a_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each key of a result is asked by its own path, and a second program asks neither again."""
+    fields = {"a": {"type": "string"}, "b": {"type": "string"}}
+    gives = {"type": "object", "properties": fields, "minProperties": 1}
+    listed = {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": gives}
+    look = {"look": read_contract(listed)}
+    sought: list[tuple[str, ...]] = []
+    holds = verifier._Walk.holds
+
+    def counted(self: Any, *args: Any, lacks: tuple[str, ...] = (), **rest: Any) -> bool:
+        if lacks:
+            sought.append(lacks)
+        return holds(self, *args, lacks=lacks, **rest)
+
+    monkeypatch.setattr(verifier._Walk, "holds", counted)
+    take = read_contract(
+        {"name": "take", "inputSchema": {"type": "object", "properties": {"x": True, "y": True}}}
+    )
+    task = read_task("look", {}, True)
+    for source in ("take(x=c1.a, y=c1.b)", "take(x=c1.b, y=c1.a)"):
+        program = read_program(f"c1 = look()\nc2 = {source}\nreturn c1\n")
+        links = verify(program, {**look, "take": take}, task).links
+        assert [link.verdict for link in links].count("refuted") == 2
+    assert sought == [("a",), ("b",)]
+
+
+def test_a_key_a_value_shown_lacks_is_refuted_where_no_value_drawn_meets_the_tests() -> None:
+    codes = {"enum": [f"w{at}" for at in range(400)]}
+    fields = {"code": codes, "near": {"type": "string"}}
+    gives = {"type": "object", "properties": fields, "required": ["code"]}
+    listed = {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": gives}
+    program = read_program('c1 = look()\nif c1.code in ("w200",):\n    return c1.near\nstop(c1)\n')
+    task = read_task("look", {}, {"type": "string"})
+    (link,) = verify(program, {"look": read_contract(listed)}, task).links
+    assert (link.claim, link.verdict, link.counterexample) == (
+        "c1.near is a value the program holds",
+        "refuted",
+        (),
+    )
+
+
+def test_a_key_the_result_s_own_set_was_asked_for_is_asked_of_it_no_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fields = {"a": {"type": "string"}, "b": {"type": "string"}}
+    gives = {"type": "object", "properties": fields, "minProperties": 1}
+    listed = {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": gives}
+    look = read_contract(listed)
+    asked: list[Any] = []
+    inside = verifier.inside
+
+    def counted(values: Any, question: Any) -> str:
+        if values is look.results[0].values:
+            asked.append(question)
+        return inside(values, question)
+
+    monkeypatch.setattr(verifier, "inside", counted)
+    task = read_task("look", {}, {"type": "string"})
+    (link,) = verify(read_program("c1 = look()\nreturn c1.a\n"), {"look": look}, task).links
+    assert (link.verdict, len(asked)) == ("refuted", 1)
+
+
+def test_a_record_kept_is_the_one_a_contract_never_asked_before_gives() -> None:
+    """A test, the seed and a loop's item each move the record, whichever program came first."""
+    text = {"type": "string", "maxLength": 9}
+    fields = {
+        "a": text,
+        "b": {"enum": ["w", "x"]},
+        "c": text,
+        "l": {"type": "array", "items": text},
+    }
+    gives = {"type": "object", "properties": fields, "required": ["b", "c", "l"]}
+    schemas = {"name": "look", "inputSchema": {"type": "object"}, "outputSchema": gives}
+    task = read_task("look", {}, text)
+    programs = [
+        read_program(f"c1 = look()\n{rest}")
+        for rest in (
+            "return c1.a\n",
+            'if c1.c in ("",):\n    return c1.c\nreturn c1.a\n',
+            "for x in c1.l:\n    return c1.a\nreturn c1.c\n",
+        )
+    ]
+    kept = {"look": read_contract(schemas)}
+    found = set()
+    for seed in range(4):
+        for program in programs:
+            fresh = verify(program, {"look": read_contract(schemas)}, task, seed=seed)
+            assert verify(program, kept, task, seed=seed) == fresh
+            found |= {repr(link.counterexample) for link in fresh.links if link.counterexample}
+    assert len(found) > len(programs)
+
+
+def test_each_key_a_read_may_lack_is_shown_past_it() -> None:
+    """Past a read two keys of whose path may be missing, both records hold theirs."""
+    text = {"type": "string"}
+    inner = {"type": "object", "properties": {"b": text}}
+    listed = {
+        "look": ({"type": "object"}, {"type": "object", "properties": {"a": inner}}),
+        "take": ({"type": "object", "properties": {"one": inner | {"required": ["b"]}}}, text),
+    }
+    contracts = {
+        name: read_contract({"name": name, "inputSchema": takes, "outputSchema": gives})
+        for name, (takes, gives) in listed.items()
+    }
+    program = read_program(
+        'c1 = look()\nif c1.a.b in ("x",):\n    c2 = take(one=c1.a)\n    return c2\nreturn c1.a.b\n'
+    )
+    checked = verify(program, contracts, read_task("look", {}, text))
+    assert [(link.claim, link.verdict) for link in checked.links] == [
+        ("c1.a.b is a value the program holds", "refuted"),
+        ("c1.a <= take.one", "proven"),
+        ("return c2 <= goal", "proven"),
+        ("return c1.a.b <= goal", "proven"),
+    ]
 
 
 def _split_by_two_guards() -> tuple[Any, ...]:
@@ -1787,9 +1946,9 @@ def _all_of(schema: Any) -> Any:
         # The key test, `r` holding `at` and `at`'s slot holding each `at` it carries, then `at`
         # holding `total`, which settles it before the root, and `total`'s slot; then the return.
         (TOTAL_HELD, 'r = g()\nif "at" in r:\n    return r.at.total\nstop(r)\n', {}, 6),
-        # `at` holding `total`, which it leaves open, then the root, which settles it, and
-        # `total`'s slot holding each `total` `at` carries; then the return.
-        (TOTAL_REQUIRED, "r = g()\nreturn r.at.total\n", {}, 4),
+        # `at` holding `total`, which it leaves open, and `total`'s slot holding each `total` `at`
+        # carries; then the return. The root settles it, and its answer is kept with the contract.
+        (TOTAL_REQUIRED, "r = g()\nreturn r.at.total\n", {}, 3),
         # The array, `x` holding `k` and `k`'s slot holding each `k` it carries, then `k`'s set,
         # then `x`'s, which settles it before the array holding `x`.
         (K_NARROWED, "r = g()\nfor x in r.rs:\n    u = use(tag=x.k)\nstop(r)", {}, 5),

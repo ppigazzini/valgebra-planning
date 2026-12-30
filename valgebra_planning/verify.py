@@ -1061,15 +1061,13 @@ class _Walk:
 
     def returning(self, end: Return, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Add a return's links: its value held and inside the goal; keep it where it is reached."""
-        held = self.held(env, end.ref, where)
-        if held is not None:
+        before = env
+        env, held = self.reading(before, end.ref, where)
+        if held is not None and env is before:
             claim = f"return {end.ref} <= goal"
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
             if (asserted := self.task.formatted()) is not None:
                 self.unread(env, end.ref, held, asserted, "the goal")
-        else:
-            # A run whose value holds each key the read may lack returns there, reading it.
-            env, held = self.with_keys(env, end.ref)
         if held is not None:
             unmet, unproven = self.reach(env)
             if unmet is not None:
@@ -1938,9 +1936,7 @@ class _Walk:
         hold of each side as of the whole, so a side no value of the case reaches is no path and
         each link over a side names what the value rests on.
         """
-        held = self.held(env, test.ref, where)
-        if held is None:
-            env, held = self.with_keys(env, test.ref)
+        env, held = self.reading(env, test.ref, where)
         if test.key:
             tested = having(test.key)
         elif test.tool:
@@ -2089,8 +2085,11 @@ class _Walk:
         given: Sequence[tuple[tuple[str, ...], Any]] = (),
         *,
         drawn: bool = False,
+        lacks: tuple[str, ...] = (),
     ) -> bool:
         """Return whether a value found lies in ``variable``'s belief, each one given at its path.
+
+        With ``lacks``, the value holds nothing at that path.
 
         Each value the contract shows (`Contract.shown`), or with ``drawn`` each value the walk
         draws for its slot (`_Walk.draws`), is tried with those given, and with a known member at
@@ -2133,7 +2132,7 @@ class _Walk:
                     break
             if found is _NONE or any(_at(found, path) is not one for path, one in given):
                 continue
-            if whole.is_valid(found):
+            if (not lacks or _at(found, lacks) is _NONE) and whole.is_valid(found):
                 return True
         return False
 
@@ -2354,6 +2353,8 @@ class _Walk:
         self, env: Mapping[Ref, _Held], path: _Path, after: _States, ones: _Instanced
     ) -> tuple[_States, _Instanced]:
         """Return the states and the instances ``path`` holds or a call on it left."""
+        if not self.policies:
+            return after, ones
         states = tuple(before | then for before, then in zip(path.states, after, strict=True))
         joined = path.instances and tuple(
             self.joined(env, before, then)
@@ -2645,11 +2646,7 @@ class _Walk:
                         written = place(slot.tool, slot.path)
                         self.unread(env, ref, held, formats[name], written)
                 continue
-            held, read = self.held(env, ref, where), env
-            if held is None:
-                # The read is refuted, and the call is walked with the field taken as there, so
-                # what else it breaks is said in the same round, as past a test (`with_keys`).
-                read, held = self.with_keys(env, ref)
+            read, held = self.reading(env, ref, where)
             if slot is None or held is None:
                 continue
             bound[name] = held
@@ -3163,20 +3160,28 @@ class _Walk:
             return _Read(held)
         for depth in range(len(ref.path) - 1, -1, -1):
             held = env.get(_ref(ref.variable, ref.path[:depth]))
-            if held is None:
-                continue
-            for at in range(depth, len(ref.path)):
-                key = ref.path[at]
-                answer = inside(held.values, having(key))
-                if answer != "subset":
-                    known = None if at else answer
-                    answer = self.present(env, ref.variable, ref.path[: at + 1], known)
-                if answer != "subset":
-                    return _Read(None, answer, held, at)
-                slot = self.field(held, key)
-                held = _Held(slot.values, slot, returned=held.returned)
-            return _Read(held)
+            if held is not None:
+                return self.below(env, ref, held, depth)
         return _Read(None)
+
+    def below(
+        self, env: Mapping[Ref, _Held], ref: Ref, held: _Held, depth: int, *, shown: bool = False
+    ) -> _Read:
+        """Read ``ref`` from the record ``held`` at ``depth`` of its path, a field at a time.
+
+        Where ``shown``, every value of the record holds its key, which is not asked.
+        """
+        for at in range(depth, len(ref.path)):
+            key = ref.path[at]
+            answer = "subset" if shown and at == depth else inside(held.values, having(key))
+            if answer != "subset":
+                known = None if at else answer
+                answer = self.present(env, ref.variable, ref.path[: at + 1], known)
+            if answer != "subset":
+                return _Read(None, answer, held, at)
+            slot = self.field(held, key)
+            held = _Held(slot.values, slot, returned=held.returned)
+        return _Read(held)
 
     def field(self, held: _Held, key: str) -> Slot:
         """Return the slot of field ``key`` of the record ``held``, as far as valgebra proves it.
@@ -3201,9 +3206,33 @@ class _Walk:
         A record's declared set may admit a value lacking the key that another keyword of the
         root requires, so presence the record's set leaves open is asked of the root's belief
         (Bertoli et al. 2006, Def. 3.4). ``answer`` is valgebra's on the root's own set, where
-        it was asked.
+        it was asked. A value found lacking the key refutes it, so valgebra is asked of the
+        rest, once for each value a contract gives (`_Walk.kept`).
         """
-        return self.asked(env, variable, selecting(path, anything), answer)
+        kept, value = self.kept(env, variable)
+        known = kept.get((value, path))
+        if known is None:
+            if self.holds(env, variable, lacks=path):
+                known = "not_subset"
+            else:
+                known = self.asked(env, variable, selecting(path, anything), answer)
+            if len(kept) < _REFS:
+                kept[value, path] = known
+        return known
+
+    def kept(self, env: Mapping[Ref, _Held], variable: str) -> tuple[dict[Hashable, Any], Hashable]:
+        """Return the answers kept with the contract ``variable``'s value is of, and that value.
+
+        The value is its set and each field a test narrowed, which is all an answer on it rests
+        on where no loop holds an item of it: an answer is kept by those, and none is kept past
+        the walk of a program with a loop, nor of a task's input.
+        """
+        root = env[_ref(variable)]
+        contract = None if self.items else self.contracts.get(root.origin.tool)
+        return {} if contract is None else contract.kept, (
+            root.values,
+            tuple(_tested(env, variable)),
+        )
 
     def asked(
         self,
@@ -3352,8 +3381,13 @@ class _Walk:
 
         A drawn record is as long as the draw, so it is made smaller as `shrunk` makes a link's
         witness, a step at a time: a key fewer, then each field shrunk in place, never a key
-        more, so the record still lacks the key the reference reads.
+        more, so the record still lacks the key the reference reads. It is kept by all the
+        steps read (`_Walk.kept`).
         """
+        kept, value = self.kept(env, variable)
+        asked = value, path, values, repr(record)
+        if (known := kept.get(asked)) is not None:
+            return known
         for _ in range(_SHRINKS):
             smaller = next(
                 (
@@ -3367,6 +3401,8 @@ class _Walk:
             if smaller is _UNSHRUNK:
                 break
             record = smaller
+        if len(kept) < _REFS:
+            kept[asked] = record
         return record
 
     def realized(self, env: dict[Ref, _Held], ref: Ref, values: Sequence[Any]) -> tuple[Any, ...]:
@@ -3677,14 +3713,35 @@ class _Walk:
         if held is not None:
             return held
         read = self.resolve(env, ref)
+        if read.held is None:
+            self.unheld(env, ref, read, where)
+        return read.held
+
+    def reading(
+        self, env: dict[Ref, _Held], ref: Ref, where: str
+    ) -> tuple[dict[Ref, _Held], _Held | None]:
+        """Return ``env`` and the set ``ref`` lies in, as `held` does, and past a read it refutes.
+
+        What follows such a read is walked with the field taken as there (`with_keys`), so what
+        else the program breaks is said in the same round.
+        """
+        held = env.get(ref)
+        if held is not None:
+            return env, held
+        read = self.resolve(env, ref)
         if read.held is not None:
-            return read.held
+            return env, read.held
+        self.unheld(env, ref, read, where)
+        return self.with_keys(env, ref, read)
+
+    def unheld(self, env: dict[Ref, _Held], ref: Ref, read: _Read, where: str) -> None:
+        """Add the link of a reference ``read`` as no value the program is shown to hold."""
         if self.quiet:
-            return None
+            return
         claim = f"{ref} is a value the program holds"
         if read.record is None:
             self.misread(where, claim)
-            return None
+            return
         lacking = self.lacking(env, ref, read.record, read.at)
         refuted = bool(lacking) or read.answer == "not_subset"
         verdict: Verdict = "refuted" if refuted else "undecided"
@@ -3692,27 +3749,26 @@ class _Walk:
             self.missing = {}
         self.missing[len(self.links)] = ref.path[: read.at + 1]
         self.add(where, claim, verdict, _own(lacking))
-        return None
 
-    def with_keys(self, env: dict[Ref, _Held], ref: Ref) -> tuple[dict[Ref, _Held], _Held | None]:
-        """Return ``env`` with each key the read of ``ref`` may lack shown, and ``ref``'s set there.
+    def with_keys(
+        self, env: dict[Ref, _Held], ref: Ref, read: _Read
+    ) -> tuple[dict[Ref, _Held], _Held | None]:
+        """Return ``env`` with each key ``read`` may lack shown, and the set of ``ref`` there.
 
         A run reads a test's value before either side runs and refuses a value it cannot read
         (`valgebra_planning.run`), so each side runs only where every key on the path is
         present, as a test showing the key narrows its record to (Bertoli et al. 2006, Def.
         3.4): a side is walked in that belief, and its links are read in the round that refutes
-        the read. The set is None where the value is bound to no name, or no key shown holds it.
+        the read. The set is None where the value is bound to no name.
         """
         shown = dict(env)
-        read = self.resolve(shown, ref)
         # A read stops at a record only at a key it cannot show present. Each pass shows that key,
-        # so a read after one pass a key reads the value under every key of the path.
-        for _ in ref.path:
-            if read.record is None:
-                break
+        # and reads on below it, so the last reads the value under every key of the path.
+        while read.record is not None:
             kept, _ = sides(read.record.values, having(ref.path[read.at]))
-            shown[_ref(ref.variable, ref.path[: read.at])] = read.record._replace(values=kept)
-            read = self.resolve(shown, ref)
+            record = read.record._replace(values=kept)
+            shown[_ref(ref.variable, ref.path[: read.at])] = record
+            read = self.below(shown, ref, record, read.at, shown=True)
         return shown, read.held
 
     def named(self, test: Branch, where: str) -> Slot | None:
@@ -4711,9 +4767,9 @@ def verify(
         walk.missing or {},
         frozenset(walk.disjoint or ()),
         tuple(walk.ties or ()),
-        tuple(_unreached(walk)),
-        tuple(sorted(walk.parted)),
-        tuple(left for end, left in walk.unproven.items() if end not in walk.reaching),
+        tuple(_unreached(walk)) if walk.left else (),
+        tuple(sorted(walk.parted)) if walk.parted else (),
+        tuple([left for end, left in walk.unproven.items() if end not in walk.reaching]),
         walk.alike or {},
         walk.broken or {},
     )

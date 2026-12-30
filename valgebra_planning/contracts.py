@@ -21,7 +21,7 @@ import random
 import sys
 import unicodedata
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, NamedTuple, TypeAlias
 
@@ -387,6 +387,9 @@ class Contract:
     _formats: tuple[Mapping[str, Validator[Any]], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
+    #: What a verification found of the result, by all it read of it (`valgebra_planning.verify`):
+    #: the programs written over a library ask the same of a tool's result.
+    kept: dict[Hashable, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
     #: The compilers of the input schema, and of the output schema, that no refusal is asking.
     _locators: tuple[list[_Locator], list[_Locator]] = field(
         default_factory=lambda: ([], []), init=False, repr=False, compare=False

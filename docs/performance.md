@@ -390,6 +390,26 @@ unasked, and is named with the code that owns it.
   (`test_a_record_lacking_a_field_is_sought_only_as_far_as_the_first_found`). Over 1 against 2
   calls, sixty programs with mistakes take 0.96 of the instructions they took writing it twice, and
   0.99 on a first call; every other case reads 1.00.
+- **A value found lacking a key answers for the key.** Whether every value of a result holds a key is
+  refuted by one that does not, and `_Walk.holds` in `valgebra_planning/verify.py` builds a few
+  values of the belief from the members a contract shows, so `_Walk.present` looks for one lacking the
+  key and asks valgebra only where none does (Bertoli et al. 2006, Def. 3.4). The answer is kept with
+  the contract, by the value's set, the fields a test narrowed and the key's path (`_Walk.kept`), so
+  the programs written over a library ask it once
+  (`test_a_key_is_sought_in_the_values_a_contract_shows_once_a_path`). Sixty programs with mistakes
+  take 0.98 of the instructions on a first call of asking valgebra each, and 1.00 over 1 against 2.
+- **A record shrunk is kept with its contract.** Programs with mistakes read a few keys a result may
+  lack, and each such read shrinks the same record, a membership at a time, so
+  `_Walk.lacking_shrunk` keeps the record by all its shrinking reads (`_Walk.kept`, `repr` of the
+  record drawn), and none where a loop holds an item, whose belief a later test moves
+  (`test_a_record_kept_is_the_one_a_contract_never_asked_before_gives`). Sixty programs with mistakes
+  take 0.92 of the instructions on a first call of shrinking each, and 0.52 over 1 against 2.
+- **A read that may lack a key is made once.** Past such a read a program is walked with the key
+  taken as there, so `_Walk.reading` hands the read it made to `_Walk.with_keys`, which goes on from
+  the record it stopped at; and a record met with the objects holding a key lies in them, so
+  `_Walk.below` asks no inclusion of it
+  (`test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again`). Sixty programs with mistakes
+  take 0.98 over 1 against 2 calls of the instructions of reading it again, and 1.00 on a first.
 - **A cut's lengths are kept by the length.** A shrink cuts each text and array of a value at each
   step it tries, to empty, one, then by halves, and the lengths are its length's alone: `_lengths`
   keeps them by the length, up to `_REFS`, where `_cut` listed them for each text and array
