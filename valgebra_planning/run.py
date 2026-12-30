@@ -873,9 +873,12 @@ class _Runner:
         keyed = bool(contract.idempotency_key)
         if keyed:
             _, out = self.beside(call.tool, arguments)
-            for monitor in self.every() if how != "lost" else ():
-                _orders.asked(monitor, out)
-        elif refused := self.erred(call, arguments, how):
+        refused = None
+        if not keyed:
+            refused = self.erred(call, arguments, how)
+        elif how != "lost":
+            refused = self.policed(lambda monitor: _orders.asked(monitor, out), call.tool)
+        if refused is not None:
             return refused
         if (seconds := self.pause(attempt)) > 0:
             yield (_WAIT, {"seconds": seconds})
@@ -973,7 +976,8 @@ class _Runner:
         _, out = self.beside(tool, arguments)
 
         def held(monitor: Monitor) -> tuple[bool, Callable[[], None]]:
-            _orders.asked(monitor, out)
+            if _orders.asked(monitor, out):
+                return True, lambda: None
             return _orders.resumed(monitor, out)
 
         while isinstance(answer, Unfinished):

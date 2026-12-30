@@ -217,7 +217,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
   stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
   orders it follows, and no call that overlaps no other takes more.
-- A call through a gate under a policy with a lapse takes 0.41 of the instructions, and 0.12 where each of
+- A call through a gate under a policy with a lapse takes 0.43 of the instructions, and 0.12 where each of
   the hundred objects a session named has a yes of its own.
 
 - `UnansweredError` takes `over`, true where the server answered the call and its outcome is not read.
@@ -273,6 +273,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- Every result of a call that was out as a time ran out is refused. The first to come was, and the next
+  passed on as one in time: a walk of ten seconds answered at eleven, after the answer of a call beside it.
 - A loop that returns or stops at an action refutes no fresh value for an item after it. "Scan, then grasp
   the first object in reach" was refused as if a second object were read after the grasp, and so was a call
   after a loop whose only action stops the run, or runs under a test the call does not.

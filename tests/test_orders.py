@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import random
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -741,9 +741,9 @@ def test_a_policy_keeps_so_many_readings_and_reads_a_call_past_them_alike(
     assert len(session.gate.monitors[0].policy.readings) == 1
 
 
-def test_a_refused_call_leaves_a_lapse_that_came_due_for_the_next_to_meet() -> None:
+def test_a_refused_call_takes_back_no_lapse_that_came_due() -> None:
     """A yes lapses into a bad state ten seconds on. A call that meets it is taken back, and the
-    next meets it again."""
+    state is held: the lapse is told of once, and no call follows it."""
     spec = _told(("still", "walk", "yes"), ("still", "stop", "still"))
     spec["transitions"] += [{"from": "yes", "after_s": 10, "to": "bad"}]
     spec["bad"] = ["bad"]
@@ -752,10 +752,11 @@ def test_a_refused_call_leaves_a_lapse_that_came_due_for_the_next_to_meet() -> N
     session.ends(session.calls[0], "yes")
     session.now = 10
     monitor = session.gate.monitors[0]
-    for _ in range(2):
-        broken, back = _orders.sent(monitor, Call("stop", {}, frozenset()), ordered=True)
-        assert broken
-        back()
+    broken, back = _orders.sent(monitor, Call("stop", {}, frozenset()), ordered=True)
+    back()
+    assert (broken, monitor.held()) == (True, {"bad"})
+    assert session.gate.before("walk", {}) == "p holds bad: no call is made after it"
+    assert [*monitor.violations] == ["p: a state lapsed into bad"]
 
 
 @pytest.mark.parametrize("end", ["yes", "error", "unread", "lost", "asked"])
@@ -1200,20 +1201,87 @@ def test_an_instance_a_call_out_steps_is_kept_though_it_holds_the_states_a_new_o
 
 
 def test_a_state_an_order_not_seen_lapses_into_refuses_no_other_call_s_answer() -> None:
-    """The walk for `x` was refused by the robot, and a halt no answer came for may have started it:
-    walking, it lapses into a bad state. The answer for `y` is passed on, and no call follows."""
-    spec = _told(("still", "walk", "moving"), ("still", "halt", "still"), per="order")
+    """A halt sent into the walk for `x` may have acted before it, and the walk then lapses into a
+    bad state. The answer for `y` is passed on, and no call follows."""
+    spec = _told(("still", "walk", "moving"), ("moving", "halt", "still"), per="order")
     spec["transitions"] += [{"from": "moving", "after_s": 5, "to": "bad"}]
     spec["bad"] = ["bad"]
     session = Session(spec)
-    assert session.send("halt", "x")
     assert session.send("walk", "x")
-    session.ends(session.calls[1], "error")
+    assert session.send("halt", "x")
+    session.ends(session.calls[0], "yes")
     assert session.send("halt", "y")
     session.now = 10
     answered = session.calls[2]
     assert session.gate.after("halt", "yes", {"order": "y"}, answered.ticket) is None
     assert session.gate.before("walk", {"order": "y"}) == "p holds bad: no call is made after it"
+
+
+#: What a run and a gate step a policy by, of the call out that a lapse came due in.
+STEPS: dict[str, Callable[[Monitor, _orders.Sent], Any]] = {
+    "sent": lambda m, _: _orders.sent(m, Call("stop", {}, frozenset()), ordered=True)[0],
+    "stop-sent": lambda m, _: _orders.sent(m, Call("stop", {}, frozenset()), ordered=False)[0],
+    "resumed": lambda m, walk: _orders.resumed(m, walk)[0],
+    "result": lambda m, walk: _orders.ended(m, walk, "result", "yes"),
+    "error": lambda m, walk: _orders.ended(m, walk, "error"),
+    "unread": lambda m, walk: _orders.ended(m, walk, "unread"),
+    "lost": _orders.lost,
+    "asked": _orders.asked,
+    "settled": lambda m, _: _orders.settled(
+        m, Call("stop", {}, frozenset(), settles=frozenset({"walk"}))
+    ),
+    "closing": lambda m, _: _orders.closing(m),
+}
+
+
+@pytest.mark.parametrize("due", [False, True], ids=["in-time", "due"])
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-halt"])
+@pytest.mark.parametrize("step", STEPS)
+def test_each_step_tells_once_of_a_lapse_that_came_due_since_the_last(
+    step: str, *, beside: bool, due: bool
+) -> None:
+    """A walk is out, and its state lapses into a bad one after ten seconds. The next step says so,
+    whichever it is, by one reading of the clock: two could tell a chain of lapses out of order."""
+    spec = _told(("still", "walk", "moving"), ("still", "halt", "still"))
+    spec["transitions"] += [{"from": "moving", "after_s": 10, "to": "bad"}]
+    spec["bad"] = ["bad"]
+    now, read = 0.0, 0
+
+    def clock() -> float:
+        nonlocal read
+        read += 1
+        return now
+
+    monitor = Monitor(read_policy(spec), clock=clock)
+    walk = Call("walk", {}, frozenset())
+    assert (_orders.sent(monitor, walk, ordered=True)[0], read) == (False, 1)
+    if beside:
+        assert not _orders.sent(monitor, Call("halt", {}, frozenset()), ordered=True)[0]
+    now, read = 10.0 if due else 9.0, 0
+    assert (STEPS[step](monitor, walk), read) == (due, 1 if due or step != "closing" else 2)
+    assert [*monitor.violations] == ["p: a state lapsed into bad"] * due
+    assert not monitor.elapse(monitor.now())
+    assert ("bad" in monitor.held()) is due
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-a-halt"])
+def test_a_walk_that_failed_may_have_acted_and_lapse_whatever_is_out_beside_it(
+    *, beside: bool
+) -> None:
+    """A robot told to walk for `x` answered with an error, so it may be walking, and it lapses into
+    a bad state while the call for `y` is out: that call's answer is refused."""
+    spec = _told(("still", "walk", "moving"), ("still", "halt", "still"), per="order")
+    spec["transitions"] += [{"from": "moving", "after_s": 5, "to": "bad"}]
+    spec["bad"] = ["bad"]
+    session = Session(spec)
+    if beside:
+        assert session.send("halt", "x")
+    assert session.send("walk", "x")
+    session.ends(session.calls[-1], "error")
+    assert session.send("halt", "y")
+    session.now = 10
+    answered = session.gate.after("halt", "yes", {"order": "y"}, session.calls[-1].ticket)
+    assert answered == 'p for order "x": a state lapsed into bad'
 
 
 def test_a_yes_spent_by_a_walk_a_stop_overtook_leaves_the_session_open(

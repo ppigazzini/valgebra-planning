@@ -423,6 +423,30 @@ def test_an_event_is_at_one_time_for_everyone(
     assert len(callers.own if apart else callers.held.gate.instances) <= 2
 
 
+@pytest.mark.parametrize("apart", [False, True], ids=["one gate", "a gate each"])
+@pytest.mark.parametrize("told", [False, True], ids=["by the answer", "by an event"])
+def test_a_time_an_event_starts_that_runs_out_refuses_the_answer_of_a_first_call(
+    monkeypatch: pytest.MonkeyPatch, *, apart: bool, told: bool
+) -> None:
+    """A stop is to be cleared in ten seconds. A customer's first call, one no policy reads, was out
+    for eleven, whoever read the time first."""
+    monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: "ada")
+    timed = [*_spec(LATCHED)["transitions"], {"from": "halted", "after_s": 10, "to": "refused"}]
+    policy = read_policy(_spec(LATCHED) | {"scope": "principal", "transitions": timed})
+    now, events = [0.0], Events()
+    callers = _Callers(TOOLS, policies=[policy], events=events, apart=apart, clock=lambda: now[0])
+    with callers.holding() as mine:
+        assert mine.gate.before("confirm", CUP) is None
+        confirm = mine.gate.made("confirm")
+    events.report("stopped")
+    now[0] = 11
+    if told:
+        events.report("stopped")
+    with callers.holding() as mine:
+        said = mine.gate.after("confirm", ANSWERS["confirm"], CUP, confirm)
+    assert said == "no walk after a stop: a state lapsed into refused"
+
+
 def test_a_state_an_event_joins_with_one_held_before_lapses_for_each_at_its_own_time() -> None:
     """The arm is hot since 0 or was warm till the event at 3: it cools at 5, or at 8."""
     policy = _rule(

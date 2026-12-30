@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
@@ -503,6 +504,145 @@ def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule:
             assert gate.after("stop", {"stopped": True}, {}) is None
         lapsed = "p: a state lapsed into violated" if refused else None
         assert gate.after("walk_to", {"arrived": True}, {}) == lapsed
+
+
+#: A walk is to end within ten seconds, and a policy may read the stop that ends it.
+OVERDUE = [WALK_MOVES, {"from": "moving", "after_s": 10, "to": "violated"}]
+ENDS_IT = {"from": "moving", "tool": "stop", "to": "idle"}
+
+
+def _overdue(*, reads: bool, rule: str = "preempts") -> tuple[Gate, _Clock]:
+    clock = _Clock()
+    steps = [*OVERDUE, ENDS_IT] if reads else OVERDUE
+    policy = {"name": "p", "initial": "idle", "bad": ["violated"], "transitions": steps}
+    stop: dict[str, Any] = {rule: frozenset({"stop"})}
+    return Gate(CONTRACTS, [Monitor(read_policy(policy), clock=clock)], [], **stop), clock
+
+
+@pytest.mark.parametrize(
+    ("reads", "rule", "sent", "refused"),
+    [
+        (False, "preempts", 11, {"walk_to"}),
+        (False, "preempts", 5, {"walk_to", "stop"}),
+        (True, "preempts", 11, {"walk_to"}),
+        (True, "preempts", 5, set()),
+        (False, "after_violation", 11, {"walk_to"}),
+        (False, "after_violation", 5, {"walk_to"}),
+    ],
+)
+@pytest.mark.parametrize("first", ["walk_to", "stop"])
+def test_a_walk_past_its_time_is_refused_whatever_stop_was_sent_since(
+    *, first: str, reads: bool, rule: str, sent: float, refused: set[str]
+) -> None:
+    """A stop sent once the time ran out is answered: it was not out as it did. One a policy reads,
+    sent in time, ends the walk, and no time runs out."""
+    gate, clock = _overdue(reads=reads, rule=rule)
+    calls = {}
+    for tool, now in (("walk_to", 0.0), ("stop", sent)):
+        clock.now = now
+        assert gate.before(tool, {}) is None
+        calls[tool] = gate.made(tool)
+    clock.now = 11
+    for tool in (first, *(calls.keys() - {first})):
+        said = "p: a state lapsed into violated" if tool in refused else None
+        assert gate.after(tool, ANSWERS[tool], {}, calls[tool]) == said
+    assert (gate.before("pose", {}) is None) is (refused == set())
+
+
+@pytest.mark.parametrize("how", ["error", "unread", "asks", "lost", "event"])
+def test_a_time_that_ran_out_as_another_call_ended_refuses_the_walk_still(how: str) -> None:
+    """Whatever the gate read as the time ran out, the walk was out then."""
+    gate, clock = _overdue(reads=False)
+    assert gate.before("walk_to", {}) is None
+    walk = gate.made("walk_to")
+    assert gate.before("stop", {}) is None
+    stop = gate.made("stop")
+    clock.now = 11
+    if how == "asks":
+        gate.waits(stop)
+    elif how == "lost":
+        gate.lost(stop)
+    elif how == "event":
+        gate.reported("fire", clock())
+    else:
+        gate.ends(stop, how)
+    said = "p: a state lapsed into violated"
+    assert gate.after("walk_to", ANSWERS["walk_to"], {}, walk) == said
+
+
+@pytest.mark.parametrize("seen", [False, True], ids=["by-its-answer", "by-another-stop"])
+def test_a_second_time_that_runs_out_refuses_the_stop_sent_after_the_first(*, seen: bool) -> None:
+    """Each distance is to be let go within ten seconds of its grasp."""
+    clock = _Clock()
+    steps = [
+        {"from": "idle", "tool": "grasp", "to": "held"},
+        {"from": "held", "after_s": 10, "to": "violated"},
+    ]
+    policy = {"name": "p", "initial": "idle", "bad": ["violated"], "per": "distance"}
+    monitor = Monitor(read_policy({**policy, "transitions": steps}), clock=clock)
+    gate = Gate(CONTRACTS, [monitor], [], preempts=frozenset({"stop"}))
+    for distance, now in ((1, 0.0), (2, 5.0)):
+        clock.now = now
+        assert gate.before("grasp", {"distance": distance}) is None
+        assert gate.after("grasp", ANSWERS["grasp"], {"distance": distance}) is None
+    clock.now = 12
+    assert gate.before("stop", {}) is None
+    stop = gate.made("stop")
+    clock.now = 16
+    if seen:
+        assert gate.before("stop", {}) is None
+        gate.made("stop")
+    said = "p for distance 2: a state lapsed into violated"
+    assert gate.after("stop", ANSWERS["stop"], {}, stop) == said
+
+
+def _expected(events: list[tuple[str, float, int]], *, reads: bool) -> dict[int, bool]:
+    """Return whether each answer is refused, by when the time ran out in the order sent.
+
+    An event is a send or an answer, its time and its call's number, a walk's even.
+    """
+    state, since, ran, sent, refused = "idle", 0.0, float("inf"), {}, {}
+    for kind, now, call in events:
+        if state == "moving" and now >= since + 10:
+            state, ran = "violated", since + 10
+        if kind == "sent":
+            # What ran out by then was held as it was sent.
+            sent[call] = now if ran <= now else -1.0
+            if call % 2 == 0 and state == "idle":
+                state, since = "moving", now
+            elif call % 2 and reads and state == "moving":
+                state = "idle"
+        else:
+            refused[call] = ran < float("inf") and sent[call] == -1.0
+    return refused
+
+
+@pytest.mark.parametrize("reads", [False, True])
+def test_a_gate_refuses_the_answers_of_the_calls_out_as_the_time_ran_out(*, reads: bool) -> None:
+    """Drawn walks and stops, one of each out at most, over a clock of whole seconds. Where a policy
+    reads the stop, one sent into a walk may have acted before it: a walk that no stop ended runs
+    out of time as well, and the gate refuses more than the order sent does."""
+    rng, late = random.Random(380), 0
+    for _ in range(400):
+        gate, clock = _overdue(reads=reads)
+        events: list[tuple[str, float, int]] = []
+        out: dict[str, tuple[int, Any]] = {}
+        said: dict[int, bool] = {}
+        for number in range(12):
+            clock.now += rng.choice([0, 1, 4, 9, 11])
+            tool = rng.choice(["walk_to", "stop"])
+            if tool in out:
+                call, made = out.pop(tool)
+                events.append(("ended", clock.now, call))
+                said[call] = gate.after(tool, ANSWERS[tool], {}, made) is not None
+            elif gate.before(tool, {}) is None:
+                call = 2 * number + (tool == "stop")
+                events.append(("sent", clock.now, call))
+                out[tool] = (call, gate.made(tool))
+        due = _expected(events, reads=reads)
+        assert said == due if not reads else all(said[call] >= due[call] for call in due), events
+        late += any(said.values())
+    assert late > 50
 
 
 def test_a_grasp_a_stop_overtook_leaves_every_other_grasp_where_it_was() -> None:

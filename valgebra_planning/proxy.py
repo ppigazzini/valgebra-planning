@@ -445,6 +445,9 @@ class Call(_orders.Sent):
     #: since withdrew: a later round of it sends the value the first did.
     withdraws: frozenset[str] = frozenset()
     passed: set[str] = field(default_factory=set)
+    #: How often each policy's states had lapsed into a bad one as it was sent, by the policy's
+    #: name. A preempting call alone keeps it: no other is sent past such a lapse (`Gate.stopped`).
+    fallen: Mapping[str, int] = field(default_factory=dict)
     #: How many preempting calls were made before it (`Gate.superseded`).
     arrived: int = 0
     #: The number the request for input it ended a round with is told by, and when that request
@@ -518,7 +521,8 @@ class Gate:
     _readers: dict[str, tuple[int, ...]] = field(default_factory=dict, init=False, repr=False)
     #: The principals of ``instances`` a call moved since each was last read to hold no bad state.
     _moved: dict[object, None] = field(default_factory=dict, init=False, repr=False)
-    #: Whether time alone may move an instance of ``instances``.
+    #: Whether time alone may move a policy, and an instance of ``instances``.
+    _timed: bool = field(default=False, init=False, repr=False)
     _lapsing: bool = field(default=False, init=False, repr=False)
     #: The monitors of ``monitors`` whose own states are held: each shared policy's, and that of a
     #: principal's which time alone may take from where the host's event left it to a bad state.
@@ -541,6 +545,7 @@ class Gate:
             check_policy(monitor.policy, self.contracts)
         scoped = [m.policy for m in self.monitors if m.policy.scope == "principal"]
         self.scoped = bool(scoped) or any(flow.scope == "principal" for flow in self.flows)
+        self._timed = any(monitor.policy.lapses for monitor in self.monitors)
         self._lapsing = any(policy.lapses for policy in scoped)
         self._common = [
             m
@@ -921,6 +926,8 @@ class Gate:
                     if monitor.policy.reports:
                         # No call steps the gate's own: it holds what the host reported.
                         own.restore(monitor.snapshot())
+                        own.fallen = monitor.fallen
+                        own.violations.extend(monitor.violations)
                 monitor = own
             found.append(monitor)
         return found, principal
@@ -1067,6 +1074,11 @@ class Gate:
                 place=self._sent + 1,
                 principal=principal,
             )
+        if self._timed and tool in self.preempts:
+            timed = [monitor for monitor in self.watching() if monitor.policy.lapses]
+            for monitor in timed:
+                monitor.elapse(monitor.now())
+            call.fallen = {monitor.policy.name: monitor.fallen for monitor in timed}
         refused = self.stepped(call, resumed=resumed is not None) if call.monitors else None
         if refused is None:
             self._admitted = call
@@ -1205,30 +1217,34 @@ class Gate:
     def stepped_on(self, call: Call, value: Any) -> Refusal | None:
         """Step each policy on a call's result; return the bad state it leads to, or None.
 
-        A state that lapsed into a bad one refuses the result of any call but one of
+        A state that lapsed into a bad one while a call was out refuses its result, but one of
         ``after_violation``, a stop being answered whatever is held. Where calls overlapped, a bad
         state only an order the gate did not see reaches refuses no result: it is held while a
         call of theirs is out, and each ordered call refused by it (`Gate.stopped`).
         """
-        lapsed = self.settled(call)
+        self.settled(call)
         bad = self.ends(call, "result", value)
-        if not bad and call.tool not in self.after_violation:
-            bad = lapsed or [m for m in self.watching() if m.policy.lapses and m.elapse(m.now())]
+        if not bad and self._timed and call.tool not in self.after_violation:
+            bad = [
+                m
+                for m in self.watching()
+                if m.policy.lapses
+                and (m.elapse(m.now()) or m.fallen > call.fallen.get(m.policy.name, 0))
+            ]
         return _refusal(bad[0].violations[-1], f"policy {bad[0].policy.name}") if bad else None
 
-    def settled(self, by: Call) -> list[Monitor]:
-        """End each lost call ``by`` settles, its answer a result; return the monitors it breaks.
+    def settled(self, by: Call) -> None:
+        """End each lost call ``by`` settles, its answer a result.
 
-        ``by`` ended it as it acted, so it acts no more, and a value read since is fresh again. A
-        monitor is broken by a lapse alone, one that came due while the calls were out.
+        ``by`` ended it as it acted, so it acts no more, and a value read since is fresh again.
         """
         if by.settles.isdisjoint(self._lost):
-            return []
-        broken = [monitor for monitor in self.everyone() if _orders.settled(monitor, by)]
+            return
+        for monitor in self.everyone():
+            _orders.settled(monitor, by)
         self._lost = {t: call for t, call in self._lost.items() if not by.settling(t, call.gone)}
         self._withdrawn = frozenset().union(*(call.withdraws for call in self._lost.values()))
         self._late = any(call.monitors for call in self._lost.values())
-        return broken
 
     def errored(self, tool: str, call: Call | None = None) -> None:
         """Hold each policy in the states before the call too: it answered with an error."""

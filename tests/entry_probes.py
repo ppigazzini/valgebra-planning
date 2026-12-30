@@ -1023,6 +1023,27 @@ def _fronted(call: str, *, library: bool, **said: Any) -> Any:
     return asyncio.run(session())
 
 
+def _refused_at(ended: float) -> int:
+    """Return how many answers at ``ended`` are refused: of a ten-second walk and a call beside."""
+    now = 0.0
+    policy = {
+        "name": "a walk of ten seconds",
+        "initial": "still",
+        "bad": ["bad"],
+        "transitions": [
+            {"from": "still", "tool": "walk", "to": "moving"},
+            {"from": "moving", "after_s": 10, "to": "bad"},
+        ],
+    }
+    gate = _gate()
+    monitor = Monitor(read_policy(policy), clock=lambda: now)
+    gate = Gate(gate.contracts, [monitor], [], preempts=gate.preempts)
+    out = {tool: _sent(gate, tool) for tool in ("walk", "stop")}
+    now = ended
+    said = [gate.after(tool, {"status": "done"}, {}, out[tool]) for tool in ("stop", "walk")]
+    return sum(one is not None for one in said)
+
+
 def _instances(after_s: float) -> int:
     """Return how many values a policy holds, twenty asked of and answered a minute ago.
 
@@ -1966,6 +1987,15 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="minProperties",
         alike=False,
+    ),
+    Probe(
+        entry="Every result of a call that was out as a time ran out is refused",
+        question=_refused_at,
+        case=11.0,
+        then=1,
+        now=2,
+        control=5.0,
+        alike=0,
     ),
     Probe(
         entry="A gate under a lapse keeps no instance",

@@ -945,6 +945,8 @@ class Monitor:
     #: The first time a state held may lapse, no time where it is not known: until then an
     #: instance is as it was, and `elapse` leaves it unread.
     wakes: float = field(default=-math.inf, init=False, repr=False, compare=False)
+    #: How many times a state held lapsed into a bad one, in any instance (`elapse`).
+    fallen: int = field(default=0, init=False, repr=False, compare=False)
     #: Whether a lapse moved an instance since `forget` last read them all.
     stirred: bool = field(default=False, init=False, repr=False, compare=False)
     #: The states every order of the calls out leaves this instance in, where several step it at
@@ -1046,23 +1048,32 @@ class Monitor:
 
         A state entered at ``e`` lapses at ``e + seconds``, where its target is entered, so a
         chain of lapses that came due between two events is read in the order they came. Of a
-        time known to lie between two, each state it may leave held is held.
+        time known to lie between two, each state it may leave held is held. Where calls out at once
+        step an instance, the bad state is one the order the gate saw lapsed into.
         """
         if not self.policy.lapses:
             return False
         found = []
         for instance in [self, *self.instances.values()]:
-            if at[1] < instance.wakes or instance.race is not None:
+            if at[1] < instance.wakes:
                 continue
-            before = instance.also | {instance.state}
-            first, moved = instance.lapsed(at)
-            instance.hold(first, moved)
-            if moved.keys() != before:
-                self.stirred = True
-            if bad := sorted((moved.keys() - before) & self.policy.bad):
-                found.append((instance, bad[0]))
+            if (race := instance.race) is not None:
+                instance.race = passed = race.passed(at[0])
+                bad = passed.shown() - race.shown()
+                if passed is not race:
+                    instance.hold(*passed.lapsed(at[0]))
+            else:
+                before = instance.also | {instance.state}
+                first, moved = instance.lapsed(at)
+                instance.hold(first, moved)
+                if moved.keys() != before:
+                    self.stirred = True
+                bad = (moved.keys() - before) & self.policy.bad
+            if bad:
+                found.append((instance, min(bad)))
         if not found:
             return False
+        self.fallen += 1
         self.broken(found, "a state lapsed into")
         return True
 
@@ -1308,15 +1319,17 @@ class Monitor:
         hints: frozenset[str],
         result: Any = _UNRETURNED,
         among: list[Monitor] | None = None,
+        *,
+        at: Span | None = None,
     ) -> bool:
         """Step every instance a call reaches; record a bad state one reaches, by `broken`.
 
         The states past their lapses are moved first, and a state the step enters is entered now.
         One that lapsed into a bad state breaks the policy, and the call steps it still: a stop is
         sent whatever is held. ``among`` is the instances to step, where a call out beside this one
-        steps the others.
+        steps the others, and ``at`` the time they are stepped at, now where none is given.
         """
-        at = self.now()
+        at = at or self.now()
         lapsed = bool(self.policy.lapses) and self.elapse(at)
         if among is None:
             if result is _UNRETURNED:
@@ -1514,6 +1527,7 @@ class Monitor:
         among: list[Monitor] | None = None,
         *,
         answers: Validator[Any] | None = None,
+        at: Span | None = None,
     ) -> bool:
         """Hold every state the call observed last may have reached, its outcome unread.
 
@@ -1522,10 +1536,10 @@ class Monitor:
         result no guard reads is no observation, so the run may be anywhere in the call's image
         (Bertoli et al. 2006, Def. 3.4): beside the states before the call, every state a
         transition reading its result reaches from the states the call left. Return whether a
-        bad state may now be held, recording it. ``among`` is as in `errored`, and ``answers`` is
-        the set the tool's results lie in, where a contract holds each to it.
+        bad state may now be held, recording it. ``among`` is as in `errored`, ``at`` as in `step`,
+        and ``answers`` is the set the tool's results lie in, where a contract holds each to it.
         """
-        at = self.now()
+        at = at or self.now()
         lapsed = self.elapse(at)
         left = [
             (instance, instance.also | {instance.state})

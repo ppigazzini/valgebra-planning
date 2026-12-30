@@ -742,7 +742,8 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
     ``ordered`` call breaks the policy where it reaches a bad state in some order. Any other is
     sent whatever is held, and breaks it only where the order the gate saw does.
     """
-    (now, _), before = monitor.now(), len(monitor.instances)
+    at, before = monitor.now(), len(monitor.instances)
+    lapsed, now = monitor.elapse(at), at[0]
     instances = monitor.stepping(call.arguments)
     made = monitor.last if len(monitor.instances) > before else None
     backs = [_states(each) for each in instances]
@@ -755,7 +756,7 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
 
     races = [(each, _racing(each)) for each in instances]
     alone = [each for each, race in races if race is None]
-    broken = bool(alone) and monitor.step(call.tool, call.arguments, call.hints, among=alone)
+    broken = bool(alone) and monitor.step(call.tool, call.arguments, call.hints, among=alone, at=at)
     if alone and Reading.of(monitor.policy, call).targets:
         for each in alone:
             each.out = call
@@ -768,12 +769,13 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
         if bad := race.reached(call) if ordered else race.shown() - was.shown():
             found.append((each, min(bad)))
         _hold(each, race)
-    return _broken(monitor, found, f"{call.tool} reached") or broken, back
+    return lapsed or _broken(monitor, found, f"{call.tool} reached") or broken, back
 
 
 def resumed(monitor: Monitor, call: Sent) -> tuple[bool, Callable[[], None]]:
     """Step ``monitor`` on ``call`` made again: a round answering what it asked, or an attempt."""
-    now, _ = monitor.now()
+    at = monitor.now()
+    lapsed, now = monitor.elapse(at), at[0]
     backs = [_states(each) for each in monitor.stepping(call.arguments)]
     instances = _holding(monitor, call)
 
@@ -788,7 +790,7 @@ def resumed(monitor: Monitor, call: Sent) -> tuple[bool, Callable[[], None]]:
             if bad := race.reached(call):
                 found.append((each, min(bad)))
             _hold(each, race)
-    return _broken(monitor, found, f"{call.tool} reached"), back
+    return lapsed or _broken(monitor, found, f"{call.tool} reached"), back
 
 
 def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
@@ -796,23 +798,25 @@ def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
 
     Return whether the order the gate saw reaches a bad state by it.
     """
-    (now, _), instances = monitor.now(), monitor.stepping(call.arguments)
+    at = monitor.now()
+    lapsed, instances = monitor.elapse(at), monitor.stepping(call.arguments)
     alone = [each for each in instances if each.out is call]
     if how == "result":
-        broken = monitor.step(call.tool, call.arguments, call.hints, value, among=alone)
+        broken = monitor.step(call.tool, call.arguments, call.hints, value, among=alone, at=at)
     elif how == "error":
         monitor.errored(alone)
         broken = False
     else:
         broken = monitor.unread(
-            call.tool, call.arguments, call.hints, among=alone, answers=call.answers
+            call.tool, call.arguments, call.hints, among=alone, answers=call.answers, at=at
         )
     for each in alone:
         each.out = None
     said = "returned" if how == "result" else "may have returned"
     broken = (
-        _stepped(monitor, instances, now, said, call, lambda r: r.ended(call, now, how, value))
+        _stepped(monitor, instances, said, call, at[0], lambda r: r.ended(call, at[0], how, value))
         or broken
+        or lapsed
     )
     if monitor.race is None and monitor.out is None:
         monitor.forget()
@@ -821,16 +825,20 @@ def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
 
 def lost(monitor: Monitor, call: Sent) -> bool:
     """Hold ``call`` as out for good: no answer will come. Return as `ended` does."""
-    (now, _), instances = monitor.now(), _holding(monitor, call)
-    said = "may have returned"
-    return _stepped(monitor, instances, now, said, call, lambda race: race.missed(call, now))
+    at = monitor.now()
+    lapsed, instances, said = monitor.elapse(at), _holding(monitor, call), "may have returned"
+    return (
+        _stepped(monitor, instances, said, call, at[0], lambda race: race.missed(call, at[0]))
+        or lapsed
+    )
 
 
 def settled(monitor: Monitor, by: Sent) -> bool:
     """Read that each call ``by`` settles is over, in every instance. Return as `ended` does."""
-    (now, _), instances = monitor.now(), [monitor, *monitor.instances.values()]
+    at = monitor.now()
+    lapsed, instances = monitor.elapse(at), [monitor, *monitor.instances.values()]
     said = "may have returned"
-    return _stepped(monitor, instances, now, said, by, lambda race: race.settled(by))
+    return _stepped(monitor, instances, said, by, at[0], lambda r: r.settled(by)) or lapsed
 
 
 def closing(monitor: Monitor) -> bool:
@@ -839,13 +847,13 @@ def closing(monitor: Monitor) -> bool:
     No later call reads what the call may do, so the run breaks where any order leaves a bad state,
     as it does where one leaves an obligation (`Monitor.ended`).
     """
-    (now, _), found = monitor.now(), []
-    for each in [monitor, *monitor.instances.values()]:
-        if each.race is not None:
-            race = each.race.passed(now)
-            _hold(each, race)
-            if bad := race.states() & race.policy.bad:
-                found.append((each, min(bad)))
+    if monitor.elapse(monitor.now()):
+        return True
+    found = [
+        (each, min(bad))
+        for each in [monitor, *monitor.instances.values()]
+        if each.race is not None and (bad := each.race.states() & each.race.policy.bad)
+    ]
     says = "past the run's end, a call no answer came for may reach"
     return _broken(monitor, found, says) or monitor.ended()
 
@@ -870,12 +878,17 @@ def reported(monitor: Monitor, event: str, now: float) -> None:
     monitor.stirred = True
 
 
-def asked(monitor: Monitor, call: Sent) -> None:
-    """Hold ``call`` as waiting for a person's answer, past the round it asked in."""
-    now, _ = monitor.now()
+def asked(monitor: Monitor, call: Sent) -> bool:
+    """Hold ``call`` as waiting for a person's answer, past the round it asked in.
+
+    Return whether a state lapsed into a bad one in that round.
+    """
+    at = monitor.now()
+    lapsed = monitor.elapse(at)
     for each in _holding(monitor, call):
         if each.race is not None:
-            _hold(each, each.race.asked(call, now))
+            _hold(each, each.race.asked(call, at[0]))
+    return lapsed
 
 
 def _holding(monitor: Monitor, call: Sent) -> list[Monitor]:
@@ -890,27 +903,25 @@ def _holding(monitor: Monitor, call: Sent) -> list[Monitor]:
 def _stepped(
     monitor: Monitor,
     instances: Iterable[Monitor],
-    now: float,
     said: str,
     call: Sent,
+    now: float,
     step: Callable[[Race], Race],
 ) -> bool:
-    """Step each race of ``instances`` by ``step``; return whether the order seen reaches a bad."""
-    late, found = [], []
+    """Step each race of ``instances`` by ``step``; return whether the order seen reaches a bad.
+
+    One ``call`` was alone on begins where it was sent, and `Monitor.elapse` told of a lapse since.
+    """
+    found = []
     for each in instances:
         if each.race is None:
             continue
-        was, race = each.race.shown(), each.race.passed(now)
-        if race is not each.race:
-            if bad := race.shown() - was:
-                late.append((each, min(bad)))
-            was = race.shown()
-        race = step(race)
-        if bad := race.shown() - was:
+        was = each.race.passed(now)
+        race = step(was)
+        if bad := race.shown() - was.shown():
             found.append((each, min(bad)))
         _hold(each, race)
-    lapsed = _broken(monitor, late, "a state lapsed into")
-    return _broken(monitor, found, f"{call.tool} {said} into") or lapsed
+    return _broken(monitor, found, f"{call.tool} {said} into")
 
 
 def _racing(instance: Monitor) -> Race | None:

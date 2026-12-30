@@ -928,8 +928,9 @@ gate saw, each call acting as it was sent, reaches a bad state by it. A bad stat
 reaches refuses no result: it is held until the calls are answered, and then dropped with a warning
 in the log, `sequence may have been broken: in an order no answer rules out, calls that overlapped
 reached bad`. A state that
-lapses into a bad one while a call is out refuses the call's result, as a run refuses it, and not that
-of a tool of `"afterViolation"`, which no policy reads. A call that
+lapses into a bad one while a call is out refuses the call's result, as a run refuses it, whatever
+call was sent or answered since, and not that of a tool of `"afterViolation"`, which no policy reads.
+A stop sent once the time ran out is answered. A call that
 may act and waited in that order while a preempting call was made is refused, not made: it was
 sent before the stop, which is the later word on it, as a robot's action server cancels every goal
 accepted at or before a cancel's stamp

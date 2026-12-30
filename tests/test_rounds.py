@@ -486,6 +486,32 @@ def test_a_run_on_a_server_makes_each_round_where_its_policies_admit_it(
     assert result.value is (True if why is None else None)
 
 
+def test_a_round_that_ended_past_a_time_limit_is_the_last() -> None:
+    """A walk is over in a minute, and the server answers its first round after 61 seconds."""
+    states: list[Any] = []
+    steps = [
+        {"from": "idle", "tool": "walk", "to": "moving"},
+        {"from": "moving", "after_s": 60, "to": "late"},
+    ]
+    policy = {"name": "a minute", "initial": "idle", "bad": ["late"], "transitions": steps}
+
+    async def ran() -> Run:
+        async with Client(_server([_state("s1"), _state("s2")], states)) as client:
+            return await run_on_server(
+                PROGRAM,
+                WALKING,
+                TASK,
+                {"p": "a"},
+                client,
+                policies=[read_policy(policy)],
+                clock=lambda: 61.0 * len(states),
+            )
+
+    result = asyncio.run(ran())
+    assert (states, result.refused) == ([None], "a minute: a state lapsed into late")
+    assert result.why == Refusal("policy", "walk", lapsed=True)
+
+
 @pytest.mark.parametrize(
     ("answer", "lost"), [(MCPError(-32603, "down"), None), (5.0, "walk")], ids=["over", "lost"]
 )

@@ -277,6 +277,30 @@ def test_under_a_key_a_lost_attempt_alone_may_act_in_the_wait(
         assert (ran.value, made) == ("r_1", ["approve", "pay", "pay"])
 
 
+@pytest.mark.parametrize("tools", [TOOLS, KEYED], ids=["plain", "keyed"])
+def test_an_attempt_that_ended_past_a_time_limit_is_the_last(tools: Mapping[str, Any]) -> None:
+    """A payment is over in ten seconds, and the first attempt failed after 25: none follows it."""
+    now, made = 0.0, []
+
+    def pay(**_: Any) -> Any:
+        nonlocal now
+        now += 25
+        made.append("pay")
+        raise BUSY
+
+    moves = [{"from": "none", "tool": "pay", "to": "paying"}]
+    moves += [{"from": "paying", "tool": "pay", "to": "paying"}]
+    late = {"from": "paying", "after_s": 10, "to": "late"}
+    policy = {"name": "ten seconds", "initial": "none", "bad": ["late"]}
+    held = [read_policy({**policy, "transitions": [*moves, late]})]
+    calls = {"approve": lambda **_: ANSWERS["approve"], "pay": pay}
+    given, program = {"order": "o_1", "amount": 12.0}, read_program(PAID)
+    rules: dict[str, Any] = {"policies": held, "clock": lambda: now, "pause": lambda _: 0}
+    ran = run(program, tools, TASK, given, calls, **rules)
+    assert (made, ran.refused) == (["pay"], "ten seconds: a state lapsed into late")
+    assert ran.why == Refusal("policy", "pay", lapsed=True)
+
+
 def test_an_attempt_that_ended_after_a_lost_one_is_not_lost_too() -> None:
     """One payment may be made late, and the policy breaks at the second past the approval."""
     source = (

@@ -838,7 +838,7 @@ unasked, and is named with the code that owns it.
   `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
 - **A state under a lapse is read as it is until the first lapse is due.** A state leaves by its lapse
   no sooner than its seconds past its earliest entry, so holding one works out that time, and each
-  reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.41 of the
+  reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.43 of the
   instructions of looking for a lapse at every reading, and 0.12 where each of a hundred objects has
   a yes of its own (`Monitor.hold` in `valgebra_planning/policy.py`, the `timed` cases of
   `tools/perf.py`, `test_of_two_states_held_the_first_to_lapse_is_read_as_it_does`). Calls out at
