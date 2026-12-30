@@ -653,14 +653,16 @@ as its event's clock is reset; a target is entered when the lapse came due, so a
 read in its order; and where a result is not read, the time it arrived is known to lie between two,
 and each state it may leave held is held. Calls out at once leave
 the order open too, so a state one of them enters is held with every time it may have entered it at,
-from the call's send to its answer, and each lapse on the way is taken as it comes due. A timed word's times are the events' own, so
+from the call's send to its answer, and each lapse on the way is taken as it comes due. With none out,
+a state's clock is no older than its earliest entry, so nothing lapses before that entry and the
+lapse's seconds, and a monitor is read as it is till then. A timed word's times are the events' own, so
 the clock a monitor is given none of counts the time its host is suspended, where the platform has
 such a clock: one that stops in a sleep reads a yes held an hour asleep as held for none of it.
 **[LOAD-BEARING: timed-policies]**
 
-IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved, policy.py::_counting_suspend
+IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved, policy.py::Monitor.hold, policy.py::_counting_suspend
 
-HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_calls_answered_together_acted_at_any_time_since_each_was_sent, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
+HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_calls_answered_together_acted_at_any_time_since_each_was_sent, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused, test_of_two_states_held_the_first_to_lapse_is_read_as_it_does, test_a_yes_lapses_from_its_first_entry_in_any_order_the_calls_out_acted_in
 
 **An event no call makes is observed, and none leads to a bad state.** An enforcer may suppress the
 events of a fixed set, and only those (Hublet et al. 2026, §2.3): a proxy suppresses a call, and a

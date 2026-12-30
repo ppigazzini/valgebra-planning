@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 from open_sets import SPARSE
 from reached_part import reached_part
 
+from valgebra_planning import _orders
 from valgebra_planning import policy as policy_module
 from valgebra_planning import proxy as proxy_module
 from valgebra_planning import run as run_module
@@ -1614,6 +1615,35 @@ def test_an_instance_lapses_from_its_first_entry_however_many_calls_were_of_othe
             monitor.errored()
     clock.now = 12
     assert monitor.observe("walk", {"k": "a"})
+
+
+@pytest.mark.parametrize("listed", [("yes", "seen"), ("seen", "yes")])
+def test_of_two_states_held_the_first_to_lapse_is_read_as_it_does(listed: tuple[str, str]) -> None:
+    """A yes lasts 10 seconds and a view 50, and an ask no answer came for leaves both held."""
+    lasts = {"yes": 10, "seen": 50}
+    lapses = [{"from": one, "after_s": lasts[one], "to": "unasked"} for one in listed]
+    look = {"from": "unasked", "tool": "look", "to": "seen"}
+    clock = _Clock(1)
+    monitor = Monitor(read_policy(_lapsing(look, *lapses)), clock=clock)
+    monitor.hold("seen", {"seen": {(1, 1)}, "yes": {(1, 1)}})
+    for now, held in ((10, {"yes", "seen"}), (11, {"unasked", "seen"}), (51, {"unasked"})):
+        clock.now = now
+        assert monitor.held() == held
+    assert monitor.wakes == 11
+
+
+def test_a_yes_lapses_from_its_first_entry_in_any_order_the_calls_out_acted_in() -> None:
+    """The yes of 0 s is asked for again by two calls sent at 5 s. At 11 s it is gone where neither
+    has acted, and held where one has."""
+    clock = _Clock()
+    monitor = Monitor(_asked_each(("gone", "walk", "bad")), clock=clock)
+    for now in (0, 5, 5):
+        clock.now = now
+        call = _orders.Sent("ask", {}, frozenset(), monitors=(monitor,))
+        assert _orders.sent(monitor, call, ordered=False)[0] is False
+    for now, gone in ((9, False), (11, True)):
+        clock.now = now
+        assert ("gone" in monitor.held()) is gone
 
 
 def test_a_refused_call_taken_back_leaves_a_yes_to_lapse_again() -> None:

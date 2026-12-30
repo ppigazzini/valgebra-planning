@@ -23,12 +23,13 @@ time.
 
 ``mistakes`` verifies ``MISTAKES`` programs, each the planned one with lines edited, most of them
 refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
-the proxy does, in a session that named ``NAMED`` objects before it. ``refused`` holds to the gate a
-call whose arguments are each null. ``run`` runs the planned program on tools that answer at once,
-so what it counts is the run's own checks. ``import:cli`` imports a module of the package again, and
-each module of the package it loads, from the bytecode, which no call after the first shows. Needs
-valgrind, and an interpreter built for no newer
-processor than it simulates, as uv's are. Exits 2 where a count cannot be taken.
+the proxy does, in a session that named ``NAMED`` objects before it. ``timed`` holds them to
+`TIMED`, one yes for every object, and ``timed_each`` to one for each of `TIMED_EACH`. ``refused``
+holds to the gate a call whose arguments are each null. ``run`` runs the planned program on tools
+that answer at once, so what it counts is the run's own checks. ``import:cli`` imports a module of
+the package again, and each module of the package it loads, from the bytecode, which no call after
+the first shows. Needs valgrind, and an interpreter built for no newer processor than it simulates,
+as uv's are. Exits 2 where a count cannot be taken.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.library import read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import Monitor, Policy
+from valgebra_planning.policy import Monitor, Policy, read_policy
 from valgebra_planning.program import Block, render
 from valgebra_planning.run import run
 from valgebra_planning.verify import verify
@@ -82,6 +83,8 @@ CASES = (
     "findings:bookings:0",
     "findings:robot-skills:0",
     "gate:robot-skills:9",
+    "timed:robot-skills:9",
+    "timed_each:robot-skills:9",
     "refused:parcels:0",
     "refused:robot-skills:9",
     "run:parcels:2",
@@ -98,6 +101,28 @@ MISTAKES = 60
 DRAWS = 1000
 #: How many objects the session `gate` calls in asked about before.
 NAMED = 1000
+#: How many objects `timed_each` asked about before: under a lapse a call copies each one's state.
+TIMED_EACH = 100
+#: A yes that lasts for longer than any count takes, so a state is held under its lapse and none is
+#: met.
+TIMED = {
+    "name": "a yes lasts",
+    "initial": "unasked",
+    "bad": ["violated"],
+    "transitions": [
+        *(
+            {
+                "from": held,
+                "tool": "confirm_with_user",
+                "result": {"properties": {"confirmed": {"const": True}}, "required": ["confirmed"]},
+                "to": "yes",
+            }
+            for held in ("unasked", "yes")
+        ),
+        {"from": "unasked", "tool": "grasp", "to": "violated"},
+        {"from": "yes", "after_s": 1e6, "to": "unasked"},
+    ],
+}
 #: The two call counts a count is the difference of, by the function.
 CALLS = {"plan": (1, 3), "findings": (2, 6), "mistakes": (1, 2), "render": (20, 60)}
 #: The digits a run is given its call count in. A count in fewer digits is a string of another size,
@@ -123,8 +148,10 @@ def edited(source: str, count: int) -> list[str]:
     return found
 
 
-def gated(tools: Mapping[str, Contract], policies: Sequence[Policy]) -> Callable[[], object]:
-    """Return one call held to the policies with its result, in a session of ``NAMED`` others."""
+def gated(
+    tools: Mapping[str, Contract], policies: Sequence[Policy], named: int = NAMED
+) -> Callable[[], object]:
+    """Return one call held to the policies with its result, in a session of ``named`` others."""
     # The proxy's module reads the `mcp` extra, which no other case needs.
     from valgebra_planning.proxy import Gate  # noqa: PLC0415 - as the line above says
 
@@ -135,7 +162,7 @@ def gated(tools: Mapping[str, Contract], policies: Sequence[Policy]) -> Callable
         refused = gate.before("confirm_with_user", call)
         return [refused, gate.after("confirm_with_user", {"confirmed": True}, call)]
 
-    for which in range(NAMED):
+    for which in range(named):
         asked(which)
     return lambda: asked(0)
 
@@ -230,8 +257,10 @@ def workload(case: str, source: str | None) -> Callable[[], object]:
         "program": lambda: plan(library.tools, problem.task, **depth, **rules).program,
         "findings": lambda: findings(library),
     }
-    if function == "gate":
-        return gated(library.tools, problem.policies)
+    if function in {"gate", "timed", "timed_each"}:
+        timed = {**TIMED, "per": "object_id"} if function == "timed_each" else TIMED
+        policies = problem.policies if function == "gate" else [read_policy(timed)]
+        return gated(library.tools, policies, TIMED_EACH if function == "timed_each" else NAMED)
     if function == "refused":
         return refused(library.tools)
     if function == "run":

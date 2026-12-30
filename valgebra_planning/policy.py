@@ -235,7 +235,7 @@ class Policy:
     reason: str = ""
     #: The events its host reports to it, each taken once from a state.
     reports: tuple[Report, ...] = ()
-    #: What reads a call of each tool (`Policy._read`), by its name and hints.
+    #: What reads a call of each tool (`Policy.reading`), by its name and hints.
     steps: dict[
         tuple[str, frozenset[str]],
         tuple[dict[str, tuple[Transition, ...]], dict[str, tuple[Transition, ...]]],
@@ -251,7 +251,10 @@ class Policy:
 
     def lapse(self, state: str) -> Lapse | None:
         """Return the lapse out of ``state``, or None where it is held until a call leaves it."""
-        return next((lapse for lapse in self.lapses if lapse.source == state), None)
+        for lapse in self.lapses:
+            if lapse.source == state:
+                return lapse
+        return None
 
     @property
     def uncalled(self) -> tuple[Lapse | Report, ...]:
@@ -413,7 +416,7 @@ class Policy:
         transition possibly at most, a call being maybe another value's event, unless
         ``instance`` says ``states`` are one instance's and the call that instance's event.
         """
-        calls, answered = self._read(tool, hints)
+        calls, answered = self.reading(tool, hints)
         loose = bool(self.per) and not instance
         if late:
             states = self.due(states)
@@ -426,7 +429,7 @@ class Policy:
             states = _stepped(states, answered, record, lying, loose=loose or result is None)
         return states
 
-    def _read(
+    def reading(
         self, tool: str, hints: frozenset[str]
     ) -> tuple[dict[str, tuple[Transition, ...]], dict[str, tuple[Transition, ...]]]:
         """Return the transitions a call of ``tool`` is read by as it is made, and once answered.
@@ -436,11 +439,13 @@ class Policy:
         """
         found = self.steps.get((tool, hints))
         if found is None:
-            found = self.steps[tool, hints] = ({}, {})
+            found = ({}, {})
             for transition in self.transitions:
                 if transition.source not in self.bad and transition.reads(tool, hints):
                     by = found[transition.result is not None]
                     by[transition.source] = (*by.get(transition.source, ()), transition)
+            # Kept once it is whole: another thread may read the policy.
+            self.steps[tool, hints] = found
         return found
 
     def sent(
@@ -453,7 +458,7 @@ class Policy:
         instance: bool = False,
     ) -> frozenset[str]:
         """Return the states the automaton may be in once a call is made and not yet answered."""
-        calls, _ = self._read(tool, hints)
+        calls, _ = self.reading(tool, hints)
         return _stepped(states, calls, record, None, loose=bool(self.per) and not instance)
 
     def answered(
@@ -473,7 +478,7 @@ class Policy:
         result lies in where one is given, and without one taken possibly at most, by one of
         ``answers``.
         """
-        _, answered = self._read(tool, hints)
+        _, answered = self.reading(tool, hints)
         lying = (JSON if answers is None else answers) if result is None else result
         loose = result is None or (bool(self.per) and not instance)
         return _stepped(states, answered, record, lying, loose=loose)
@@ -1009,14 +1014,23 @@ class Monitor:
         if not self.policy.lapses:
             return self.holding()
         now = self.now()
-        return frozenset().union(
-            *(each.lapsed(now)[1] for each in [self, *self.instances.values()])
-        )
+        held: set[str] = set()
+        for each in [self, *self.instances.values()]:
+            if now[1] < each.wakes:
+                held.add(each.state)
+                held |= each.also
+            else:
+                held.update(each.lapsed(now)[1])
+        return frozenset(held)
 
     def broke(self) -> str | None:
         """Return the first bad state held, in any instance, as of now, or None."""
         policy = self.policy
-        if not policy.lapses and not self.instances and not self.also:
+        if (
+            not self.also
+            and not self.instances
+            and (not policy.lapses or self.now()[1] < self.wakes)
+        ):
             return self.state if self.state in policy.bad else None
         return min(self.held() & policy.bad, default=None)
 
@@ -1043,14 +1057,6 @@ class Monitor:
             before = instance.also | {instance.state}
             first, moved = instance.lapsed(at)
             instance.hold(first, moved)
-            instance.wakes = min(
-                (
-                    low + lapse.seconds
-                    for lapse in self.policy.lapses
-                    for low, _ in instance.entered.get(lapse.source, ())
-                ),
-                default=math.inf,
-            )
             if moved.keys() != before:
                 self.stirred = True
             if bad := sorted((moved.keys() - before) & self.policy.bad):
@@ -1068,6 +1074,8 @@ class Monitor:
         soonest, latest = at
         if self.race is not None:
             return self.race.lapsed(soonest)
+        if latest < self.wakes:
+            return self.state, self.beliefs()
         kept: dict[str, set[Span]] = {
             state: set() for state in self.also | {self.state} if self.policy.lapse(state) is None
         }
@@ -1098,13 +1106,19 @@ class Monitor:
         self.hold(moves.get(self.state, self.state), held)
 
     def hold(self, state: str, held: Mapping[str, Iterable[Span]]) -> None:
-        """Hold ``state`` and beside it every other of ``held``, entered when it says."""
-        self.state, self.also, self.wakes = state, frozenset(held) - {state}, -math.inf
-        self.entered = {
-            name: frozenset(spans)
-            for name, spans in held.items()
-            if self.policy.lapse(name) is not None
-        }
+        """Hold ``state`` and beside it every other of ``held``, entered when it says.
+
+        A state leaves by a lapse no sooner than its seconds past its earliest entry, the value its
+        clock was reset at (Bauer et al. 2011, Def. 4.2), so the instance is as it is till then.
+        """
+        self.state, self.also = state, frozenset(held) - {state}
+        self.entered, wakes = {}, math.inf
+        for source, seconds, _ in self.policy.lapses:
+            if spans := held.get(source):
+                self.entered[source] = entered = frozenset(spans)
+                wakes = min(wakes, min(entered)[0] + seconds)
+        # The calls out may act at any time, each entering a state anew.
+        self.wakes = wakes if self.race is None else -math.inf
 
     def beliefs(self) -> dict[str, frozenset[Span]]:
         """Return each state this instance holds, and when it may have been entered."""
@@ -1206,16 +1220,10 @@ class Monitor:
         result: Any = _UNRETURNED,
     ) -> Transition | None:
         """Return the transition one call takes from ``state``, or None where it stays."""
-        if state in self.policy.bad:
-            return None
         returned = result is not _UNRETURNED
-        for transition in self.policy.transitions:
-            if (
-                transition.source == state
-                and transition.reads(tool, hints)
-                and (transition.result is not None) == returned
-                and transition.guard.is_valid(dict(arguments))
-                and (transition.result is None or transition.result.is_valid(result))
+        for transition in self.policy.reading(tool, hints)[returned].get(state, ()):
+            if transition.guard.is_valid(dict(arguments)) and (
+                transition.result is None or transition.result.is_valid(result)
             ):
                 return transition
         return None
@@ -1261,9 +1269,15 @@ class Monitor:
         """
         if not self.policy.lapses:
             return self.moved_at_once(tool, arguments, hints, result)
-        held = self.beliefs()
         if result is _UNRETURNED:
-            self.before, self.earlier, self.called = frozenset(held), self.entered, at
+            self.before, self.earlier, self.called = self.also | {self.state}, self.entered, at
+        if not self.also:
+            source, taken = self.state, self.taken(self.state, tool, arguments, hints, result)
+            if taken is None:
+                return []
+            self.hold(taken.target, {taken.target: {at}})
+            return [taken.target] if taken.target in self.policy.bad - {source} else []
+        held = self.beliefs()
         moved: dict[str, set[Span]] = {}
         first = self.state
         for state, spans in held.items():

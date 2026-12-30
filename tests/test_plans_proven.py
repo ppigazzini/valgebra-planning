@@ -322,13 +322,13 @@ def test_a_transition_is_asked_of_no_call_it_does_not_read() -> None:
         _step("a", "c", "walk"),
     ]
     policy = _rule(steps)
-    called, answered = policy._read("look", frozenset({"readOnlyHint"}))
+    called, answered = policy.reading("look", frozenset({"readOnlyHint"}))
     assert {state: [at.target for at in read] for state, read in called.items()} == {"a": ["b"]}
     assert {state: [at.target for at in read] for state, read in answered.items()} == {
         "a": ["bad"],
         "b": ["a"],
     }
-    assert policy._read("scan", frozenset()) == ({}, {})
+    assert policy.reading("scan", frozenset()) == ({}, {})
     held = frozenset({"a", "bad"})
     assert policy.step(held, "scan", compile_schema({})) is held
 

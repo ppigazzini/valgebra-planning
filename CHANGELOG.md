@@ -217,6 +217,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
   stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
   orders it follows, and no call that overlaps no other takes more.
+- A call through a gate under a policy with a lapse takes 0.41 of the instructions, and 0.12 where each of
+  the hundred objects a session named has a yes of its own.
 
 - `UnansweredError` takes `over`, true where the server answered the call and its outcome is not read.
   Without it the call may act yet, and a run holds it so. It takes `sent`, false where no connection to

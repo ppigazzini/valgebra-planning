@@ -451,7 +451,7 @@ unasked, and is named with the code that owns it.
   third task takes 0.77 of the instructions, and on a repeated one 0.92.
 - **A policy's transitions are grouped once by the call that reads them.** Each is found by the tool, its
   hints and the state it leaves, those read as the call is made apart from those read of its answer, so a
-  step asks nothing of a call no transition reads (`Policy._read` in `valgebra_planning/policy.py`,
+  step asks nothing of a call no transition reads (`Policy.reading` in `valgebra_planning/policy.py`,
   `test_a_transition_is_asked_of_no_call_it_does_not_read`). Verifying the robot's ninth plan takes 0.97 of
   the instructions, where reading every transition at every state takes 1.02.
 - **A policy is stepped only on a call that may move it.** One each transition of which reads no such call,
@@ -836,6 +836,14 @@ unasked, and is named with the code that owns it.
   instructions of `gate:robot-skills:9` (`Monitor.snapshot`, `Monitor.undo` and `Monitor.alone` in
   `valgebra_planning/policy.py`,
   `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
+- **A state under a lapse is read as it is until the first lapse is due.** A state leaves by its lapse
+  no sooner than its seconds past its earliest entry, so holding one works out that time, and each
+  reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.41 of the
+  instructions of looking for a lapse at every reading, and 0.12 where each of a hundred objects has
+  a yes of its own (`Monitor.hold` in `valgebra_planning/policy.py`, the `timed` cases of
+  `tools/perf.py`, `test_of_two_states_held_the_first_to_lapse_is_read_as_it_does`). Calls out at
+  once may each enter a state anew, so nothing is read from that time while they are
+  (`test_a_yes_lapses_from_its_first_entry_in_any_order_the_calls_out_acted_in`).
 - **What each check reads together is paired once.** A run steps a policy's monitor and one with its
   lapses left out at each call, each result and its end, so `_runner` in `valgebra_planning/run.py`
   pairs the two as it builds the run, where a `zip` at each check pairs them anew: a run of three
