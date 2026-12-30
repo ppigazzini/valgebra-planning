@@ -1542,6 +1542,42 @@ def unwritable(value: Any, names: frozenset[str]) -> str:
     return _where(_named(path, names))
 
 
+#: The texts UTF-8 writes, which hold no lone surrogate, and the JSON values a request carries as
+#: they are: those of `FINITE` whose every text is one. The mcp client fails as it encodes any
+#: other, and closes the connection its every later call would go on.
+_TEXT = compile_schema({"type": "string", "pattern": "^[^]*$"})
+SENT: Validator[Any] = recursive(
+    lambda value: union(
+        Validator(None | bool | int),
+        _TEXT,
+        Validator(Annotated[float, Ge(-sys.float_info.max), Le(sys.float_info.max)]),
+        Validator([value]),
+        Validator({_TEXT: value}),
+    )
+)
+
+
+def unsent(value: Any, names: frozenset[str]) -> str:
+    """Return where ``value`` holds what no request carries as it is, and what it holds there.
+
+    Each key ``names`` does not hold is withheld, as `unwritable` withholds one. A JSON value
+    outside `SENT` whose numbers are finite holds a text outside it, a key or a value.
+    """
+    if nonfinite(value) is not None:
+        return f"{unwritable(value, names)}a number its server reads as null"
+    held: list[tuple[tuple[str | int, ...], Any]] = [((), value)]
+    while held:
+        path, here = held.pop()
+        if isinstance(here, str) and not _TEXT.is_valid(here):
+            where = _where(_named(path, names))
+            return f"{where}a text holding a lone surrogate, which no request carries"
+        if isinstance(here, list):
+            held += (((*path, index), item) for index, item in enumerate(here))
+        elif isinstance(here, dict):
+            held += (((*path, key), one) for key, item in here.items() for one in (item, key))
+    return "a value JSON does not write"
+
+
 def written(members: Sequence[Any]) -> tuple[Any, ...]:
     """Return the members a program's test writes: every one that holds no infinity.
 

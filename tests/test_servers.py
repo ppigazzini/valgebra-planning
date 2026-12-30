@@ -422,6 +422,41 @@ def test_a_call_holding_a_number_the_sdk_writes_as_null_is_never_sent() -> None:
     assert made == [{"x": 1e308}]
 
 
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [("\ud800", "text"), (["a", "\u00e9\udfff"], "text[1]"), ({"\ud800": 1}, "text.*")],
+    ids=["a text", "an item", "a key"],
+)
+def test_a_call_holding_a_text_no_request_carries_leaves_the_connection_open(
+    text: Any, place: str
+) -> None:
+    """The client fails as it encodes a lone surrogate, and closes the connection: the call is
+    not made, and a block for its error calls the server again."""
+    made: list[Any] = []
+    say = {"name": "say", "inputSchema": {"type": "object", "properties": {"text": {}}}}
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(say)])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        made.append((params.arguments or {})["text"])
+        return types.CallToolResult(content=[])
+
+    async def ran() -> Any:
+        async with Client(Server("saying", on_list_tools=listed, on_call_tool=called)) as client:
+            refused = await run_on_server(program, contracts, task, {"x": text}, client)
+            again = await run_on_server(program, contracts, task, {"x": "\u00e9"}, client)
+            return refused, again
+
+    contracts = {"say": read_contract(say)}
+    task = read_task("say", {"x": {}}, True)
+    program = read_program("c1 = say(text=x)\nreturn x\n")
+    refused, again = asyncio.run(ran())
+    told = f"{place}: a text holding a lone surrogate, which no request carries"
+    assert refused.refused == f"say refuses its arguments ({told})"
+    assert (again.outcome, made) == ("returned", ["\u00e9"])
+
+
 def test_a_call_no_result_answered_reaches_every_state_it_may_have() -> None:
     # A call asking for input past its rounds is answered by no result: it may have acted and
     # returned anything, so the run holds the state a result would reach, owed at the stop.

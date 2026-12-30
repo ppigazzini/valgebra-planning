@@ -37,6 +37,7 @@ from valgebra_planning.contracts import (
     ANY_JSON,
     FINITE,
     RESULT_DEPTH,
+    SENT,
     Contract,
     Failure,
     Slot,
@@ -65,6 +66,7 @@ from valgebra_planning.contracts import (
     sides,
     unclashed,
     unread,
+    unsent,
 )
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.library import asserts_format, read_library, reads_closed
@@ -1210,6 +1212,56 @@ def test_the_finite_values_are_those_holding_no_number_that_is_not_finite(value:
             here = here[step]
         assert here is number
         assert not math.isfinite(number)
+
+
+#: A text as Python holds one, a lone surrogate among its characters.
+_ANY_TEXT = st.text(st.sampled_from("ab\u00e9\U0001f600\ud800\udfff"), max_size=3)
+_HELD = st.recursive(
+    st.none() | st.integers() | st.floats() | _ANY_TEXT,
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(_ANY_TEXT, inner, max_size=3),
+    max_leaves=8,
+)
+
+
+@settings(max_examples=400, deadline=None)
+@given(_HELD)
+def test_a_value_a_request_carries_is_one_its_utf_8_text_reads_back_as(value: Any) -> None:
+    """`unsent` names what stands in the way, a number before a text."""
+    try:
+        text = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+    except ValueError:  # An infinity, or `UnicodeEncodeError` for a lone surrogate.
+        assert not SENT.is_valid(value)
+        number = "a number its server reads as null"
+        written = "a text holding a lone surrogate, which no request carries"
+        assert unsent(value, frozenset()).endswith(number if nonfinite(value) else written)
+    else:
+        assert SENT.is_valid(value)
+        assert json.loads(text) == value
+
+
+@pytest.mark.parametrize(
+    ("value", "told"),
+    [
+        ({"text": "\ud800"}, "text: a text holding"),
+        ({"text": ["a", "\u00e9\udfff"]}, "text[1]: a text holding"),
+        ({"text": {"\ud800": 1}}, "text.*: a text holding"),
+        ({"text": 1, "\ud800": 1}, "*: a text holding"),
+        ({"text": "\ud800", "n": math.inf}, "n: a number"),
+        ({"other": "\ud800"}, "*: a text holding"),
+        ({"text": ("a",)}, "a value JSON does not write"),
+    ],
+    ids=[
+        "a field",
+        "an item",
+        "a key below",
+        "a key",
+        "a number first",
+        "a name withheld",
+        "no JSON",
+    ],
+)
+def test_what_no_request_carries_is_named_by_its_place(value: Any, told: str) -> None:
+    assert unsent(value, frozenset({"text", "n"})).startswith(told)
 
 
 @pytest.mark.parametrize(

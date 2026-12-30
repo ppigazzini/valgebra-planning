@@ -68,9 +68,9 @@ a function written `def`, a parameter named twice, and `__debug__` bound, passed
 named by a handler. A block and an `async def` read an awaited call, as Python reads one at a
 module's top level and in a coroutine. A statement after a test each of whose sides ends is
 refused at its line, since no path reaches it. A text holding a lone surrogate or a null
-character is refused at the line holding it, and so are a key or a field an escape writes a lone
-surrogate into, `c1["\ud800"]`, which no JSON record carries, and an integer constant longer
-than the digits Python converts to text, `sys.get_int_max_str_digits()`. A text nested past what
+character is refused at the line holding it, and so are a text, a key or a field an escape writes
+a lone surrogate into, `say(text="\ud800")` or `c1["\ud800"]`, which no request carries, and an
+integer constant longer than the digits Python converts to text, `sys.get_int_max_str_digits()`. A text nested past what
 Python's parser holds is refused naming no line, as Python names none. The reader parses under a
 file name of its own, so the warnings Python gives of a program, as of the escape `"\d"`, are
 neither shown nor raised under `-W error`, in any thread, while every other warning is.

@@ -49,9 +49,11 @@ from valgebra_planning._orders import Unfinished
 from valgebra_planning._valgebra import Unsupported
 from valgebra_planning.contracts import (
     FINITE,
+    SENT,
     Contract,
     Task,
     read_contract,
+    unsent,
     unwritable,
 )
 from valgebra_planning.program import Block, printable
@@ -340,14 +342,15 @@ def answered_value(result: types.CallToolResult, contract: Contract) -> Any:
 
 
 def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
-    """Raise `UnsentCallError` where ``arguments`` hold a number the SDK writes as null.
+    """Raise `UnsentCallError` where ``arguments`` hold what no request carries as it is.
 
-    It writes an infinity or NaN as null, so the server would read another call than the one
-    the run held to its checks. The error names where, as the gate's refusal does.
+    The SDK writes an infinity or NaN as null, so the server would read another call than the
+    one the run held to its checks. It fails to write a text holding a lone surrogate, and
+    closes the connection, with the calls after this one unsent. The error names where, as the
+    gate's refusal does.
     """
-    if not FINITE.is_valid(arguments):
-        message = f"{unwritable(arguments, contract.names())}a number its server reads as null"
-        raise UnsentCallError(message)
+    if not SENT.is_valid(arguments):
+        raise UnsentCallError(unsent(arguments, contract.names()))
 
 
 class Rounds:

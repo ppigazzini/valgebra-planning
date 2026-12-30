@@ -172,30 +172,31 @@ def _json(value: Any) -> bool:
 _UNEVALUATED = (ValueError, TypeError, SyntaxError, MemoryError, RecursionError)
 
 
-def _text(node: ast.AST, name: str) -> str:
-    r"""Return ``name``, a key, a field or an argument a program writes, where it is Unicode text.
+def _text(node: ast.AST, name: str, what: str = "a key") -> str:
+    r"""Return ``name``, ``what`` a program writes, where it is Unicode text.
 
     A string literal's escape writes a lone surrogate, as `"\ud800"` in a text of ASCII alone,
     and no record JSON carries is keyed by one: such a name is refused at its line, where
-    valgebra would refuse the record holding it.
+    valgebra would refuse the record holding it. A text holding one is refused as a constant,
+    since no request carries it: a call is sent in UTF-8, which writes no surrogate.
     """
     if not name.isascii():
         try:
             name.encode()
         except UnicodeEncodeError:
-            what = f"a key is Unicode text, and {name!r} holds a lone surrogate"
+            what = f"{what} is Unicode text, and {name!r} holds a lone surrogate"
             raise _fail(node, what) from None
     return name
 
 
 def _writable(node: ast.expr, value: Any) -> None:
-    """Refuse at ``node`` a constant whose object keys or integers JSON does not carry as written.
+    """Refuse at ``node`` a constant whose texts or integers JSON does not carry as written.
 
-    An object's key holding a lone surrogate is no Unicode text (`_text`). JSON writes an integer
-    as its decimal digits, which Python writes up to `sys.get_int_max_str_digits`, 4300 unless
-    set otherwise: a decimal literal past it does not parse, but a hexadecimal one does, 3572
-    `f`s writing 4302 digits. A digit takes more than three bits, so an integer of no more bits
-    than three a digit is written whatever it is.
+    A text or an object's key holding a lone surrogate is no Unicode text (`_text`). JSON writes
+    an integer as its decimal digits, which Python writes up to `sys.get_int_max_str_digits`,
+    4300 unless set otherwise: a decimal literal past it does not parse, but a hexadecimal one
+    does, 3572 `f`s writing 4302 digits. A digit takes more than three bits, so an integer of no
+    more bits than three a digit is written whatever it is.
     """
     limit = sys.get_int_max_str_digits()
     held = [value]
@@ -207,6 +208,8 @@ def _writable(node: ast.expr, value: Any) -> None:
             held += here.values()
         elif isinstance(here, list):
             held += here
+        elif isinstance(here, str):
+            _text(node, here, "a text constant")
         elif limit and isinstance(here, int) and here.bit_length() > 3 * limit:
             try:
                 str(here)

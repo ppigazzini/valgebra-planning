@@ -188,6 +188,20 @@ def test_a_name_holding_a_lone_surrogate_is_refused_at_its_line(source: str, lin
 
 
 @pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("c1 = f(x='\\ud800')\nreturn c1\n", 1),
+        ("c1 = f(x={'a': ['b', '\\ud800']})\nreturn c1\n", 1),
+        ("c1 = f()\nif c1.x in ('a', '\\ud800'):\n    return c1\nstop(c1)\n", 2),
+        ("c1 = f()\nif c1.x == '\\ud800':\n    return c1\nstop(c1)\n", 2),
+    ],
+)
+def test_a_constant_holding_a_lone_surrogate_is_refused_at_its_line(source: str, line: int) -> None:
+    refusal = f"line {line}: a text constant is Unicode text, and '\\ud800' holds a lone surrogate"
+    assert _refusal(source) == refusal
+
+
+@pytest.mark.parametrize(
     ("source", "refusal"),
     [
         (

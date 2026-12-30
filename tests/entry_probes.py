@@ -1303,6 +1303,15 @@ def _total(least: int) -> list[Any]:
     return [*verify(read_program(source, task.held), tools, task).links[0].counterexample]
 
 
+def _written_text(text: str) -> str:
+    """Return why a program writing ``text`` is refused, or that it is read."""
+    try:
+        read_program(f"c = say(text='{text}')\nreturn c\n")
+    except ProgramError:
+        return "refused"
+    return "read"
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1982,6 +1991,15 @@ PROBES: tuple[Probe, ...] = (
         now=[0],
         control=1,
         alike=[],
+    ),
+    Probe(
+        entry="A program writing a text with a lone surrogate",
+        question=_written_text,
+        case="\\ud800",
+        then="read",
+        now="refused",
+        control="hello",
+        alike="read",
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",
