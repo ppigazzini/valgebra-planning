@@ -654,10 +654,15 @@ values leaves one record for each.
   constant (`_argument` in `valgebra_planning/critic.py`), and a held value is one set valgebra
   decides with the one origin a flow rule reads: `a.page + 1` has no set valgebra computes, so
   it would take an approximation the verifier writes for itself and an origin of its own.
-  Paging until a page comes back empty is out on another ground, a loop running over an array
-  the program holds ([the verifier](method.md#the-verifier)); a fixed number of pages, each a
-  constant, plans, and a listing that returns its next page as a field gives a program a held
+  A listing read a page at a time is a counted loop, `for page in range(5):`, returning under the
+  test that a page is the last, and one that returns its next page as a field gives a program a held
   value to pass.
+- **A program compares no two values it holds.** A test takes one value into a set or out of it: a
+  constant, a set the library names, a tool's argument. A mass against the payload of a hand is a set
+  of pairs, and each value's set is read apart, so a program writes no test for it and the critic says
+  so at the line. A program that leaves the comparison out reads as any other, so the rule belongs to
+  the library: a tool that compares, `can_lift(object_id, hand)` answering yes or no, and a policy that
+  allows the lift past its yes alone.
 - **A name holds a call's result.** A line `x = c1.object_id` binds no new value: the program
   writes `c1.object_id` where `x` would be read, and the critic says so at the line (`_assigned`
   in `valgebra_planning/critic.py`). Read as an alias, it would add a binding the program's
@@ -665,8 +670,8 @@ values leaves one record for each.
   no value a program cannot already write in place.
 - **A loop runs over every item, or as often as it says.** No text says how often a `while` runs, so a
   program reads none and the critic names the counted loop to write. A loop's body ends each iteration
-  where it ends, so a program
-  reads no `continue` and no `break`, and the critic names either where it stands (`_unread` in
+  where it ends, so a program reads no `continue` and no `break`, and the critic names either where it
+  stands (`_unread` in
   `valgebra_planning/critic.py`): an item is passed over under a test's other side, and a path
   leaves a loop by its return or its stop alone. A handler ends its path, so a call refused on
   one item ends the program there.

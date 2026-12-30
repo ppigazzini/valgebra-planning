@@ -120,6 +120,16 @@ _NO_ELSE = (
 )
 _CONTINUE = "a program reads no `continue`: a loop's body ends each iteration where it ends"
 _BREAK = "a program reads no `break`: a loop runs over every item of its array"
+#: What each test a program does not read is told, and what to write for it.
+_NOT_HELD = "not with another it holds: call a tool that compares them, and test its answer"
+_ORDERS_TWO = (
+    "a program orders no two values it holds: call a tool that compares them, and test its answer"
+)
+_ORDERS_NONE = (
+    "a test orders no value: test it against a set the library names for the bound, "
+    "`if value in sets.within_reach:`, or against the argument it is passed to"
+)
+_NO_IDENTITY = "`is` tests an identity, which no JSON value has: write `==`"
 
 
 def _tested(test: str) -> str:
@@ -130,6 +140,27 @@ def _tested(test: str) -> str:
 def _caught(handler: str) -> str:
     """Return a program finding a parcel in a `try` whose handler is ``handler``."""
     return f"try:\n    {_FOUND}{handler}\n    stop(tracking)\nreturn c1\n"
+
+
+@pytest.mark.parametrize(
+    ("test", "told"),
+    [
+        *((f"c1.a {ordered}", _ORDERS_NONE) for ordered in ("< 3", "<= -3", "> 3", ">= 3.5")),
+        ("3 > c1.a", _ORDERS_NONE),
+        ("not 0 < c1.a <= 3", _ORDERS_NONE),
+        ("c1.a < c1.b", _ORDERS_TWO),
+        ("not c1.a >= tracking", _ORDERS_TWO),
+        ("0 < c1.a <= c1['b']", _ORDERS_TWO),
+        ("c1.a is None", _NO_IDENTITY),
+        ("c1.a is not None", _NO_IDENTITY),
+        ("c1.a < c1.b is True", _NO_IDENTITY),
+        ("c1.a in (1,) in (2,)", "a test compares one value once"),
+    ],
+)
+def test_a_test_no_program_makes_is_told_what_to_write(test: str, told: str) -> None:
+    with pytest.raises(ProgramError) as refused:
+        read_program(_tested(test))
+    assert str(refused.value) == f"line 2: {told}"
 
 
 @pytest.mark.parametrize(
@@ -170,15 +201,15 @@ def _caught(handler: str) -> str:
         (_tested("c1.a in (1,) and c1.b"), "line 2: a test compares one value once"),
         (
             _tested("c1.parcel.weight_g == -tracking"),
-            "line 2: a value is compared for equality with a constant",
+            f"line 2: a value is compared for equality with a constant, {_NOT_HELD}",
         ),
         (
             _tested("c1.parcel.weight_g == -True"),
             "line 2: a value is tested against a tool's argument or listed constants",
         ),
-        (_tested("1 < c1.parcel.weight_g < 3"), "line 2: a test compares one value once"),
+        (_tested("1 < c1.parcel.weight_g < 3"), f"line 2: {_ORDERS_NONE}"),
         (_tested('"parcel" == c1'), "line 2: a key is tested with `in` or `not in`"),
-        (_tested("c1.parcel.weight_g < 3"), "line 2: a test is a membership or an equality"),
+        (_tested("c1.parcel.weight_g < 3"), f"line 2: {_ORDERS_NONE}"),
         (_FOUND, "line 1: a block ends in a return, a stop or a test"),
         (
             f"{_FOUND}c2 = notify(tracking=c1)\n",
@@ -1860,7 +1891,7 @@ def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_
         ),
         (
             "c1 = f()\nc2 = g()\nif c1.x == c2.y:\n    return c1\nreturn c1\n",
-            "line 3: a value is compared for equality with a constant",
+            f"line 3: a value is compared for equality with a constant, {_NOT_HELD}",
         ),
         ("c1 = f(1)\nreturn c1\n", "line 1: a call passes every argument by name"),
         (

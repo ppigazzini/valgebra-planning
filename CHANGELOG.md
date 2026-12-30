@@ -179,6 +179,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   ["open", "paid"]`, `run_id: type string`, where it named the keyword alone. A bound, a type, a format,
   a `const` and an `enum` are written, up to 80 characters, a pattern is not, and no value of the call
   is. `Failure.bound` holds it. A refusal under a policy or a flow rule names no value the rule admits.
+- A test a program cannot make is told what to write for it. A model that read "a test is a membership
+  or an equality" could drop the test, and nothing noted the loss. `c1.mass < 3` is told of a set the
+  library names or the argument the value is passed to, `c1.mass < c2.payload` and `c1.id == c2.id` of a
+  tool that compares them, and `is` of `==`.
 - No policy refuses a call to a tool of `"preempts"` or `"afterViolation"`, whatever state is held. A
   stop was refused where an order of it and the walk it ends led to a bad state. Every later call is
   refused as before once a bad state is held.

@@ -431,6 +431,8 @@ def _negated(test: ast.expr) -> tuple[ast.expr, bool]:
 def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
     """Return the one comparison a test writes, and whether an odd count of `not` negates it."""
     test, negated = _negated(statement.test)
+    if isinstance(test, ast.Compare):
+        _unordered(statement, test)
     if isinstance(test, ast.Compare) and len(test.ops) == 1:
         return test, negated
     if isinstance(test, (ast.Name, ast.Attribute, ast.Subscript)):
@@ -440,6 +442,35 @@ def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
             statement, f"a test names the value it looks for: write `{wanted}` for a boolean"
         )
     raise _fail(statement, "a test compares one value once")
+
+
+def _unordered(statement: ast.If, test: ast.Compare) -> None:
+    """Refuse a test that orders values, or tests an identity, saying what a program writes for it.
+
+    A test takes a value into a set or out of it, and two values a program holds make a set of
+    pairs, which no reference's own set is. A tool that compares them answers a value a test and a
+    policy read.
+    """
+    if any(isinstance(op, (ast.Is, ast.IsNot)) for op in test.ops):
+        raise _fail(statement, "`is` tests an identity, which no JSON value has: write `==`")
+    if not any(isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in test.ops):
+        return
+    held = [
+        side
+        for side in (test.left, *test.comparators)
+        if any(isinstance(part, ast.Name) for part in ast.walk(side))
+    ]
+    if len(held) > 1:
+        raise _fail(statement, f"a program orders no two values it holds: {_COMPARER}")
+    raise _fail(
+        statement,
+        "a test orders no value: test it against a set the library names for the bound, "
+        "`if value in sets.within_reach:`, or against the argument it is passed to",
+    )
+
+
+#: What a program writes in place of a test on two values it holds.
+_COMPARER = "call a tool that compares them, and test its answer"
 
 
 def _branch(statement: ast.If, *, looping: bool = False) -> Branch:
@@ -480,10 +511,10 @@ def _tested(statement: ast.If, op: ast.cmpop, right: ast.expr) -> None:
     """
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if not isinstance(right.operand if isinstance(right, ast.UnaryOp) else right, ast.Constant):
-            raise _fail(statement, "a value is compared for equality with a constant")
+            what = "a value is compared for equality with a constant, not with another it holds"
+            raise _fail(statement, f"{what}: {_COMPARER}")
         return
-    if not isinstance(op, (ast.In, ast.NotIn)):
-        raise _fail(statement, "a test is a membership or an equality")
+    # `_unordered` refused every operator but these four, so `in` or `not in` is left.
     if isinstance(right, ast.Constant) and isinstance(right.value, (str, bytes)):
         raise _fail(statement, "`in` a string tests a substring; list the members as a tuple")
     if not isinstance(right, (ast.Tuple, ast.List)):
