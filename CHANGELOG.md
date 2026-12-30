@@ -291,6 +291,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A refusal under an `if` names the side the value picks, and one under a union the branch that makes each
+  failure. `{"mode": "slow", "speed": 0.8}`, whose speed is past the bound of a slow walk, was refused as
+  `mode: string_pattern_mismatch; speed: maximum`, which sent an agent to change the mode. It reads
+  `speed: maximum 0.5`.
 - Every result of a call that was out as a time ran out is refused. The first to come was, and the next
   passed on as one in time: a walk of ten seconds answered at eleven, after the answer of a call beside it.
 - A loop that returns or stops at an action refutes no fresh value for an item after it. "Scan, then grasp

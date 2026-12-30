@@ -3634,6 +3634,72 @@ def test_a_value_no_json_holds_is_refused_by_parting() -> None:
         parting((Decimal(1),))
 
 
+PACED = {
+    "properties": {"mode": {"enum": ["fast", "slow"]}, "speed": {"type": "number"}},
+    "if": {"properties": {"mode": {"const": "fast"}}},
+    "then": {"properties": {"speed": {"minimum": 5}}},
+    "else": {"properties": {"speed": {"maximum": 0.5}}},
+}
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"mode": "slow", "speed": 0.8}, "speed: maximum 0.5"),
+        ({"mode": "fast", "speed": 0.8}, "speed: minimum 5"),
+        ({"mode": "slow", "speed": "x"}, "speed: type number"),
+    ],
+)
+def test_a_refusal_under_a_condition_names_the_side_the_value_picks(
+    given: dict[str, Any], said: str
+) -> None:
+    """valgebra reads the sides as a union and may report the nearer one's failure, that the mode is
+    not the other: the value picks a side, and breaks the bound there."""
+    contract = read_contract({"name": "move", "inputSchema": {"type": "object", **PACED}})
+    assert contract.refused(given) == said
+
+
+A_PARCEL = {"properties": {"kg": {"minimum": 3}, "id": {"const": 1}}, "required": ["id"]}
+A_WEIGHT = {"properties": {"kg": {"minimum": 3}}}
+#: Two records a value holding `d` alone fails, one by three failures and one by four.
+SHORT_FORM = {
+    "type": "object",
+    "properties": {"a": {"type": "string"}, "d": {"maximum": 1}, "b": {"maximum": 1}},
+    "required": ["a", "d", "b"],
+}
+LONG_FORM = {
+    "type": "object",
+    "properties": {
+        "e": {"minimum": 3},
+        "a": {"type": "integer"},
+        "b": {"maximum": 1},
+        "d": {"maximum": 1},
+        "c": {"type": "string"},
+    },
+    "required": ["e", "a", "b", "d"],
+}
+
+
+@pytest.mark.parametrize(
+    ("schema", "given", "at"),
+    [
+        ({"anyOf": [A_PARCEL, A_WEIGHT]}, {"kg": 1}, "/anyOf/1/properties/kg/minimum"),
+        ({"oneOf": [A_WEIGHT, A_PARCEL]}, {"kg": 1, "id": 2}, "/oneOf/1/properties/kg/minimum"),
+        # valgebra reports the four failures of the second, which three of them do not tell.
+        ({"anyOf": [SHORT_FORM, LONG_FORM]}, {"d": 2}, "/anyOf/1/properties/d/maximum"),
+    ],
+    ids=["anyOf", "oneOf", "four failures"],
+)
+def test_a_refusal_under_a_union_names_the_branch_that_makes_each_failure(
+    schema: dict[str, Any], given: dict[str, Any], at: str
+) -> None:
+    """Both branches bound the field, and the failures beside it are the one branch's alone."""
+    whole = {"type": "object", **schema}
+    told = [*failed(compile_schema(whole), given, frozenset("abcde") | {"kg", "id"}, whole)]
+    assert at in [failure.location for failure in told]
+    assert len(told) <= 3
+
+
 def test_a_contract_s_refusals_keep_the_compiler_that_names_their_keywords(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3706,7 +3772,7 @@ def test_a_contract_keeps_what_its_keywords_ask_for_and_so_many_of_a_recursive_s
     for steps in [*range(1, 65), *range(1, 65)]:
         assert contract.refused(deep(steps)) == f"{'.'.join(['at'] * steps)}.n: maximum 1"
     assert len(looked) == len(set(looked)) == 64
-    ((_, kept),) = contract._locators[0]
+    ((_, kept, _),) = contract._locators[0]
     assert len(kept) == 64
     assert contract.refused(deep(65)).endswith(".n: maximum 1")
     assert len(kept) == 1

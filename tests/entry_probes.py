@@ -1023,6 +1023,19 @@ def _fronted(call: str, *, library: bool, **said: Any) -> Any:
     return asyncio.run(session())
 
 
+def _paced(arguments: dict[str, Any]) -> list[str]:
+    """Return the fields a refusal names, of a walk whose speed is bounded by its mode."""
+    schema = {
+        "type": "object",
+        "properties": {"mode": {"enum": ["fast", "slow"]}, "speed": {"type": "number"}},
+        "if": {"properties": {"mode": {"const": "fast"}}},
+        "then": {"properties": {"speed": {"minimum": 5}}},
+        "else": {"properties": {"speed": {"maximum": 0.5}}},
+    }
+    walk = read_contract({"name": "walk", "inputSchema": schema})
+    return [said.partition(":")[0] for said in walk.refused(arguments).split("; ")]
+
+
 def _refused_at(ended: float) -> int:
     """Return how many answers at ``ended`` are refused: of a ten-second walk and a call beside."""
     now = 0.0
@@ -1987,6 +2000,15 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="minProperties",
         alike=False,
+    ),
+    Probe(
+        entry="A refusal under an `if` names the side the value picks",
+        question=_paced,
+        case={"mode": "slow", "speed": 0.8},
+        then=["mode", "speed"],
+        now=["speed"],
+        control={"mode": "fast", "speed": 0.8},
+        alike=["speed"],
     ),
     Probe(
         entry="Every result of a call that was out as a time ran out is refused",

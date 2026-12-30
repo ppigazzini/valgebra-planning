@@ -494,7 +494,7 @@ class Contract:
         try:
             locator = free.pop()
         except IndexError:
-            locator = _reading(schema, asserted=self.asserted), {}
+            locator = _locator(schema, _reading(schema, asserted=self.asserted))
         written = _written(_failed(values, value, self.names(), locator))
         free.append(locator)
         return written
@@ -2707,7 +2707,16 @@ _BOUND_SHOWN = 80
 #: The most keywords' values kept beside a compiler: a recursive schema has no end of locations.
 _BOUNDS_KEPT = 64
 #: What names the keyword a failure breaks, and what the keywords found ask for, by location.
-_Locator = tuple[Compiler, dict[str, str | None]]
+_Locator = tuple[Compiler, dict[str, str | None], bool]
+
+#: The keywords a value meets by one schema of several, as a contract's JSON text writes them.
+_SIDED = '"if":', '"anyOf":', '"oneOf":'
+
+
+def _locator(schema: object, compiler: Compiler) -> _Locator:
+    """Return what names the failures of ``schema``, a document's root, by ``compiler``."""
+    text = json.dumps(schema)
+    return compiler, {}, any(keyword in text for keyword in _SIDED)
 
 
 def _bound(locator: _Locator, keyword: str | None, location: Any) -> str | None:
@@ -2718,7 +2727,7 @@ def _bound(locator: _Locator, keyword: str | None, location: Any) -> str | None:
     """
     if keyword not in _BOUNDS:
         return None
-    compiler, bounds = locator
+    compiler, bounds, _ = locator
     if location not in bounds:
         if len(bounds) == _BOUNDS_KEPT:
             bounds.clear()
@@ -2741,35 +2750,44 @@ def failed(
 ) -> Iterator[Failure]:
     """Yield where ``value`` lies outside ``values``: its first failures, at most three.
 
-    The failures are the first valgebra's full report holds, in its order, and the walk stops
-    there: how many follow is not counted, so a value failing a thousand times costs its
-    refusal no more than one failing three. Each is named by the keyword of ``schema``, the
-    document ``values`` is compiled from, an older draft read upgraded as `compile_schema`
-    reads it, that refuses the value at its path, and that keyword's location, as a
+    The failures are the first valgebra's full report holds, in its order, and the walk stops there,
+    unless ``schema`` writes a union or a condition: how many follow is not counted, so a value
+    failing a thousand times costs its refusal no more than one failing three. Each is named by the
+    keyword of ``schema``, the document ``values`` is compiled from, an older draft read upgraded as
+    `compile_schema` reads it, that refuses the value at its path, and that keyword's location, as a
     validator's output names an error (JSON Schema 2020-12 Core, §12.3) and valgebra-jsonschema's
-    ``located`` finds it, ``asserted`` reading ``format`` as ``values`` does; and by valgebra's
-    code, the only name where none is found, as with no ``schema``. An integer's bound
+    ``located`` and ``failures`` find it, ``asserted`` reading ``format`` as ``values`` does; and by
+    valgebra's code, the only name where none is found, as with no ``schema``. An integer's bound
     fails in valgebra as a union of two kinds, which its code names and ``minimum`` does not. The
-    value is never given, nor a key ``names`` does not hold, which the path holds as None: a
-    refusal reaches whoever made the call, and a value outside its contract, or a key it chose,
-    would reach them through it.
+    value is never given, nor a key ``names`` does not hold, which the path holds as None: a refusal
+    reaches whoever made the call, and a value outside its contract, or a key it chose, would reach
+    them through it.
     """
-    return _failed(values, value, names, (_reader(schema, asserted=asserted), {}))
+    return _failed(values, value, names, _locator(schema, _reader(schema, asserted=asserted)))
 
 
 def _failed(
     values: Validator[Any], value: object, names: frozenset[str], locator: _Locator
 ) -> Iterator[Failure]:
-    """Yield `failed`'s failures, each keyword named by ``locator``."""
+    """Yield `failed`'s failures, each keyword named by ``locator``.
+
+    A failure under a union or a condition is told by the branch whose every failure is reported,
+    and by the side its value picks (JSON Schema 2020-12 Core, §10.2.2), so the whole report is
+    read. No other keyword needs more than the failure.
+    """
+    compiler, _, sided = locator
     try:
-        values.validate(value, limit=_FAILURES_SHOWN)
+        values.validate(value, limit=None if sided else _FAILURES_SHOWN)
     except ValidationError as error:
-        for failure in error.errors:
-            found: Any = locator[0].located(failure, value)
+        if sided:
+            told = compiler.failures(error, value, limit=_FAILURES_SHOWN)
+        else:
+            told = [compiler.located(failure, value) for failure in error.errors]
+        for one in told:
+            found: Any = one
             keyword, location = found.get("keyword"), found.get("keywordLocation")
             bound = _bound(locator, keyword, location)
-            path = _named(failure["path"], names)
-            yield Failure(path, keyword, location, str(failure["code"]), bound)
+            yield Failure(_named(found["path"], names), keyword, location, found["code"], bound)
 
 
 def failures(
