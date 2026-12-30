@@ -2619,7 +2619,7 @@ class _Search:
         fewer: it is searched for where there is no other, as is one reading a field a test opens
         into an argument, or one past a test of its members.
         """
-        taken = frozenset[int]().union(
+        taken: frozenset[int] = frozenset().union(
             *(
                 self.taken(contract, slot)
                 for contract in self.contracts.values()
@@ -2962,7 +2962,9 @@ class _Search:
             )
         sources = state.sources
         if state.reading:
-            inputs = frozenset[str]().union(*(state.lineage(ref.variable) for _, ref in bindings))
+            inputs: frozenset[str] = frozenset().union(
+                *(state.lineage(ref.variable) for _, ref in bindings)
+            )
             sources = (*sources, (result, inputs))
         labels = state.labels
         if self.flows and self.reads_labels():

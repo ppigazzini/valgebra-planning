@@ -257,7 +257,8 @@ def _given(searches: Sequence[_Search], start: _State) -> str:
     inside the goal where every cell the same arguments take lies there. The search returns none
     left there so (`_Search.barred`), where the critic proves a program that does.
     """
-    first, goal = searches[0], frozenset[int]().union(*(one.goal for one in searches))
+    first = searches[0]
+    goal = first.goal.union(*(one.goal for one in searches))
     takes = [
         first.taken(contract, slot)
         for contract in first.contracts.values()

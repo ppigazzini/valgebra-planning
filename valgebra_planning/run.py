@@ -474,7 +474,7 @@ class _Runner:
         """
         cases = self.exited.get(id(end), {})
         found = cases.get(self.cells)
-        return frozenset[Tested]().union(*cases.values()) if found is None else found
+        return frozenset().union(*cases.values()) if found is None else found
 
     def settled(self) -> Run | None:
         """Check each policy where the run ends; return the run a pending state ends."""

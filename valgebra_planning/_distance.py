@@ -154,7 +154,7 @@ class Distances:
         """Return the tools some path from ``held`` to a return calls, in ``steps`` in all."""
         key = held, steps
         if key not in self.called:
-            found = frozenset[str]()
+            found: frozenset[str] = frozenset()
             for left in range(steps, 0, -1):
                 found |= self.tools(held, left)
                 held = self.stepped(held)
@@ -217,7 +217,8 @@ class Distances:
         called = tool.contract.name, tool.contract.accepts, tool.contract.hints
         steps = {}
         for state in _states(policy):
-            now, later = set[str](), set[str]()
+            now: set[str] = set()
+            later: set[str] = set()
             # A policy with ``per`` steps the instance of the value the call carries, its own event.
             for sent in policy.sent(frozenset({state}), *called, instance=True):
                 past = policy.answered(

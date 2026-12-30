@@ -1541,7 +1541,7 @@ def _check_per(policy: Policy, contracts: Mapping[str, Contract]) -> None:
         if any(transition.reads(tool, contract.hints) for transition in policy.transitions)
     ]
     if policy.per and taken and not any(policy.per in names for names in taken):
-        near = get_close_matches(policy.per, sorted(set[str]().union(*taken)))
+        near = get_close_matches(policy.per, sorted(set().union(*taken)))
         message = (
             f"policy {policy.name!r}: 'per' names {policy.per!r}, an argument no tool its "
             f"transitions read takes{f' ({near[0]}?)' if near else ''}"

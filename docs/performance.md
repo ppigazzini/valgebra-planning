@@ -307,6 +307,10 @@ unasked, and is named with the code that owns it.
   of building one, 1.4 µs against 0.7 for the walk's path, so a test no flow rule follows hands on
   the path it was reached on, and the value it narrows is built field by field (`_Walk.branch` in
   `valgebra_planning/verify.py`).
+- **A type written with its parameters is built at each call.** `set[str]()` inside a function
+  takes 256 ns where `set()` takes 31, so an empty collection's type is an annotation, which costs
+  nothing there (`_going` in `valgebra_planning/verify.py`,
+  `test_no_function_builds_a_parametrized_type`).
 - **The fields a program may read of a result are listed once a contract.** What feeds the goal, what
   can be called, the predicates and a reason each read them, on every plan of a library
   (`Contract.returned` in `valgebra_planning/contracts.py`,

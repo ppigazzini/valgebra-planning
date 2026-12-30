@@ -264,7 +264,8 @@ def _scan(root: object) -> _Scanned:
     One writing a keyword draft 2020-12 may ignore, or does not define, is read whole: a reference
     may name a schema there, and every place of it is walked.
     """
-    names, keys = set[str](), set[str]()
+    names: set[str] = set()
+    keys: set[str] = set()
     loose, numbers = False, False
     waiting = [root]
     while waiting:
@@ -1243,7 +1244,9 @@ def _misread(
     """
     given = [names for held, _, names in written if held.path[:1] == ("inputs",)]
     tools = library.tools.values()
-    known = frozenset[str]().union(*(_said(contract).names for contract in tools), *given)
+    known: frozenset[str] = frozenset().union(
+        *(_said(contract).names for contract in tools), *given
+    )
     listed = all(contract.returns is not None for contract in tools)
     found = []
     for held, _, names in written:

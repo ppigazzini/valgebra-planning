@@ -74,7 +74,7 @@ def relayed(flow: Flow, tool: str, given: Iterable[Carried]) -> Carried:
     held = [each for each in given if each.sources]
     if not held:
         return CLEAN
-    sources = frozenset[str]().union(*(each.sources for each in held))
+    sources = held[0].sources.union(*[each.sources for each in held[1:]])
     return Carried(sources, answer=any(each.answer for each in held))
 
 

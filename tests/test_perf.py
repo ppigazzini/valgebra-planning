@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
@@ -191,3 +192,16 @@ def test_every_name_the_performance_page_gives_is_defined() -> None:
         assert not owner or re.search(rf"^class {owner}\b", source, re.MULTILINE), name
         defined = rf"^\s*(?:(?:async )?def|class) {last}\b|^\s*{last}\b\s*(?::|=)"
         assert re.search(defined, source, re.MULTILINE), name
+
+
+def test_no_function_builds_a_parametrized_type() -> None:
+    """`set[str]()` asks `typing` for the type at each call: an annotation costs nothing."""
+    built = [
+        f"{path.name}:{call.lineno}"
+        for path in sorted((ROOT / "valgebra_planning").glob("*.py"))
+        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+        for call in ast.walk(function)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Subscript)
+    ]
+    assert built == []

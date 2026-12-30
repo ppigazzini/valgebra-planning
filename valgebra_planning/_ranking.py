@@ -94,7 +94,8 @@ def _left(search: _Search, start: _State, program: Block) -> _Shares:
     while one is not None:
         goals.append(one)
         one = one.fallback
-    left, past = [Fraction(0)], list[list[Fraction]]()
+    left = [Fraction(0)]
+    past: list[list[Fraction]] = []
 
     def count(
         block: Block,

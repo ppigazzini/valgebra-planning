@@ -185,7 +185,7 @@ def _united(search: _Search, goals: Iterable[frozenset[int]], task: Task) -> _Se
     """
     return replace(
         search,
-        goal=frozenset[int]().union(*goals),
+        goal=frozenset().union(*goals),
         goal_values=task.goal,
         failed={},
         insides={},
