@@ -14,7 +14,13 @@ from open_sets import SPARSE, UNMET
 from valgebra_planning import vacuity
 from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.cli import main
-from valgebra_planning.contracts import Contract, read_contract, read_postcondition, read_task
+from valgebra_planning.contracts import (
+    Contract,
+    emptiness,
+    read_contract,
+    read_postcondition,
+    read_task,
+)
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, read_library
 from valgebra_planning.policy import read_policy
@@ -1003,15 +1009,26 @@ def test_a_tool_s_findings_add_up_and_its_result_is_drawn_against_its_own_defini
     ]
 
 
-def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> None:
-    """Formats asserted, `e` is evaluated only by a branch no email of two characters meets, so
-    read closed no result is returned; the draws, which read formats as annotations, carry an
-    `e` the open schema admits beside a `k` valgebra cannot show held, and name the closing."""
-    short = {"type": "string", "format": "email", "maxLength": 2}
+@pytest.mark.parametrize(
+    ("e", "k", "certainty", "declared"),
+    [
+        # Of the formats asserted, no email has two characters: valgebra proves the closed reading
+        # empty, and only a draw shows the open one holds a `k`.
+        ({"type": "string", "format": "email", "maxLength": 2}, SPARSE, "proven", "undecided"),
+        (UNMET, {"type": "integer"}, "undecided", "not_subset"),
+    ],
+    ids=["asserted", "left open"],
+)
+def test_a_draw_the_closing_refuses_shows_the_output_schema_held(
+    e: dict[str, Any], k: dict[str, Any], certainty: str, declared: str
+) -> None:
+    """`e` is evaluated only by a branch no value of it meets, so read closed no result is
+    returned; the draws, which read formats as annotations, carry an `e` the open schema admits
+    beside a `k`, and name the closing."""
     output = {
         "type": "object",
-        "properties": {"k": SPARSE},
-        "anyOf": [{"properties": {"e": short}}, {"required": ["k"]}],
+        "properties": {"k": k},
+        "anyOf": [{"properties": {"e": e}}, {"required": ["k"]}],
         "required": ["e", "k"],
     }
     spec = {
@@ -1022,7 +1039,8 @@ def test_a_draw_the_asserted_closing_refuses_shows_the_output_schema_held() -> N
     c = read_contract(spec, closed_results=True, assert_format=True)
     closed = "no result is returned read closed, though its output schema admits one"
     found = [(f.where, f.finding, f.certainty) for f in vacuity._tools({"c": c})]
-    assert found == [("tool c", closed, "undecided")]
+    assert found == [("tool c", closed, certainty)]
+    assert emptiness(compile_schema(output)) == declared
 
 
 def test_each_transition_of_a_policy_is_read_past_those_it_cannot_read() -> None:

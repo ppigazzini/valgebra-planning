@@ -318,36 +318,33 @@ def test_a_cell_valgebra_leaves_open_is_counted_undecided_and_asked_of() -> None
     assert read.asked == 3
 
 
-#: Records of two keys or more, each `a`, `b` or `c`.
-_AMONG_ABC = {
-    "type": "object",
-    "propertyNames": {"pattern": "^[abc]$"},
-    "minProperties": 2,
+#: Arrays of one item or two that hold an integer from 1 to 3.
+_HOLDS_SMALL = {
+    "type": "array",
+    "contains": {"type": "integer", "minimum": 1, "maximum": 3},
+    "minItems": 1,
+    "maxItems": 2,
 }
-#: Records holding a multiple of 0.3 as `a`.
-_THIRDS_A = {
-    "type": "object",
-    "properties": {"a": {"type": "number", "multipleOf": 0.3}},
-    "required": ["a"],
-}
-#: Records holding a `d`: none is among the first.
-_HOLDS_D = {"type": "object", "required": ["d"]}
+#: Arrays of two multiples of 0.2 at most.
+_FIFTHS = {"type": "array", "items": {"type": "number", "multipleOf": 0.2}, "maxItems": 2}
+#: Arrays of three items or more: none is among the first.
+_LONGER = {"type": "array", "minItems": 3}
 
 
 @pytest.mark.left_open
 @pytest.mark.parametrize(
     ("schemas", "member"),
     [
-        # An array of 0s and 1s outside the second holds one item at most, and repeats none.
+        # An array repeating no item holds two at least or two at most.
         (
             [
-                {"type": "array", "items": {"enum": [0, 1]}},
-                {"type": "array", "contains": {"type": "integer"}, "minContains": 2},
                 {"type": "array", "uniqueItems": True},
+                {"type": "array", "uniqueItems": True, "minItems": 2},
+                {"type": "array", "uniqueItems": True, "maxItems": 2},
             ],
             None,
         ),
-        ([_AMONG_ABC, _THIRDS_A], {"b": 0, "c": 0}),
+        ([_HOLDS_SMALL, _FIFTHS], ["x", 1]),
     ],
     ids=["empty", "inhabited"],
 )
@@ -374,19 +371,19 @@ def test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair(
 
 @pytest.mark.left_open
 def test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside() -> None:
-    """The records among `a`, `b` and `c` hold no `d`, so the part's pair leaves out the ones that
-    hold one. Beside them valgebra leaves the pair undecided, as it does the part, and no candidate
-    lies there."""
-    read = _read(_AMONG_ABC, _THIRDS_A, _HOLDS_D)
+    """An array of two items at most is none of three, so the part's pair leaves out the arrays of
+    three or more. Beside them valgebra leaves the pair undecided, as it does the part, and no
+    candidate lies there."""
+    read = _read(_HOLDS_SMALL, _FIFTHS, _LONGER)
     (part,) = [cell for cell in read.cells if cell.inside == {0}]
-    assert (part.kind, part.status, part.witness) == ("object", "inhabited", ())
-    assert part.values.is_valid({"b": 0, "c": 0})
+    assert (part.kind, part.status, part.witness) == ("array", "inhabited", ())
+    assert part.values.is_valid(["x", 1])
     assert emptiness(part.values) == "undecided"
     relations = _Relations(read.predicates, [])
-    among, thirds, others = (predicate.values for predicate in read.predicates)
-    held = intersection(KINDS["object"], among)
-    assert held.relation_to(union(thirds, others)) == "undecided"
-    assert cells._pair("object", {0}, {1, 2}, relations) == (held, thirds)
+    small, fifths, longer = (predicate.values for predicate in read.predicates)
+    held = intersection(KINDS["array"], small)
+    assert held.relation_to(union(fifths, longer)) == "undecided"
+    assert cells._pair("array", {0}, {1, 2}, relations) == (held, fifths)
 
 
 def test_a_part_valgebra_decides_only_cut_by_cut_is_proven_inhabited() -> None:

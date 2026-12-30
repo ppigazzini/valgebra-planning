@@ -1035,11 +1035,7 @@ def _objects(depth: int) -> str:
     [
         (lambda d: f"c1 = f(x={_arrays(d)})\nreturn c1.n\n", 1),
         (lambda d: f"c1 = f(x={_objects(d)})\nreturn c1.n\n", 1),
-        pytest.param(
-            lambda d: f"c1 = f(x=1)\nif c1.v in ({_arrays(d)},):\n    return c1.n\nstop(c1)\n",
-            2,
-            marks=pytest.mark.left_open,
-        ),
+        (lambda d: f"c1 = f(x=1)\nif c1.v in ({_arrays(d)},):\n    return c1.n\nstop(c1)\n", 2),
         (lambda d: f"c1 = f(x=1)\nif c1.v in (2, {_objects(d)}):\n    return c1.n\nstop(c1)\n", 2),
     ],
 )
