@@ -208,6 +208,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A call a proxy's client makes that its server has not done in as many rounds as the client makes is
   answered "it was not done in as many rounds as the client makes", and one that asks a person
   through a tool the library names no asking for, that it asked and that the library names none.
+- The reason no program is found names the argument nothing fills of a call a policy waits for, and that a task
+  may fix it among its `constants` or take an input that fills it. A question to a person whose `action` no
+  tool returns left a grasp with no plan, and the reason named no cause.
 - Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
   `run_on_server` 0.4 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not

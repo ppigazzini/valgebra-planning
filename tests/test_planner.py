@@ -2613,6 +2613,57 @@ def _enumerated() -> dict[str, Contract]:
     }
 
 
+def _may_fix(argument: str) -> str:
+    """Return the clause of a reason saying how a task gives an argument nothing fills."""
+    return f"; the task may fix {argument} among its `constants`, or take an input that fills it"
+
+
+def _declared(name: str, arguments: dict[str, Any], result: dict[str, Any]) -> Contract:
+    """Return a tool that requires each of ``arguments`` and guarantees each field of ``result``."""
+    shape = ({"type": "object", "properties": of, "required": [*of]} for of in (arguments, result))
+    return read_contract(
+        {"name": name, **dict(zip(("inputSchema", "outputSchema"), shape, strict=True))}
+    )
+
+
+@pytest.mark.parametrize(
+    ("steps", "named"),
+    [
+        ([("confirm", "ok")], ["confirm.action"]),
+        ([("confirm", "ok"), ("fetch", "ok")], ["confirm.action", "fetch.of"]),
+        ([("read", "ok")], ["mint.kind"]),
+        ([("confirm", "bad")], []),
+        ([("confirm", "s")], []),
+        ([("gone", "ok")], []),
+    ],
+    ids=["awaited", "two", "through another", "refused", "staying", "no tool"],
+)
+def test_a_reason_names_the_argument_nothing_fills_of_a_call_a_policy_waits_for(
+    steps: list[tuple[str, str]], named: list[str]
+) -> None:
+    """A grasp needs a yes, and the question an action no value of the task fills."""
+    token, yes = {"type": "string", "pattern": "^tok_"}, {"type": "boolean"}
+    tools = (
+        _declared("grasp", {"object_id": OBJECT}, {"grasp_id": GRASPED}),
+        _declared("confirm", {"action": ACTIONS}, {"yes": yes}),
+        _declared("fetch", {"of": {"enum": ["water"]}}, {"got": yes}),
+        _declared("mint", {"kind": {"enum": ["any"]}}, {"token": token}),
+        _declared("read", {"token": token}, {"seen": yes}),
+    )
+    moves = [{"from": "s", "tool": tool, "to": to} for tool, to in [("grasp", "bad"), *steps]]
+    policy = read_policy({"name": "p", "initial": "s", "bad": ["bad"], "transitions": moves})
+    task = read_task("pick", {"object_id": OBJECT}, GRASPED)
+    reason = plan({tool.name: tool for tool in tools}, task, policies=[policy]).reason
+    assert reason is not None
+    says = ""
+    if named:
+        says = (
+            f"; no tool's result guarantees a value for {', '.join(named)}, of tools only a policy "
+            "names, whose results lead to no goal" + _may_fix(named[0])
+        )
+    assert reason.partition("so no deeper search finds one")[2] == says
+
+
 def test_a_plan_with_no_program_names_what_only_a_tested_input_fills() -> None:
     asked = read_policy(CONFIRMED_FIRST)
     found = plan(_enumerated(), PICK, depth=8, policies=[asked])
@@ -3803,6 +3854,7 @@ def test_the_reason_names_what_keeps_the_goal_out() -> None:
     # The label lists `mug` alone, which no test narrows into `left|right`.
     assert found.reason.endswith(
         "; no tool's result guarantees a value for grasp.hand, which no value the task holds meets"
+        + _may_fix("grasp.hand")
     )
     command = {"type": "string", "pattern": "^cmd_[0-9]+$"}
     saying = {
@@ -7161,8 +7213,8 @@ def test_the_reason_names_each_argument_a_tested_input_fills_and_each_field_past
             {"name": {"type": "string", "pattern": "^l"}},
             "which a task input fills only under a test",
         ),
-        ({"n": {"type": "integer"}}, "which no value the task holds meets"),
-        ({}, "which no value the task holds meets"),
+        ({"n": {"type": "integer"}}, "which no value the task holds meets" + _may_fix("f.side")),
+        ({}, "which no value the task holds meets" + _may_fix("f.side")),
     ],
     ids=["meets", "apart", "none"],
 )
@@ -7200,7 +7252,7 @@ def test_the_reason_names_apart_an_argument_a_test_may_fill_and_one_nothing_held
     assert found.reason is not None
     assert found.reason.endswith(
         "; no tool's result guarantees a value for f.count, which a task input fills only under a "
-        "test; nor for f.side, which no value the task holds meets"
+        "test; nor for f.side, which no value the task holds meets" + _may_fix("f.side")
     )
 
 
@@ -7217,7 +7269,7 @@ def test_the_reason_names_each_argument_nothing_the_task_holds_meets() -> None:
     assert found.reason is not None
     assert found.reason.endswith(
         "; no tool's result guarantees a value for f.hand, f.side, which no value the task holds "
-        "meets"
+        "meets" + _may_fix("f.hand")
     )
 
 
@@ -9547,6 +9599,7 @@ def test_a_reason_names_no_argument_the_task_fixes_and_writes_each_place_as_a_pr
     assert found.reason is not None
     assert found.reason.endswith(
         "; no tool's result guarantees a value for a_b.to, which no value the task holds meets"
+        + _may_fix("a_b.to")
     )
 
 

@@ -105,12 +105,14 @@ def _reason(
     no read past the levels it reads, so a program the critic proves may lie outside it.
 
     Beside the bound, it names each required argument of a tool of ``listed`` the goal needs
-    (`_needed`), callable or not, that only a tested input fills, then those of a tool only a
-    policy names, and each result field that meets the goal and lies outside it and lists no
-    members, which the search tests into the goal on none (`_Search.observed`). A field that
-    meets the goal past the levels of a result the search reads, or in a value that may be no
-    object, is one a program may read and the search does not (`_beyond`): a program reaching the
-    goal through it exists past what the search writes, so the reason names it and says so.
+    (`_needed`), callable or not, that only a tested input fills. Then it names those of a tool
+    only a policy names, callable or not where the policy goes on by its call (`_awaited`), and
+    how the task may give one it holds no value for. Then it names each result field that meets the
+    goal and lies outside it and lists no members, which the search tests into the goal on none
+    (`_Search.observed`). A field that meets the goal past the levels of a result the search reads,
+    or in a value that may be no object, is one a program may read and the search does not
+    (`_beyond`): a program reaching the goal through it exists past what the search writes, so the
+    reason names it and says so.
 
     Where the weak search wrote a program no return of which valgebra proves reached
     (``unreturned``), it claims none of those it writes returns on an execution valgebra
@@ -149,16 +151,32 @@ def _reason(
     if unmet := [name for name, met in sourceless if not met]:
         opening = "nor for" if tested else "no tool's result guarantees a value for"
         reason += f"; {opening} {', '.join(unmet)}, which no value the task holds meets"
-    beside = [
-        name for name, _ in _sourceless(listed, task, frozenset(contracts) - mattering - needed)
-    ]
+    # A tool nothing can call is no longer among the contracts, and the one a policy waits for.
+    awaited = _feeding_them(listed, task, _awaited(policies, listed))
+    named = (frozenset(contracts) | awaited) - mattering - needed
+    beside = _sourceless(listed, task, named)
     if beside:
         opening = "nor for" if sourceless else "no tool's result guarantees a value for"
         reason += (
-            f"; {opening} {', '.join(beside)}, of tools only a policy names, whose results "
-            "lead to no goal"
+            f"; {opening} {', '.join(name for name, _ in beside)}, of tools only a policy names, "
+            "whose results lead to no goal"
+        )
+    if missing := [name for name, met in (*sourceless, *beside) if not met]:
+        reason += (
+            f"; the task may fix {missing[0]} among its `constants`, or take an input that fills it"
         )
     return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
+
+
+def _awaited(policies: Sequence[Policy], listed: Mapping[str, Contract]) -> list[str]:
+    """Return the tools of ``listed`` a policy names to go on: into another state, no bad one."""
+    named = {
+        transition.tool
+        for policy in policies
+        for transition in policy.transitions
+        if transition.target not in policy.bad | {transition.source}
+    }
+    return [name for name in listed if name in named]
 
 
 def _never(searches: Sequence[_Search], start: _State) -> bool:
@@ -441,12 +459,22 @@ def _needed(contracts: Mapping[str, Contract], task: Task) -> frozenset[str]:
     task input fills whole; an argument an input fills needs no tool, so a tool whose result
     could fill it keeps no goal out, as a walk's status could fill a say's text.
     """
+    return _feeding_them(
+        contracts,
+        task,
+        [
+            name
+            for name, contract in contracts.items()
+            if any(_meets(slot.values, task.goal) for slot in contract.results)
+        ],
+    )
+
+
+def _feeding_them(
+    contracts: Mapping[str, Contract], task: Task, pending: list[str]
+) -> frozenset[str]:
+    """Return the tools ``pending`` and each that feeds one of them, or one that does."""
     held = [slot.values for slots in task.held.values() for slot in slots]
-    pending = [
-        name
-        for name, contract in contracts.items()
-        if any(_meets(slot.values, task.goal) for slot in contract.results)
-    ]
     needed: set[str] = set()
     while pending:
         name = pending.pop()

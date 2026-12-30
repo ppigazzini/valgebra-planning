@@ -1262,7 +1262,9 @@ minutes its state is sealed for, after which the call ends as one that answered 
   input fills, so an argument of a tool that could only fill what an input already fills is not
   named. It names apart those of a tool only a policy names, whose results lead to no goal, and each
   result field that meets the goal and lies outside it, and lists no members a test into the goal
-  could name. It names each form a program written elsewhere may take and the search does not
+  could name. Where a policy waits for a call to one of its tools, as a yes before a grasp, it names
+  that call's arguments no value fills too, and that the task may fix one among its `constants` or
+  take an input that fills it. It names each form a program written elsewhere may take and the search does not
   write, a claim of the library at every bound: a field of an item of an array a callable tool's
   result holds that meets the goal, `f.items[].label`, since the search writes no loop; a guard on
   a result that lists no members, that some results of its tool alone meet and that no set the
