@@ -1351,6 +1351,14 @@ def _returned(required: list[str]) -> list[str]:
     return [*verify(read_program("c = g()\nreturn c.x\n"), tools, task).returns]
 
 
+def _mined(number: int) -> int:
+    """Return how many slots a log holding ``number`` types."""
+    log = [{"tool": "count", "arguments": {}, "result": {"n": number}}]
+    shown = _record({"n": {"type": "integer"}})
+    count = {"name": "count", "inputSchema": _record({}), "outputSchema": shown}
+    return len(mine(log, {"count": read_contract(count)}).of)
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -2075,6 +2083,15 @@ PROBES: tuple[Probe, ...] = (
         now=[""],
         control=["x"],
         alike=[""],
+    ),
+    Probe(
+        entry="`mine` reads an integer past the float range",
+        question=_mined,
+        case=10**400,
+        then="raises OverflowError",
+        now=1,
+        control=10**300,
+        alike=1,
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",

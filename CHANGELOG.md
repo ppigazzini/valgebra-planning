@@ -269,6 +269,7 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `oneOf` they are of. A string or null, as pydantic writes an optional one, had a note where the null came
   first and none where it came last.
 - `Verification.returns` lists a return reading a field the result may lack, where a run holding it returns.
+- `mine` reads an integer past the float range. One of 401 digits in one call ended the reading of the log.
 - One dropped connection ends no proxy and no run's client. The mcp client closed at the first network error,
   so the stop after a walk whose connection dropped was never sent, nor any call after it. The next call opens
   another connection, no call is sent again, and the walk is held as one that may act yet.

@@ -159,6 +159,8 @@ def test_the_verifier_reads_no_mined_type() -> None:
         (1.2345e-7, True),
         ([0.5, "ok"], True),
         (-4137, False),
+        (10**400, True),
+        ([10**400], True),
     ],
 )
 def test_a_value_links_wherever_seen_where_it_tells(shared: object, *, linked: bool) -> None:
