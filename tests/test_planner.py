@@ -2239,9 +2239,15 @@ def test_the_weak_programs_are_ranked_where_the_start_holds_no_value_a_program_r
     )
 
 
-def test_a_constant_is_from_no_source_though_one_is_named_like_its_reference() -> None:
+@pytest.mark.parametrize(
+    ("only", "planned"), [(False, "c1 = sink(v='x')\nreturn c1.r"), (True, None)]
+)
+def test_a_constant_is_from_no_source_though_one_is_named_like_its_reference(
+    *, only: bool, planned: str | None
+) -> None:
     # The search holds the task's constant under `constant:0`, which no program names: a rule
-    # whose source is named so, as a tool may be, refuses no constant, which no source returned.
+    # whose source is named so, as a tool may be, refuses no constant, which no source returned,
+    # and one letting its sources alone through refuses each.
     tools = _library(
         {
             "name": "sink",
@@ -2254,11 +2260,11 @@ def test_a_constant_is_from_no_source_though_one_is_named_like_its_reference() -
             "name": "no constant:0",
             "sources": ["constant:0"],
             "sink": {"tool": "sink", "argument": "v"},
+            "only": only,
         }
     )
     found = plan(tools, read_task("t", {}, NAMED, constants={"sink": {"v": "x"}}), flows=[rule])
-    assert found.program is not None
-    assert render(found.program) == "c1 = sink(v='x')\nreturn c1.r"
+    assert (found.program and render(found.program)) == planned
 
 
 def test_a_constant_the_task_fixes_is_held_in_the_cells_its_value_lies_in(

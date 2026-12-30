@@ -1400,8 +1400,7 @@ class _Walk:
             # reading it again (Bertoli et al. 2006, Def. 3.4).
             inner[end.ref] = held._replace(values=intersection(held.values, _HOLDING))
         # The item is a value of its own, returned by the call that returned its array.
-        array = env.get(_ref(end.ref.variable))
-        version, returned = self.version(), held.returned if array is None else array.returned
+        version, returned = self.version(), held.returned
         inner[_ref(end.item)] = _Held(item.values, item, looped, version=version, returned=returned)
         self.items[version] = returned
         return inner

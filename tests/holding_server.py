@@ -2,7 +2,8 @@
 
     python tests/holding_server.py MADE
 
-``grasp`` answers, and ``place`` never does. The file ``MADE`` holds each call made, by name.
+``grasp`` answers, and ``place`` is silent for longer than any run waits, then answers what its
+contract does not hold. The file ``MADE`` holds each call made, by name.
 """
 
 from __future__ import annotations
@@ -42,11 +43,12 @@ async def listed(_: Any, __: Any) -> types.ListToolsResult:
 
 
 async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-    """Answer a grasp, and never a place."""
+    """Answer a grasp, and a place once no run waits for it."""
     CALLS.append(params.name)
     await anyio.Path(sys.argv[1]).write_text(" ".join(CALLS), encoding="utf-8")
     if params.name == "place":
-        await anyio.sleep_forever()
+        # A run that waits with no limit ends too, and fails the test that gave it one.
+        await anyio.sleep(30)
     value = {"grip": "g_1"}
     text = types.TextContent(type="text", text=json.dumps(value))
     return types.CallToolResult(content=[text], structured_content=value)
