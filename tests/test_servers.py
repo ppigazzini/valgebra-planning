@@ -174,6 +174,22 @@ def test_a_name_the_listing_gives_two_tools_is_left_out_with_a_warning() -> None
     assert [Path(warning.filename).name != "servers.py" for warning in warned] == [True]
 
 
+def test_a_tool_left_out_is_named_on_one_line_whatever_the_server_names_it() -> None:
+    odd = types.Tool(name="odd\x1b[2J", input_schema={"type": "object", "minimum": None})
+    twice = types.Tool(name="two\nlines", input_schema={"type": "object"})
+
+    async def listed() -> dict[str, Any]:
+        async with Client(_server(_drawn(random.Random(0)))) as client:
+            return await read_server(client, listing=[odd, twice, twice])
+
+    with pytest.warns(UserWarning, match=" is left out: ") as warned:
+        assert asyncio.run(listed()) == {}
+    assert [str(one.message).split(" is left out")[0] for one in warned] == [
+        r"two\nlines",
+        r"odd\u001b[2J",
+    ]
+
+
 def test_a_tool_built_in_python_is_read_as_its_json_by_default() -> None:
     """A listing a caller built holds a tuple where JSON holds an array, and is read as the JSON
     it stands for; formats are read as annotations, and each result is read open."""

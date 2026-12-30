@@ -1152,13 +1152,15 @@ another tool on the values it was given, a literal read as the JSON value it wri
 any other call that may act, returns a value in another. The verifier meets such a read with that set, as a belief is met with an
 observation (Bertoli et al. 2006, Def. 3.4), only where valgebra proves every result the call
 may have returned there inside the condition, and each link over the read names the
-declaration; the runner refuses a read outside it. The planner reads none, and a read after an
+declaration; the runner refuses a read outside it. A gate answers calls that overlap, so it refuses one
+only where every order they may act in puts the read after the call with nothing between that may act.
+The planner reads none, and a read after an
 error is narrowed by none: what it says of the call's acting is the next claim's.
 **[LOAD-BEARING: postconditions]**
 
-IMPLEMENTED-BY: contracts.py::Postcondition, verify.py::_Walk.shown
+IMPLEMENTED-BY: contracts.py::Postcondition, verify.py::_Walk.shown, _shown.py::Shown
 
-HELD-BY: test_a_read_after_the_call_returned_in_when_is_read_in_what_it_shows, test_a_branch_the_read_s_shown_set_misses_is_no_path, test_a_read_no_postcondition_covers_is_read_as_its_contract_says, test_a_run_refuses_a_read_outside_what_a_postcondition_says_it_shows, test_a_key_test_on_a_read_keeps_the_postcondition_it_was_narrowed_by, test_a_read_on_a_literal_is_under_a_claim_where_the_literals_are_one_json_value
+HELD-BY: test_a_read_is_held_where_every_order_the_calls_may_act_in_puts_it_after_the_walk, test_a_call_no_answer_came_for_holds_no_read_until_a_stop_ends_it, test_a_read_after_the_call_returned_in_when_is_read_in_what_it_shows, test_a_branch_the_read_s_shown_set_misses_is_no_path, test_a_read_no_postcondition_covers_is_read_as_its_contract_says, test_a_run_refuses_a_read_outside_what_a_postcondition_says_it_shows, test_a_key_test_on_a_read_keeps_the_postcondition_it_was_narrowed_by, test_a_read_on_a_literal_is_under_a_claim_where_the_literals_are_one_json_value
 
 **A call made again where a read shows it did not act is no retry.** A system must not retry an
 action before a postcondition verifier says its effect is absent (Mansoor et al. 2026, §4.1). A

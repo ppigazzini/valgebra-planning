@@ -2277,6 +2277,286 @@ def test_a_tool_s_words_and_annotations_are_named_where_the_server_s_differ(
     assert found == {"words": [words], "annotations": [hints], "both": [words, hints]}[said]
 
 
+def _spoken(**words: Any) -> dict[str, Any]:
+    """Return a walk whose speed has ``words``, or whose result has those under ``result``."""
+    result = words.pop("result", {})
+    entry = _walk(0.5, ["arrived"])
+    entry["inputSchema"]["properties"]["speed"] |= words
+    entry["outputSchema"] |= result
+    return entry
+
+
+@pytest.mark.parametrize(
+    ("library", "served", "said"),
+    [
+        (
+            {"description": "in m/s"},
+            {"description": "in cm/s"},
+            (
+                "input schema words walk.speed otherwise than the library's (description "
+                '"in cm/s", the library\'s "in m/s")'
+            ),
+        ),
+        (
+            {},
+            {"x-unit": "cm/s"},
+            (
+                'input schema words walk.speed otherwise than the library\'s (x-unit "cm/s", the '
+                "library's none)"
+            ),
+        ),
+        (
+            {"default": 0.25},
+            {},
+            (
+                "input schema words walk.speed otherwise than the library's (default none, the "
+                "library's 0.25)"
+            ),
+        ),
+        (
+            {"examples": [0.1]},
+            {"examples": [0.4], "title": "Speed"},
+            (
+                "input schema words walk.speed otherwise than the library's (examples [0.4], the "
+                "library's [0.1])"
+            ),
+        ),
+        (
+            {},
+            {"result": {"description": "How the walk ended."}},
+            (
+                "output schema words walk otherwise than the library's (description \"How the walk "
+                "ended.\", the library's none)"
+            ),
+        ),
+    ],
+    ids=["a-description", "a-key-no-dialect-names", "a-default", "an-example", "the-whole-result"],
+)
+def test_the_words_a_server_gives_a_value_are_named_where_they_differ(
+    library: dict[str, Any], served: dict[str, Any], said: str
+) -> None:
+    """A speed in cm/s is one in m/s to every set: a unit is written in words alone."""
+    held = {"walk": read_contract(_spoken(**library))}
+    told = meaning.drifts(held, {"walk": read_contract(_spoken(**served))})
+    assert told == [
+        meaning.Finding(
+            "tool walk", f"the server's {said}: no set reads a unit written there", "proven"
+        )
+    ]
+
+
+def _placed(**words: Any) -> dict[str, Any]:
+    """Return a tool that takes a value at places of each kind, each given ``words``."""
+    at = {"type": "number"} | words
+    return {
+        "name": "place",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "to": {"$ref": "#/$defs/pose"},
+                "via": {"type": "array", "items": at},
+                "a b": {"anyOf": [at, {"type": "null"}]},
+            },
+            "additionalProperties": at,
+            "$defs": {"pose": {"allOf": [at]}},
+        },
+    }
+
+
+def test_words_are_read_at_every_place_a_value_sits_and_three_of_them_named() -> None:
+    held, served = (read_contract(_placed(description=unit)) for unit in ("in m", "in cm"))
+    [found] = meaning.drifts({"place": held}, {"place": served})
+    assert found.finding == (
+        "the server's input schema words place.*, place.to, place.via[] and 1 more otherwise than "
+        'the library\'s (description "in cm", the library\'s "in m"): no set reads a unit written '
+        "there"
+    )
+
+
+def test_three_places_are_each_named() -> None:
+    at = {"type": "number"}
+    held, served = (
+        read_contract(
+            {
+                "name": "turn",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {axis: at | {"description": unit} for axis in "xyz"},
+                },
+            }
+        )
+        for unit in ("in rad", "in deg")
+    )
+    [found] = meaning.drifts({"turn": held}, {"turn": served})
+    assert " words turn.x, turn.y and turn.z otherwise than" in found.finding
+
+
+@pytest.mark.parametrize("whose", ["the-library", "the-server"])
+def test_a_place_one_side_alone_names_is_read(whose: str) -> None:
+    """An open record takes `mode` with no key naming it, so its words part the two in no set."""
+    bare = _walk(0.5, ["arrived"])
+    del bare["inputSchema"]["additionalProperties"]
+    named = json.loads(json.dumps(bare))
+    named["inputSchema"]["properties"]["mode"] = {"description": "send 'fast'"}
+    pair = [read_contract(named), read_contract(bare)]
+    held, served = pair if whose == "the-library" else pair[::-1]
+    [found] = meaning.drifts({"walk": held}, {"walk": served})
+    assert " words walk.mode otherwise than" in found.finding
+
+
+def test_the_words_of_each_branch_are_the_value_s() -> None:
+    def branched(*units: str) -> dict[str, Contract]:
+        near = [{"properties": {"to": {"description": unit}}} for unit in units]
+        schema = {"type": "object", "anyOf": near}
+        return {"go": read_contract({"name": "go", "inputSchema": schema})}
+
+    held = branched("in m", "in km")
+    [found] = meaning.drifts(held, branched("in m", "in cm"))
+    assert '(description "in cm" and "in m", the library\'s "in km" and "in m")' in found.finding
+    assert meaning.drifts(held, branched("in km", "in m")) == []
+
+
+def test_the_words_of_two_schemas_a_value_meets_are_both_the_value_s() -> None:
+    def held(unit: str) -> dict[str, Contract]:
+        beside = [{"properties": {"to": {"description": unit}}}]
+        schema = {"type": "object", "properties": {"to": {"title": "Goal"}}, "allOf": beside}
+        return {"go": read_contract({"name": "go", "inputSchema": schema})}
+
+    [found] = meaning.drifts(held("in m"), held("in cm"))
+    assert '(description "in cm", the library\'s "in m")' in found.finding
+
+
+def test_a_word_a_branch_more_gives_is_shown_past_the_ones_both_give() -> None:
+    """The words of a value are one text, so the library's may end where the server's goes on."""
+
+    def branched(*units: str) -> dict[str, Contract]:
+        schema = {"type": "object", "anyOf": [{"description": unit} for unit in units]}
+        return {"go": read_contract({"name": "go", "inputSchema": schema})}
+
+    [found] = meaning.drifts(branched("a" * 100), branched("a" * 100, "in cm"))
+    end = "a" * 19
+    assert f'(description ...{end}" and "in cm", the library\'s ...{end}")' in found.finding
+
+
+def test_a_result_one_side_alone_declares_parts_in_no_word() -> None:
+    worded = read_contract(_spoken(result={"description": "How the walk ended."}))
+    bare = replace(worded, returns=None, schemas=(worded.schemas[0], None))
+    for held, served in ((worded, bare), (bare, worded)):
+        found = meaning.drifts({"walk": held}, {"walk": served})
+        assert [each for each in found if "words" in each.finding] == []
+
+
+def test_a_word_s_own_keys_are_read_in_any_order() -> None:
+    near, far = {"unit": "m/s", "digits": 2}, {"digits": 2, "unit": "m/s"}
+    held, served = (read_contract(_spoken(**{"x-of": said})) for said in (near, far))
+    assert meaning.drifts({"walk": held}, {"walk": served}) == []
+
+
+def test_a_type_moved_to_a_reference_keeps_its_words() -> None:
+    at = {"type": "number", "maximum": 0.5, "description": "in m/s"}
+    entry = _walk(0.5, ["arrived"])
+    entry["inputSchema"]["properties"]["speed"] = {"$ref": "#/$defs/speed"}
+    entry["inputSchema"] |= {"$defs": {"speed": at}, "$schema": SCHEMA}
+    held = {"walk": read_contract(_spoken(description="in m/s"))}
+    assert meaning.drifts(held, {"walk": read_contract(entry)}) == []
+
+
+SCHEMA = "https://json-schema.org/draft/2020-12/schema"
+
+
+def test_a_format_is_a_word_only_where_neither_side_asserts_it() -> None:
+    named, bare = _spoken(format="speed"), _spoken()
+    for mine, asserted in ((False, False), (True, True), (False, True)):
+        held = replace(read_contract(bare), asserted=mine)
+        served = replace(read_contract(named), asserted=asserted is not mine)
+        found = meaning.drifts({"walk": held}, {"walk": served})
+        assert ['(format "speed", the library\'s none)' in f.finding for f in found] == [True] * (
+            not asserted
+        )
+
+
+@pytest.mark.parametrize(
+    "before", [0, 16, 17, 200], ids=["at-its-start", "near-it", "one-past-it", "far-in"]
+)
+def test_a_long_word_is_shown_where_it_parts(before: int) -> None:
+    held, served = (
+        read_contract(_spoken(description=f"{'a' * before}{unit}{'b' * 200}"))
+        for unit in ("in m/s ", "in cm/s ")
+    )
+    [found] = meaning.drifts({"walk": held}, {"walk": served})
+    [theirs, ours] = (
+        found.finding.split("(description ")[1].split("): no set")[0].split(", the library's ")
+    )
+    assert "in cm/s " in theirs
+    assert "in m/s " in ours
+    for shown in (theirs, ours):
+        assert len(shown.strip(".")) == 60
+        assert shown.startswith("...") is (before > 16)
+        assert shown.endswith("...")
+
+
+def test_a_word_s_end_is_shown_as_its_end() -> None:
+    """A word parting 40 characters before its end is shown to it, and one of 60 is shown whole."""
+    held, served = (
+        read_contract(_spoken(description=f"{'a' * 100}{unit}{'b' * 37}"))
+        for unit in ("in km", "in cm")
+    )
+    [found] = meaning.drifts({"walk": held}, {"walk": served})
+    tail = f'...{"a" * 17}in cm{"b" * 37}", the library\'s ...{"a" * 17}in km{"b" * 37}")'
+    assert tail in found.finding
+    held, served = (
+        read_contract(_spoken(description=f"{'a' * 53}{unit}")) for unit in ("in km", "in cm")
+    )
+    [found] = meaning.drifts({"walk": held}, {"walk": served})
+    assert f'(description "{"a" * 53}in cm", the library\'s "{"a" * 53}in km")' in found.finding
+
+
+def test_a_schema_too_wide_to_read_is_named_as_one_whose_words_are_not_compared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(meaning, "_MOST_PLACES", 3)
+    held, served = (
+        read_contract(
+            _placed(description=unit)
+            | {"outputSchema": {"type": "object", "description": f"the place, {unit}"}}
+        )
+        for unit in ("in m", "in cm")
+    )
+    wide, worded = meaning.drifts({"place": held}, {"place": served})
+    assert " output schema words place otherwise than" in worded.finding
+    assert [wide] == [
+        meaning.Finding(
+            "tool place",
+            "its input schema holds values at more than 3 places, and the words the server's "
+            "listing gives them are not read",
+            "undecided",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("walk", "tool walk: it parts (undecided)"),
+        ("\x1b[2J\x1b[8m", r"tool \u001b[2J\u001b[8m: it parts (undecided)"),
+        ("a\nno specification", r"tool a\nno specification: it parts (undecided)"),
+        ("\u202eklaw", r"tool \u202eklaw: it parts (undecided)"),
+        ("andar\u00e9", "tool andar\u00e9: it parts (undecided)"),
+        ("andar\u00e9\x1b", "tool andar\u00e9\\u001b: it parts (undecided)"),
+    ],
+    ids=[
+        "plain",
+        "clears-the-screen",
+        "ends-its-line",
+        "turns-its-order",
+        "a-letter",
+        "a-letter-and-a-code",
+    ],
+)
+def test_a_finding_is_one_line_whatever_a_server_names_its_tool(name: str, line: str) -> None:
+    assert meaning.Finding(f"tool {name}", "it parts", "undecided").line == line
+
+
 def test_a_listing_with_no_output_schema_returns_any_value_and_a_library_with_none_holds_any() -> (
     None
 ):

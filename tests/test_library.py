@@ -499,6 +499,31 @@ def test_a_task_naming_a_file_of_observed_calls_the_library_lacks_is_refused_nam
     assert read_library(held).problem("t").types is not None
 
 
+def test_the_tools_a_library_lists_itself_are_read_as_the_library_reads_them(
+    tmp_path: Path,
+) -> None:
+    """A tool with no output schema returns what a task's log saw it return."""
+    task = {"name": "t", "inputs": TRACKING, "goal": LABEL, "types": "seen.json"}
+    find = {"name": "find", "inputSchema": {"type": "object"}}
+    for name, listed in (("tools", [find]), ("tasks", [task])):
+        (tmp_path / f"{name}.json").write_text(json.dumps({name: listed}), encoding="utf-8")
+    call = {"tool": "find", "arguments": {}, "result": {"at": "dock"}}
+    (tmp_path / "seen.json").write_text(json.dumps({"calls": [call]}), encoding="utf-8")
+    [tool] = library.own_tools(tmp_path).values()
+    assert tool.inferred
+    assert tool.schemas == read_library(tmp_path).tools["find"].schemas
+    (tmp_path / "tasks.json").unlink()
+    [tool] = library.own_tools(tmp_path).values()
+    assert not tool.inferred
+
+
+@pytest.mark.parametrize("key", ["assertFormat", "closedResults"])
+def test_a_flag_that_is_none_is_refused_naming_the_file_it_is_in(tmp_path: Path, key: str) -> None:
+    held = _library(tmp_path, tools=_listing(**{key: "yes"}))
+    with pytest.raises(TypeError, match=rf"^tools\.json: '{key}' is true or false, not str$"):
+        library.own_tools(held)
+
+
 @pytest.mark.parametrize(
     ("task", "refused", "said"),
     [

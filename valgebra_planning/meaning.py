@@ -1643,7 +1643,8 @@ def drifts(held: Mapping[str, Contract], served: Mapping[str, Contract]) -> list
     library has them, are named where they differ. A difference of sets is as sure as valgebra's
     answer that they part, and is shown by a value lying in one and not the other where one is
     found (`_parted`). A listing declaring no output schema may return any JSON value, and a
-    library declaring none holds no result.
+    library declaring none holds no result. The words a schema gives a value, which no set reads,
+    are named where they differ too (`_reworded`): a unit is written in one of them.
     """
     found: list[Finding] = []
     for name in sorted(held.keys() | served.keys()):
@@ -1712,7 +1713,108 @@ def drifts(held: Mapping[str, Contract], served: Mapping[str, Contract]) -> list
             if parted is not None:
                 certainty, shown = parted
                 found.append(Finding(where, said.format(shown), certainty))
+        found += _reworded(mine, theirs)
     return found
+
+
+def _reworded(mine: Contract, theirs: Contract) -> Iterator[Finding]:
+    """Yield, for each of two tools' schemas, the places where their words of a value differ.
+
+    A schema's words are the keywords that admit and refuse nothing there: a description, a
+    default, an example, a key no dialect names, as ``x-unit``, and a ``format`` not asserted.
+    Two schemas of one set part in no value, and a speed in cm/s is one in m/s to each.
+    """
+    where, asserted = f"tool {mine.name}", mine.asserted or theirs.asserted
+    for which, one, other in zip(("input", "output"), mine.schemas, theirs.schemas, strict=True):
+        if one is None or other is None:
+            continue
+        certainty: Certainty = "proven"
+        try:
+            ours, served = (_worded(schema, asserted=asserted) for schema in (one, other))
+        except _TooWideError:
+            certainty, said = (
+                "undecided",
+                (
+                    f"its {which} schema holds values at more than {_MOST_PLACES} places, and the "
+                    "words the server's listing gives them are not read"
+                ),
+            )
+        else:
+            said = _parting(mine.name, which, ours, served)
+        if said:
+            yield Finding(where, said, certainty)
+
+
+def _parting(
+    tool: str, which: str, ours: _Places[_Wording], served: _Places[_Wording]
+) -> str | None:
+    """Return where a server words the values of ``which`` schema otherwise, or None where not."""
+    parted = [
+        at
+        for at in sorted(ours.keys() | served.keys())
+        if ours.get(at, _WORDLESS) != served.get(at, _WORDLESS)
+    ]
+    if not parted:
+        return None
+    shown = [_named(tool, at) for at in parted[:_SHOWN]]
+    if len(parted) > _SHOWN:
+        shown.append(f"{len(parted) - _SHOWN} more")
+    how = _otherwise(ours.get(parted[0], _WORDLESS), served.get(parted[0], _WORDLESS))
+    return (
+        f"the server's {which} schema words {_listed(shown)} otherwise than the library's ({how}): "
+        "no set reads a unit written there"
+    )
+
+
+#: What a schema says in words of the value at a place: each keyword, and its value as JSON text.
+_Wording = frozenset[tuple[str, str]]
+_WORDLESS: _Wording = frozenset()
+
+#: The annotations that hold a schema's parts or name its dialect, and say nothing of a value.
+_DEFINING = frozenset({"$defs", "definitions", "$schema", "$vocabulary"})
+
+#: How many places a note on two schemas' words names, and how much it shows of each word.
+_SHOWN, _EXCERPT = 3, 60
+
+
+def _worded(schema: object, *, asserted: bool) -> _Places[_Wording]:
+    """Return the words ``schema`` gives a value at each place, the whole value's among them.
+
+    Those of every schema applied there in place are the place's, so a type moved to a ``$ref``
+    keeps its words.
+    """
+    read = _Read(schema, asserted=asserted)
+    asserting = (READ_KEYWORDS - ANNOTATIONS) | _DEFINING | ({"format"} if read.asserted else set())
+
+    def here(at: object) -> _Wording:
+        return frozenset(
+            (keyword, json.dumps(value, sort_keys=True))
+            for one in _applied(read, at)
+            for keyword, value in one.items()
+            if keyword not in asserting
+        )
+
+    how: _How[_Wording] = _How(here, frozenset.union, lambda ats: _WORDLESS.union(*ats))
+    return {(): here(schema)} | _places(read, how, schema)
+
+
+def _otherwise(ours: _Wording, served: _Wording) -> str:
+    """Return the first keyword two wordings part at, with the server's word and the library's."""
+    keyword = min(ours ^ served)[0]
+    old, new = (sorted(word for key, word in words if key == keyword) for words in (ours, served))
+    one, other = " and ".join(new), " and ".join(old)
+    pairs = enumerate(zip(one, other, strict=False))
+    alike = next((at for at, (a, b) in pairs if a != b), min(len(one), len(other)))
+    return f"{keyword} {_excerpt(one, alike)}, the library's {_excerpt(other, alike)}"
+
+
+def _excerpt(word: str, alike: int) -> str:
+    """Return a word as a note shows it, one too long from just before where it parts, ``alike``."""
+    if len(word) <= _EXCERPT:
+        return word or "none"
+    start = max(0, alike - _EXCERPT // 3)
+    end = start + _EXCERPT
+    return f"{'...' * (start > 0)}{word[start:end]}{'...' * (end < len(word))}"
 
 
 def _parted(

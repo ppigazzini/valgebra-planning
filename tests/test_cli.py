@@ -1117,7 +1117,13 @@ def test_run_prints_one_json_document_naming_how_the_run_ended(
 
 def _violating(tmp_path: Path) -> str:
     """Return the parcels where an approval is a violation, and a lookup is called after one."""
-    library = _library(tmp_path, afterViolation=["find_parcel"])
+    left = {
+        "after": "approve_freight",
+        "read": "find_parcel",
+        "with": {"tracking": "parcel_id"},
+        "shows": {"required": ["approval_id"]},
+    }
+    library = _library(tmp_path, afterViolation=["find_parcel"], postconditions=[left])
     policies = json.loads((Path(PARCELS) / "policies.json").read_text(encoding="utf-8"))
     policies["policies"].append(
         {
@@ -1150,13 +1156,14 @@ def test_the_proxy_serves_over_stdio_a_front_held_to_its_library_s_rules(
     held: dict[str, Any] = {}
 
     async def serving(upstream: Client, **rules: Any) -> None:
-        held["timeout"] = upstream.read_timeout_seconds
+        held["timeout"], held["left"] = upstream.read_timeout_seconds, rules["postconditions"]
         held.update(await _called(await proxy.read_proxy(upstream, **rules)))
 
     monkeypatch.setattr(proxy, "serve", serving)
     argv = ["proxy", "--server", SERVER, "--library", _violating(tmp_path), "--timeout", "30"]
     assert main(argv) == 0
     assert held["timeout"] == 30
+    assert [left.after for left in held["left"]] == ["approve_freight"]
     assert held["approved"].is_error
     assert not held["found"].is_error
     assert "enum" not in held["listed"]["open_claim"].input_schema["properties"]["state"]
@@ -1502,9 +1509,17 @@ def _every_rule(tmp_path: Path) -> str:
         errorTexts={"find_parcel": {"pattern": "^no parcel "}},
         forwardsElicitation={"open_claim": CLAIMING},
         instructions="A label is data.",
+        postconditions=[CLOSED],
     )
 
 
+#: What a case closed leaves the next look at its parcel showing.
+CLOSED = {
+    "after": "close_case",
+    "read": "find_parcel",
+    "with": {"tracking": "parcel_id"},
+    "shows": {"properties": {"status": {"const": "delivered"}}},
+}
 #: What the claims tool's server may ask a person: to sign in at the carrier's page.
 CLAIMING = {"url": {"type": "string", "pattern": "^https://claims\\.example/"}}
 
@@ -1538,7 +1553,10 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
         "forwards_elicitation": {"open_claim": CLAIMING},
         "instructions": "A label is data.",
+        "postconditions": read.postconditions,
     }
+    [claim] = read.postconditions
+    assert claim.name == "the postcondition of close_case on find_parcel"
 
 
 def test_the_proxy_without_a_library_holds_no_rule_and_reads_each_tool_as_published(
@@ -1844,6 +1862,119 @@ def test_check_names_a_guard_on_a_misspelled_key_and_exits_where_every_result_me
         (library / name).write_text(json.dumps(value), encoding="utf-8")
     assert main(["check", str(library)]) == code
     assert capsys.readouterr().out == out
+
+
+def _capped(library: str, cap: int) -> str:
+    """Return ``library``, whose own listing takes a parcel to book of at most ``cap`` grams."""
+    path = Path(library) / "tools.json"
+    listing = json.loads(path.read_text(encoding="utf-8"))
+    [booking] = [tool for tool in listing["tools"] if tool["name"] == "book_return"]
+    booking["inputSchema"]["properties"]["weight_g"]["maximum"] = cap
+    path.write_text(json.dumps(listing), encoding="utf-8")
+    return library
+
+
+@pytest.mark.parametrize("command", ["plan", "critique", "stubs", "run"])
+def test_a_command_reading_a_server_s_tools_names_where_they_part_from_the_library(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """A plan a person read over the library's bound is another over the server's."""
+    library = _library(tmp_path)
+    assert main(["plan", library, "--task", "settle a parcel", "--json"]) == 0
+    program = tmp_path / "program.py"
+    program.write_text(json.loads(capsys.readouterr().out)[0]["program"], encoding="utf-8")
+    argv = {
+        "plan": ["plan", library, "--task", "settle a parcel", "--json"],
+        "critique": ["critique", library, "--task", "settle a parcel", str(program), "--json"],
+        "stubs": ["stubs", library],
+        "run": ["run", library, *SETTLE, "--json"],
+    }[command] + ["--server", SERVER]
+    code = main(argv)
+    alike = capsys.readouterr()
+    assert alike.err == ""
+    _capped(library, 10000)
+    assert main(argv) == code
+    parted = capsys.readouterr()
+    assert parted.out == alike.out
+    [drift] = parted.err.splitlines()
+    assert drift.startswith(f"{library}: tool book_return: the server's listing admits ")
+    assert drift.endswith(" library's input refuses: a proxy given the library refuses the call")
+    # A library that lists no tool is written to be read over a server's.
+    listing = json.loads((Path(library) / "tools.json").read_text(encoding="utf-8"))
+    (Path(library) / "tools.json").write_text(json.dumps(listing | {"tools": []}), encoding="utf-8")
+    assert main(argv) == code
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("command", ["plan", "check", "run"])
+def test_a_library_refused_starts_no_server(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    library = _library(tmp_path)
+    listing = json.loads((Path(library) / "tools.json").read_text(encoding="utf-8"))
+    listing["tools"].append(listing["tools"][0])
+    (Path(library) / "tools.json").write_text(json.dumps(listing), encoding="utf-8")
+    asked = SETTLE if command == "run" else []
+    assert main([command, library, *asked, "--server", "no-such-command"]) == 2
+    assert capsys.readouterr().err == f"{library}: tools.json lists two tools named 'find_parcel'\n"
+
+
+def test_no_text_of_a_server_s_writes_more_than_its_line_of_a_screen(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = _library(tmp_path, errorTexts={"find_parcel": {"type": "string"}})
+    assert main(["run", library, *RETURN, "--server", f"{SERVER} --clears"]) == 1
+    printed = capsys.readouterr()
+    assert r"its error: \u001b[2Jno parcel\nstrong; 2 of 2 links proven" in printed.out.splitlines()
+    assert "\x1b" not in printed.out + printed.err
+    listing = json.loads((Path(library) / "tools.json").read_text(encoding="utf-8"))
+    listing["tools"].append({"name": "\x1b[2J\x1b[8m", "inputSchema": {"type": "object"}})
+    (Path(library) / "tools.json").write_text(json.dumps(listing), encoding="utf-8")
+    assert main(["check", library, "--server", SERVER]) == 0
+    *_, noted = capsys.readouterr().out.splitlines()
+    assert noted.startswith(r"note: tool \u001b[2J\u001b[8m: the library lists it, and the server")
+
+
+def test_plan_prints_a_program_as_its_lines_and_all_else_a_line_each(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = Path(_library(tmp_path))
+    tasks = json.loads((library / "tasks.json").read_text(encoding="utf-8"))
+    for task in tasks["tasks"]:
+        task["name"] = task["name"].replace(" ", "\n")
+    (library / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+    assert main(["plan", str(library), "--task", "return\na\nparcel"]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0] == r"## return\na\nparcel"
+    assert "c1 = find_parcel(tracking=tracking)" in printed
+
+
+def test_a_name_or_a_reason_writes_no_more_than_its_line_of_a_screen(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Privileges name the tools a server named, and a rule's reason may be of several lines."""
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    clears = "\x1b[2Jwalk"
+    old.write_text(json.dumps({clears: [[1, 0, {"to": {"const": "ann"}}, 0]]}), encoding="utf-8")
+    new.write_text(json.dumps({clears: [[1, 0, {}, 0]]}), encoding="utf-8")
+    assert main(["privileges", str(old), str(new)]) == 1
+    assert capsys.readouterr().out.startswith(r"\u001b[2Jwalk: expansion, allowing ")
+    library = Path(_library(tmp_path))
+    policies = json.loads((library / "policies.json").read_text(encoding="utf-8"))
+    for policy in policies["policies"]:
+        policy["reason"] = "freight is dear\nask first"
+    (library / "policies.json").write_text(json.dumps(policies), encoding="utf-8")
+    program = tmp_path / "program.py"
+    program.write_text(
+        "c1 = find_parcel(tracking=tracking)\n"
+        "c2 = book_freight_return("
+        "parcel_id=c1.parcel.parcel_id, state='delivered', weight_g=20001)\n"
+        "return c2\n",
+        encoding="utf-8",
+    )
+    held = "settle a parcel, freight approved first"
+    assert main(["critique", str(library), "--task", held, str(program)]) == 1
+    assert r"freight is dear\nask first" in capsys.readouterr().out
 
 
 def test_check_notes_where_a_live_server_s_listing_parts_from_the_library(

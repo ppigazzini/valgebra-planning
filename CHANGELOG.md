@@ -91,6 +91,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
   call is made, so beside a plain `empty -> tried` on a grasp, `empty -> holding` on the grasp's result never
   fired, and a walk with the mug held was proven, made and admitted. The plain one is written as the results
   the first leaves, `"result": {"not": ...}`.
+- A tool of `"nonTextBlocks"` that declares no output schema answers the blocks named for it and nothing
+  else. The mcp SDK writes no output schema for a tool that returns an `Image`, and such a camera, named
+  for its image, passed the text, the links and the resources beside it as the server wrote them.
+- A proxy given a library lists nothing of a tool that the library does not hold. The server's icons and
+  its `_meta` were listed as it wrote them, and no warning named them, so a server could change what a
+  client that shows either gives its model.
+- No name or text of a server's writes more than its line of a screen. A tool named with the codes that
+  clear one, or a line break, wiped the drift `check --server` prints of it, and an error's text could
+  write a line like the command's own. The commands, the warnings and the log print a character no screen
+  prints as its escape.
 
 ### Added
 
@@ -312,6 +322,15 @@ All notable changes to valgebra-planning are recorded here. The format follows
   be the copy held to fewer rules.
 - A server's `tools/list` result, saved as it came, is a `tools.json`. MCP's own keys beside `tools`, such
   as `ttlMs`, were refused. One that names a `nextCursor` holds a part of the tools, and is refused.
+- A proxy holds the library's postconditions. After a walk that arrived, a distance the library says the
+  walk rules out was refused by a run and passed by the proxy, which said nothing of it. A read is refused
+  where no other call that may act was out or sent from the walk's send to the read's answer.
+- `check --server`, and a proxy given a library, name each place where the server's schemas give a value
+  other words. A server that moved a speed from m/s to cm/s parted from its library in no set, so nothing
+  told of it: a description, a default, an example and a key no dialect names are compared.
+- `plan`, `critique`, `stubs` and `run` name on the standard error where a server's tools part from the
+  library's. With `--server` each reads the server's in their place, so a walk the library caps at 1 m/s
+  was planned and run at 3, and nothing said so.
 
 ## [0.0.21] - 2026-12-27
 

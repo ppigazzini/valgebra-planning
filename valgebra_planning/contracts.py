@@ -23,7 +23,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, NamedTuple, TypeAlias
 
 from annotated_types import Ge, Le
 
@@ -2401,6 +2401,55 @@ class Postcondition:
     def name(self) -> str:
         """Return the postcondition as a link names what it rests on."""
         return f"the postcondition of {self.after} on {self.read}"
+
+    def follows(self, tool: str, returned: object) -> bool:
+        """Return whether a read is held to this after a call to ``tool`` that ``returned``.
+
+        One claimed of a call that ``acted``, answered with an error or not, holds none: a call
+        that returned may not have acted, and whether it did is never seen.
+        """
+        return not self.acted and tool == self.after and self.when.is_valid(returned)
+
+
+#: A call that may act and returned: its tool, its arguments and its result.
+Acted: TypeAlias = tuple[str, Mapping[str, Any], Any]
+
+
+def _covers(post: Postcondition, acted: Acted, tool: str, arguments: Mapping[str, Any]) -> bool:
+    """Return whether a call to ``tool`` on ``arguments`` reads what ``acted`` left.
+
+    Each argument the claim fixes is equal, as a JSON value, to the one ``acted`` was given.
+    """
+    after, given, returned = acted
+    return (
+        tool == post.read
+        and post.follows(after, returned)
+        and all(
+            mine in arguments
+            and theirs in given
+            and json_key(arguments[mine]) == json_key(given[theirs])
+            for mine, theirs in post.given
+        )
+    )
+
+
+def unshown(
+    postconditions: Iterable[Postcondition],
+    acted: Acted,
+    tool: str,
+    arguments: Mapping[str, Any],
+    value: Any,
+) -> Iterator[str]:
+    """Yield how ``value`` lies outside what each postcondition says ``tool`` reads after ``acted``.
+
+    ``acted`` is the last call made before the read that may act.
+    """
+    for post in postconditions:
+        if _covers(post, acted, tool, arguments) and not post.shows.is_valid(value):
+            detail = failures(
+                post.shows, value, declared(*post.schemas), post.schemas[1], asserted=post.asserted
+            )
+            yield f"{tool} returned a value outside {post.name} ({detail})"
 
 
 def _tool_of(

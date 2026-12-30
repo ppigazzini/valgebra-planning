@@ -734,6 +734,48 @@ def _held_tasks(specs: list[Any]) -> list[Any]:
     return specs
 
 
+def own_tools(directory: Path) -> dict[str, Contract]:
+    """Return the contracts of the tools ``tools.json`` lists itself, by name, claims unread.
+
+    A command that reads a live server's in their place compares the two
+    (`valgebra_planning.meaning.drifts`).
+    """
+    document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
+    specs = _held_tasks(_listed(directory / "tasks.json", "tasks", optional=True))
+    return _own_tools(directory, document, specs)
+
+
+def _own_tools(
+    directory: Path, document: Mapping[str, Any], specs: Iterable[Mapping[str, Any]]
+) -> dict[str, Contract]:
+    """Return each tool ``document`` lists, a result none declares shaped by the tasks' logs.
+
+    A call names a tool by its name alone: two tools of one name would read as one, the later's
+    contract held to the earlier's calls, so the library is refused naming it.
+    """
+    listing = document.get("tools", [])
+    listed = Counter(spec["name"] for spec in listing)
+    if twice := sorted(name for name, count in listed.items() if count > 1):
+        message = f"tools.json lists two tools named {', '.join(map(repr, twice))}"
+        raise ValueError(message)
+    logs = sorted({spec["types"] for spec in specs if "types" in spec})
+    observed = [call for log in logs for call in _listed(directory / log, "calls")]
+    shaped = infer_outputs(observed, listing)
+    asserted = flag(document, "assertFormat", "tools.json")
+    closing = flag(document, "closedResults", "tools.json")
+    return {
+        spec["name"]: replace(
+            read_contract(
+                {**spec, "outputSchema": shaped[spec["name"]]} if spec["name"] in shaped else spec,
+                assert_format=asserted,
+                closed_results=closing,
+            ),
+            inferred=spec["name"] in shaped,
+        )
+        for spec in listing
+    }
+
+
 def read_library(
     directory: Path, tools: Mapping[str, Contract] | None = None, *, every_rule: bool = False
 ) -> Library:
@@ -772,33 +814,11 @@ def read_library(
     """
     document = _document(directory / "tools.json", _TOOLS_KEYS, "tools")
     specs = _held_tasks(_listed(directory / "tasks.json", "tasks", optional=True))
-    logs = sorted({spec["types"] for spec in specs if "types" in spec})
-    observed = [call for log in logs for call in _listed(directory / log, "calls")]
     trusted = flag(document, "trusted", "tools.json")
     asserted = flag(document, "assertFormat", "tools.json")
     closing = flag(document, "closedResults", "tools.json")
     if tools is None:
-        listing = document.get("tools", [])
-        # A call names a tool by its name alone: two tools of one name would read as one, the
-        # later's contract held to the earlier's calls, so the library is refused naming it.
-        listed = Counter(spec["name"] for spec in listing)
-        if twice := sorted(name for name, count in listed.items() if count > 1):
-            message = f"tools.json lists two tools named {', '.join(map(repr, twice))}"
-            raise ValueError(message)
-        shaped = infer_outputs(observed, listing)
-        tools = {
-            spec["name"]: replace(
-                read_contract(
-                    {**spec, "outputSchema": shaped[spec["name"]]}
-                    if spec["name"] in shaped
-                    else spec,
-                    assert_format=asserted,
-                    closed_results=closing,
-                ),
-                inferred=spec["name"] in shaped,
-            )
-            for spec in listing
-        }
+        tools = _own_tools(directory, document, specs)
     elif closing and (
         opened := sorted(
             n for n, c in tools.items() if c.returns is not None and c.declared is None

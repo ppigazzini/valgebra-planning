@@ -1,10 +1,11 @@
 """Serve the parcel tools over stdio, for the command line's tests.
 
-    python tests/parcel_server.py [--note | --lost]
+    python tests/parcel_server.py [--note | --lost | --clears]
 
 ``find_parcel`` answers a delivered parcel of 500 g, with ``--note`` a ``note`` beside it, a key
-its output schema does not declare, and with ``--lost`` an error, "no parcel AB123456789IT";
-every other tool answers the first value drawn from its own output schema with seed 0.
+its output schema does not declare, with ``--lost`` an error, "no parcel AB123456789IT", and with
+``--clears`` one holding the codes to clear a screen and a line like the command's own; every
+other tool answers the first value drawn from its own output schema with seed 0.
 """
 
 from __future__ import annotations
@@ -51,6 +52,9 @@ async def listed(_: Any, __: Any) -> types.ListToolsResult:
 
 async def called(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
     """Answer one call."""
+    if params.name == "find_parcel" and "--clears" in sys.argv:
+        cleared = types.TextContent(text="\x1b[2Jno parcel\nstrong; 2 of 2 links proven")
+        return types.CallToolResult(content=[cleared], is_error=True)
     if params.name == "find_parcel" and "--lost" in sys.argv:
         lost = types.TextContent(type="text", text="no parcel AB123456789IT")
         return types.CallToolResult(content=[lost], is_error=True)

@@ -54,7 +54,7 @@ from valgebra_planning.contracts import (
     read_contract,
     unwritable,
 )
-from valgebra_planning.program import Block
+from valgebra_planning.program import Block, printable
 from valgebra_planning.run import (
     RefusedResultError,
     Run,
@@ -305,7 +305,7 @@ async def read_server(
     listed = Counter(tool.name for tool in tools)
     for name in dict.fromkeys(tool.name for tool in tools if listed[tool.name] > 1):
         message = f"{name} is left out: the server lists {listed[name]} tools of that name"
-        warnings.warn(message, stacklevel=2)
+        warnings.warn(printable(message), stacklevel=2)
     contracts = {}
     for tool in tools:
         if listed[tool.name] > 1:
@@ -322,7 +322,7 @@ async def read_server(
             )
         except Unsupported as error:
             # The frame awaiting this coroutine is on the stack: the warning names that reader.
-            warnings.warn(f"{tool.name} is left out: {error}", stacklevel=2)
+            warnings.warn(printable(f"{tool.name} is left out: {error}"), stacklevel=2)
     return contracts
 
 

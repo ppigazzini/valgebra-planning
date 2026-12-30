@@ -74,6 +74,17 @@ def quoted(name: str) -> str:
     return json.dumps(name) if all(ord(char) < _ASTRAL for char in name) else repr(name)
 
 
+def printable(text: str) -> str:
+    """Return ``text`` as one line of a screen: a character that is not printable is its escape.
+
+    A server names its tools, and a name may hold the codes that clear a screen, end its line or
+    turn the order it is read in.
+    """
+    if text.isprintable():
+        return text
+    return "".join(char if char.isprintable() else json.dumps(char)[1:-1] for char in text)
+
+
 @lru_cache(maxsize=_NAMES)
 def member(name: str) -> str:
     """Return how a program writes the field or the argument ``name`` after what holds it.

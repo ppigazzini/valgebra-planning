@@ -254,6 +254,12 @@ def test_a_tool_neither_the_library_holds_nor_valgebra_reads_is_left_out_by_name
     assert said[1].startswith("note is read from the library alone: ")
 
 
+def test_the_log_writes_a_server_s_name_on_its_one_line(caplog: pytest.LogCaptureFixture) -> None:
+    clears = _tool("\x1b[2Jwalk\n", {"at": {"not": {"$ref": "#/$defs/none"}}}, {})
+    _, (said,) = _told(_gated([], listing=[*LISTING, clears]), caplog, 1)
+    assert said.startswith(r"\u001b[2Jwalk\n is left out: ")
+
+
 def _told(
     server: Any, log: pytest.LogCaptureFixture, times: int = 2
 ) -> tuple[list[Any], list[str]]:

@@ -51,6 +51,7 @@ from valgebra_planning.contracts import (
     failures,
     listed,
     unclashed,
+    unshown,
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import (
@@ -514,38 +515,13 @@ class _Runner:
     def shows(self, call: Call, arguments: dict[str, Any], result: Any) -> Run | None:
         """Check a read a postcondition covers: its result inside what the read shows.
 
-        A postcondition covers a call to its ``read`` on arguments equal, as JSON values, to
-        those its ``after`` was given at each pair, where that ``after`` is the last call made
-        that may act and returned a result inside ``when``. One of ``after``'s acting covers
-        none here: a call that returned may not have acted, and whether it did is never seen.
+        The read is of the last call made that may act (`Postcondition.covers`).
         """
         if self.last is None:
             return None
-        tool, given, returned = self.last
-        for post in self.postconditions:
-            if post.acted or post.read != call.tool or post.after != tool:
-                continue
-            if not post.when.is_valid(returned):
-                continue
-            if any(
-                mine not in arguments
-                or theirs not in given
-                or json_key(arguments[mine]) != json_key(given[theirs])
-                for mine, theirs in post.given
-            ):
-                continue
-            if not post.shows.is_valid(result):
-                detail = failures(
-                    post.shows,
-                    result,
-                    declared(*post.schemas),
-                    post.schemas[1],
-                    asserted=post.asserted,
-                )
-                message = f"{call.tool} returned a value outside {post.name} ({detail})"
-                refused = self.breaks(message, "postcondition", call.tool)
-                if refused is not None:
-                    return refused
+        for said in unshown(self.postconditions, self.last, call.tool, arguments, result):
+            if (refused := self.breaks(said, "postcondition", call.tool)) is not None:
+                return refused
         return None
 
     def returned(

@@ -51,6 +51,7 @@ from valgebra_planning.contracts import (
 from valgebra_planning.flows import Flow
 from valgebra_planning.library import Library
 from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.program import printable
 
 __all__ = ["Certainty", "Finding", "vacuities"]
 
@@ -70,6 +71,12 @@ class Finding:
     where: str
     finding: str
     certainty: Certainty
+
+    @property
+    def line(self) -> str:
+        """Return it on one line of a screen: where it stands, what it says, and how surely."""
+        undecided = "" if self.certainty == "proven" else " (undecided)"
+        return printable(f"{self.where}: {self.finding}{undecided}")
 
 
 def _drawn(schema: object, root: object) -> list[Any]:

@@ -567,7 +567,10 @@ verifier, which adds a link for it.
   `walk_to` may have returned there inside `when`, and every link over the read names "the
   postcondition of walk_to on estimate_pose". The pair is matched by reference, so a name it
   reads that is bound again in between leaves the read uncovered. The runner refuses a read
-  outside `shows`, and `blame` lays it on the declaration; `check` reports as vacuous a `when`
+  outside `shows`, and `blame` lays it on the declaration. A proxy given the library refuses one too,
+  where no other call that may act was out or sent from the call's send to the read's answer. The claim
+  has no time limit, so where a person or another program may move what the read shows, declare none.
+  `check` reports as vacuous a `when`
   meeting no result of its call, and a `shows` meeting no result of its read or holding every
   one.
 - **Verify before retry** (`"when": "acted"`). The postcondition then says what the read shows
@@ -864,7 +867,8 @@ the value or a key the schemas do not declare, so a refused result reaches the a
 error. A result that passes is answered with the checked value as its text, its JSON where the
 server answered with structured content, and with a block other than text only for a tool
 `tools.json` names under `"nonTextBlocks"`, since a client hands a model the text and the gate
-checks the value. An error
+checks the value. A tool named there that declares no output schema, as the mcp SDK writes one that
+returns an `Image`, answers the blocks named for it and nothing else. An error
 the server answers reaches the agent with a fixed text naming the tool, or as written where its
 text lies in the set `tools.json` names for the tool under `"errorTexts"`, and a protocol error
 with the tool and the error's code, never its message. The proxy and `run_on_server` hold each result
@@ -923,7 +927,9 @@ the library is the copy of each tool a defense against a rug pull stores to comp
 listing with (Shaikh and Montaruli 2026, §7.3), and where the server's parts from it, the proxy
 holds the copy and names each difference when it starts, compared as sets
 (`valgebra_planning.meaning.drifts`), so a schema spelled anew around the same set is no
-difference.
+difference. The words a schema gives a value are compared apart, at each place one may sit: a
+description, a default, an example and a key no dialect names, as `x-unit`. A speed in cm/s and one in
+m/s lie in one set, so no set tells of a unit the server changed.
 
 ## Limits
 
@@ -973,7 +979,8 @@ difference.
   escaped the critic. A constant past the depth is refused at its line, and a program past the
   count naming it, so `repair` hands either back as any program error.
 - **A proxy reads no text a tool declaring no output schema answers.** Such a tool's result is
-  answered as the server wrote it, so its text reaches an agent held to no contract, and a
+  answered as the server wrote it, but where `"nonTextBlocks"` names the tool, so its text reaches an
+  agent held to no contract, and a
   result field any string fills reaches it inside the checked value: enums, and patterns anchored
   at both ends, on the output schema bound what an agent reads, as they bound what a plan means.
 - **A flow rule follows a value through calls, not through a server's store.** A tool that saves a

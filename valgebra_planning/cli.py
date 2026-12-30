@@ -55,6 +55,7 @@ from valgebra_planning.library import (
     forwards_elicitation,
     instructions,
     non_text_blocks,
+    own_tools,
     preempts,
     read_library,
     reads_closed,
@@ -71,7 +72,7 @@ from valgebra_planning.privilege import (
     read_privileges,
     updates,
 )
-from valgebra_planning.program import render
+from valgebra_planning.program import printable, render
 from valgebra_planning.vacuity import UNHELD, Finding, vacuities
 from valgebra_planning.verify import Verification, verify
 
@@ -189,7 +190,8 @@ def _text(row: dict[str, Any]) -> str:
         + " lie in the goal too"
         for tie in row.get("ties", ())
     ]
-    return "\n".join(lines)
+    # A program is several lines, and each other is one.
+    return "\n".join(line if line == row["program"] else printable(line) for line in lines)
 
 
 def _plan(
@@ -242,7 +244,7 @@ def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> in
     else:
         proven = checked.verification.count("proven")
         print(f"{name}: {proven} of {len(checked.verification.links)} links proven")
-        print("\n".join(checked.notes) if checked.notes else "accepted")
+        print("\n".join(map(printable, checked.notes)) if checked.notes else "accepted")
     return 0 if checked.accepted else 1
 
 
@@ -344,6 +346,7 @@ def _run(
         msg = f"--inputs: {unwritable(inputs, frozenset(inputs))}a number past the float range"
         raise ValueError(msg)
     asserted, closing = asserts_format(directory), reads_closed(directory)
+    held = own_tools(directory)
     silence, longest = timeouts
 
     async def ran() -> int | Exception:
@@ -353,6 +356,7 @@ def _run(
             try:
                 served = await read_server(client, assert_format=asserted, closed_results=closing)
                 library = read_library(directory, served)
+                _drifted(directory, held, served)
                 problem = library.problem(name)
                 row, found = _planned(library, problem, depth)
                 program = found.program
@@ -418,12 +422,19 @@ def _ending(row: dict[str, Any]) -> str:
     left = [] if row["outcome"] == "canceled" else [f"left pending: {o}" for o in row["pending"]]
     said = [f"its error: {row['error']}"] if row["error"] else []
     cause = [f"cause: {row['blame']}"] if row["blame"] else []
-    return "\n".join([_text(row), "", ended, *row["broken"], *left, *said, *cause])
+    lines = [ended, *row["broken"], *left, *said, *cause]
+    return "\n".join([_text(row), "", *map(printable, lines)])
 
 
-def _line(found: Finding) -> str:
-    """Return a finding as a command prints it: where it stands, what it says, and how surely."""
-    return f"{found.where}: {found.finding}{'' if found.certainty == 'proven' else ' (undecided)'}"
+def _drifted(directory: Path, held: Mapping[str, Contract], served: Mapping[str, Contract]) -> None:
+    """Print where a server's tools, read in place of the library's, part from the library's.
+
+    A plan reviewed over the library is another over the server's tools where a bound of one is not
+    the other's. A library that lists no tool is written to read a server's.
+    """
+    if held:
+        for drift in drifts(held, served):
+            print(f"{directory}: {drift.line}", file=sys.stderr)
 
 
 def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) -> int:
@@ -445,9 +456,10 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
             )
         )
     else:
-        print("\n".join(map(_line, found)) if found else "no specification holds vacuously")
+        said = [f.line for f in found]
+        print("\n".join(said) if said else "no specification holds vacuously")
         for f in (*wide, *drifted):
-            print(f"note: {_line(f)}")
+            print(f"note: {f.line}")
     return 1 if found else 0
 
 
@@ -495,7 +507,8 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
         ]
         print(_json(rows))
     else:
-        print("\n".join([*map(describe, found), *(f"note: {n.where}: {n.finding}" for n in noted)]))
+        said = [*map(describe, found), *(f"note: {n.where}: {n.finding}" for n in noted)]
+        print("\n".join(map(printable, said)))
     return 0 if all(u.change == "narrowing" for u in found) else 1
 
 
@@ -524,6 +537,7 @@ def _held(directory: Path | None) -> dict[str, Any]:
         "error_texts": error_texts(directory),
         "forwards_elicitation": forwards_elicitation(directory),
         "instructions": instructions(directory),
+        "postconditions": library.postconditions,
     }
 
 
@@ -534,8 +548,8 @@ def _on_rules(library: Library) -> list[str]:
     nothing of the rule, so it is told as the proxy starts. A proxy holds every rule, so that no
     task is held to one is not.
     """
-    said = [_line(found) for found in vacuities(library) if found.finding != UNHELD]
-    said += [f"note: {_line(found)}" for found in findings(library)]
+    said = [found.line for found in vacuities(library) if found.finding != UNHELD]
+    said += [f"note: {found.line}" for found in findings(library)]
     return [one for one in said if one.removeprefix("note: ").startswith(("policy ", "flow "))]
 
 
@@ -730,15 +744,19 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
             timeouts=(args.timeout, args.max_timeout),
             as_json=args.json,
         )
-    tools = None
+    tools: Mapping[str, Contract] | None = None
+    held: Mapping[str, Contract] = {}
     if args.server is not None:
+        # Read before the session, so a library refused starts no server.
+        held = own_tools(args.library)
         tools = _served(args.server, args.timeout, reached, args.library)
     library = read_library(args.library, tools)
+    if args.command == "check":
+        return _check(library, as_json=args.json, drifted=drifts(held, tools or {}))
+    if tools is not None:
+        _drifted(args.library, held, tools)
     if args.command == "plan":
         return _plan(library, args.task, args.depth, as_json=args.json)
-    if args.command == "check":
-        drifted = () if tools is None else drifts(read_library(args.library).tools, tools)
-        return _check(library, as_json=args.json, drifted=drifted)
     if args.command == "stubs":
         rules = {"policies": [*library.policies.values()], "flows": [*library.flows.values()]}
         print(stubs(library.tools, library.sets, **rules))

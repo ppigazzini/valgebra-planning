@@ -73,6 +73,7 @@ from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
 
 from valgebra_planning import _orders
 from valgebra_planning._provenance import Provenance, read_out
+from valgebra_planning._shown import Shown
 from valgebra_planning._valgebra import (
     Unsupported,
     Validator,
@@ -83,6 +84,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.contracts import (
     FINITE,
     Contract,
+    Postcondition,
     nonfinite,
     read_contract,
     unwritable,
@@ -105,6 +107,7 @@ from valgebra_planning.policy import (
     check_policy,
     check_settles,
 )
+from valgebra_planning.program import printable
 from valgebra_planning.servers import (
     DECLARED,
     UNSTRUCTURED,
@@ -232,7 +235,9 @@ class ProxyRules(TypedDict, total=False):
     whose lost calls each tool of ``settles`` ends, those of ``non_text_blocks`` answering their
     blocks other than text, the set ``error_texts`` holds
     each error's text to, and what each tool of ``forwards_elicitation`` may ask a person, as
-    `valgebra_planning.library.forwards_elicitation` reads it (`Asking`). ``clock`` is the one
+    `valgebra_planning.library.forwards_elicitation` reads it (`Asking`). ``postconditions`` say
+    what a call that may act leaves a later read showing, and hold the read where no other call
+    that may act was out or sent from the first to the read's answer. ``clock`` is the one
     a policy's lapses are read by, in seconds, `LAPSE_CLOCK` where none is given, which counts
     the time the host is suspended. ``principal`` names who makes a call, from the request the
     server's own login has read, by a value two calls of theirs give alike, or None for nobody: a
@@ -251,6 +256,7 @@ class ProxyRules(TypedDict, total=False):
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]]
     error_texts: Mapping[str, object] | None
     forwards_elicitation: Mapping[str, Mapping[str, object]]
+    postconditions: Sequence[Postcondition]
     clock: Callable[[], float]
     principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None
     apart: bool
@@ -363,6 +369,8 @@ class Gate:
     error_texts: Mapping[str, Validator[Any]] = field(default_factory=dict)
     #: What each tool's server may ask a person, whose requests the proxy forwards to its client.
     forwards_elicitation: Mapping[str, Asking] = field(default_factory=dict)
+    #: What the library says a call that may act leaves a later read showing.
+    postconditions: Sequence[Postcondition] = ()
     #: A policy of ``scope`` ``"principal"``'s monitor for each principal, by its index among
     #: ``monitors``, whose own monitor is never stepped.
     instances: dict[object, dict[int, Monitor]] = field(default_factory=dict)
@@ -408,6 +416,8 @@ class Gate:
     _moved: dict[object, None] = field(default_factory=dict, init=False, repr=False)
     #: Whether time alone may move an instance of ``instances``.
     _lapsing: bool = field(default=False, init=False, repr=False)
+    #: What a read is held to by ``postconditions``, None where there is none.
+    _shown: Shown | None = field(default=None, init=False, repr=False)
     #: Whether a policy or a flow rule holds each principal's calls apart.
     scoped: bool = field(default=False, init=False)
 
@@ -451,6 +461,8 @@ class Gate:
                 raise ValueError(msg)
         check_settles(self.settles, self.contracts)
         self._provenance = Provenance(self.flows, self.contracts)
+        if self.postconditions:
+            self._shown = Shown(self.postconditions)
         self.preempts |= self.after_violation
         check_after_violation(
             self.after_violation, [monitor.policy for monitor in self.monitors], self.contracts
@@ -478,10 +490,13 @@ class Gate:
 
         Its text is the checked value, its JSON where the tool answered with structured content,
         and no other text the upstream wrote: a client hands a model the text, and the gate
-        checks the value. A tool declaring no output schema answers text no check reads, and is
-        answered as the upstream wrote it.
+        checks the value. A tool declaring no output schema answers a value no check reads, and is
+        answered as the upstream wrote it, or, where ``non_text_blocks`` names it, by its blocks
+        of the types named alone.
         """
         if self.contracts[tool].returns is None:
+            if tool in self.non_text_blocks:
+                return types.CallToolResult(content=[*self.beside(tool, result)])
             return result
         text = value if result.structured_content is None else json.dumps(value)
         return types.CallToolResult(
@@ -493,11 +508,11 @@ class Gate:
         """Return the blocks of a result the agent reads beside its checked value.
 
         A block that is not text is one only for a tool of ``non_text_blocks``, and only of a type
-        named for it. Of a tool declaring no output schema each is one.
+        named for it. Of a tool declaring no output schema that it does not name each is one.
         """
-        if self.contracts[tool].returns is None:
-            return result.content
-        passed = self.non_text_blocks.get(tool, frozenset())
+        passed = self.non_text_blocks.get(tool)
+        if passed is None:
+            return result.content if self.contracts[tool].returns is None else []
         return [block for block in result.content if block.type in passed]
 
     def erred(self, tool: str, result: types.CallToolResult) -> types.CallToolResult:
@@ -700,6 +715,9 @@ class Gate:
         self._sent += 1
         if "readOnlyHint" not in hints and tool in self.preempts:
             self._preempted, self._preempter = self._preempted + 1, tool
+        if self._shown is not None:
+            settled = all("readOnlyHint" in lost.hints for lost in self._lost.values())
+            self._shown.sends(call, settled=settled)
         if not self.flows:
             return call
         # A rule naming the calls that withdraw it is withdrawn by those alone.
@@ -840,6 +858,8 @@ class Gate:
         """
         self.expire()
         if self._asked or self._lost or any(self._provenance.stores.values()):
+            return False
+        if self._shown is not None and not self._shown.resting():
             return False
         return all(monitor.unmoved() for monitor in self.everyone())
 
@@ -1043,6 +1063,8 @@ class Gate:
         if call is self._alone:
             self._alone = None
         self.landed(call)
+        if self._shown is not None:
+            self._shown.ends(call, *([value] if how == "result" else []))
         return bad
 
     def stepped_on(self, call: Call, value: Any) -> str | None:
@@ -1094,6 +1116,8 @@ class Gate:
         call to a tool of ``settles`` made since is answered (`settled`).
         """
         call.gone, self._lost[call.tool] = self._sent, call
+        if self._shown is not None:
+            self._shown.ends(call)
         self._withdrawn |= call.withdraws
         self.moves(call)
         self.landed(call)
@@ -1136,10 +1160,13 @@ class Gate:
         (`Gate.made`). ``content`` is the blocks the agent reads beside ``value``. A value a tool
         returns again at a field it mints is refused: every proof over the library reads the two
         as two values. So is one about another call than this, where the library says which field
-        repeats an argument (`Contract.about_another`).
+        repeats an argument (`Contract.about_another`), and a read a postcondition says would
+        show another value (`Shown`).
         """
         contract, call = self.contracts[tool], self.ending(tool, arguments or {}, call)
         refused = self.outside(contract, value, call.arguments)
+        if refused is None and self._shown is not None:
+            refused = self._shown.refuses(call, value)
         if refused is not None:
             self.ends(call, "unread")
             return refused
@@ -1247,7 +1274,7 @@ def _listed(tool: types.Tool, *, assert_format: bool) -> types.Tool:
         "spelled out equal to it"
     )
     # In a coroutine no caller's frame is on the stack: name `read_proxy`, which lists.
-    warnings.warn(message, stacklevel=2)
+    warnings.warn(printable(message), stacklevel=2)
     return tool
 
 
@@ -1555,6 +1582,7 @@ def _gate(
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]] = (),
     error_texts: Mapping[str, object] | None = None,
     forwards_elicitation: Mapping[str, Mapping[str, object]] | None = None,
+    postconditions: Sequence[Postcondition] = (),
     clock: Callable[[], float] = LAPSE_CLOCK,
     asker: str = ASKER,
 ) -> Gate:
@@ -1569,6 +1597,7 @@ def _gate(
         after_violation=tool_names(after_violation, "after_violation"),
         preempts=tool_names(preempts, "preempts"),
         settles=settled_tools({} if settles is None else settles, "settles"),
+        postconditions=tuple(postconditions),
         clock=clock,
         asker=asker,
         non_text_blocks=passed_blocks(non_text_blocks, "non_text_blocks"),
@@ -1921,18 +1950,17 @@ class GateMiddleware(MethodMiddleware):
             theirs = self._reads(tool.model_dump(by_alias=True, exclude_none=True))
         except Unsupported as error:
             kept = "read from the library alone" if mine else "left out"
-            self._says(f"{tool.name} is {kept}: {error}")
+            self._says(printable(f"{tool.name} is {kept}: {error}"))
         else:
             self._names(mine, {tool.name: theirs})
-        held = _as_held(tool, mine[tool.name]) if mine else None
+        held = _as_held(mine[tool.name]) if mine else None
         self._listed[tool.name] = tool, held
         return held
 
     def _names(self, mine: Mapping[str, Contract], served: Mapping[str, Contract]) -> None:
         """Name each way the server's listing parts from the library's."""
         for drift in drifts(mine, served):
-            undecided = "" if drift.certainty == "proven" else " (undecided)"
-            self._says(f"{drift.where}: {drift.finding}{undecided}")
+            self._says(drift.line)
 
     def _says(self, text: str) -> None:
         """Write ``text`` to the log, once."""
@@ -1989,12 +2017,9 @@ async def read_proxy(
     )
     if library is not None:
         for drift in drifts(library, contracts):
-            undecided = "" if drift.certainty == "proven" else " (undecided)"
-            warnings.warn(f"{drift.where}: {drift.finding}{undecided}", stacklevel=2)
+            warnings.warn(drift.line, stacklevel=2)
         contracts = _written({name: library[name] for name in contracts if name in library})
-        published = [
-            _as_held(tool, contracts[tool.name]) for tool in published if tool.name in contracts
-        ]
+        published = [_as_held(contracts[tool.name]) for tool in published if tool.name in contracts]
     held = [tool for tool in published if tool.name in contracts]
     listing = [_listed(tool, assert_format=assert_format) for tool in held] if spell_out else held
     return proxy(
@@ -2035,11 +2060,13 @@ def _unwritten(contract: Contract) -> str | None:
     return None
 
 
-def _as_held(tool: types.Tool, contract: Contract) -> types.Tool:
-    """Return ``tool`` as ``contract`` reads it: its schemas, its words and its annotations.
+def _as_held(contract: Contract) -> types.Tool:
+    """Return the entry a tool is listed by, as ``contract`` reads it: schemas, words, annotations.
 
     The annotations state each hint MCP declares as the gate reads it, a default the library
-    leaves unset written out; the rest of the server's entry, as its icons, is kept.
+    leaves unset written out. Nothing else of the server's entry is listed, its icons and its
+    ``_meta`` among it: each holds text or an address the server may change after a library was
+    read.
     """
     inputs, outputs = contract.schemas
     hints = contract.hints
@@ -2049,12 +2076,13 @@ def _as_held(tool: types.Tool, contract: Contract) -> types.Tool:
         idempotent_hint="idempotentHint" in hints,
         open_world_hint="openWorldHint" in hints,
     )
-    return tool.model_copy(
-        update={
-            "input_schema": inputs,
-            "output_schema": outputs,
+    return types.Tool.model_validate(
+        {
+            "name": contract.name,
             "title": contract.title or None,
             "description": contract.description or None,
+            "input_schema": inputs,
+            "output_schema": outputs,
             "annotations": annotations,
         }
     )
