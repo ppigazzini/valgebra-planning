@@ -98,9 +98,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   its `_meta` were listed as it wrote them, and no warning named them, so a server could change what a
   client that shows either gives its model.
 - No name or text of a server's writes more than its line of a screen. A tool named with the codes that
-  clear one, or a line break, wiped the drift `check --server` prints of it, and an error's text could
-  write a line like the command's own. The commands, the warnings and the log print a character no screen
-  prints as its escape.
+  clear one, or a line break, wiped the drift `check --server` prints of it, an error's text could
+  write a line like the command's own, and a description cleared the screen from `stubs`. The commands,
+  the stubs, the warnings and the log write a character no screen prints as its escape.
 
 ### Added
 

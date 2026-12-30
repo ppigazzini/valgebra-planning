@@ -952,9 +952,13 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         ('say """hi"""', 'say \\"\\"\\"hi\\"\\"\\"'),
         ("first\n  second", "first\n      second"),
         ("first\r  second\r\nthird", "first\n      second\n    third"),
-        ("a\x0cb\u2028c\nd", "a\x0cb\u2028c\n    d"),
+        ("a\x0cb\u2028c\nd", "a\\fb\\u2028c\n    d"),
+        ("\x1b[2Jcalled", "\\u001b[2Jcalled"),
+        ("a\x7fb\x9bc\u202ed", "a\\u007fb\\u009bc\\u202ed"),
+        ("a\n\tb\tc", "a\n    \tb\tc"),
         ("first\n", "first"),
         ("first\nsecond\n", "first\n    second"),
+        ("first \nsecond", "first\n    second"),
         ("plain", "plain"),
         ("naïve — plain", "naïve — plain"),
     ],
@@ -964,8 +968,12 @@ def test_a_critique_is_handed_back_as_its_notes_a_line_each_or_as_accepted() -> 
         "a-later-line",
         "each-python-line-end",
         "no-other-line-end",
+        "a-code-that-clears-a-screen",
+        "what-no-screen-prints",
+        "a-tab",
         "a-last-line-s-end",
         "a-later-line-s-end",
+        "a-space-at-a-line-s-end",
         "plain",
         "plain-beyond-ascii",
     ],
@@ -976,7 +984,8 @@ def test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring(
     """Three quotes are escaped, so the stub parses, even on one line, and a backslash stands as
     written, the docstring being raw. A line ends where Python's source ends one, at LF, CR LF or
     CR, never at a form feed or a line separator `str.splitlines` splits on, and a later line
-    keeps its own indent past the docstring's."""
+    keeps its own indent past the docstring's. What no screen prints is its escape, so a server's
+    words clear no screen and hide from no reader."""
     assert codemode._docstring(text) == written
 
 

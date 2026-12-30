@@ -18,8 +18,9 @@ them, and says the tool is read-only or idempotent where its annotations do, whi
 retry rule reads. The docstring is raw, as PEP 257 asks of one holding a backslash, so the docstring
 Python builds is the text a model reads: each schema's JSON as `json.dumps` writes it, which
 `json.loads` reads back, and a description's backslash as it stands. Three quotes, which would end
-it, and NUL and a lone surrogate, which Python compiles in no source, are written as their
-escapes, so every listing's stubs compile. An argument is typed by its kind,
+it, NUL and a lone surrogate, which Python compiles in no source, and each other character no
+screen prints but a tab, are written as their escapes, so every listing's stubs compile and no
+description clears a screen or hides a word. An argument is typed by its kind,
 and one whose schema lists its values, an `enum` or a `const`, by the `Literal` of the values the
 schema admits: `view: Literal['brief', 'full']`, as the MCP SDK writes that `Literal` to the
 `enum` a server publishes. A fraction has no `Literal`, so a list holding one keeps the kind. A tool whose name Python does not

@@ -837,11 +837,11 @@ unasked, and is named with the code that owns it.
   sides through `sided`, which builds it from its fields in order, where `dataclasses.replace`
   reads each by name (`sided` in `valgebra_planning/program.py`,
   `test_a_negated_test_renders_as_written_and_reads_back`).
-- **A docstring's words are read by substring tests where they are ASCII.** What a stub's
-  docstring cannot hold as it stands is searched for by a pattern, and a text of ASCII alone,
-  which holds no lone surrogate, by four substring tests. Over 5 against 15 calls of
-  `stubs:parcels:0`, a search of each text took 1.063 of the instructions before it, and the
-  tests take 1.003 (`_docstring` in `valgebra_planning/codemode.py`,
+- **A docstring's words pass as they stand where a screen prints each.** What a stub's docstring
+  cannot hold is a character no screen prints, or three quotes, so a text is asked for the one by
+  `str.isprintable` and for the other by a substring test, and is written again only where it
+  holds either. Over 5 against 15 calls of `stubs:parcels:0`, a pattern searching each text for
+  both takes 1.065 of the instructions (`_docstring` in `valgebra_planning/codemode.py`,
   `test_a_description_is_escaped_and_its_later_lines_indented_in_a_docstring`).
 
 ### Holding a call
