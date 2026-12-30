@@ -20,7 +20,7 @@ from valgebra_planning._carried import answers
 from valgebra_planning._valgebra import Validator, compile_schema, json_key
 from valgebra_planning.contracts import FINITE, Contract, apart, item_slots
 from valgebra_planning.flows import Flow
-from valgebra_planning.mining import LARGE
+from valgebra_planning.mining import tells
 
 #: The values one store holds as they are, past which it drops the half returned longest ago.
 KEPT = 1 << 16
@@ -44,16 +44,6 @@ def _key(value: object) -> object:
 def _number(value: object) -> bool:
     """Return whether a value is a number, which a boolean is not."""
     return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def _links(value: object) -> bool:
-    """Return whether two equal values are one by more than chance: a text or a large integer.
-
-    A page and a limit both hold 1, so a small number links nothing (Guo et al. 2022, §7.4).
-    """
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return value > LARGE and (isinstance(value, int) or value.is_integer())
-    return isinstance(value, str) and bool(value)
 
 
 def _parts(value: object, names: frozenset[str]) -> Iterator[object]:
@@ -119,7 +109,7 @@ class _Rule:
             return True
         if self.flow.only:
             return self.items is None or any(item.is_valid(value) for item in self.items)
-        return _links(value) or (self.nested and _number(value))
+        return tells(value) or (self.nested and _number(value))
 
 
 class _Store:
@@ -264,7 +254,7 @@ class Provenance:
             return _NONE
         names = self.contracts[tool].names()
         parts = (part for value in given.values() for part in _parts(value, names))
-        return _NONE.union(*map(store.of, filter(_links, parts)))
+        return _NONE.union(*map(store.of, filter(tells, parts)))
 
     def hold(
         self,

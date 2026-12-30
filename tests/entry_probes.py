@@ -47,6 +47,7 @@ from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import Library
 from valgebra_planning.meaning import drifts, findings
+from valgebra_planning.mining import mine
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy, read_proxy
 from valgebra_planning.run import ToolError, UnansweredError, arun, run
@@ -1171,6 +1172,32 @@ def _unread(name: str) -> int | str:
         return _exits("privileges", str(held.with_name(name)), str(held))
 
 
+def _record(properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": [*properties]}
+
+
+def _joined(seen: float) -> bool:
+    """Return whether a speed is typed as a distance where both read ``seen`` in one run of two."""
+    number = {"type": "number"}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": taken, "outputSchema": given})
+        for name, taken, given in (
+            ("measure", _record({}), _record({"distance_m": number})),
+            ("walk", _record({"speed": number}), _record({})),
+        )
+    }
+    log = [
+        call
+        for distance in (12.5, seen)
+        for call in (
+            {"tool": "measure", "arguments": {}, "result": {"distance_m": distance}},
+            {"tool": "walk", "arguments": {"speed": seen}, "result": {}},
+        )
+    ]
+    types = mine(log, tools)
+    return types.agree(("result", "measure", ("distance_m",)), ("argument", "walk", ("speed",)))
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1796,5 +1823,14 @@ PROBES: tuple[Probe, ...] = (
         now=1,
         control=1,
         alike=1,
+    ),
+    Probe(
+        entry="A small decimal or an empty value two calls share",
+        question=_joined,
+        case=0.5,
+        then=True,
+        now=False,
+        control=4013,
+        alike=True,
     ),
 )

@@ -587,7 +587,10 @@ verifier, which adds a link for it.
   semantic type (APIphany, Guo et al. 2022), and a value fills an argument only where their
   types agree. An integer of 1000 or less links nothing, as APIphany merges strings and large
   integers alone: a page and a limit both holding 1 are no evidence of one meaning, and the slot
-  seen with such a value is typed alone. A call a planned program made, marked `"planned": true` in the log, shares a
+  seen with such a value is typed alone. A decimal is read by its digits, so 0.4137 links as 4137
+  does, and a shorter one, a speed of 0.5, links an argument to a result it was taken from alone:
+  after it in the run, and each time with a value the result had returned. An empty text, list or
+  object links nothing. A call a planned program made, marked `"planned": true` in the log, shares a
   value with the result it was bound from by construction, so its arguments link nothing and a
   wrong binding a plan made is never read back as observed. A task input a log records,
   `{"inputs": {...}}`, is typed as any slot; one it never records fills no argument whose type

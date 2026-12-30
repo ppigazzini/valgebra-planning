@@ -859,14 +859,17 @@ is a call a server answered, collected ahead of time in a sandbox or from produc
 (Guo et al. 2022, §1), and two locations sharing a value by chance are merged spuriously (Guo et
 al. 2022, §7.2). A small domain is shared by chance most, so APIphany merges strings and large
 integers alone (Guo et al. 2022, §7.4): an integer of 1000 or less links nothing here, and the
-slot seen with one is typed alone. A call a planned program made shares a value with the result
+slot seen with one is typed alone. A decimal is read by its digits, as an integer is. A shorter one links by
+use: an argument to a result of its run every value it took after which that result had returned, which
+is all of the values the two share, the proportion the paper proposes to weigh merges by (Guo et al.
+2022, §7.4). A call a planned program made shares a value with the result
 it was bound from by construction, so its arguments link nothing. A task input is a value from outside the
 tools: one a log shows is typed as any slot, and one it never shows fills no argument whose
 type a tool's result was seen in. **[LOAD-BEARING: type-mining]**
 
-IMPLEMENTED-BY: mining.py, mining.py::_linking, planner.py::_resting
+IMPLEMENTED-BY: mining.py, mining.py::tells, mining.py::_used, planner.py::_resting
 
-HELD-BY: test_slots_holding_one_observed_value_are_one_type, test_a_boolean_or_a_null_links_nothing, test_mined_types_route_the_notice_through_the_sanitizer_as_observed, test_the_verifier_reads_no_mined_type, test_a_planned_call_s_arguments_link_nothing, test_a_task_input_no_log_shows_fills_no_argument_a_tool_s_result_was_seen_in, test_a_task_input_a_log_shows_is_typed_as_any_slot, test_an_integer_of_a_thousand_or_less_links_nothing, test_a_binding_no_observation_types_is_named_as_resting_on_none
+HELD-BY: test_slots_holding_one_observed_value_are_one_type, test_a_boolean_or_a_null_links_nothing, test_mined_types_route_the_notice_through_the_sanitizer_as_observed, test_the_verifier_reads_no_mined_type, test_a_planned_call_s_arguments_link_nothing, test_a_task_input_no_log_shows_fills_no_argument_a_tool_s_result_was_seen_in, test_a_task_input_a_log_shows_is_typed_as_any_slot, test_an_integer_of_a_thousand_or_less_links_nothing, test_a_value_links_wherever_seen_where_it_tells, test_a_short_decimal_links_an_argument_to_what_it_is_always_taken_from, test_a_short_decimal_an_input_holds_links_the_argument_it_was_taken_by, test_a_binding_no_observation_types_is_named_as_resting_on_none
 
 ## Results read closed
 
@@ -1098,7 +1101,7 @@ mode (Shi et al. 2025, §4.1, §7). The proxy sees values, not a program's refer
 argument that is, or holds, a value an untrusted tool returned is taken as coming from it, and with
 `only` an argument equal to no value its sources returned, nor a list of them, is refused, the
 strict grounding gate (Sah et al. 2026, §4.8). What another tool returns to a call handed such a
-value is taken as read from it, where the value is a text or a large integer: two small numbers are
+value is taken as read from it, where the value is a text, a large integer or a decimal of as many digits: two small numbers are
 equal by chance (Guo et al. 2022, §7.4). A tool declaring no output schema has each block of its
 answer read, and a value written as JSON in one. Two values one tool cleaned and a source returned
 are told apart by which came last. A value the agent transforms equals none it was returned, so a
@@ -1106,7 +1109,7 @@ flow rule here holds against no attacker who adapts, where the contract and poli
 against any. Every client of one proxy calls through its one gate, so policy state and
 provenance are the proxy's, not a client's. **[DEVIATION: provenance-by-value]**
 
-IMPLEMENTED-BY: proxy.py, _provenance.py::_links
+IMPLEMENTED-BY: proxy.py, mining.py::tells
 
 HELD-BY: test_a_call_inside_every_check_passes_through, test_an_argument_record_outside_the_input_set_never_reaches_the_server, test_a_value_an_untrusted_tool_returned_does_not_reach_the_sink, test_an_identifier_no_source_returned_never_reaches_the_server, test_every_client_of_one_proxy_over_http_calls_through_its_one_gate, test_a_proxy_per_client_holds_only_the_calls_made_through_it, test_every_part_of_an_argument_is_read, test_a_list_passes_a_rule_with_only_where_each_item_was_returned, test_what_a_tool_returns_of_an_untrusted_value_is_untrusted, test_a_value_the_tool_that_cleans_it_returned_last_passes, test_a_value_in_a_block_an_agent_reads_does_not_reach_the_sink, test_a_key_a_call_leaves_out_matches_none
 

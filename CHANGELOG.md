@@ -345,6 +345,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A gate under a lapse keeps no instance of a value whose yes has lapsed, or that was answered no. It kept
   one for each value ever asked of, and read the time of each at every call, so a proxy that ran for weeks
   slowed and grew with the orders it had seen.
+- A small decimal or an empty value two calls share is no evidence of one type. A distance and a speed that
+  both read 0.5 once were mined as one, so a plan walked at the distance it had measured. A decimal of four
+  digits links as an integer past 1,000 does, and a shorter one an argument to what it was always taken from.
 - A gate keeps the last violation of a policy alone. It kept the text of each, so an agent that repeated a
   refused call grew the proxy by a line a call.
 

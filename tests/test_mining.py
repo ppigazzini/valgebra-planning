@@ -138,6 +138,146 @@ def test_the_verifier_reads_no_mined_type() -> None:
     assert checked.count("proven") == len(checked.links)
 
 
+@pytest.mark.parametrize(
+    ("shared", "linked"),
+    [
+        ("", False),
+        ([], False),
+        ({}, False),
+        ([1, True, None], False),
+        ({"faults": []}, False),
+        ("ok", True),
+        ([3, "ok"], True),
+        ({"near": {"id": "box"}}, True),
+        ([0.5, 1.2], False),
+        (0.5, False),
+        (0.123, False),
+        (0.4137, True),
+        (-0.4137, True),
+        (1.0e-7, False),
+        (1.2e-10, False),
+        (1.2345e-7, True),
+        ([0.5, "ok"], True),
+        (-4137, False),
+    ],
+)
+def test_a_value_links_wherever_seen_where_it_tells(shared: object, *, linked: bool) -> None:
+    """A text links, and a number of more digits than 1000 has; an empty value links nothing."""
+    seen = {key: {"type": ["number", "string", "array", "object"]} for key in ("one", "other")}
+    tools = {name: _tool(name, {}, {key: seen[key]}) for name, key in _TWO.items()}
+    calls = [{"tool": name, "arguments": {}, "result": {key: shared}} for name, key in _TWO.items()]
+    types = mine(calls, tools)
+    one, other = (("result", name, (key,)) for name, key in _TWO.items())
+    assert types.typed(one, other)
+    assert types.agree(one, other) is linked
+
+
+#: Two tools, each with the field its result holds.
+_TWO = {"scan": "one", "probe": "other"}
+
+
+def _run(*calls: tuple[str, float | None, float | None], **inputs: object) -> list[dict[str, Any]]:
+    """Return a run's log: each call's tool with the number it took and the one it returned."""
+    log: list[dict[str, Any]] = [{"inputs": inputs}] if inputs else []
+    for tool, taken, given in calls:
+        arguments = {} if taken is None else {_MOVES[tool]: taken}
+        log.append({"tool": tool, "arguments": arguments, "result": {"m": given}})
+    return log
+
+
+_MOVES = {"measure": "", "pick_speed": "", "walk": "speed", "grasp": "distance_m"}
+_NUMBER = {"type": "number"}
+
+
+@pytest.mark.parametrize(
+    ("log", "linked"),
+    [
+        pytest.param(_run(("measure", None, 0.5), ("walk", 0.5, None)), True, id="taken"),
+        pytest.param(_run(("walk", 0.5, None), ("measure", None, 0.5)), False, id="before"),
+        pytest.param(
+            _run(("measure", None, 1.2), ("walk", 0.5, None), start=1)
+            + _run(("measure", None, 0.5), ("walk", 0.5, None), start=2),
+            False,
+            id="another value once",
+        ),
+        pytest.param(
+            _run(("measure", None, 0.5), ("walk", 0.5, None), start=1)
+            + _run(("measure", None, 1.2), ("walk", 0.5, None), start=2),
+            False,
+            id="another value later",
+        ),
+        pytest.param(
+            _run(("measure", None, 0.5), start=1) + _run(("walk", 0.5, None), start=2),
+            False,
+            id="another run",
+        ),
+        pytest.param(
+            _run(("walk", 0.7, None), start=1)
+            + _run(("measure", None, 0.5), ("walk", 0.5, None), start=2),
+            True,
+            id="none returned yet",
+        ),
+        pytest.param(
+            _run(("measure", None, 0.5), ("measure", None, 0.8), ("walk", 0.5, None)),
+            True,
+            id="an earlier of two",
+        ),
+        pytest.param(
+            _run(("measure", None, 0.5), ("walk", 0.5, None), ("measure", None, 2), ("walk", 2, 0)),
+            True,
+            id="and an integer",
+        ),
+        pytest.param(
+            _run(("measure", None, 0.5), ("walk", 0.5, None), ("walk", 2, None)),
+            False,
+            id="and an integer from elsewhere",
+        ),
+        pytest.param(
+            _run(("measure", None, 2), ("walk", 2, None), ("measure", None, 0.5)),
+            False,
+            id="an integer alone",
+        ),
+        pytest.param(
+            _run(("walk", 0.7, None), start=1)
+            + _run(("measure", None, 2), ("walk", 2, None), ("measure", None, 0.5), start=2),
+            False,
+            id="an integer alone beside decimals",
+        ),
+    ],
+)
+def test_a_short_decimal_links_an_argument_to_what_it_is_always_taken_from(
+    log: list[dict[str, Any]], *, linked: bool
+) -> None:
+    """0.5 is a distance and a speed by chance, as 1 is a page and a limit.
+
+    A value's share of what two places hold tells one meaning from chance, which APIphany proposes
+    to weigh (Guo et al. 2022, §7.4): here it is every value the argument took.
+    """
+    tools = {
+        name: _tool(name, {taken: _NUMBER} if taken else {}, {"m": _NUMBER})
+        for name, taken in _MOVES.items()
+    }
+    types = mine(log, tools)
+    assert types.agree(("result", "measure", ("m",)), ("argument", "walk", ("speed",))) is linked
+
+
+def test_the_inputs_recorded_with_no_call_between_are_of_one_run() -> None:
+    """A run's inputs may be logged one at a time, and a call after them took one of each."""
+    tools = {"walk": _tool("walk", {"speed": _NUMBER}, {"m": _NUMBER})}
+    log = [{"inputs": {"pace": 0.5}}, {"inputs": {"far": 0.7}}, *_run(("walk", 0.5, None))]
+    assert mine(log, tools).agree(("input", "pace", ()), ("argument", "walk", ("speed",)))
+
+
+def test_a_short_decimal_an_input_holds_links_the_argument_it_was_taken_by() -> None:
+    tools = {"walk": _tool("walk", {"speed": _NUMBER}, {"m": _NUMBER})}
+    types = mine(_run(("walk", 0.5, 0.5), pace=0.5, far=0.7), tools)
+    speed = ("argument", "walk", ("speed",))
+    assert types.agree(("input", "pace", ()), speed)
+    assert not types.agree(("input", "far", ()), speed)
+    # A result is no source of the argument of its own call.
+    assert not types.agree(("result", "walk", ("m",)), speed)
+
+
 OBJECT_ID = {"type": "string", "pattern": "^obj_[0-9]+$"}
 GRASP_ID = {"type": "string", "pattern": "^grs_[0-9]+$"}
 
@@ -209,10 +349,13 @@ PLANNED: list[dict[str, Any]] = [
 
 def test_a_planned_call_s_arguments_link_nothing() -> None:
     confidence = ("result", "detect_object", ("confidence",))
+    measured = ("result", "estimate_pose", ("distance_m",))
     distance = ("argument", "grasp", ("distance_m",))
     unmarked = [{key: value for key, value in call.items() if key != "planned"} for call in PLANNED]
-    assert mine(WATCHED + unmarked, ROBOT).agree(confidence, distance)
+    assert mine(unmarked, ROBOT).agree(confidence, distance)
+    assert not mine(WATCHED + unmarked, ROBOT).agree(measured, distance)
     types = mine(WATCHED + PLANNED, ROBOT)
+    assert types.agree(measured, distance)
     assert not types.agree(confidence, distance)
     assert types.typed(
         ("result", "detect_object", ("object_id",)), ("argument", "grasp", ("object_id",))

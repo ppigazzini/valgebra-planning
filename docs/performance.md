@@ -719,6 +719,13 @@ unasked, and is named with the code that owns it.
   apart, since a key both told apart is told apart on each
   (`test_two_sides_that_told_the_same_keys_apart_tell_none_apart_again`).
 
+### Mining types
+
+- **A log is read once, and each pair of slots is joined once.** A tool's slots are named the first time a
+  call of it is read, each value is keyed once, and a pair two calls or a thousand show is one join
+  (`mine` in `valgebra_planning/mining.py`, `test_slots_holding_one_observed_value_are_one_type`). Read a
+  value and a slot at a time, a log of 2,000 calls takes 1.7 to 2.6 times the instructions.
+
 ### Reading and writing programs
 
 - **A program's text is shared where it runs on.** A statement after an `if` is read once for both

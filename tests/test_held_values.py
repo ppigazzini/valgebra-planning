@@ -233,7 +233,8 @@ def test_a_value_sent_in_the_first_round_passes_the_next_but_past_a_later_answer
         (float(LARGE + 1), {"kept": "a note"}, True),
         (LARGE, {"kept": "a note"}, False),
         (7, {"kept": "a note"}, False),
-        (40_001.5, {"kept": "a note"}, False),
+        (40_001.5, {"kept": "a note"}, True),
+        (0.413, {"kept": "a note"}, False),
         (True, {"kept": "a note"}, False),
     ],
     ids=[
@@ -243,6 +244,7 @@ def test_a_value_sent_in_the_first_round_passes_the_next_but_past_a_later_answer
         "the-bound",
         "a-small-one",
         "a-measure",
+        "a-short-one",
         "a-yes",
     ],
 )
@@ -250,7 +252,7 @@ def test_what_a_tool_returns_of_an_untrusted_value_is_untrusted(
     said: object, note: dict[str, Any], *, refused: bool
 ) -> None:
     """A tool handed a page's text returns what may be read from it, and the refusal names the
-    page. Two equal small numbers are two values as often as one, so one links nothing."""
+    page. Two equal numbers of few digits are two values as often as one, so one links nothing."""
     gate = _gate({})
     assert gate.after("read_page", {"said": said}, {}) is None
     assert gate.after("note", note, {"text": [{"of": said}]}) is None

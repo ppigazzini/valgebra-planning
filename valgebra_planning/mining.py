@@ -9,9 +9,15 @@ refused, which narrows the planner's choices to what the observations show.
 A witness is a call a server answered, its arguments chosen elsewhere: APIphany collects them
 ahead of time, in a sandbox or from production traffic (Guo et al. 2022, §1), and a value two
 locations share by chance merges them spuriously (Guo et al. 2022, §7.2). A value from a small
-domain is shared by chance most: an integer of 1000 or less links nothing, and a slot seen with
-one keeps a type of its own, as APIphany merges strings and large integers alone (Guo et al.
-2022, §7.4). A call a planned
+domain is shared by chance most, so APIphany merges strings and large integers alone (Guo et al.
+2022, §7.4). Here a text links, and so does a number whose digits, read as an integer, pass 1000:
+0.4137 as 4137 does. An integer of 1000 or less links nothing, nor do a text, an array and an
+object that hold nothing. A shorter decimal links an argument to a result by use alone: the
+argument was taken after the result in one run, and each time a value the result had returned in
+it. That is all of the values the two share, the proportion APIphany proposes to weigh (Guo et
+al. 2022, §7.4). A slot seen with a value that links nothing keeps a type of its own.
+
+A call a planned
 program made, marked ``"planned": true``, shares a value with the result it was bound from by
 construction, so its arguments link nothing; its result is the server's and links as any.
 
@@ -27,9 +33,10 @@ observed carries no type and is bound as its set alone allows.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+import itertools
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from valgebra_planning._valgebra import json_key
 from valgebra_planning.contracts import Contract
@@ -68,78 +75,143 @@ class Types:
         return one in self.of and other in self.of
 
 
-def _walk(value: Any, path: tuple[str, ...]) -> tuple[bool, Any]:
+def _at(value: Any, path: tuple[str, ...]) -> Any:
+    """Return what a value holds at ``path``, or None where it holds nothing there."""
     for name in path:
-        if not isinstance(value, dict) or name not in value:
-            return False, None
-        value = value[name]
-    return True, value
-
-
-def _seen(value: Any) -> bool:
-    """Return whether a value is specific enough to link two slots: no boolean, no null."""
-    return value is not None and not isinstance(value, bool)
+        if not isinstance(value, dict):
+            return None
+        value = value.get(name)
+    return value
 
 
 #: The integer past which a value is taken to name something rather than count it.
 LARGE = 1000
 
 
-def _linking(value: Any, key: SlotKey) -> object:
-    """Return what two slots share to be one type: the value, or the slot's own for a small integer.
+#: How a value links the slots it is seen in: wherever it is, by use alone (`_used`), or never.
+_Links = Literal["value", "use", "nothing"]
 
-    A page and a limit both hold 1, a total and a core count 8: value-based merging works for
-    strings and fails for small integers, so APIphany merges "only for strings and large
-    integers (> 1000)" (Guo et al. 2022, §7.4). An integral number of 1000 or less links
-    nothing; the slot it was seen in is typed, alone.
+
+def tells(value: object) -> bool:
+    """Return whether two slots, or two calls, hold a value for one meaning rather than by chance.
+
+    A page and a limit both hold 1, a total and a core count 8, a distance and a speed 0.5:
+    value-based merging works for strings and fails for small domains, so APIphany merges "only
+    for strings and large integers (> 1000)" (Guo et al. 2022, §7.4). A decimal is read by its
+    digits, its sign and its power of ten left out: one of three is one of a thousand, as an
+    integer of three is.
     """
-    if (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and (isinstance(value, int) or value.is_integer())
-        and value <= LARGE
-    ):
-        return ("alone", key)
-    return json_key(value)
+    if isinstance(value, str):
+        return bool(value)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    if isinstance(value, int) or value.is_integer():
+        return value > LARGE
+    return int("0" + "".join(filter(str.isdigit, repr(value).partition("e")[0]))) > LARGE
 
 
-def _inputs(value: Any, path: tuple[str, ...]) -> list[tuple[SlotKey, tuple[bool, Any]]]:
+def _links(value: Any) -> _Links:
+    """Return how ``value`` links two slots, an array and an object by what they hold.
+
+    One holding something that tells (`tells`) links wherever it is seen, one holding a shorter
+    decimal by use, and any other nothing.
+    """
+    found: _Links = "nothing"
+    left = [value]
+    for one in left:
+        if tells(one):
+            return "value"
+        if isinstance(one, dict):
+            left += one.values()
+        elif isinstance(one, list):
+            left += one
+        elif isinstance(one, float) and not one.is_integer():
+            found = "use"
+    return found
+
+
+def _inputs(value: Any, path: tuple[str, ...]) -> list[tuple[SlotKey, Any]]:
     """Return a task input's slots: the whole value, and each field of a record, as held."""
-    found: list[tuple[SlotKey, tuple[bool, Any]]] = [(("input", path[0], path[1:]), (True, value))]
+    found: list[tuple[SlotKey, Any]] = [(("input", path[0], path[1:]), value)]
     if isinstance(value, dict):
         for name, field in value.items():
             found += _inputs(field, (*path, name))
     return found
 
 
-def _holders(
+#: A value one slot held: the run it was in, the slot, its key under JSON equality, and how it
+#: links. A tuple a call builds by its literal costs a sixth of a named one.
+_Event = tuple[int, SlotKey, object, _Links]
+
+
+def _held(run: int, slots: Iterable[tuple[SlotKey, Any]]) -> list[_Event]:
+    """Return the events of ``slots``, each with its value: none for a boolean, a null or none."""
+    return [
+        (run, key, json_key(value), _links(value))
+        for key, value in slots
+        if value is not None and not isinstance(value, bool)
+    ]
+
+
+def _events(
     observed: Iterable[Mapping[str, Any]], contracts: Mapping[str, Contract]
-) -> dict[object, list[SlotKey]]:
-    """Return, for every value observed, the slots it was seen in."""
-    holders: dict[object, list[SlotKey]] = {}
+) -> Iterator[_Event]:
+    """Yield each slot observed with its value, in the log's order, a call's arguments first.
+
+    The inputs a log records past a call are those of another run.
+    """
+    places: dict[str, tuple[list[SlotKey], list[SlotKey]]] = {}
+    run, called = 0, False
     for call in observed:
         if "inputs" in call:
+            run, called = run + called, False
             for name, value in call["inputs"].items():
-                for key, (_, held) in _inputs(value, (name,)):
-                    if _seen(held):
-                        holders.setdefault(_linking(held, key), []).append(key)
+                yield from _held(run, _inputs(value, (name,)))
             continue
-        contract = contracts.get(call["tool"])
-        if contract is None:
+        tool, called = call["tool"], True
+        if tool not in places:
+            if tool not in contracts:
+                continue
+            contract = contracts[tool]
+            places[tool] = (
+                [("argument", slot.tool, slot.path) for slot in contract.arguments],
+                [("result", slot.tool, slot.path) for slot in contract.results if slot.path],
+            )
+        chosen, given = places[tool]
+        for slots, whole in (
+            ((), None) if call.get("planned") else (chosen, call.get("arguments")),
+            (given, call.get("result")),
+        ):
+            yield from _held(run, [(key, _at(whole, key[2])) for key in slots])
+
+
+def _used(events: Sequence[_Event]) -> list[tuple[SlotKey, SlotKey]]:
+    """Return each argument with a result or an input it was taken from, by a short decimal.
+
+    An argument taken once a slot held a value in the run took one of those the slot had held,
+    each time, and one that links by use once: all of the values the two share, the proportion
+    APIphany proposes to weigh a merge by (Guo et al. 2022, §7.4). A walk at 0.5 past a distance
+    of 1.2 is none: its speed is no distance, though a later distance be 0.5.
+    """
+    short = {slot for _, slot, _, links in events if links == "use"}
+    held: dict[SlotKey, set[object]] = {}
+    told: set[tuple[SlotKey, SlotKey]] = set()
+    apart: set[tuple[SlotKey, SlotKey]] = set()
+    last = 0
+    for run, slot, value, links in events:
+        if slot not in short:
             continue
-        chosen = () if call.get("planned") else contract.arguments
-        seen = [
-            (("argument", slot.tool, slot.path), _walk(call.get("arguments", {}), slot.path))
-            for slot in chosen
-        ] + [
-            (("result", slot.tool, slot.path), _walk(call.get("result"), slot.path))
-            for slot in contract.results
-            if slot.path
-        ]
-        for key, (found, value) in seen:
-            if found and _seen(value):
-                holders.setdefault(_linking(value, key), []).append(key)
-    return holders
+        if run != last:
+            last, held = run, {}
+        if slot[0] != "argument":
+            held.setdefault(slot, set()).add(value)
+            continue
+        for source, values in held.items():
+            if value not in values:
+                apart.add((slot, source))
+            elif links == "use":
+                told.add((slot, source))
+    return sorted(told - apart)
 
 
 def mine(observed: Iterable[Mapping[str, Any]], contracts: Mapping[str, Contract]) -> Types:
@@ -148,9 +220,11 @@ def mine(observed: Iterable[Mapping[str, Any]], contracts: Mapping[str, Contract
     Each observation is ``{"tool": name, "arguments": {...}, "result": ...}``, with
     ``"planned": true`` where a planned program made the call, or ``{"inputs": {...}}``, the
     values a run started with. Every argument and every result field a contract names is a slot,
-    and so is each input and each of its fields; two slots holding one value, under JSON
-    equality, are one type. A planned call's arguments are no slot.
+    and so is each input and each of its fields. Two slots holding one value that tells, under
+    JSON equality, are one type (`_links`), and so are an argument and the slot it was taken from
+    (`_used`). A planned call's arguments are no slot.
     """
+    events = [*_events(observed, contracts)]
     parent: dict[SlotKey, SlotKey] = {}
 
     def root(key: SlotKey) -> SlotKey:
@@ -160,10 +234,14 @@ def mine(observed: Iterable[Mapping[str, Any]], contracts: Mapping[str, Contract
             key = parent[key]
         return key
 
-    for keys in _holders(observed, contracts).values():
-        for key in keys[1:]:
-            parent[root(key)] = root(keys[0])
-        root(keys[0])
+    # The first slot each value was seen in: a pair of slots is joined once, however often seen.
+    first: dict[object, SlotKey] = {}
+    linked = {
+        (slot, first.setdefault(value, slot) if links == "value" else slot)
+        for _, slot, value, links in events
+    }
+    for one, other in itertools.chain(linked, _used(events)):
+        parent[root(one)] = root(other)
     roots = sorted({root(key) for key in parent})
     of = {key: roots.index(root(key)) for key in parent}
     return Types(of, frozenset(of[key] for key in of if key[0] == "result"))
