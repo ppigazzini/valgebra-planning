@@ -736,7 +736,7 @@ def plan(
     contracts, mattering = _reachable(contracts, task, kept, policies)
     guards = _guards(policies)
     named = _named_tests(contracts, policies, sets)
-    endorsing = _endorsing(contracts, flows, sets) if flows else {}
+    endorsing = _endorsing(contracts, flows, sets)
     abstraction = abstract(
         predicates(contracts, task, policies, postconditions, sets, flows), seed=seed
     )

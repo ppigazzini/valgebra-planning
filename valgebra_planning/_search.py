@@ -296,8 +296,7 @@ def _endorsing(
             and not apart(slot.values, sink.values)
         ]
         schema = flow.endorsed_schema
-        rule = Slot(flow.name, (), schema, flow.endorsed, required=True, root=schema)
-        listing = [rule, sink, *(sets or {}).values()]
+        listing = [_named(flow, schema, flow.endorsed), sink, *(sets or {}).values()]
         for name, contract in contracts.items():
             listing += contract.results if flow.holds(name) else ()
         # A member two of them list is kept once by its JSON text, which tells 1 from true.
@@ -305,7 +304,7 @@ def _endorsing(
         if members := written(
             [m for m in held.values() if flow.endorsed.is_valid(m) and sink.values.is_valid(m)]
         ):
-            tests.append(_Endorsing(_listing(flow.name, members), members))
+            tests.append(_Endorsing(_named(flow, {"enum": [*members]}, listed(members)), members))
         if tests:
             wide = [intersection(test.slot.values, sink.values) for test in tests]
             widths = [sum(inside(one, held) == "subset" for one in wide) for held in wide]
@@ -313,10 +312,9 @@ def _endorsing(
     return found
 
 
-def _listing(name: str, members: Sequence[Any]) -> Slot:
-    """Return the slot of the set listing ``members``, under ``name``."""
-    schema = {"enum": list(members)}
-    return Slot(name, (), schema, listed(schema["enum"]), required=True, root=schema)
+def _named(flow: Flow, schema: object, values: Validator[Any]) -> Slot:
+    """Return the slot of the set ``schema`` compiles to, under a rule's name."""
+    return Slot(flow.name, (), schema, values, required=True, root=schema)
 
 
 def _carrying(path: tuple[str, ...], values: Validator[Any]) -> Validator[Any]:

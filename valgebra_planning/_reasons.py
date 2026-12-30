@@ -171,7 +171,7 @@ def _reason(
         reason += (
             f"; the task may fix {missing[0]} among its `constants`, or take an input that fills it"
         )
-    reason += _held_back(listed, task, flows, mattering, sets) if flows else ""
+    reason += _held_back(listed, task, flows, mattering, sets)
     return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
 
 

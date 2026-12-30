@@ -392,6 +392,8 @@ def test_a_later_goal_s_path_settles_before_it_stops() -> None:
         "        return c1.status\n    else:\n        c2 = retry(release(object=object))\n"
         "        stop(c1.status)\nc2 = retry(release(object=object))\nreturn c1.held"
     )
+    # Both goals' searches ask one search for what settles a path, and its states are counted.
+    assert planned.expanded == 48
 
 
 def test_a_reason_names_each_policy_left_open_in_their_order() -> None:
@@ -402,8 +404,9 @@ def test_a_reason_names_each_policy_left_open_in_their_order() -> None:
     )
     planned = plan(tools, GRASPING, policies=[first, second], errors=True)
     assert planned.reason is not None
-    assert planned.reason.index("policy a look is noted holds owing") < planned.reason.index(
-        "policy a grasp is noted holds owing"
+    left = "holds owing where a path would stop, and no calls the search writes settle it"
+    assert planned.reason.endswith(
+        f"; policy a look is noted {left}; policy a grasp is noted {left}"
     )
 
 

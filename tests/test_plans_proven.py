@@ -161,6 +161,44 @@ def test_a_plan_reads_a_call_s_attempts_error_and_answer_as_the_walk_does(
     assert rendered == {False: sure, True: erring}
 
 
+@pytest.mark.parametrize(
+    ("per", "keys"),
+    [(None, 6), ("id", 6), ("id", 0)],
+    ids=["one-policy", "per-object", "past the values told apart"],
+)
+def test_an_answer_not_read_is_one_of_its_tool_s_where_the_plan_goes_on(
+    per: str | None, keys: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`look` never answers `held`, which would refuse the walk its error is answered by."""
+    monkeypatch.setattr("valgebra_planning._instances.KEYS", keys)
+    at = {"id": AN_ID}
+    tools = {
+        "look": _answers("look", ["ok"], given=at),
+        "walk": _answers("walk", ["held"], AGAIN, at),
+    }
+    steps = [_step("a", "lost", "look", "held"), _step("lost", "bad", "walk")]
+    spec = {"name": "p", "initial": "a", "bad": ["bad"], "transitions": steps}
+    policy = read_policy(spec | ({"per": per} if per else {}))
+    task = read_task("t", {"at": AN_ID}, {"enum": ["ok"]}, fallbacks=[{"enum": ["held"]}])
+    found = plan(tools, task, policies=[policy], errors=True, depth=3)
+    assert found.program is not None
+    assert render(found.program) == (
+        "try:\n    c1 = look(id=at)\nexcept ToolError:\n    c1 = retry(walk(id=at))\n"
+        "    return c1.status\nreturn c1.status"
+    )
+    assert _open(found, tools, task, policy, errors=True) == []
+
+
+def test_an_answered_call_leaves_what_an_answer_of_its_set_may() -> None:
+    """With no set of answers a result is any, and with the one it lies in it is one of that."""
+    policy = _rule([_step("a", "b", "look", "ok"), _step("a", "c", "look", "held")])
+    call, sent = ("look", compile_schema({})), frozenset({"a"})
+    look = _answers("look", ["ok"])
+    assert policy.answered(sent, *call) == {"a", "b", "c"}
+    assert policy.answered(sent, *call, answers=look.returns) == {"a", "b"}
+    assert policy.answered(sent, *call, result=look.returns) == {"b"}
+
+
 def test_an_attempt_that_withdraws_the_value_it_is_given_is_not_made_twice() -> None:
     """The rule names `look` itself, so a second attempt would be given a value the first one
     withdrew; and a tool that acts withdraws, where the rule names none, what was read before it."""

@@ -1801,6 +1801,29 @@ def test_a_guard_two_steps_from_the_start_or_past_a_hint_s_refusal_is_named() ->
     assert found.reason.endswith(GUARD)
 
 
+@pytest.mark.parametrize(
+    ("shown", "named"),
+    [({"required": ["label"]}, True), ({"properties": {"label": {"const": "none"}}}, False)],
+    ids=["an answer it gives", "an answer it never gives"],
+)
+def test_a_guard_names_a_tool_the_policy_refuses_by_an_answer_it_gives(
+    shown: dict[str, Any], *, named: bool
+) -> None:
+    transitions = [
+        {"from": "start", "tool": "ask", "result": {"required": ["approved"]}, "to": "approved"},
+        {"from": "start", "tool": "act", "result": shown, "to": "violated"},
+    ]
+    policy = {"name": "approved first", "initial": "start", "bad": ["violated"]}
+    found = plan(
+        GUARDED,
+        read_task("label", {}, LABEL),
+        depth=0,
+        policies=[read_policy(policy | {"transitions": transitions})],
+    )
+    assert found.reason is not None
+    assert (GUARD in found.reason) is named
+
+
 def test_a_guard_allowing_two_tools_the_goal_needs_names_both() -> None:
     tools = GUARDED | {"act2": _tool("act2", {"properties": {}}, _shut({"label": LABEL}, "label"))}
     policy = read_policy(
@@ -8300,20 +8323,27 @@ def _reading_bookings() -> dict[str, Contract]:
 
 
 @pytest.mark.parametrize(
-    ("read", "pairs", "forbidden"),
+    ("read", "pairs", "ruled"),
     [
-        ("lookup", {"parcel_id": "parcel_id", "note": "note"}, False),
-        ("lookup2", {"parcel_id": "parcel_id"}, False),
-        ("lookup3", {"parcel_id": "parcel_id"}, True),
+        ("lookup", {"parcel_id": "parcel_id", "note": "note"}, {}),
+        ("lookup2", {"parcel_id": "parcel_id"}, {}),
+        ("lookup3", {"parcel_id": "parcel_id"}, {"bad": ["once"]}),
+        ("lookup3", {"parcel_id": "parcel_id"}, {"bad": ["twice"], "pending": ["once"]}),
     ],
-    ids=["paired-on-a-value-not-given", "lacking-a-required-argument", "forbidden-by-a-policy"],
+    ids=[
+        "paired-on-a-value-not-given",
+        "lacking-a-required-argument",
+        "forbidden-by-a-policy",
+        "owing-what-no-call-settles",
+    ],
 )
 def test_a_booking_is_read_back_past_a_postcondition_whose_read_cannot_be_made(
-    read: str, pairs: dict[str, str], *, forbidden: bool
+    read: str, pairs: dict[str, str], ruled: dict[str, list[str]]
 ) -> None:
     """Listed first, a postcondition pairs the read on a note the booking is not given, or
-    leaves a required argument of its read unpaired, or reads with a call a policy forbids: the
-    planner passes it over, and reads the booking back as the booking's own postcondition says."""
+    leaves a required argument of its read unpaired, or reads with a call a policy forbids, or
+    with one a policy allows once and lets no path end past: the planner passes it over, and
+    reads the booking back as the booking's own postcondition says."""
     tools = _reading_bookings()
     booked = read_postcondition(BOOKED, tools)
     first = read_postcondition(
@@ -8326,15 +8356,19 @@ def test_a_booking_is_read_back_past_a_postcondition_whose_read_cannot_be_made(
         },
         tools,
     )
-    rule = {"name": "no lookup3", "initial": "s", "bad": ["b"]}
-    policies = [read_policy({**rule, "transitions": [{"from": "s", "tool": "lookup3", "to": "b"}]})]
+    called = [
+        {"from": "s", "tool": "lookup3", "to": "once"},
+        {"from": "once", "tool": "lookup3", "to": "twice"},
+    ]
+    rule = {"name": "no lookup3", "initial": "s", "transitions": called[: len(ruled)]}
+    policies = [read_policy(rule | ruled)] if ruled else []
     alone = plan(tools, BOOK, errors=True, postconditions=[booked])
     found = plan(
         tools,
         BOOK,
         errors=True,
         postconditions=[first, booked],
-        policies=policies if forbidden else [],
+        policies=policies,
     )
     assert alone.program is not None
     assert found.program is not None

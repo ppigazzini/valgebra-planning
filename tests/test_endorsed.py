@@ -10,7 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from valgebra_planning._search import _endorsing
-from valgebra_planning.contracts import Contract, read_contract, read_sets, read_task
+from valgebra_planning.contracts import Contract, Slot, listed, read_contract, read_sets, read_task
 from valgebra_planning.critic import read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.planner import Plan, plan
@@ -307,6 +307,21 @@ def test_a_set_the_sink_takes_none_of_is_no_test_of_a_rule() -> None:
     assert _endorsing(_library({"enum": ["lab"]}), [_rule(endorsed=A_ROOM)], sets) == {}
 
 
+def test_a_rule_is_tested_past_one_that_needs_or_has_no_test() -> None:
+    """The slot of the members it lists is the set they make, named by the rule."""
+    rules = [
+        _rule("no set"),
+        _rule("every value", endorsed=TEXT),
+        _rule("listed", endorsed=OPEN),
+    ]
+    (test,) = (found := _endorsing(_library(), rules, None))["walk"].values()
+    assert list(found["walk"]) == [2]
+    assert test.values == ("kitchen", "hall")
+    members = {"enum": ["kitchen", "hall"]}
+    values = listed(members["enum"])
+    assert test.slot == Slot("listed", (), members, values, required=True, root=members)
+
+
 def test_a_rule_whose_sink_no_tool_of_the_search_has_needs_no_test() -> None:
     tools = _library()
     assert _endorsing({"read_sign": tools["read_sign"]}, [_rule(endorsed=OPEN)], None) == {}
@@ -331,6 +346,30 @@ def test_a_reason_names_the_rule_refusing_every_value_its_sink_may_take(
     assert planned.program is None
     clause = "; flow open rooms refuses walk.place all it may take, read_sign.place"
     assert f"{clause}{why};" in f"{planned.reason};"
+
+
+def test_a_reason_names_each_rule_that_leaves_its_sink_no_value() -> None:
+    """A rule before one of them that leaves its sink a value, or whose sink leads to no goal,
+    ends no reading of the rest, and a rule names every value it refuses."""
+    tools = _library(read_sign=TEXT, badge=TEXT)
+    given = _record({"place": TEXT, "note": TEXT}) | {"required": ["place"]}
+    walk = {"name": "walk", "inputSchema": given}
+    tools["walk"] = read_contract(walk | {"outputSchema": _record({"status": ARRIVED})})
+    climb = {"name": "climb", "inputSchema": _record({"place": TEXT})}
+    tools["climb"] = read_contract(climb | {"outputSchema": _record({"up": {"type": "null"}})})
+    both: dict[str, Any] = {"sources": ["read_sign", "badge"]}
+    rules = [
+        _rule("no goal", sink={"tool": "climb", "argument": "place"}, **both),
+        _rule("left out", sink={"tool": "walk", "argument": "note"}, **both),
+        _rule("tested", endorsed=OPEN, **both),
+        _rule("first", **both),
+        _rule("second", **both),
+    ]
+    planned = plan(tools, read_task("arrive", {}, ARRIVED), flows=rules)
+    assert planned.reason is not None
+    refused = "refuses walk.place all it may take, badge.place, read_sign.place"
+    clauses = f"each call the search tries; flow first {refused}; flow second {refused}; "
+    assert clauses in planned.reason
 
 
 OPTIONAL = {"type": "object", "properties": {"place": TEXT}}
@@ -385,6 +424,66 @@ def test_a_reason_counts_a_field_a_key_test_opens_among_what_a_sink_may_take() -
     tools["badge"] = read_contract(badge | {"outputSchema": shown})
     planned = _planned(tools, _rule(), depth=0)
     assert "flow open rooms" not in (planned.reason or "")
+
+
+#: A rule on what no tool returns, which holds every value of the task's inputs.
+OF_NO_TOOL: dict[str, Any] = {"endorsed": OPEN, "sources": ["badge"], "only": True}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "said", "against"),
+    [
+        ({"a": {"enum": ["lab"]}, "b": TEXT}, [OF_NO_TOOL], "b"),
+        ({"a": TEXT}, [{"endorsed": OPEN}, {"name": "read", "only": True}], "c1.place"),
+    ],
+    ids=["a value apart from the set", "a value the rule lets through"],
+)
+def test_a_value_is_tested_past_one_no_test_of_the_rule_reads(
+    inputs: dict[str, Any], said: list[dict[str, Any]], against: str
+) -> None:
+    """Of the values a sink may take, the first is one the rule's test says nothing of."""
+    tools = _library()
+    if against == "b":
+        tools.pop("read_sign")
+    planned = _planned(tools, *(_rule(**one) for one in said), inputs=inputs)
+    assert f"if {against} in ('kitchen', 'hall',):" in _written(planned)
+
+
+def test_a_rule_with_a_key_tests_a_value_read_at_a_key_the_sink_is_not_given() -> None:
+    """The sign is read by the bell of a room, and the walk is let in by another bell."""
+    tools = _library()
+    sign = {"name": "read_sign", "inputSchema": _record({"bell": A_ROOM})}
+    tools["read_sign"] = read_contract(
+        sign | {"outputSchema": _record({"place": {"enum": ["hall", "lab"]}})}
+    )
+    walk = {"name": "walk", "inputSchema": _record({"place": TEXT, "bell": {"enum": ["in"]}})}
+    tools["walk"] = read_contract(walk | {"outputSchema": _record({"status": ARRIVED})})
+    planned = _planned(
+        tools,
+        _rule(endorsed=OPEN, only=True, key="bell"),
+        inputs={"a": A_ROOM, "b": {"enum": ["in"]}},
+    )
+    assert _written(planned) == (
+        "c1 = read_sign(bell=a)\nif c1.place in ('kitchen', 'hall',):\n"
+        "    c2 = walk(place=c1.place, bell=b)\n    return c2.status\nelse:\n    stop(c1.place)"
+    )
+
+
+def test_a_value_in_the_endorsed_set_is_tested_into_it_no_more() -> None:
+    """Another rule refuses the walk past the test, and no second test of the value is a path the
+    bound cuts: with one reading of the sign the reason says no deeper search finds a program."""
+    rules, once = (_rule(endorsed=OPEN), _rule("shut")), read_policy(ONCE)
+    task = read_task("arrive", {}, ARRIVED)
+    planned = plan(_library(), task, flows=rules, policies=[once], depth=3)
+    assert planned.program is None
+    assert planned.cut == 0
+    assert "no path reached the bound of 3" in (planned.reason or "")
+
+
+def test_each_value_a_test_of_which_the_bound_leaves_no_step_for_is_one_path_cut() -> None:
+    tools = _library(read_sign={"enum": ["lab"]}, badge=TEXT)
+    rule = _rule(endorsed=OPEN, sources=["read_sign", "badge"])
+    assert (_planned(tools, rule, depth=2).cut, _planned(tools, rule, depth=3).cut) == (2, 0)
 
 
 def test_a_test_past_the_bound_is_a_path_cut() -> None:
