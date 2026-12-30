@@ -47,7 +47,7 @@ from collections.abc import (
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Literal, overload
+from typing import Any, Literal, NoReturn, overload
 
 from valgebra_planning._alike import exchangeable, proven_as
 from valgebra_planning._instances import KEYS
@@ -433,10 +433,12 @@ def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
     """Return the one comparison a test writes, and whether an odd count of `not` negates it."""
     test, negated = _negated(statement.test)
     if isinstance(test, ast.Compare):
-        _unordered(statement, test)
-    if isinstance(test, ast.Compare) and len(test.ops) == 1:
-        return test, negated
-    if isinstance(test, (ast.Name, ast.Attribute, ast.Subscript)):
+        # Each operator is an instance of its class alone.
+        if not _ADMITTED.issuperset(map(type, test.ops)):
+            _unordered(statement, test)
+        if len(test.ops) == 1:
+            return test, negated
+    elif isinstance(test, (ast.Name, ast.Attribute, ast.Subscript)):
         # Python reads a bare value by its truth, which `0`, `""` and `[]` lack beside `False`.
         wanted = f"{ast.unparse(test)} == {not negated}"
         raise _fail(
@@ -445,7 +447,12 @@ def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
     raise _fail(statement, "a test compares one value once")
 
 
-def _unordered(statement: ast.If, test: ast.Compare) -> None:
+#: The operators a test is written with: each asks whether a value lies in a set.
+_MEMBERSHIP = frozenset({ast.In, ast.NotIn})
+_ADMITTED = _MEMBERSHIP | {ast.Eq, ast.NotEq}
+
+
+def _unordered(statement: ast.If, test: ast.Compare) -> NoReturn:
     """Refuse a test that orders values, or tests an identity, saying what a program writes for it.
 
     A test takes a value into a set or out of it, and two values a program holds make a set of
@@ -454,8 +461,6 @@ def _unordered(statement: ast.If, test: ast.Compare) -> None:
     """
     if any(isinstance(op, (ast.Is, ast.IsNot)) for op in test.ops):
         raise _fail(statement, "`is` tests an identity, which no JSON value has: write `==`")
-    if not any(isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in test.ops):
-        return
     held = [
         side
         for side in (test.left, *test.comparators)
@@ -1137,26 +1142,29 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
     for call in block.calls:
         bound.add(call.result)
         called.update((call.tool, "retry") if call.retry else (call.tool,))
-        read.update(ref.variable for _, ref in call.bindings if isinstance(ref, Ref))
+        read.update([ref.variable for _, ref in call.bindings if isinstance(ref, Ref)])
         if call.on_error is not None:
             called.add("ToolError")
             _names(call.on_error, seen, names)
     end = block.end
-    if isinstance(end, For) and end.times:
-        called.add("range")
-    elif not isinstance(end, Next):
+    if isinstance(end, Branch):
         read.add(end.ref.variable)
-    if isinstance(end, Stop):
-        called.add("stop")
-    elif isinstance(end, Branch):
         if end.tool:
             called.add(end.tool)
         _names(end.then, seen, names)
         _names(end.otherwise, seen, names)
     elif isinstance(end, For):
         bound.add(end.item)
+        if end.times:
+            called.add("range")
+        else:
+            read.add(end.ref.variable)
         _names(end.body, seen, names)
         _names(end.after, seen, names)
+    elif not isinstance(end, Next):
+        read.add(end.ref.variable)
+        if isinstance(end, Stop):
+            called.add("stop")
 
 
 def _spelled(module: ast.Module) -> dict[str, ast.expr]:
@@ -1178,7 +1186,7 @@ def _spelled(module: ast.Module) -> dict[str, ast.expr]:
         elif (
             isinstance(node, ast.Compare)
             and not isinstance(node.left, ast.Constant)
-            and any(isinstance(op, ast.In | ast.NotIn) for op in node.ops)
+            and not _MEMBERSHIP.isdisjoint(map(type, node.ops))
         ):
             places += [(name, side) for side in node.comparators for name in _reads(side, 1)]
         elif isinstance(node, ast.ExceptHandler) and node.type is not None:

@@ -791,6 +791,12 @@ unasked, and is named with the code that owns it.
   reading it, is not encoded to find a surrogate. Over 20 against 60 calls of
   `read_program:parcels:0`, the reading took 1.020 of the instructions before them and takes 1.009
   (`read_program`, `_call` and `_parsed` in `valgebra_planning/critic.py`).
+- **A test's operators are asked of one set.** An operator is an instance of its class alone, so
+  `issuperset` over the classes a test holds says in one call whether a program may write it, and
+  the reason is worked out for the one refused. What ends a block is asked for a test first, the
+  end most blocks have. Over 5 against 15 calls of `read_program:parcels:0`, a generator for each
+  kind of operator refused took 1.019 of the instructions (`_comparison` and `_names` in
+  `valgebra_planning/critic.py`).
 - **A name is read once.** Whether Python spells a name, and how a program writes it as a member,
   are kept by the name, and an ASCII name is in NFKC as it stands (`spelled`, `member` and
   `alias` in `valgebra_planning/program.py`).
