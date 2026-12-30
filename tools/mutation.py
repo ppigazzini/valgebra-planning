@@ -50,6 +50,8 @@ MEMORY = 5 << 29
 #: The pytest plugin every run of the sweep loads, `tools/sweep_plugin.py`: it stops a test short
 #: of `MEMORY`, so pytest has data left to read the test's output and report its failure.
 PLUGIN = "sweep_plugin"
+#: The plugin `[tool.mutmut]` names in its place, which no module is: a bare `mutmut run` stops.
+ABSENT = "sweeps_run_on_github__see_tools_mutation_py"
 #: What holds the sweep to `MEMORY`, run before mutmut starts. The kernel refuses a process a
 #: mapping past its data limit, and a process inherits the limit of the one it forks from, as
 #: each mutant's run does mutmut's.
@@ -82,7 +84,8 @@ import mcp.client.stdio
 from mutmut import configuration
 from mutmut.__main__ import cli
 
-configuration.config().pytest_add_cli_args[:0] = ["-p", {PLUGIN!r}]
+arguments = configuration.config().pytest_add_cli_args
+arguments[arguments.index({ABSENT!r})] = {PLUGIN!r}
 """
     + """
 # The tests the shard's functions run, one node id a line, in place of every test.

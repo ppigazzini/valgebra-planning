@@ -261,6 +261,22 @@ def test_a_sweep_runs_on_github_alone_unless_it_is_asked_for_here(
     assert ("it runs on GitHub alone" in capsys.readouterr().err) is not swept
 
 
+def test_a_bare_mutmut_run_stops_at_a_plugin_no_module_is(tmp_path: Path) -> None:
+    """The sweep alone puts its own plugin in that one's place."""
+    config = tomllib.loads((mutation.ROOT / "pyproject.toml").read_text("utf-8"))
+    given = config["tool"]["mutmut"]["pytest_add_cli_args"]
+    assert given[:2] == ["-p", mutation.ABSENT]
+    ran = subprocess.run(  # noqa: S603 - this suite's own pytest
+        [sys.executable, "-m", "pytest", *given[:2], str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert ran.returncode != 0
+    assert f"No module named '{mutation.ABSENT}'" in ran.stderr
+
+
 def test_a_shard_takes_every_n_th_function_and_a_name_its_function_s_mutants_alone() -> None:
     patterns = [f"m.x_{name}__mutmut_*" for name in "abcde"]
     assert mutation.shard(patterns, "1/2") == ["m.x_b__mutmut_*", "m.x_d__mutmut_*"]

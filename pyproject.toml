@@ -151,6 +151,10 @@ skip_covered = true
 source_paths = ["valgebra_planning/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 pytest_add_cli_args = [
+    # No such plugin exists, so a bare `mutmut run` stops as pytest starts, before it runs a mutant.
+    # `tools/mutation.py`, which refuses a sweep off GitHub, puts its own plugin in its place.
+    "-p",
+    "sweeps_run_on_github__see_tools_mutation_py",
     "-p",
     "no:cacheprovider",
     "--ignore=tests/test_doc_examples.py",
