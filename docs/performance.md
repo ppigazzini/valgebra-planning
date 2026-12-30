@@ -198,6 +198,16 @@ unasked, and is named with the code that owns it.
   writes none of the keywords a place is read through: a first `findings` call takes 0.98 of the
   instructions on the robot's library and 0.99 on the other two of one that reads each of the nine
   (`test_the_note_reads_each_keyword_that_places_a_value`).
+- **A set that holds a value meets itself.** `check` asks whether a destructive tool's results meet a
+  goal or an argument that is no gate, and most tools return a value of one's own set, so
+  `_gate_only` in `valgebra_planning/meaning.py` asks each of those whether it holds a value, before
+  any pair of two sets (`test_a_result_of_another_s_own_set_meets_it_and_is_asked_of_no_other`): of
+  the 13 destructive tools of the three example libraries it settles 8 at one question, where the
+  pairs took 2 to 19.
+- **Inputs of one set are asked as one.** The inputs of a task lie in an argument together where their
+  sets are equal, and an argument is asked of no more once two can no longer lie in it (`_fitting` in
+  `valgebra_planning/meaning.py`, `test_an_argument_is_asked_of_the_sets_that_may_make_two`): the
+  first `findings` call on the robot's library takes 0.94 of the instructions of one that asks each.
 - **A result is closed only where it meets a target.** A note that a result meets a target through
   undeclared keys alone needs the result read closed, which is a schema to compile, and most results
   meet no target, so `_undeclared_only` asks that first: a `findings` call takes 0.52 of the

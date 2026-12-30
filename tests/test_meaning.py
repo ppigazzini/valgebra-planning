@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
+from unittest import mock
 
 import pytest
 from hypothesis import given
@@ -17,7 +18,7 @@ from open_sets import UNMET
 
 from valgebra_planning import meaning
 from valgebra_planning._valgebra import Unsupported, compile_schema
-from valgebra_planning.contracts import Contract, read_contract, read_task
+from valgebra_planning.contracts import Contract, meet, read_contract, read_task
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import Library, Problem, read_library
 from valgebra_planning.meaning import findings
@@ -791,6 +792,14 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
         ),
         ({"type": "object", "additionalProperties": _S}, ["read.*"]),
         ({"type": "object", "patternProperties": {"^x": _S}}, ["read.*"]),
+        (
+            {"type": "object", "properties": {"a": _S}, "patternProperties": {"^x": _S}},
+            ["read.*", "read.a"],
+        ),
+        (
+            {"properties": {"a": _S}, "patternProperties": {"^x": _S}, "prefixItems": [_S]},
+            ["read.*", "read.a", "read[]"],
+        ),
         ({"type": "object", "properties": {"a": {**_S, "maxLength": 64}}}, []),
         (
             {
@@ -862,6 +871,8 @@ def _down(depth: int, leaf: dict[str, Any]) -> dict[str, Any]:
         "item-fields",
         "additional",
         "patterned",
+        "named-and-patterned",
+        "named-patterned-and-placed",
         "bounded",
         "all-of-bounds-it",
         "any-of-frees-it",
@@ -1686,6 +1697,9 @@ def _gated(name: str, inputs: dict[str, Any], outputs: dict[str, Any], **hints: 
 
 _GO = _gated("g", {"a": {"const": "go"}}, {"ok": {"type": "boolean"}})
 _TO_GO = _gated("d", {}, {"r": {"const": "go"}}, destructiveHint=True)
+#: No value is a word and an integer.
+_NO_VALUE = {"type": "integer", "enum": ["go"]}
+_NEVER = _gated("d", {}, {"e": _NO_VALUE, "r": {"const": "go"}}, destructiveHint=True)
 _COUNTED = _gated(
     "d",
     {},
@@ -1701,6 +1715,8 @@ _COUNTED = _gated(
         (_TO_GO, {"g": _GO}, [{"type": "integer"}], "proven"),
         (_COUNTED, {"g": _GO}, [UNMET], "undecided"),
         (_TO_GO, {"g": _GO}, [{"const": "go"}], None),
+        (_TO_GO, {"g": _GO}, [{"enum": ["go", "stay"]}], None),
+        (_NEVER, {"g": _GO, "h": _gated("h", {"x": _NO_VALUE}, {})}, [], "proven"),
         (
             _COUNTED,
             {"g": _GO, "h": _gated("h", {"x": UNMET}, {"ok": {"type": "boolean"}})},
@@ -1713,6 +1729,8 @@ _COUNTED = _gated(
         "a-goal-missed",
         "a-goal-meet-undecided",
         "a-goal-met",
+        "a-wider-goal-met",
+        "an-argument-of-one-set-that-holds-no-value",
         "an-argument-meet-undecided",
     ],
 )
@@ -1721,6 +1739,22 @@ def test_a_destructive_result_meeting_gates_alone_is_named_as_surely_as_valgebra
 ) -> None:
     compiled = [compile_schema(goal) for goal in goals]
     assert meaning._gate_only(acting, {"d": acting, **tools}, compiled) == found
+
+
+@pytest.mark.parametrize(
+    ("goals", "taken"),
+    [([{"enum": ["go", "stay"]}], {}), ([], {"x": {"enum": ["go", "stay"]}})],
+    ids=["a goal's", "an argument's"],
+)
+def test_a_result_of_another_s_own_set_meets_it_and_is_asked_of_no_other(
+    monkeypatch: pytest.MonkeyPatch, goals: list[dict[str, Any]], taken: dict[str, Any]
+) -> None:
+    acting = _gated("d", {}, {"r": {"enum": ["go", "stay"]}}, destructiveHint=True)
+    asked = mock.Mock(side_effect=meet)
+    monkeypatch.setattr(meaning, "meet", asked)
+    compiled = [compile_schema(goal) for goal in goals]
+    assert meaning._gate_only(acting, {"g": _GO, "h": _gated("h", taken, {})}, compiled) is None
+    assert not asked.called
 
 
 @pytest.mark.parametrize(

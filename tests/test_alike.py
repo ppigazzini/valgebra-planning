@@ -18,9 +18,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from valgebra_planning import _alike, critic
+from valgebra_planning import _alike, critic, meaning
 from valgebra_planning.cli import main
-from valgebra_planning.contracts import Contract, Task, read_contract, read_task
+from valgebra_planning.contracts import Contract, Task, inside, read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import Library, read_library
@@ -464,6 +464,29 @@ def test_check_notes_each_task_and_tool_past_one_with_nothing_alike(tmp_path: Pa
     ending = "take p or n or q alike, and no flow rule of the task says which each is given"
     said = [f"{tool}.x and {tool}.y {ending}" for tool in "cd"]
     assert noted == [(f"task task {at}", each) for at in (1, 2) for each in said]
+
+
+@pytest.mark.parametrize(
+    ("held", "tools", "asked"),
+    [
+        # Two inputs of one set are asked of an argument as one, and the third, alone, after them.
+        ({"n": NARROW, "p": NAME, "q": NAME}, {"c": TWO}, [NAME, NARROW] * 2),
+        # An argument that takes neither of the two can be left one input at the most.
+        ({"n": NARROW, "p": DAY, "q": DAY}, {"c": TWO}, [DAY] * 2),
+        ({"n": NARROW, "m": DAY}, {"c": TWO}, [NARROW, DAY] * 2),
+        ({"p": NAME}, {"c": TWO}, []),
+        ({"p": NAME, "q": NAME}, {"a": ONE}, []),
+    ],
+    ids=["one set", "taken by none", "of two sets", "one input", "one argument"],
+)
+def test_an_argument_is_asked_of_the_sets_that_may_make_two(
+    tmp_path: Path, held: dict[str, Any], tools: dict[str, Any], asked: list[dict[str, Any]]
+) -> None:
+    library = _taking(tmp_path, tools, held)
+    written = {slots[0].values: held[name] for name, slots in library.problems[0].task.held.items()}
+    with mock.patch.object(meaning, "inside", side_effect=inside) as asking:
+        meaning._untold(library)
+    assert [written[one] for (one, _), _ in asking.call_args_list] == asked
 
 
 NESTED = """\

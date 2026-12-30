@@ -225,6 +225,12 @@ _LINKED = {"type": "object", "properties": {"speed": UNIT, "next": {"$ref": "#/$
             ),
             ["sped (speed?) of go.to"],
         ),
+        # A reference may name a schema under a keyword no draft reads.
+        (
+            _record(to={"$ref": "#/x-kinds/s"})
+            | {"x-kinds": {"s": SPEED | {"required": ["sped"]}}},
+            ["sped (speed?) of go.to"],
+        ),
         # A record holding one of its own kind is read at the first of them.
         (
             _record(to={"$ref": "#/$defs/s"}) | {"$defs": {"s": _LINKED | {"required": ["sped"]}}},
@@ -253,6 +259,7 @@ _LINKED = {"type": "object", "properties": {"speed": UNIT, "next": {"$ref": "#/$
         *(
             "an-item-by-reference",
             "a-reference-in-its-own-document",
+            "a-reference-to-no-keyword-s-schema",
             "a-record-of-its-kind",
             "a-then",
             "a-dependent",

@@ -66,7 +66,7 @@ from dataclasses import dataclass, field, replace
 from difflib import get_close_matches
 from functools import reduce
 from itertools import chain, combinations
-from typing import Any, Generic, NamedTuple, TypeVar
+from typing import Any, Generic, TypeVar
 
 from valgebra_planning._reach import _meets
 from valgebra_planning._valgebra import (
@@ -93,6 +93,7 @@ from valgebra_planning.contracts import (
     Slot,
     compiled,
     declared,
+    emptiness,
     inside,
     meet,
     placed,
@@ -181,19 +182,30 @@ def _named(tool: str, path: tuple[str, ...]) -> str:
     return place(tool, ()) + "".join(path)
 
 
-class _Said(NamedTuple):
-    """What a contract says by itself, which the findings of a library read off it."""
+# A record no code compares, unpacks or prints is a plain class, which Python defines at each import
+# and builds in fewer steps than a named tuple or a dataclass.
+class _Said:
+    """What a contract says by itself, which the findings of a library read off it.
 
-    #: The notes on its arguments, on the names its schemas require and on their keywords, first
-    #: among the tool's notes, and those on the text its result holds.
-    notes: list[Finding]
-    unbounded: list[Finding]
-    texts: _Texts
-    #: Each record of its result that may hold any text under a key no schema names, written as a
-    #: program does: the whole result, and those inside it.
-    open: tuple[list[str], list[str]]
-    #: The property names its schemas hold.
-    names: frozenset[str]
+    ``notes`` are on its arguments, on the names its schemas require and on their keywords, first
+    among the tool's notes, and ``unbounded`` on the text its result holds, ``texts``. ``open`` is
+    each record of its result that may hold any text under a key no schema names, written as a
+    program does: the whole result, and those inside it. ``names`` are the property names its
+    schemas hold.
+    """
+
+    __slots__ = ("names", "notes", "open", "texts", "unbounded")
+
+    def __init__(
+        self,
+        notes: list[Finding],
+        unbounded: list[Finding],
+        texts: _Texts,
+        opened: tuple[list[str], list[str]],
+        names: frozenset[str],
+    ) -> None:
+        self.notes, self.unbounded, self.texts = notes, unbounded, texts
+        self.open, self.names = opened, names
 
 
 def _open_strings(contract: Contract) -> _Texts:
@@ -248,16 +260,22 @@ def _said(contract: Contract) -> _Said:
     return said
 
 
-class _Scanned(NamedTuple):
-    """What the schema objects of a document write, those no reference names among them."""
+class _Scanned:
+    """What the schema objects of a document write, those no reference names among them.
 
-    #: The property names they declare or require, and the keywords they write.
-    names: frozenset[str]
-    keys: frozenset[str]
-    #: Whether one requires a name its own `properties` do not describe, or may.
-    loose: bool
-    #: Whether a ``type`` of one names a number, or may.
-    numbers: bool
+    ``names`` are the property names they declare or require, and ``keys`` the keywords they write,
+    ``plain`` where draft 2020-12 reads each wherever it stands. ``loose`` says whether one requires
+    a name its own `properties` do not describe, or may, and ``numbers`` whether a ``type`` of one
+    names a number, or may.
+    """
+
+    __slots__ = ("keys", "loose", "names", "numbers", "plain")
+
+    def __init__(
+        self, names: frozenset[str], keys: set[str], *, plain: bool, loose: bool, numbers: bool
+    ) -> None:
+        self.names, self.keys, self.plain = names, keys, plain
+        self.loose, self.numbers = loose or not plain, numbers or not plain
 
 
 def _scan(root: object) -> _Scanned:
@@ -281,6 +299,8 @@ def _scan(root: object) -> _Scanned:
         if wanted := node.get("required"):
             names.update(wanted)
             loose = loose or not node.get("properties", {}).keys() >= set(wanted)
+        if _HOLDING.isdisjoint(node):
+            continue
         for key in _HOLDING.intersection(node):
             held = node[key]
             if key in _NAMING:
@@ -293,7 +313,7 @@ def _scan(root: object) -> _Scanned:
                 waiting.append(held)
     plain = keys.issubset(_ALWAYS_READ)
     listed = frozenset(names) if plain and _DEPENDING.isdisjoint(keys) else declared(root)
-    return _Scanned(listed, frozenset(keys), loose=loose or not plain, numbers=numbers or not plain)
+    return _Scanned(listed, keys, plain=plain, loose=loose, numbers=numbers)
 
 
 #: The keywords holding schemas, those holding them by the names a document gives, and those beside
@@ -362,7 +382,7 @@ def _words(whose: str, schema: object, held: _Scanned) -> _Words:
     (Baazizi et al. 2027, §4.2.1). The second is left out: `items` holds every item an array
     there has, so none is left that the keyword would hold.
     """
-    if held.keys.issubset(_ALWAYS_READ):
+    if held.plain:
         return []
     found = []
     for keyword, location in ignored_keywords(schema, ("format",)):
@@ -653,18 +673,24 @@ class _TooWideError(Exception):
 _MOST_PLACES = 8_192
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Read:
     """A schema document as its places are read, and the sets its slots compiled already.
 
-    ``compiled`` holds the set of each slot of the document by its subschema's identity.
+    ``compiled`` holds the set of each slot of the document by its subschema's identity, and
+    ``compiler`` is what compiles a place no slot compiled, made at the first.
     """
 
-    root: object
-    asserted: bool = field(default=False, kw_only=True)
-    compiled: Mapping[int, Validator[Any]] = field(default_factory=dict, kw_only=True)
-    #: What compiles a place no slot compiled, made at the first.
-    compiler: Compiler | None = None
+    __slots__ = ("asserted", "compiled", "compiler", "root")
+
+    def __init__(
+        self,
+        root: object,
+        *,
+        asserted: bool = False,
+        compiled: Mapping[int, Validator[Any]] | None = None,
+    ) -> None:
+        self.root, self.asserted, self.compiled = root, asserted, compiled or {}
+        self.compiler: Compiler | None = None
 
     def set_of(self, schema: object) -> Validator[Any]:
         """Return the set ``schema`` compiles to; raises `Unsupported` where it does not."""
@@ -734,14 +760,17 @@ def _places(
 
 def _steps(schema: dict[str, Any]) -> list[tuple[str, object]]:
     """Return each subschema a schema's own keywords hold a value below its own to, by its step."""
-    steps: list[tuple[str, object]] = [
-        *((member(name), sub) for name, sub in (schema.get("properties") or {}).items()),
-        *((_ANY_KEY, sub) for sub in (schema.get("patternProperties") or {}).values()),
-        *((_ANY_ITEM, sub) for sub in schema.get("prefixItems") or []),
-    ]
-    for step, key in ((_ANY_KEY, "additionalProperties"), (_ANY_ITEM, "items")):
-        if isinstance(schema.get(key), dict):
-            steps.append((step, schema[key]))
+    steps: list[tuple[str, object]] = []
+    if named := schema.get("properties"):
+        steps = [(member(name), sub) for name, sub in named.items()]
+    if matched := schema.get("patternProperties"):
+        steps += [(_ANY_KEY, sub) for sub in matched.values()]
+    if placed := schema.get("prefixItems"):
+        steps += [(_ANY_ITEM, sub) for sub in placed]
+    if isinstance(others := schema.get("additionalProperties"), dict):
+        steps.append((_ANY_KEY, others))
+    if isinstance(items := schema.get("items"), dict):
+        steps.append((_ANY_ITEM, items))
     return steps
 
 
@@ -1112,25 +1141,29 @@ def _gate(slot: Slot) -> bool:
 def _gate_only(
     contract: Contract, tools: dict[str, Contract], goals: list[Validator[Any]]
 ) -> Certainty | None:
-    """Return whether every argument a destructive tool's results meet is a gate, and no goal."""
+    """Return whether every argument a destructive tool's results meet is a gate, and no goal.
+
+    Most tools return a value of a goal's own set, or of an argument's that is no gate: a set that
+    holds a value meets itself, so each is asked that alone, before any pair of two sets.
+    """
     if "destructiveHint" not in contract.hints or not contract.results:
         return None
-    met, undecided = [], False
-    for result in contract.results:
-        for other in goals:
-            answer = meet(result.values, other)
-            if answer == "not_subset":
-                return None
-            undecided |= answer == "undecided"
-        for tool in tools.values():
-            for argument in tool.arguments:
-                answer = meet(result.values, argument.values)
-                undecided |= answer == "undecided"
-                if answer == "not_subset":
-                    met.append(argument)
-    if not met or not all(_gate(argument) for argument in met):
+    results = [result.values for result in contract.results]
+    arguments = [slot for tool in tools.values() for slot in tool.arguments]
+    wide = {*goals, *[slot.values for slot in arguments if not _gate(slot)]}
+    if any(values in wide and emptiness(values) == "not_subset" for values in results):
         return None
-    return "undecided" if undecided else "proven"
+    ended = [meet(values, goal) for values in results for goal in goals]
+    if "not_subset" in ended:
+        return None
+    answers = []
+    for values, slot in itertools.product(results, arguments):
+        answers.append(answer := meet(values, slot.values))
+        if answer == "not_subset" and slot.values in wide:
+            return None
+    if "not_subset" not in answers:
+        return None
+    return "undecided" if "undecided" in answers + ended else "proven"
 
 
 def _undeclared_only(
@@ -1579,6 +1612,24 @@ def _unkeyed(library: Library) -> list[Finding]:
     return found
 
 
+def _fitting(
+    argument: Validator[Any], groups: Sequence[tuple[Validator[Any], list[str]]], left: int
+) -> list[str]:
+    """Return the inputs an argument takes, or none where fewer than two are left to ask of.
+
+    ``groups`` holds the ``left`` inputs of a task by their sets, the most alike first. Equal sets
+    lie in an argument's together, so each is asked once, and none once two can no longer be.
+    """
+    found: list[str] = []
+    for values, names in groups:
+        if len(found) + left < 2:  # noqa: PLR2004 - two inputs at least are alike
+            return []
+        left -= len(names)
+        if inside(values, argument) == "subset":
+            found += names
+    return found
+
+
 def _untold(library: Library) -> list[Finding]:
     """Return the arguments of one tool that take the same inputs of a task, no rule saying which.
 
@@ -1589,17 +1640,23 @@ def _untold(library: Library) -> list[Finding]:
     found = []
     for problem in library.problems:
         task = problem.task
+        if len(task.held) < 2:  # noqa: PLR2004 - an input alone is taken for no other
+            continue
         held = {name: slots[0].values for name, slots in task.held.items()}
+        alike: dict[Validator[Any], list[str]] = {}
+        for one, values in held.items():
+            alike.setdefault(values, []).append(one)
+        groups = sorted(alike.items(), key=lambda group: -len(group[1]))
         fixed = {(tool, argument) for tool, argument, _ in task.constants}
         for tool, contract in sorted(library.tools.items()):
-            fitting = {
-                slot.path[0]: [
-                    one for one, values in held.items() if inside(values, slot.values) == "subset"
-                ]
+            if len(contract.arguments) < 2:  # noqa: PLR2004 - so is an argument alone
+                continue
+            several = {
+                slot.path[0]: [one for one in held if one in ones]
                 for slot in contract.arguments
                 if (tool, slot.path[0]) not in fixed
+                and (ones := _fitting(slot.values, groups, len(held)))
             }
-            several = {name: ones for name, ones in fitting.items() if len(ones) > 1}
             if len(several) < 2:  # noqa: PLR2004 - one argument takes one input, whichever it is
                 continue
             left: dict[tuple[str, ...], list[str]] = {}
