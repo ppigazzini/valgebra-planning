@@ -163,6 +163,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `--max-timeout`, and `max_timeout_seconds` of `proxy`, `read_proxy`, `serve` and `run_on_server`: each report of
   progress a server makes begins `--timeout` again, up to that many seconds in all.
 - A proxy tells a client that asks how far a call has come, in the server's numbers and never its words.
+- `Contract.returned` lists each field of a result a program may read: those it guarantees, then those a
+  test of it opens.
 
 ### Changed
 

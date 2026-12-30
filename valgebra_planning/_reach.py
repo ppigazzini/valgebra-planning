@@ -16,7 +16,6 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.contracts import (
     Contract,
-    Slot,
     Task,
     apart,
     listed,
@@ -85,20 +84,14 @@ def _feeding(contracts: Mapping[str, Contract], wanted: Iterable[Validator[Any]]
 
     A field a key test opens is a result too.
     """
-    given = {
-        name: [
-            *(slot.values for slot in contract.results),
-            *(slot.values for slot in _opening(contract)),
-        ]
-        for name, contract in contracts.items()
-    }
     feeding: set[str] = set()
     asked: set[Validator[Any]] = set()
     while fresh := _unasked(wanted, asked):
         found = [
             name
-            for name, results in given.items()
-            if name not in feeding and any(_meets(one, want) for one in results for want in fresh)
+            for name, contract in contracts.items()
+            if name not in feeding
+            and any(_meets(slot.values, want) for slot in contract.returned() for want in fresh)
         ]
         feeding.update(found)
         wanted = [slot.values for name in found for slot in contracts[name].arguments]
@@ -141,11 +134,7 @@ def _callable(
         if not found:
             return frozenset(callable_)
         callable_.update(found)
-        held = [
-            slot.values
-            for name in found
-            for slot in (*contracts[name].results, *_opening(contracts[name]))
-        ]
+        held = [slot.values for name in found for slot in contracts[name].returned()]
 
 
 def _unasked(found: Iterable[Validator[Any]], asked: set[Validator[Any]]) -> list[Validator[Any]]:
@@ -157,8 +146,3 @@ def _unasked(found: Iterable[Validator[Any]], asked: set[Validator[Any]]) -> lis
     fresh = [values for values in dict.fromkeys(found) if values not in asked]
     asked.update(fresh)
     return fresh
-
-
-def _opening(contract: Contract) -> list[Slot]:
-    """Return each field a test of a tool's result opens."""
-    return [slot for opening in contract.optional() for slot in opening.opened]

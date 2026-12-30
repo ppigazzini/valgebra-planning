@@ -32,7 +32,7 @@ from typing import Any
 
 from valgebra_planning import _instances as instances
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
-from valgebra_planning._reach import _meets, _opening, _reachable
+from valgebra_planning._reach import _meets, _reachable
 from valgebra_planning._reasons import (
     _given,
     _literal,
@@ -480,9 +480,8 @@ def predicates(
         (_result_name(slot), slot.values, slot.schema, slot.root)
         for contract in contracts.values()
         for slot in (
-            *contract.results,
+            *contract.returned(),
             *_opened({contract.name: contract}, postconditions),
-            *_opening(contract),
         )
         if (contract.name, slot.path) in tested or _readable(slot.values, consumers)
     ]

@@ -1438,6 +1438,15 @@ def _returning(schema: dict[str, Any]) -> Contract:
     )
 
 
+def test_the_fields_a_program_may_read_are_listed_once() -> None:
+    """The result and a field it guarantees come first, then the one a test of its key opens."""
+    inner = {"type": "object", "properties": {"b": TOTAL}}
+    look = _returning({"type": "object", "properties": {"r": inner}, "required": ["r"]})
+    assert [slot.path for slot in look.returned()] == [(), ("r",), ("r", "b")]
+    assert look.returned() is look.returned()
+    assert _returning(TOTAL).returned() == _returning(TOTAL).results
+
+
 def _record_schema(**properties: object) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": sorted(properties)}
 

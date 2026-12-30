@@ -363,12 +363,13 @@ class Contract:
     #: Each field of the result that repeats an argument of the call, its path and the argument, as
     #: a library names them under ``"echoes"`` (`echoing`): a run refuses a result about another.
     echoes: tuple[tuple[tuple[str, ...], str], ...] = ()
-    #: What `shown` and `optional` found, each in a tuple of one, kept from its first call: a
-    #: contract never changes.
+    #: What `shown`, `optional` and `returned` found, each in a tuple of one, kept from its first
+    #: call: a contract never changes.
     _shown: tuple[Any, ...] = field(default=(), init=False, repr=False, compare=False)
     _optional: tuple[Sequence[Opening], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
+    _returned: tuple[Sequence[Slot], ...] = field(default=(), init=False, repr=False, compare=False)
     #: What `empty` found, in a tuple of one, kept from its first call.
     _empty: tuple[bool, ...] = field(default=(), init=False, repr=False, compare=False)
     #: What `names` found, in a tuple of one, kept from its first call.
@@ -520,6 +521,16 @@ class Contract:
             for key in whole.declared():
                 if key not in found and (known := _members_of(whole, key)):
                     yield {**found, key: known[0]}
+
+    def returned(self) -> Sequence[Slot]:
+        """Return each field of the result a program may read: those it guarantees come first.
+
+        The others are those a test of the result opens (`optional`).
+        """
+        if not self._returned:
+            opened = (slot for opening in self.optional() for slot in opening.opened)
+            object.__setattr__(self, "_returned", ((*self.results, *opened),))
+        return self._returned[0]
 
     def optional(self) -> Sequence[Opening]:
         """Return each test of a value of the result that opens fields, the outer first.

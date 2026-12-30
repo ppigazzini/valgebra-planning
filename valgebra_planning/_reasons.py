@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from valgebra_planning._distance import NEVER
-from valgebra_planning._reach import _awaited, _callable, _feeding, _meets, _opening
+from valgebra_planning._reach import _awaited, _callable, _feeding, _meets
 from valgebra_planning._search import (
     MAX_BINDINGS,
     _deciding,
@@ -207,7 +207,7 @@ def _held_back(
     fixed = {(tool, argument) for tool, argument, _ in task.constants}
     slots = [slot for held in task.held.values() for slot in held]
     for contract in listed.values():
-        slots += [*contract.results, *_opening(contract)]
+        slots += contract.returned()
     for flow in flows:
         if flow.tool not in mattering or (flow.tool, flow.argument) in fixed:
             continue
@@ -607,11 +607,7 @@ def _sourceless(
     its key (`_Search.shown`).
     """
     held = [slot.values for slots in task.held.values() for slot in slots]
-    results = [
-        slot.values
-        for contract in contracts.values()
-        for slot in (*contract.results, *_opening(contract))
-    ]
+    results = [slot.values for contract in contracts.values() for slot in contract.returned()]
     fixed = {(tool, (argument,)) for tool, argument, _ in task.constants}
     return sorted(
         (place(slot.tool, slot.path), any(_meets(value, slot.values) for value in held))

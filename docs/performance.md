@@ -288,6 +288,11 @@ unasked, and is named with the code that owns it.
   and a policy is stepped on a later attempt only where the one before moved it (`_Walk.call` and
   `_Walk.again` in `valgebra_planning/verify.py`,
   `test_a_program_is_proven_exactly_where_no_run_of_it_breaks`).
+- **The fields a program may read of a result are listed once a contract.** What feeds the goal, what
+  can be called, the predicates and a reason each read them, on every plan of a library
+  (`Contract.returned` in `valgebra_planning/contracts.py`,
+  `test_the_fields_a_program_may_read_are_listed_once`). Listed at each reading, `plan:robot-skills:0`
+  takes 1.012 of the instructions and `plan:parcels:0` 1.008.
 - **What a value carries is read back from the sink.** Few results reach a flow rule's sink, so what
   one carries is worked out there, through the calls that made it and no further than a tool that
   answers by itself. Worked out at each call, `verify:parcels:6` takes 1.13 of the instructions
