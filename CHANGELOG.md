@@ -34,9 +34,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   minutes, and the round that answers it is held to each policy beside the calls made since.
 - No schema a server lists keeps a proxy or a run from sending a stop. The mcp client checked each result
   against the server's own schema with a backtracking engine, on the loop that sends the next call: 24
-  characters under `^(a+)+$` held it 0.5 s, each one more doubling that, and 40,000 points 0.6 s.
+  characters under `^(a+)+$` held it 0.4 s, each one more doubling that, and 40,000 points as long.
   `servers.connect` builds a client that makes no such check, and each result is held to its contract, those
-  points in 43 ms. A `Client` of your own takes `validate_tool_results=False` for the same, and `proxy`
+  points in 17 ms. A `Client` of your own takes `validate_tool_results=False` for the same, and `proxy`
   warns where one that checks serves a tool of `"preempts"`.
 - A `fresh` rule keeps no value whose reading was out beside a call that withdraws it, whichever was
   sent first, and none read after such a call no answer came for.
@@ -170,8 +170,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   listed the whole server. A tool left out is answered as one the proxy lacks.
 - `valgebra_planning.proxy.GateMiddleware` holds the calls of an mcp SDK server from inside it, as one of
   its middleware, with the contracts and the rules `proxy` takes. A server had to run a second one in
-  front, with its own transport and tokens. A call costs the servers 0.5 ms of CPU more than with no gate,
-  where the proxy in front costs 2.6 ms.
+  front, with its own transport and tokens. A call costs the servers 0.4 ms of CPU more than with no gate,
+  where the proxy in front costs 2.2 ms.
 - `record`, among the rules of `read_proxy`, `proxy`, `serve` and `GateMiddleware`, is told how each call
   ended: a `Record` of the principal, the tool, the outcome, the rule that refused it and the place in the
   rule, and no value of the call. A refusal was read by the agent alone, so an operator learned of none.
@@ -231,11 +231,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   error, for the command.
 - `Gate.before`, `Gate.after` and the other checks of a gate return a `Refusal`, a text that also holds the
   `rule` it is of and `where` in it. `Monitor.violations` takes any sequence, and a gate keeps the last.
-- A session that named many values costs a proxy less. After 1,000 values, a walk and two stops take
-  0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
-  stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
-  orders it follows, and no call that overlaps no other takes more.
-- A call through a gate under a policy with a lapse takes 0.43 of the instructions, and 0.12 where each of
+- A session that named many values costs a proxy less. After a yes for each of 1,000 objects, a walk
+  and three stops that name none take 0.30 of the time under a policy with `per` and a tool that preempts,
+  and 0.06 with a lapse. Stops sent past a walk take 0.55 to 0.89 of the instructions in a session of one
+  object, and 1.07 of the time under a policy with neither `per` nor a lapse, for the orders it follows.
+- A call through a gate under a policy with a lapse takes 0.43 of the instructions, and 0.13 where each of
   the hundred objects a session named has a yes of its own.
 
 - `UnansweredError` takes `over`, true where the server answered the call and its outcome is not read.
@@ -258,10 +258,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   result not read lies in, where whoever reads one holds it to the tool's contract.
 - `predicates` takes `flows`, and `Flow` keeps the JSON Schema of its endorsed set as `endorsed_schema`.
 - The command line loads what a command reads and no more: `check` on the robot's library starts and ends in
-  0.82 of the instructions, `plan` on the parcels in 0.97 and `--help` in 0.77. Importing `run` takes 0.70
-  of the instructions and importing `proxy` 0.79, as neither loads the verifier.
-- Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
-  `run_on_server` 0.4 of the time.
+  0.81 of the instructions, `plan` on the parcels in 0.97 and `--help` in 0.77. Importing `run` takes
+  0.91, as it loads no verifier.
+- Over tools that answer at once, a run takes 0.91 to 0.94 of the instructions, and a call through
+  `run_on_server` 0.6 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not
   from find_parcel, or what verify_contact returns for it". It said to pass a value from a source the rule
   trusts, and to test it into an endorsed set where the rule has none.
@@ -345,8 +345,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   value dropped, and any other still does, by a filter of 2 MiB that takes one other value in 2,300 for a
   dropped one past a million.
 - A proxy holds a principal only while a later call could tell. Under `"scope": "principal"` it held each
-  client that ever called and read them all at each call: once 1,000 had come and left, a call took 0.55 ms.
-  It takes 7 µs. One whose policies hold what a new principal's would is dropped, and a call reads those who
+  client that ever called and read them all at each call: once 1,000 had come and left, a call took 0.46 ms.
+  It takes 5 µs. One whose policies hold what a new principal's would is dropped, and a call reads those who
   called since the last. One who read a record and waited is still held to it.
 - The note on a task's input that a `fresh` rule finds stale asks for no second reading of it. "Read
   distance_m again" is an edit no program can make, since an input is read once. The note names the tools

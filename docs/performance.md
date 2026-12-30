@@ -224,10 +224,9 @@ unasked, and is named with the code that owns it.
   only of a schema with sides, an `if`, an `anyOf` or a `oneOf`, whose failures say which side the
   value picks, and a contract is searched for those keywords in the text Python writes it as: a first
   refusal takes 0.97 of the instructions on the parcels and 0.95 on the robot's library of one that
-  writes it as JSON. On a filter of 1,800
-  rows that each lie outside a bound, a refusal past the first (`Contract.refused`) costs
-  0.057 ms, its three keywords named, where valgebra's whole report costs 2.8, with valgebra 0.0.43
-  on CPython 3.15 on a quiet machine.
+  writes it as JSON. On a filter of 1,800 rows that each lie outside a bound, a refusal past the
+  first (`Contract.refused`) costs 0.019 ms, its three keywords named, where valgebra's whole report
+  costs 1.3, with valgebra 0.0.46 on CPython 3.15 on a quiet machine.
 
 ### Verifying a program
 
@@ -323,12 +322,12 @@ unasked, and is named with the code that owns it.
   are found by walking the body in silence, and such a walk skips each link, whose question of
   valgebra and whose witness are most of what a walk costs (`_Walk.quiet`,
   `test_a_walk_whose_links_nothing_reads_asks_for_no_witness`).
-- **A path is copied where something of it changes.** A copy of a named tuple takes twice the time
-  of building one, 1.4 µs against 0.7 for the walk's path, so a test no flow rule follows hands on
+- **A path is copied where something of it changes.** A copy of a named tuple takes longer than
+  building one, 0.41 µs against 0.26 for the walk's path, so a test no flow rule follows hands on
   the path it was reached on, and the value it narrows is built field by field (`_Walk.branch` in
   `valgebra_planning/verify.py`).
 - **A type written with its parameters is built at each call.** `set[str]()` inside a function
-  takes 256 ns where `set()` takes 31, so an empty collection's type is an annotation, which costs
+  takes 221 ns where `set()` takes 27, so an empty collection's type is an annotation, which costs
   nothing there (`_going` in `valgebra_planning/verify.py`,
   `test_no_function_builds_a_parametrized_type`).
 - **The fields a program may read of a result are listed once a contract.** What feeds the goal, what
@@ -426,8 +425,8 @@ unasked, and is named with the code that owns it.
 - **A name is known bound by its root.** A name is bound at its root before a field of it is
   held, so `_unbound` in `valgebra_planning/verify.py` looks the root up, and reads every
   reference held only where the name is bound again
-  (`test_a_name_is_held_at_its_root_wherever_a_field_of_it_is`). 4,000 calls of a read-only
-  tool are critiqued in 0.14 s, where reading them all takes 0.53.
+  (`test_a_name_is_held_at_its_root_wherever_a_field_of_it_is`). 1,000 calls of a read-only
+  tool are critiqued in 0.023 s, where reading every reference held at each takes 0.067.
 - **A link is built once.** `_Walk.add` builds each link from its parts with the line of the
   statement the walk reads, where a link built and then copied to carry the line cost as much
   again. Over 5 against 15 calls of `verify:parcels:0`, the copy took 1.38 of the instructions
@@ -865,7 +864,7 @@ unasked, and is named with the code that owns it.
   object and a person holds an instance for each pair, and a mug put down is a call on every pair of
   that mug. An index from each value to the tuples holding it bounds the search for those the call
   agrees with (Roşu and Chen 2012, Fig. 4), and what a refusal takes back is those alone. With 4,000 pairs
-  held such a call takes 9.9 µs, where reading each pair takes 3.9 ms. The index is made at the first
+  held such a call takes 9.9 µs, where reading each pair takes 1.1 ms. The index is made at the first
   such call, so a policy whose calls all give both keeps none (`Tuples` and `Monitor.agreeing` in
   `valgebra_planning/policy.py`, `test_a_call_giving_one_value_reads_the_tuples_it_agrees_with_alone`,
   `test_the_index_reads_the_name_fewest_tuples_hold_and_keeps_none_dropped`).
@@ -900,14 +899,14 @@ unasked, and is named with the code that owns it.
 - **Orders are followed only while calls overlap.** A policy holds the states every order of the
   calls out at once leaves, by the moment each has reached. A call alone acts in one order, so it is
   stepped at once, and the calls out are told apart only when a second is sent beside it. A walk, a
-  stop sent past it and a second stop take 2.7 times the instructions of the same three calls one
-  after another, 2.8 under a lapse (`Gate.stepped` in `valgebra_planning/proxy.py`, `Race` in
+  stop sent past it and a second stop take 3.0 times the instructions of the same three calls one
+  after another, 3.5 under a lapse (`Gate.stepped` in `valgebra_planning/proxy.py`, `Race` in
   `valgebra_planning/_orders.py`,
   `test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves`).
 - **What is closed is not closed again.** The states held hold each one a call out may move another
   to. A call sent adds what its own moves lead to, and the time that passes adds a lapse come due and
   a later entry into a state that lapses, so each step asks those alone. Asking every move of every
-  state at each step takes 1.7 times the instructions for the three calls above (`Race.spread` and
+  state at each step takes 1.2 times the instructions for the three calls above (`Race.spread` and
   `Race.closed` in `valgebra_planning/_orders.py`).
 - **How a policy reads a call is kept by the transitions the call meets.** Two calls meeting the same
   ones are read alike, so the moves of one are looked up for the next, and a policy keeps 256 of
@@ -915,7 +914,7 @@ unasked, and is named with the code that owns it.
   `test_a_policy_keeps_so_many_readings_and_reads_a_call_past_them_alike`).
 - **An instance is left unread until a state of its may lapse.** Under a lapse each call moves every
   instance by the time that passed, and an instance is as it was until the first of its states is
-  due. In a session that named 1,000 values, three calls take 0.15 of the instructions they take
+  due. In a session that named 1,000 values, three calls take 0.08 of the instructions they take
   reading each instance (`Monitor.elapse` in `valgebra_planning/policy.py`,
   `test_an_instance_lapses_from_its_first_entry_however_many_calls_were_of_others`).
 - **The instances are read together only once a lapse moved one.** A call moves its value's instance, so
@@ -960,7 +959,7 @@ unasked, and is named with the code that owns it.
 - **A result is held to one schema.** The SDK's client checks each result against the schema its
   server lists, before a run or a proxy holds it to the contract, and on the loop that sends a stop.
   `connect` in `valgebra_planning/servers.py` builds a client that makes no such check: a result of
-  40,000 points of three numbers holds the loop 43 ms, and 575 ms with the SDK's check beside the
+  40,000 points of three numbers holds the loop 17 ms, and 396 ms with the SDK's check beside the
   contract's (`test_a_stop_is_sent_while_a_result_a_server_s_pattern_backtracks_over_is_read`).
 - **A number the wire writes as null is found in valgebra's algebra.** The gate holds each call's
   arguments, each result and each person's answer to the JSON values whose every number is
@@ -1004,8 +1003,8 @@ unasked, and is named with the code that owns it.
   neither. `_served` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
   a session, as they do the `mcp` extra
   (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 with
-  valgebra 0.0.45, under cachegrind, a process that imports `valgebra_planning.cli` takes 357 M
-  instructions, 0.73 of the 485 M it takes with asyncio and the run.
+  valgebra 0.0.46, under cachegrind, a process that imports `valgebra_planning.cli` takes 351 M
+  instructions, 0.73 of the 479 M it takes with asyncio and the run.
 
 ## Measured and not taken
 

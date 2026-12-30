@@ -921,7 +921,7 @@ text lies in the set `tools.json` names for the tool under `"errorTexts"`, and a
 with the tool and the error's code, never its message. The proxy and `run_on_server` hold each result
 to its contract, whose patterns read a text in time linear in it, and `servers.connect` builds a client that holds none to the schema its server lists. The SDK's own check
 backtracks over a pattern the server wrote, on the loop that sends a stop: 24 characters under
-`^(a+)+$` hold it 0.5 s, and each one more doubles that. A result with no structured content where the tool declares an
+`^(a+)+$` hold it 0.4 s, and each one more doubles that. A result with no structured content where the tool declares an
 output schema is refused, as that check refuses it (MCP 2026-07-28, Tools), and where a caller's
 own client makes the check, its refusal holds the value, so it is answered naming the tool alone. The SDK reads a number past the float range, as `1e999`, as
 an infinity, which every set holding a number holds, and writes it as `null`: a call whose
