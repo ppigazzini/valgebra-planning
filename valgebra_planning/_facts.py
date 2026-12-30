@@ -139,7 +139,7 @@ class Places(Generic[_Left]):
 
     def within(self) -> Places[_Left]:
         """Return none held yet, of the same program: what a loop's body reaches in one walk."""
-        inner = Places[_Left](None)
+        inner: Places[_Left] = Places(None)
         inner.cased, inner.stretches, inner.names = self.cased, self.stretches, self.names
         return inner
 
@@ -230,12 +230,16 @@ def facts(walk: _Walk, read: Iterable[str], arrival: Arrival) -> Facts:
         frozenset(_attempt(one, named) for one in path.acted),
         made,
         path.last if walk.postconditions else None,
+        tuple(
+            (one.by, one.tested and tuple([(ref, named.of(at), to) for ref, at, to in one.tested]))
+            for one in path.aging
+        ),
         # A link past a test that left a value no member is proven, whichever value it was.
         walk.unentered(within),
     )
     # Two rules alone read whether a call that may act came after a value: what they read is told.
     aging = bool(walk.task.fresh) or any(f.fresh and not f.withdrawn_by for f in walk.flows)
-    stale = path.stale if aging else frozenset()
+    stale = path.stale if aging else 0
     # A version read here may name another, an item's its array's, which this then reads too.
     told = [_told(walk, version, path, stale, named) for version in named.versions]
     return Facts((said, tuple(told)), tuple(named.versions))
@@ -337,7 +341,7 @@ def _attempt(one: _Attempt, named: _Named) -> Hashable:
     return one.tool, keys, one.record, one.across
 
 
-def _told(walk: _Walk, version: int, path: _Path, stale: frozenset[int], named: _Named) -> Hashable:
+def _told(walk: _Walk, version: int, path: _Path, stale: int, named: _Named) -> Hashable:
     """Return what the rules read of the value a version names, past its set.
 
     Whether it was read before a call that may act, or one withdrawing it; the input it is, the
@@ -347,8 +351,9 @@ def _told(walk: _Walk, version: int, path: _Path, stale: frozenset[int], named: 
     array = walk.items.get(version)
     minted = None if walk.claims is None else walk.claims.minters.get(version)
     told: tuple[Hashable, ...] = (
-        version in stale,
-        tuple(version in held for _, held in path.withdrawn),
+        version <= stale,
+        tuple(version <= at for _, at in path.withdrawn),
+        tuple(version <= one.returned for one in path.aging),
         walk.inputs.get(version),
         None if array is None else named.of(array),
         minted and _One(minted),

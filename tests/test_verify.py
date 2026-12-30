@@ -2459,6 +2459,24 @@ def test_a_read_after_a_call_whose_result_the_program_does_not_hold_is_shown_not
     assert (returned.verdict, returned.assumed) == ("proven", ("the postcondition of go on where",))
 
 
+def test_each_side_of_a_test_names_the_postcondition_its_value_was_narrowed_by() -> None:
+    source = (
+        "c1 = go(to=p)\n"
+        "if c1.ok in (True,):\n"
+        "    c2 = where(at=p)\n"
+        '    if "more" in c2:\n'
+        "        return c2.here\n"
+        "    else:\n"
+        "        return c2.here\n"
+        "stop(c1)\n"
+    )
+    links = _arrived("go", "where", source).links
+    assert [(link.where, link.assumed) for link in links if link.claim.startswith("return")] == [
+        ("then.then", ("the postcondition of go on where",)),
+        ("then.else", ("the postcondition of go on where",)),
+    ]
+
+
 @pytest.mark.parametrize(
     ("to", "at", "same"),
     [("1", "1.0", True), ("1.0", "1", True), ("0", "-0.0", True), ("1", "1.5", False)],
@@ -3643,6 +3661,36 @@ def test_a_value_found_shows_no_side_a_test_narrowed_to_values_no_member_holds(
     links = verify(read_program(source), _looked(looked), task).links
     assert [(link.where, link.verdict) for link in links] == [("then", "proven")]
     assert asked == ["c1"]
+
+
+@pytest.mark.parametrize(
+    ("inner", "where"),
+    [
+        ('if code in ("robotarmgrip",):\n        stop(code)\n    c1', "then.else"),
+        ('if code not in ("robotarmgrip",):\n        c1', "then.then"),
+    ],
+    ids=["after", "negated"],
+)
+def test_a_constant_an_outer_test_shows_is_a_witness_past_an_inner_one(
+    inner: str, where: str
+) -> None:
+    """No value drawn of twelve letters is one of the two names, so the call is refuted on the
+    name the outer test lists and the inner one leaves."""
+    letters = {"type": "string", "pattern": "^[a-z]{12}$"}
+    grip = {"type": "object", "properties": {"code": {"const": "robotarmgrip"}}}
+    use = read_contract({"name": "use", "inputSchema": {**grip, "required": ["code"]}})
+    program = read_program(
+        'if code in ("robotarmgrip", "robotlegstep"):\n'
+        f"    {inner} = use(code=code)\n"
+        "    return code\n"
+        "stop(code)\n"
+    )
+    links = verify(program, {"use": use}, read_task("t", {"code": letters}, True)).links
+    assert [
+        (link.where, link.verdict, link.counterexample)
+        for link in links
+        if link.claim == "code <= use.code"
+    ] == [(where, "refuted", ("robotlegstep",))]
 
 
 @pytest.mark.left_open

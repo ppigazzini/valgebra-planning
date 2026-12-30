@@ -497,8 +497,8 @@ CHANGED: dict[str, Callable[[_facts.Arrival], _facts.Arrival]] = {
     "the postcondition a read was of": lambda a: _path_as(
         observed=frozenset((made, name, at + 1) for made, name, at in a.path.observed)
     )(a),
-    "the values read before a call that acts": _path_as(stale=frozenset()),
-    "the values a reset withdrew": _path_as(withdrawn=((WITHDRAWN.name, frozenset(range(99))),)),
+    "the values read before a call that acts": _path_as(stale=0),
+    "the values a reset withdrew": _path_as(withdrawn=((WITHDRAWN.name, 99),)),
     "the instances of a policy": lambda a: _path_as(
         instances=tuple(one and one._replace(called=frozenset()) for one in a.path.instances)
     )(a),
@@ -842,7 +842,7 @@ def test_a_policy_s_instances_are_told_by_their_keys_and_what_each_was_first_pas
 
 def test_a_value_is_told_by_its_array_its_minter_and_what_its_source_was_called_for() -> None:
     calls = [read_program(f"c1 = look(door={name})\nreturn c1\n").calls[0] for name in "xy"]
-    path: Any = SimpleNamespace(withdrawn=())
+    path: Any = SimpleNamespace(withdrawn=(), aging=())
 
     def told(**held: Any) -> Any:
         parts: dict[str, Any] = {"items": {}, "inputs": {}, "given": {}, "claims": None}
@@ -852,7 +852,7 @@ def test_a_value_is_told_by_its_array_its_minter_and_what_its_source_was_called_
             keyed=lambda _, ref: ref and Const(f'"{ref}"'),
         )
         named = _named(7, 4, 2)
-        said = _facts._told(cast("Any", walk), 7, path, frozenset(), named)
+        said = _facts._told(cast("Any", walk), 7, path, 0, named)
         assert named.versions == [7, 4, 2]
         return said
 
@@ -888,7 +888,7 @@ def test_whether_a_call_came_after_a_value_is_told_where_a_rule_reads_it(
     arrivals = _arrivals(monkeypatch, source, {"policies": [ASKED], **rules}, task)
     assert arrivals
     for walk, names, arrival in arrivals:
-        aged = arrival.path._replace(stale=frozenset(range(99)) - arrival.path.stale)
+        aged = arrival.path._replace(stale=0 if arrival.path.stale else 99)
         other = _facts.facts(walk, names, arrival._replace(path=aged))
         assert (other.said != _facts.facts(walk, names, arrival).said) is read
 
@@ -1012,13 +1012,15 @@ def test_a_value_is_told_by_its_age_and_by_the_inputs_it_was_read_from() -> None
         lineage={7: ["x", "y"]}.__getitem__,
     )
 
-    def told(stale: set[int], withdrawn: set[int]) -> Any:
-        path: Any = SimpleNamespace(withdrawn=(("g", frozenset(withdrawn)),))
-        return _facts._told(walk, 7, path, frozenset(stale), _named())
+    def told(stale: int, withdrawn: int, aged: int) -> Any:
+        aging = (SimpleNamespace(returned=aged),)
+        path: Any = SimpleNamespace(withdrawn=(("g", withdrawn),), aging=aging)
+        return _facts._told(walk, 7, path, stale, _named())
 
     rest = "x", None, None, frozenset({"x", "y"})
-    assert told({7}, {4}) == (True, (False,), *rest)
-    assert told({4}, {7}) == (False, (True,), *rest)
+    assert told(7, 6, 6) == (True, (False,), (False,), *rest)
+    assert told(6, 7, 6) == (False, (True,), (False,), *rest)
+    assert told(6, 6, 7) == (False, (False,), (True,), *rest)
 
 
 def test_a_path_is_first_told_by_its_shapes_its_sets_and_the_case_a_loop_reads() -> None:

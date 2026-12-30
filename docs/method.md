@@ -560,7 +560,10 @@ verifier, which adds a link for it.
   no such value and makes a read-only call again after an action, so a pick that walks first
   estimates the pose after the walk. A loop whose body may act runs after its own action from
   its second item on, so each value held before the loop, the item among them, is held before
-  such a call in the body and after the loop. The annotations are the server's word, so a link
+  such a call in the body and after the loop. An action on a path that returns or stops comes
+  before no later item and before nothing after the loop, and one under a test on a value held
+  before the loop comes before what runs under that test alone, so a scan that grasps the first
+  object in reach and returns is proven. The annotations are the server's word, so a link
   proven over them lists that assumption unless every server is trusted. Only the program's own
   calls are read: what another process changes between a reading and the call relying on it
   (Lilienthal and Hong 2025, §3.1) is ruled out by no link and listed by none. A tool that checks

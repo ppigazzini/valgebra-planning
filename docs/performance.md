@@ -288,6 +288,25 @@ unasked, and is named with the code that owns it.
   and a policy is stepped on a later attempt only where the one before moved it (`_Walk.call` and
   `_Walk.again` in `valgebra_planning/verify.py`,
   `test_a_program_is_proven_exactly_where_no_run_of_it_breaks`).
+- **What came before an action is one number.** Each value takes the next version as it is
+  returned, so the values an action makes stale are those of no version past the last given out,
+  and a rule compares two integers (`_Path.stale` in `valgebra_planning/verify.py`,
+  `test_a_drawn_loop_is_refuted_exactly_where_a_run_breaks_the_rule`). Held as a set of the
+  versions, listed again at each acting call, a scan with a grasp of each item takes 1.07 of the
+  instructions.
+- **A loop's body is walked once.** What an iteration's calls make stale is known where its walk
+  ends, and a question of it met in the body is left in its place among the links until then
+  (`_Walk.later` and `_Walk.found` in `valgebra_planning/verify.py`,
+  `test_what_a_loop_s_calls_age_is_told_by_one_walk_of_its_body`). Walked once in silence to learn
+  it and once aloud, a scan with a grasp under a test of the item takes 1.29 of the instructions.
+- **A walk whose links nothing reads asks nothing.** The states a policy is in after an iteration
+  are found by walking the body in silence, and such a walk skips each link, whose question of
+  valgebra and whose witness are most of what a walk costs (`_Walk.quiet`,
+  `test_a_walk_whose_links_nothing_reads_asks_for_no_witness`).
+- **A path is copied where something of it changes.** A copy of a named tuple takes twice the time
+  of building one, 1.4 µs against 0.7 for the walk's path, so a test no flow rule follows hands on
+  the path it was reached on, and the value it narrows is built field by field (`_Walk.branch` in
+  `valgebra_planning/verify.py`).
 - **The fields a program may read of a result are listed once a contract.** What feeds the goal, what
   can be called, the predicates and a reason each read them, on every plan of a library
   (`Contract.returned` in `valgebra_planning/contracts.py`,

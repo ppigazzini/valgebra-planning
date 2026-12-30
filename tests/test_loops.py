@@ -1162,6 +1162,31 @@ def _sent(
 
 
 @pytest.mark.parametrize(
+    "sent",
+    [
+        ["c4 = send(msg='hi')"],
+        ["if it.k == 'a':", "    c4 = send(msg='hi')"],
+        ["if it.k == 'a':", "    c4 = log(note='n')", "else:", "    c4 = send(msg='hi')"],
+        ["try:", "    c4 = web2()", "except ToolError:", "    c5 = send(msg='hi')"],
+        ["for one in c2.items:", "    c4 = send(msg='hi')"],
+        ["for one in c2.items:", "    c4 = web2()", "c5 = send(msg='hi')"],
+    ],
+    ids=["a call", "a side", "the other side", "a handler", "a loop", "past a loop"],
+)
+def test_a_sink_anywhere_in_a_body_that_may_end_the_run_runs_under_its_tests(
+    sent: list[str],
+) -> None:
+    body = [*sent, "if c1.flag in ('on',):", "    stop(c1)"]
+    lines = "".join(f"    {line}\n" for line in body)
+    source = f"c1 = web()\nc2 = web2()\nfor it in c2.items:\n{lines}return c2\n"
+    sink = {"tool": "send", "argument": "msg"}
+    flow = read_flow({"name": "taint", "sources": ["web"], "sink": sink, "implicit": True})
+    checked = verify(read_program(source), DRAWN, DRAWN_TASK, flows=[flow])
+    claims = {link.claim: link.verdict for link in checked.links}
+    assert claims["flow taint: send runs under a test on web"] == "refuted"
+
+
+@pytest.mark.parametrize(
     ("array", "verdict", "runs"),
     [
         (
@@ -2697,7 +2722,7 @@ def test_each_rule_on_a_sink_links_each_value_reaching_it_where_it_stands() -> N
         ("flow searched: c1.count from search reaches alert.message", "refuted", ()),
         ("flow raw: c1.count from search reaches alert.message", "refuted", ()),
         ("c1.count <= alert.message", "refuted", (0,)),
-        ("flow notices: entity.name from search reaches notify.name", "refuted", ("q",)),
+        ("flow notices: entity.name from search reaches notify.name", "refuted", ("l",)),
         ("entity.name <= notify.name", "proven", ()),
     ]
     assert {link.where for link in checked.links[1:]} == {"then.for:entity.then"}

@@ -676,6 +676,28 @@ def test_a_read_only_call_after_the_read_leaves_what_it_shows() -> None:
     assert _retries(source, ACTED) == [(RETRIED, "proven")]
 
 
+def test_a_loop_of_reads_a_rule_names_as_withdrawing_leaves_what_a_read_shows() -> None:
+    """The reads make a rule's value stale, and none may act: the booking shown not made is not."""
+    source = CHECKED.replace(
+        "    try:\n        c3",
+        "    for n in names:\n        c7 = check_address(parcel_id=parcel_id)\n"
+        "    try:\n        c3",
+    )
+    sink = {"tool": "note", "argument": "parcel_id"}
+    fresh = {"only": True, "fresh": ["check_address"]}
+    rule = {"name": "read", "sources": ["find_booking"], "sink": sink, **fresh}
+    checked = verify(
+        read_program(source),
+        BOOKING,
+        SEND,
+        errors=True,
+        postconditions=[ACTED],
+        flows=[read_flow(rule)],
+    )
+    made = [link for link in checked.links if link.claim in {RETRIED, REPEATED}]
+    assert [(link.claim, link.verdict) for link in made] == [(RETRIED, "proven")]
+
+
 def test_a_read_that_may_act_shows_nothing_of_the_call_before_it() -> None:
     # A note may hold no `noted`, so a run may take the side past the test, where the retry is.
     spec = _spec("note", {"parcel_id": PARCEL}, {"noted": {"type": "boolean"}}, None)

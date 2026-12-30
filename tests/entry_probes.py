@@ -1247,6 +1247,33 @@ def _let_go(errors: str) -> bool:
     return plan(tools, task, errors=errors == "errors", policies=[policy]).program is not None
 
 
+def _scanned(ending: str) -> bool:
+    """Return whether a scan grasping an object in reach is proven, ``ending`` past the grasp."""
+    look = {"annotations": {"readOnlyHint": True}}
+    listed = {"type": "array", "items": {"type": "string"}, "maxItems": 5}
+    tools = {
+        tool.name: tool
+        for tool in map(
+            read_contract,
+            (
+                {
+                    "name": "scan",
+                    "inputSchema": _record({}),
+                    "outputSchema": _record({"seen": listed}),
+                    **look,
+                },
+                {"name": "grasp", "inputSchema": _record({"object": {"type": "string"}})},
+            ),
+        )
+    }
+    sink = {"tool": "grasp", "argument": "object"}
+    flow = {"name": "seen", "sources": ["scan"], "sink": sink, "only": True, "fresh": True}
+    source = f"s = scan()\nfor x in s.seen:\n    g = grasp(object=x)\n{ending}return said\n"
+    task = read_task("grasp", {"said": {"type": "string"}}, {"type": "string"})
+    program = read_program(source, task.held)
+    return verify(program, tools, task, flows=[read_flow(flow)]).verified
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1908,5 +1935,14 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="no errors",
         alike=True,
+    ),
+    Probe(
+        entry="A loop that returns or stops at an action refutes no fresh value",
+        question=_scanned,
+        case="    return said\n",
+        then=False,
+        now=True,
+        control="",
+        alike=False,
     ),
 )

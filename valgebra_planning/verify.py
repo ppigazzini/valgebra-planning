@@ -527,6 +527,19 @@ class _Walk:
     silent: Places[Ended] | None = None
     #: The last version held before the body being walked that what follows its loop reads.
     born: int = 0
+    #: Whether the walk is a silent one, whose links nothing reads: it asks valgebra of none.
+    quiet: bool = False
+    #: Whether a rule or a postcondition reads which calls came after a value, and what a call of
+    #: each tool ages (`_Walk.outdated`).
+    ages: bool = False
+    outdates: dict[str, frozenset[str | None]] = field(default_factory=dict)
+    #: What the calls of each loop's iterations aged, by the version its mark holds, and each
+    #: question left for the end of the walk, by the place of its link: its line, and the values
+    #: held under each test it is in.
+    marked: dict[int, tuple[_Aging, ...]] = field(default_factory=dict)
+    left_for: dict[int, tuple[Callable[[], None], int, list[dict[Ref, _Held]]]] = field(
+        default_factory=dict
+    )
     #: How many blocks the walk read, at most `MAX_WALKED`.
     blocks: int = 0
     #: The tests each path that ends the run inside the loop being walked is under.
@@ -886,6 +899,8 @@ class _Walk:
         al. 2006, Def. 3.1), and the belief there holds none. The link is built here, once: a
         frozen `Link` costs as much to copy as to build.
         """
+        if self.quiet:
+            return
         if verdict != "proven" and self.unentered(self.within):
             verdict, counterexample = "proven", ()
         self.links.append(Link(where, claim, verdict, counterexample, assumed, self.line))
@@ -973,7 +988,9 @@ class _Walk:
     ) -> None:
         if not isinstance(end, Next):
             self.line = end.line or self.line
-        if isinstance(end, Return):
+        if self.quiet and isinstance(end, Return | Stop):
+            self.ended(path, env)
+        elif isinstance(end, Return):
             self.returning(end, env, where, path)
         elif isinstance(end, Stop):
             # A stop hands back the value it names, which the run reads as it reads a return's.
@@ -987,7 +1004,7 @@ class _Walk:
             self.ended(path, env)
         elif isinstance(end, Next):
             if self.ends is not None:
-                self.ends.append((path.states, path.instances, path.acted, env, path.trail))
+                self.ends.append((path.states, path.instances, path.acted, path, env, path.trail))
             else:
                 # Outside a loop no iteration ends: the run breaks there, as `run` reads it.
                 self.misread(where, "next ends an iteration of a loop")
@@ -1064,11 +1081,11 @@ class _Walk:
         A body that may act runs after its own action from the second item on, so every value
         held before the loop, the item among them, is read before a call that may act there, and
         after the loop too (Mansoor et al. 2026, §4.1): the body and what follows are walked with
-        each of them stale. Where valgebra proves the array holds one item at most, no second
-        iteration runs, and the body is walked on the path that reached the loop. An attempt an
-        iteration leaves, a call that answered with an error and whose handler ran out, may have
-        acted, so the next iteration and what follows the loop make their calls after it
-        (`_Walk.carried`).
+        each of them stale where an iteration that acts may go on (`_Walk.aged`). Where valgebra
+        proves the array holds one item at most, no second iteration runs, and the body is walked
+        on the path that reached the loop. An attempt an iteration leaves, a call that answered
+        with an error and whose handler ran out, may have acted, so the next iteration and what
+        follows the loop make their calls after it (`_Walk.carried`).
         """
         held = self.held(env, end.ref, where)
         if held is None:
@@ -1090,18 +1107,8 @@ class _Walk:
         inner = self.entered(end, held, env, looped)
         body_at, tested = _join(where, f"for:{end.item}"), self.under(path, held)
         first = _rebound(path, end.item)
-        if _acts(end.body, self.contracts):
-            stale = path.stale | {held.returned for ref, held in inner.items() if not ref.path}
-            path = path._replace(stale=stale, last=None, observed=frozenset())
-        else:
-            path = first
-        listed = _withdrawn(
-            path, self.flows, inner, lambda flow: _makes(end.body, self.contracts, flow.withdraws)
-        )
-        path = path._replace(withdrawn=listed)
-        body = (first if path != first and apart(held.values, _TWICE) else path)._replace(
-            tested=tested
-        )
+        path, body, mark = self.aged(end, first, held, born)
+        body = body._replace(tested=tested)
         states, entry, read = path.states, path.instances, len(self.awaits)
         holding, kept = reach, reaching = states, entry
         trail = path.trail
@@ -1112,24 +1119,20 @@ class _Walk:
                 # An iteration past the first starts where an earlier one left a policy.
                 trail = left
         made, carried = self.carried(end, looped, inner, body_at, body, held)
-        walked = self.repeated_tests(
-            end.body,
-            inner,
-            body_at,
-            body._replace(
+        if self.policies or carried:
+            body = body._replace(
                 states=reach, instances=reaching, acted=path.acted | carried, trail=trail
-            ),
-            held,
-        )
-        ends, exits = self.iterate(end.body, inner, body_at, walked, silent=False)
+            )
+        body = self.repeated_tests(end.body, inner, body_at, body, held)
+        ends, exits = self.iterate(end.body, inner, body_at, body, silent=False)
         after = self.followed(end, path, exits)
         passed = env
         if exits:
             lefts = [left for *_, left, _ in ends if not self.emptied(left)]
             env, passed = self.passed(end, held, env, inner, lefts)
-        path = path._replace(
-            awaited=path.awaited.union(self.awaits[read:]), tested=after, trail=_turned(path, ends)
-        )
+        awaited = path.awaited.union(self.awaits[read:])
+        turned = _turned(path, ends) if self.policies else None
+        aging = path.aging if mark is None else path.aging + self.found(mark, ends, end.ref, held)
         # What the iterations left a value in holds where the array holds an item, which a loop on
         # it after this one shows: the two sides are walked apart for it.
         split = passed is not env and _reads_again(end.after, end.ref)
@@ -1137,12 +1140,154 @@ class _Walk:
         sides = self.sides(end.ref, held, empty, some, split=split)
         for label, (values, at, instanced) in sides:
             here = where if len(sides) == 1 else _join(where, f"{label}:{end.item}")
-            # The side where the array held no item runs after no attempt the body made.
-            left = path.acted if label == "empty" and len(sides) > 1 else path.acted | made
-            side = path._replace(states=at, instances=instanced, acted=left)
+            side = path._replace(
+                states=at,
+                instances=instanced,
+                acted=path.acted | made,
+                awaited=awaited,
+                tested=after,
+                trail=turned,
+                aging=aging,
+            )
+            if label == "empty" and len(sides) > 1:
+                # The side where the array held no item runs after no call the body made.
+                side = side._replace(
+                    acted=path.acted,
+                    stale=first.stale,
+                    last=first.last,
+                    observed=first.observed,
+                    withdrawn=first.withdrawn,
+                    aging=first.aging,
+                )
             self.within.append(values)
             self.block(end.after, values, here, side)
             self.within.pop()
+
+    def aged(
+        self, end: For, path: _Path, held: _Held, born: int
+    ) -> tuple[_Path, _Path, _Aging | None]:
+        """Return ``path`` past an iteration that went on, what the body is walked on, and a mark.
+
+        A call that may act makes stale what an iteration after it holds, the values of no version
+        past ``born``, and one runs only past an iteration that ended no run: read as if a path
+        leaving a loop went on, a use no run makes is told as an error (Naeem and Lhoták 2008,
+        §5). What the paths of a body going on age is read off its text, and the mark stands for
+        it until the walk of the body tells on which and under what tests (`_Walk.found`). Each
+        call ages every value held, and no name bound in an iteration is read past it, so one
+        iteration is the fixpoint. No second one runs on an array of one item at most.
+        """
+        made = _going(end.body, self.outdated) if self.ages else None
+        if not made:
+            return path, path, None
+        mark = _Aging(made, born)
+        after = path._replace(last=None, observed=frozenset()) if None in made else path
+        if apart(held.values, _TWICE):
+            return after, path, mark
+        return after, after._replace(aging=(*path.aging, mark)), mark
+
+    def found(
+        self, mark: _Aging, ends: Sequence[_End], array: Ref, held: _Held
+    ) -> tuple[_Aging, ...]:
+        """Return what ``mark`` stands for, read off the ``ends`` of the iterations that went on.
+
+        An iteration no run takes ages nothing, and one under a test does in the runs that meet
+        it: a value held before the loop is in one set in every iteration, and ``array`` holds an
+        item. A test of the item, or of a value the iteration read, tells nothing of the next.
+        """
+        born = mark.returned
+        aged: dict[_Aging, None] = {}
+        for *_, path, env, _ in ends:
+            by = _ACTING if path.stale > born else _NOTHING
+            if path.withdrawn:
+                by = by.union([name for name, at in path.withdrawn if at > born])
+            made = [_Aging(by, born, ())] if by else []
+            made += [one for one in path.aging if one.returned > born and not self.missed(one, env)]
+            narrowed = [each for each in env.items() if each[1].values is not each[1].origin.values]
+            if not made or [ref for ref, left in narrowed if _proven_empty(left)]:
+                continue
+            if len(narrowed) > 1 and self.unentered((env,)):
+                # Two tests may leave no member together, as an item's and its array's do.
+                continue
+            tests = [(ref, left.version, left.values) for ref, left in narrowed]
+            tests.append((array, held.version, _HOLDING))
+            for one in made:
+                # A loop in this one told what an iteration of its own aged, and under what tests.
+                tested = [test for test in (*(one.tested or ()), *tests) if test[1] <= born]
+                aged[_Aging(one.by, born, (*tested,))] = None
+        self.marked[born] = found = tuple(aged)
+        return found
+
+    def outdated(self, tool: str) -> frozenset[str | None]:
+        """Return what a call of ``tool`` ages, as `_Aging.by` names it."""
+        by = self.outdates.get(tool)
+        if by is None:
+            contract = self.contracts.get(tool)
+            hints = frozenset() if contract is None else contract.hints
+            by = _NOTHING if "readOnlyHint" in hints else _ACTING
+            for flow in self.flows:
+                if flow.withdraws(tool, hints):
+                    by |= {flow.name}
+            self.outdates[tool] = by
+        return by
+
+    def missed(self, aging: _Aging, env: Mapping[Ref, _Held]) -> bool:
+        """Return whether valgebra proves no run on ``env`` made the iteration ``aging`` is of.
+
+        Such a run holds each value held since before the loop in what the iteration's tests left
+        it in, and in what ``env`` does.
+        """
+        both = dict(env)
+        for ref, version, values in aging.tested or ():
+            if (held := both.get(ref)) is not None and held.version == version:
+                both[ref] = held._replace(values=intersection(held.values, values))
+        return self.unentered((both,))
+
+    def since(self, path: _Path, env: Mapping[Ref, _Held], by: str | None, returned: int) -> bool:
+        """Return whether version ``returned`` is after each call on the way that ``by`` names."""
+        if returned <= (path.stale if by is None else dict(path.withdrawn)[by]):
+            return False
+        for one in path.aging:
+            if returned > one.returned:
+                continue
+            for each in self.marked[one.returned] if one.tested is None else (one,):
+                if by in each.by and not self.missed(each, env):
+                    return False
+        return True
+
+    def later(self, path: _Path, returned: int, ask: Callable[[], None]) -> None:
+        """Ask what reads the calls since version ``returned``, now or at the end of the walk.
+
+        It is left where a loop around it is one whose iterations' calls the walk has still to
+        tell (`_Walk.found`): the body is walked once, and its links stand in the same order.
+        """
+        for one in path.aging:
+            if one.tested is None and returned <= one.returned:
+                self.left_for[len(self.links)] = ask, self.line, [*self.within]
+                self.links.append(_LATER)
+                return
+        ask()
+
+    def finish(self) -> None:
+        """Ask what was left for the end of the walk, each in its place among the links.
+
+        A rule reading both `fresh` and `key` answers in one link or in two, so what is kept by
+        the place of a link moves with it.
+        """
+        if not self.left_for:
+            return
+        links, self.links, moved = self.links, [], []
+        disjoint, self.disjoint = self.disjoint or (), set()
+        for at, link in enumerate(links):
+            moved.append(len(self.links))
+            if at in self.left_for:
+                ask, self.line, self.within = self.left_for[at]
+                ask()
+            else:
+                self.links.append(link)
+        self.disjoint.update([moved[at] for at in disjoint])
+        self.missing = {moved[at]: each for at, each in (self.missing or {}).items()}
+        self.alike = {moved[at]: each for at, each in (self.alike or {}).items()}
+        self.broken = {moved[at]: each for at, each in (self.broken or {}).items()}
 
     def passed(
         self,
@@ -1275,7 +1420,7 @@ class _Walk:
         if not _handles(end.body) or apart(held.values, _HOLDING):
             return frozenset(), frozenset()
         ends, _ = self.iterate(end.body, inner, where, path, silent=True)
-        made = frozenset[_Attempt]().union(*(acted for _, _, acted, *_ in ends)) - path.acted
+        made = path.acted.union(*[acted for _, _, acted, *_ in ends]) - path.acted
         across = _Across(looped, held.values, inner[_ref(end.item)])
         return made, frozenset(replace(attempt, across=across) for attempt in made)
 
@@ -1365,7 +1510,7 @@ class _Walk:
                 left = Ended(
                     tuple(
                         (states, ones, made - path.acted, trail)
-                        for states, ones, made, _, trail in ends
+                        for states, ones, made, _, _, trail in ends
                     ),
                     tuple(exits),
                     began,
@@ -1387,6 +1532,7 @@ class _Walk:
                 states,
                 tuple(each and reheld(each, renamed) for each in ones),
                 path.acted | {remade(one, renamed) for one in made},
+                path,
                 env,
                 trail,
             )
@@ -1397,27 +1543,20 @@ class _Walk:
         self, body: Block, env: dict[Ref, _Held], where: str, path: _Path, *, silent: bool
     ) -> tuple[list[_End], list[frozenset[Tested]]]:
         """Walk a loop's body, as `iterate` returns it, on facts no walk kept."""
-        recorded = self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties
-        alike, broken = self.alike, self.broken
-        reached = self.reaching, self.left, self.unproven
+        recorded = self.links, self.gaps, self.left
         ends, exits, walked, born = self.ends, self.exits, self.places(), self.born
+        quiet, self.quiet = self.quiet, self.quiet or silent
         # What follows the loop reads what the body left each value held before it in.
         self.ends, self.exits, self.born = [], [], 0 if silent else self.versions
         self.walked = walked.within()
         if silent:
-            # The hints are keyed by a link's index, so a silent walk keeps its own beside its
-            # own links: kept in the walk's, they would name the links at its indices.
-            self.links, self.gaps, self.missing, self.disjoint = [], [], None, None
-            self.alike = self.broken = None
-            self.returns, self.ties = [], None
-            self.reaching, self.left, self.unproven = set(), {}, {}
+            self.links, self.gaps, self.left = [], [], {}
         self.block(body, env, where, path)
         found, left = self.ends, self.exits
         self.ends, self.exits, self.walked, self.born = ends, exits, walked, born
+        self.quiet = quiet
         if silent:
-            self.links, self.gaps, self.missing, self.disjoint, self.returns, self.ties = recorded
-            self.alike, self.broken = alike, broken
-            self.reaching, self.left, self.unproven = reached
+            self.links, self.gaps, self.left = recorded
         if exits is not None:
             # A path ending the run in a loop inside this one ends it in this one too.
             exits.extend(left)
@@ -1438,12 +1577,7 @@ class _Walk:
         first.
         """
         sinks = {flow.tool for flow in self.flows if flow.implicit}
-        if (
-            not sinks
-            or not _makes(body, self.contracts, lambda tool, _: tool in sinks)
-            or apart(held.values, _TWICE)
-            or not _ends(body)
-        ):
+        if not sinks or not _makes(body, sinks) or apart(held.values, _TWICE) or not _ends(body):
             return path
         _, exits = self.iterate(body, env, where, path, silent=True)
         return path._replace(tested=path.tested.union(*exits))
@@ -1491,7 +1625,7 @@ class _Walk:
         as the policy's twin does (`_Claims`): what a verdict stands without does not affect it
         (Kupferman and Vardi 1999, Def. 2).
         """
-        for at, policy in enumerate(self.policies):
+        for at, policy in enumerate(() if self.quiet else self.policies):
             twin = None if self.claims is None else self.claims.twin(at, path.instances)
             # Where the twin alone may owe one, that none is open rests on a claim.
             if (
@@ -1711,10 +1845,14 @@ class _Walk:
         inside_values, outside_values = sides(held.values, tested)
         # The side inside a test's constants may hold each of them its set admits, where a draw
         # from the field's schema may hold none, so they are kept to be tried as its values.
-        kept = held._replace(values=inside_values, shown=test.values or held.shown)
-        left = held._replace(values=outside_values)
+        _, origin, loop, case, assumed, version, returned, shown = held
+        kept = _Held(
+            inside_values, origin, loop, case, assumed, version, returned, test.values or shown
+        )
+        left = _Held(outside_values, origin, loop, case, assumed, version, returned, shown)
         # Which branch runs carries the tested value's influence: an implicit flow.
-        tested = path._replace(tested=self.under(path, held))
+        if (tested := self.under(path, held)) != path.tested:
+            path = path._replace(tested=tested)
         # Each side is walked, and named, as the program writes it: a negated test writes the
         # side outside the set first, as its `if`'s body.
         for side, inside_set, name in test.written:
@@ -1724,7 +1862,7 @@ class _Walk:
                 self.unwalked(side, _join(where, name), (test.ref,))
                 continue
             self.within.append(branched)
-            self.block(side, branched, _join(where, name), tested)
+            self.block(side, branched, _join(where, name), path)
             self.within.pop()
 
     def unwalked(
@@ -1920,19 +2058,12 @@ class _Walk:
             self.misread(where, f"{call.tool} is a tool")
             return [(env, path)]
         acts = "readOnlyHint" not in contract.hints
-        stale = path.stale
-        if acts:
-            # A call that may act may change what every value held so far read.
-            stale |= {held.returned for ref, held in env.items() if not ref.path}
+        stale, withdrawn = path.stale, path.withdrawn
+        if self.ages:
+            # A call that may act may change what every value returned so far read.
+            stale, withdrawn = _dated(path, self.outdated(call.tool), self.versions)
         # A call that may act and answered with an error left an effect no postcondition reads.
         last = None if acts else path.last
-        withdrawn = (
-            _withdrawn(
-                path, self.flows, env, partial(Flow.withdraws, tool=call.tool, hints=contract.hints)
-            )
-            if self.flows
-            else ()
-        )
         # Each attempt past the first comes after one that may have acted, and under a key the
         # attempts are one call, whose own effect outdates no reading it was given.
         read = call.retry and (self.flows or self.task.fresh or self.postconditions)
@@ -1950,10 +2081,11 @@ class _Walk:
         if self.flows or self.task.reads:
             # A flow rule and a task's required inputs alone read what a call was given.
             self.given[version] = _Given(call, env, bound)
-        self.fixed(call, env, where)
-        self.read_fresh(call, env, where, sending)
-        if not contract.plain and len(bound) == len(call.bindings):
-            self.record(call, contract, bound, where, env)
+        if not self.quiet:
+            self.fixed(call, env, where)
+            self.read_fresh(call, env, where, sending)
+            if not contract.plain and len(bound) == len(call.bindings):
+                self.record(call, contract, bound, where, env)
         keys = self.instance_keys(call, env, bound) if path.instances else ()
         record, sending, after, after_instances, awaited = self.sent(
             call, contract, bound, env, sending, keys
@@ -1980,6 +2112,7 @@ class _Walk:
                 last,
                 observed,
                 withdrawn,
+                path.aging,
                 awaited,
                 joined,
                 path.cased,
@@ -2010,6 +2143,7 @@ class _Walk:
             last,
             observed,
             withdrawn,
+            path.aging,
             awaited,
             after_instances,
             path.cased,
@@ -2436,7 +2570,8 @@ class _Walk:
         """
         self.labels = labels = {} if self.labels is None else self.labels
         flow, pending = self.flows[at], [version]
-        itself, handed = flow.sources | flow.cleaned_by, dict[int, list[_Held]]()
+        itself = flow.sources | flow.cleaned_by
+        handed: dict[int, list[_Held]] = {}
         while pending:
             if (each := pending.pop()) in handed or (at, each) in labels:
                 continue
@@ -2471,7 +2606,7 @@ class _Walk:
 
     def flowing(self, call: Call, env: dict[Ref, _Held], where: str, path: _Path) -> None:
         """Add a link for every flow rule whose sink this call fills."""
-        for flow in self.flows:
+        for flow in () if self.quiet else self.flows:
             if flow.tool != call.tool:
                 continue
             at = self.flows.index(flow)
@@ -2501,7 +2636,8 @@ class _Walk:
         if held is None:
             return
         if (flow.fresh or flow.key) and held.origin.tool in flow.sources:
-            self.current(flow, call, ref, held, env, where, path)
+            ask = partial(self.current, flow, call, ref, held, env, where, path)
+            self.later(path, held.returned, ask)
             return
         tool = held.origin.tool
         carried = self.label(at, held)
@@ -2539,7 +2675,7 @@ class _Walk:
         said = f"flow {flow.name}: {ref} from {tool} was returned"
         read: list[tuple[str, bool, tuple[str, ...]]] = []
         if flow.fresh:
-            read.append(self.fresh_read(flow, call, said, returner, path))
+            read.append(self.fresh_read(flow, call, said, returner, env, path))
         if flow.key:
             # The same version read at the same path, or the same literal: one value.
             made = self.given.get(returner)
@@ -2556,7 +2692,13 @@ class _Walk:
         self.inclusion(where, claim, ref, held, flow.endorsed, env)
 
     def fresh_read(
-        self, flow: Flow, call: Call, said: str, returner: int, path: _Path
+        self,
+        flow: Flow,
+        call: Call,
+        said: str,
+        returner: int,
+        env: Mapping[Ref, _Held],
+        path: _Path,
     ) -> tuple[str, bool, tuple[str, ...]]:
         """Return a fresh rule's claim on a source's value, whether it holds, and its assumption.
 
@@ -2567,15 +2709,16 @@ class _Walk:
         """
         if flow.withdrawn_by:
             named = ", ".join(sorted(flow.withdrawn_by))
-            stale = dict(path.withdrawn).get(flow.name, frozenset())
+            fresh = self.since(path, env, flow.name, returner)
             claim = f"{said} after every call to {named} before {call.tool}"
             sources = ", ".join(sorted(flow.sources))
             assumed = (f"flow {flow.name}: only {named} change what {sources} read",)
-            return claim, returner not in stale, assumed + self.answered(path, flow.withdraws)
+            return claim, fresh, assumed + self.answered(path, flow.withdraws)
         hinted = not all(c.trusted for c in self.contracts.values())
         assumed = ("the read-only annotations of the calls before it",) if hinted else ()
         claim = f"{said} after every call before {call.tool} that may act"
-        return claim, returner not in path.stale, assumed + self.answered(path, flow.withdraws)
+        fresh = self.since(path, env, None, returner)
+        return claim, fresh, assumed + self.answered(path, flow.withdraws)
 
     def literal(self, where: str, flow: Flow, const: Const) -> None:
         """Add the link of a literal a rule holds: proven only inside the endorsed set."""
@@ -2771,6 +2914,8 @@ class _Walk:
         A draw seldom repeats an item, so where neither finds the link holding nor a value outside
         it, the values drawn are tried again with an item of an array held twice (`_repeated`).
         """
+        if self.quiet:
+            return
         answer = inside(held.values, target)
         found: tuple[Any, ...] = ()
         if answer != "subset":
@@ -2820,8 +2965,7 @@ class _Walk:
         (`inclusion`). The link names it only where its verdict would be another so, as a verdict
         does not rest on what it stands without (Kupferman and Vardi 1999, Def. 2).
         """
-        link = self.links[-1]
-        if link.verdict != "proven":
+        if self.quiet or (link := self.links[-1]).verdict != "proven":
             return
         # A constant's origin is the argument it fills, whose format it may not hold.
         given = formatted(held.origin) if isinstance(value, Ref) else None
@@ -3339,17 +3483,23 @@ class _Walk:
         """
         for tool, argument in self.task.fresh:
             given = dict(call.bindings)
-            if tool != call.tool or argument not in given:
-                continue
-            ref = given[argument]
-            claim = f"{place(tool, (argument,))} is read after every call before it that may act"
-            root = env.get(_ref(ref.variable)) if isinstance(ref, Ref) else None
-            fresh = root is not None and root.returned not in path.stale
-            hinted = fresh and not all(c.trusted for c in self.contracts.values())
-            assumed = ("the read-only annotations of the calls before it",) if hinted else ()
-            if fresh:
-                assumed += self.answered(path, lambda _, hints: "readOnlyHint" not in hints)
-            self.add(where, claim, "proven" if fresh else "refuted", (), assumed)
+            if tool == call.tool and argument in given:
+                ref, read = given[argument], place(tool, (argument,))
+                root = env.get(_ref(ref.variable)) if isinstance(ref, Ref) else None
+                returned = 0 if root is None else root.returned
+                self.later(path, returned, partial(self.reread, read, returned, env, where, path))
+
+    def reread(
+        self, read: str, returned: int, env: Mapping[Ref, _Held], where: str, path: _Path
+    ) -> None:
+        """Add the link of an argument the task reads fresh, of version ``returned``, 0 for none."""
+        claim = f"{read} is read after every call before it that may act"
+        fresh = self.since(path, env, None, returned)
+        hinted = fresh and not all(c.trusted for c in self.contracts.values())
+        assumed = ("the read-only annotations of the calls before it",) if hinted else ()
+        if fresh:
+            assumed += self.answered(path, lambda _, hints: "readOnlyHint" not in hints)
+        self.add(where, claim, "proven" if fresh else "refuted", (), assumed)
 
     def fixed(self, call: Call, env: dict[Ref, _Held], where: str) -> None:
         """Add a link for each argument the task fixes: the call passes the task's constant.
@@ -3397,6 +3547,8 @@ class _Walk:
         read = self.resolve(env, ref)
         if read.held is not None:
             return read.held
+        if self.quiet:
+            return None
         claim = f"{ref} is a value the program holds"
         if read.record is None:
             self.misread(where, claim)
@@ -3939,58 +4091,32 @@ def _left(last: _Made | None, call: Call, *, acts: bool) -> _Made | None:
     return last
 
 
-def _acts(block: Block, contracts: Mapping[str, Contract]) -> bool:
-    """Return whether a call ``block`` may make, at any depth, is one that may act.
+def _dated(
+    path: _Path, by: frozenset[str | None], at: int
+) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """Return `_Path.stale` and `_Path.withdrawn` past calls ``by`` names, ``at`` the last version.
 
-    A call may act unless its tool's annotations say it is read-only; a tool no contract names
-    may act.
+    A version is given out as its value is, so the values returned before a call are the ones of
+    no later version, and one number holds them.
     """
-    return _makes(block, contracts, lambda _, hints: "readOnlyHint" not in hints)
+    return at if None in by else path.stale, tuple(
+        [(name, at if name in by else before) for name, before in path.withdrawn]
+    )
 
 
-def _makes(
-    block: Block, contracts: Mapping[str, Contract], reads: Callable[[str, frozenset[str]], bool]
-) -> bool:
-    """Return whether a call ``block`` may make, at any depth, is one ``reads`` holds of.
-
-    ``reads`` is given the tool and its hints, none for a tool no contract names.
-    """
+def _makes(block: Block, tools: set[str]) -> bool:
+    """Return whether ``block`` may call one of ``tools``, at any depth."""
     for call in block.calls:
-        contract = contracts.get(call.tool)
-        if reads(call.tool, frozenset() if contract is None else contract.hints):
+        if call.tool in tools:
             return True
-        if call.on_error is not None and _makes(call.on_error, contracts, reads):
+        if call.on_error is not None and _makes(call.on_error, tools):
             return True
     end = block.end
     if isinstance(end, Branch):
-        return _makes(end.then, contracts, reads) or _makes(end.otherwise, contracts, reads)
+        return _makes(end.then, tools) or _makes(end.otherwise, tools)
     if isinstance(end, For):
-        return _makes(end.body, contracts, reads) or _makes(end.after, contracts, reads)
+        return _makes(end.body, tools) or _makes(end.after, tools)
     return False
-
-
-def _withdrawn(
-    path: _Path,
-    flows: Sequence[Flow],
-    env: Mapping[Ref, _Held],
-    withdraws: Callable[[Flow], bool],
-) -> tuple[tuple[str, frozenset[int]], ...]:
-    """Return, for each fresh rule naming the calls that withdraw it, what they made stale.
-
-    It is the versions returned before the last such call: every value held where one is made.
-    """
-    if not any(flow.withdrawn_by for flow in flows):
-        return ()
-    held = dict(path.withdrawn)
-    returned = frozenset(value.returned for ref, value in env.items() if not ref.path)
-    return tuple(
-        (
-            flow.name,
-            held.get(flow.name, frozenset()) | (returned if withdraws(flow) else frozenset()),
-        )
-        for flow in flows
-        if flow.withdrawn_by
-    )
 
 
 #: A call a policy was stepped on: the path it was sent on, which holds the calls before it, the
@@ -4043,18 +4169,20 @@ class _Path(NamedTuple):
     #: The calls that answered with an error on the way here and may have acted, each with
     #: the values it was given (`_Attempt`).
     acted: _Acted = frozenset()
-    #: The versions of the calls that returned a value before the last call on the way here
-    #: that may act, the task inputs' among them.
-    stale: frozenset[int] = frozenset()
+    #: The last version given out before the last call on the way here that may act, 0 before one:
+    #: a value of none later was returned before that call, a task input among them.
+    stale: int = 0
     #: The last call on the way here that may act, where it returned and no name it reads
     #: has been bound again since: its tool, its bindings and its result's name.
     last: _Made | None = None
     #: The reads that may show a call that answered with an error did not act: the call, the
     #: name the read is held under, and the postcondition's index.
     observed: frozenset[_Observed] = frozenset()
-    #: For each fresh rule naming the calls that withdraw it, the versions returned before the
-    #: last of those on the way here, by the rule's name (`_withdrawn`).
-    withdrawn: tuple[tuple[str, frozenset[int]], ...] = ()
+    #: The same version for each fresh rule naming the calls that withdraw it, of the last of those
+    #: on the way here, beside the rule's name.
+    withdrawn: tuple[tuple[str, int], ...] = ()
+    #: What an iteration of each loop on the way here may have aged under a test of its own.
+    aging: tuple[_Aging, ...] = ()
     #: Each state that lapses held on the way here where a call its policy reads was reached.
     awaited: frozenset[_Awaited] = frozenset()
     #: The instances of each policy with ``per`` the path may hold, None for any other policy;
@@ -4069,9 +4197,37 @@ class _Path(NamedTuple):
 
 #: The instances of each policy a path holds, None for a policy with no ``per``.
 _Instanced = tuple[Instances | None, ...]
-#: What an iteration ends in: each policy's states and instances, the attempts made, the values
-#: held and the calls made.
-_End = tuple[_States, _Instanced, _Acted, dict[Ref, _Held], _Trail]
+
+
+#: What a call ages, as `_Aging.by` names it: one no rule reads, and one that may act.
+_NOTHING: frozenset[str | None] = frozenset()
+_ACTING: frozenset[str | None] = frozenset({None})
+
+#: What stands among the links for a question left for the end of the walk (`_Walk.later`).
+_LATER = Link("", "", "proven", (), (), 0)
+
+
+#: What a test left of a value: the value's reference, its version, and the set it is in.
+_Test = tuple[Ref, int, Validator[Any]]
+
+
+class _Aging(NamedTuple):
+    """The calls an iteration that went on made of those a fresh rule reads, and when it does.
+
+    ``by`` names them: None for one that may act, and a rule's name for one that rule names as
+    withdrawing it. They made stale each value of no version past ``returned``, in a run holding, of
+    each value ``tested``, a member of the set beside its version. None there marks a loop whose
+    body is being walked, which tells what its iterations made (`_Walk.found`).
+    """
+
+    by: frozenset[str | None]
+    returned: int
+    tested: tuple[_Test, ...] | None = None
+
+
+#: What an iteration ends in: each policy's states and instances, the attempts made, what its calls
+#: aged, the values held and the calls made.
+_End = tuple[_States, _Instanced, _Acted, "_Path", dict[Ref, _Held], _Trail]
 #: What a side of a loop holds: the values held, and each policy's states and instances.
 _Side = tuple[dict[Ref, _Held], _States, _Instanced]
 
@@ -4215,6 +4371,29 @@ def _handles(block: Block) -> bool:
     return False
 
 
+def _going(
+    block: Block, ages: Callable[[str], frozenset[str | None]]
+) -> frozenset[str | None] | None:
+    """Return what the calls ``block`` makes on a path ending no run age, None where each does.
+
+    ``ages`` tells what a call of a tool does.
+    """
+    aged, found = _NOTHING, []
+    for call in block.calls:
+        aged |= ages(call.tool)
+        if call.on_error is not None and (by := _going(call.on_error, ages)) is not None:
+            found.append(aged | by)
+    end = block.end
+    if isinstance(end, Next):
+        found.append(aged)
+    elif isinstance(end, Branch):
+        sides = _going(end.then, ages), _going(end.otherwise, ages)
+        found += [aged | by for by in sides if by is not None]
+    elif isinstance(end, For) and (by := _going(end.after, ages)) is not None:
+        found.append(aged | by | (_going(end.body, ages) or _NOTHING))
+    return _NOTHING.union(*found) if found else None
+
+
 def _ends(block: Block) -> bool:
     """Return whether a path of ``block`` may end the run: a return or a stop, at any depth."""
     end = block.end
@@ -4341,6 +4520,7 @@ def verify(
     walk.seed, walk.postconditions, walk.sets = seed, tuple(postconditions), sets
     walk.ties = [] if ties else None
     _walked(walk, program)
+    walk.finish()
     return Verification(
         tuple(walk.links),
         tuple(walk.gaps),
@@ -4404,6 +4584,7 @@ def _walked(walk: _Walk, program: Block) -> None:
     # Each input is a value of its own, returned by no call: its version is its own.
     versions = {var: walk.version() for var in walk.task.held}
     walk.inputs = {version: var for var, version in versions.items()}
+    walk.ages = bool(walk.task.fresh or walk.postconditions) or any(f.fresh for f in walk.flows)
     env = {
         _ref(var, slot.path): _Held(
             slot.values, slot, version=versions[var], returned=versions[var]
@@ -4411,4 +4592,6 @@ def _walked(walk: _Walk, program: Block) -> None:
         for var, slots in walk.task.held.items()
         for slot in slots
     }
-    walk.block(program, env, "", _Path(walk.initial(), instances=walk.initial_instances()))
+    withdrawn = tuple([(flow.name, 0) for flow in walk.flows if flow.withdrawn_by])
+    path = _Path(walk.initial(), withdrawn=withdrawn, instances=walk.initial_instances())
+    walk.block(program, env, "", path)
