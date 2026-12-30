@@ -51,6 +51,7 @@ from valgebra_planning.library import (
     Problem,
     after_violation,
     asserts_format,
+    digest,
     error_texts,
     forwards_elicitation,
     instructions,
@@ -537,8 +538,16 @@ def _held(directory: Path | None) -> dict[str, Any]:
         "error_texts": error_texts(directory),
         "forwards_elicitation": forwards_elicitation(directory),
         "instructions": instructions(directory),
+        "digest": _digest(directory),
         "postconditions": library.postconditions,
     }
+
+
+def _digest(directory: Path) -> str:
+    """Return the digest of a library's rules, printed: a proxy's client reads it in its version."""
+    read = digest(directory)
+    print(f"{directory}: rules {read}", file=sys.stderr)
+    return read
 
 
 def _on_rules(library: Library) -> list[str]:
@@ -752,6 +761,7 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
         tools = _served(args.server, args.timeout, reached, args.library)
     library = read_library(args.library, tools)
     if args.command == "check":
+        _digest(args.library)
         return _check(library, as_json=args.json, drifted=drifts(held, tools or {}))
     if tools is not None:
         _drifted(args.library, held, tools)

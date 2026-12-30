@@ -47,14 +47,13 @@ class Shown:
             self._sent, self._acting, self._last = self._sent + 1, self._acting + 1, None
         self._out[call] = self._sent, last, alone
 
-    def refuses(self, call: Sent, value: Any) -> str | None:
-        """Return which postcondition says ``value`` is not what ``call`` reads, or None."""
+    def refuses(self, call: Sent, value: Any) -> tuple[str, str] | None:
+        """Return the postcondition saying ``value`` is not what ``call`` reads and why, or None."""
         self.sends(call)
         sent, last, _ = self._out[call]
         if last is None or sent != self._sent:
             return None
-        said = unshown(self.postconditions, last, call.tool, call.arguments, value)
-        return next(said, None)
+        return next(unshown(self.postconditions, last, call.tool, call.arguments, value), None)
 
     def ends(self, call: Sent, value: Any = _NONE) -> None:
         """Read ``call`` as out no more, with the result it returned where a check read one."""

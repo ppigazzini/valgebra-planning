@@ -2439,8 +2439,8 @@ def unshown(
     tool: str,
     arguments: Mapping[str, Any],
     value: Any,
-) -> Iterator[str]:
-    """Yield how ``value`` lies outside what each postcondition says ``tool`` reads after ``acted``.
+) -> Iterator[tuple[str, str]]:
+    """Yield each postcondition ``value`` lies outside, read by ``tool`` after ``acted``, and how.
 
     ``acted`` is the last call made before the read that may act.
     """
@@ -2449,7 +2449,7 @@ def unshown(
             detail = failures(
                 post.shows, value, declared(*post.schemas), post.schemas[1], asserted=post.asserted
             )
-            yield f"{tool} returned a value outside {post.name} ({detail})"
+            yield post.name, f"{tool} returned a value outside {post.name} ({detail})"
 
 
 def _tool_of(

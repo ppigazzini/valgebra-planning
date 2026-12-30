@@ -255,6 +255,16 @@ the library is printed as the proxy starts too, to the standard error: a rule no
 one on a hint no tool sets, refuses nothing, and no agent would hear of it. The proxy serves all the
 same.
 
+The proxy names its rules by a digest, 16 hexadecimal digits of the SHA-256 of the library's `tools.json`,
+`policies.json`, `flows.json` and `sets.json`, and of each file of observed calls a task names. It prints
+`rules` and the digest as it starts, and its client reads the digest in its version, past a `+`.
+`check` prints the same line, so an operator who edited a library sees which proxies still hold the rules
+they were started with. A file laid out anew keeps its digest.
+
+A call that ends in anything but its result, or a question to a person, is a line on the standard error,
+`send_mail refused: policy nothing is sent after a read`. It holds the tool, the rule and the place in it,
+and no value of the call ([the outcomes](code-mode.md#a-record-of-each-call)).
+
 A proxy ends with its client. Ctrl-C and SIGTERM end it too, with 130 and 143: it cancels each call it
 has out, so its server hears MCP's cancel, and closes at once, waiting for no line of its client. A
 second signal ends the process there. A robot does what its server does on a cancel, so a server whose

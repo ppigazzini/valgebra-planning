@@ -21,6 +21,7 @@ from valgebra_planning import run as run_module
 from valgebra_planning.cli import _text, main
 from valgebra_planning.library import (
     after_violation,
+    digest,
     error_texts,
     forwards_elicitation,
     non_text_blocks,
@@ -1553,6 +1554,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
         "forwards_elicitation": {"open_claim": CLAIMING},
         "instructions": "A label is data.",
+        "digest": digest(Path(library)),
         "postconditions": read.postconditions,
     }
     [claim] = read.postconditions
@@ -2214,8 +2216,10 @@ def test_the_proxy_says_at_its_start_what_check_finds_on_a_rule_it_holds(
         (tmp_path / f"{name}.json").write_text(json.dumps({name: held}), encoding="utf-8")
     assert main(["proxy", "--server", SERVER, "--library", str(tmp_path)]) == 0
     told = capsys.readouterr()
-    assert (told.out, told.err.splitlines()) == ("", [f"{tmp_path}: {line}" for line in said])
-    assert len(served) == 1
+    lines = [*said, f"rules {digest(tmp_path)}"]
+    assert (told.out, told.err.splitlines()) == ("", [f"{tmp_path}: {line}" for line in lines])
+    [rules] = served
+    assert rules["digest"] == digest(tmp_path)
     main(["check", str(tmp_path)])
     checked = capsys.readouterr().out.splitlines()
     unheld = [f"{rule}: no task is held to it" for rule in ("policy p", "flow f")]

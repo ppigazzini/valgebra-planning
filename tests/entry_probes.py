@@ -1020,6 +1020,62 @@ def _fronted(call: str, *, library: bool, **said: Any) -> Any:
     return asyncio.run(session())
 
 
+def _instances(after_s: float) -> int:
+    """Return how many values a policy holds, twenty asked of and answered a minute ago.
+
+    Each was answered yes where a lapse takes it back past ``after_s``, and no where it is 0.
+    """
+    ask: dict[str, Any] = {"from": "unasked", "tool": "ask", "to": "asked"}
+    steps = [
+        ask | {"result": {"properties": {"yes": {"const": True}}, "required": ["yes"]}},
+        {"from": "asked", "tool": "grasp", "to": "used"},
+    ]
+    if after_s:
+        steps.append({"from": "asked", "after_s": after_s, "to": "unasked"})
+    spec = {"name": "a yes", "initial": "unasked", "bad": ["used"], "per": "at"}
+    now = [0.0]
+    monitor = Monitor(read_policy({**spec, "transitions": steps}), clock=lambda: now[0])
+    for at in range(20):
+        monitor.observe("ask", {"at": at})
+        monitor.returned("ask", {"at": at}, {"yes": bool(after_s)})
+    now[0] = 60.0
+    monitor.observe("look", {"at": 20})
+    monitor.observe("look", {"at": 21})
+    return len(monitor.instances)
+
+
+def _violations(calls: int) -> int:
+    """Return how many violations a proxy holds after ``calls`` its policy refused."""
+    steps = [
+        {"from": "idle", "tool": "walk", "to": "walked"},
+        {"from": "walked", "tool": "look", "to": "bad"},
+    ]
+    policy = read_policy({"name": "p", "initial": "idle", "bad": ["bad"], "transitions": steps})
+    made: list[Monitor] = []
+
+    def monitored(*given: Any, **named: Any) -> Monitor:
+        made.append(Monitor(*given, **named))
+        return made[-1]
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in _ROBOT])
+
+    async def called(_: Any, __: types.CallToolRequestParams) -> types.CallToolResult:
+        return types.CallToolResult(content=[], structured_content={})
+
+    async def session() -> None:
+        async with Client(Server("robot", on_list_tools=listed, on_call_tool=called)) as robot:
+            front = await read_proxy(robot, policies=[policy])
+            async with Client(front) as client:
+                await client.call_tool("walk", {"at": "box"})
+                for _ in range(calls):
+                    await client.call_tool("look", {"at": "box"})
+
+    with patch("valgebra_planning.proxy.Monitor", monitored):
+        asyncio.run(session())
+    return max(len(monitor.violations) for monitor in made)
+
+
 def _rules() -> dict[str, Any]:
     """Return what the command hands a proxy of a library whose walk leaves its place near."""
     near = {"properties": {"m": {"maximum": 1}}}
@@ -1722,5 +1778,23 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="minProperties",
         alike=False,
+    ),
+    Probe(
+        entry="A gate under a lapse keeps no instance",
+        question=_instances,
+        case=30,
+        then=22,
+        now=1,
+        control=0,
+        alike=1,
+    ),
+    Probe(
+        entry="A gate keeps the last violation of a policy alone",
+        question=_violations,
+        case=5,
+        then=5,
+        now=1,
+        control=1,
+        alike=1,
     ),
 )

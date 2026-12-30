@@ -515,11 +515,11 @@ class _Runner:
     def shows(self, call: Call, arguments: dict[str, Any], result: Any) -> Run | None:
         """Check a read a postcondition covers: its result inside what the read shows.
 
-        The read is of the last call made that may act (`Postcondition.covers`).
+        The read is of the last call made that may act (`valgebra_planning.contracts.unshown`).
         """
         if self.last is None:
             return None
-        for said in unshown(self.postconditions, self.last, call.tool, arguments, result):
+        for _, said in unshown(self.postconditions, self.last, call.tool, arguments, result):
             if (refused := self.breaks(said, "postcondition", call.tool)) is not None:
                 return refused
         return None

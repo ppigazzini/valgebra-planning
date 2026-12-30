@@ -12,6 +12,7 @@ import warnings
 from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
+from importlib.metadata import version
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
@@ -44,6 +45,7 @@ from valgebra_planning.proxy import (
     Asking,
     Call,
     Gate,
+    Refusal,
     _answered_input,
     _Caller,
     _checked,
@@ -1030,17 +1032,21 @@ def test_a_fault_reading_a_result_is_an_outcome_unread(
     with monkeypatch.context() as broken:
         broken.setattr(Gate, at, failing)
         if isinstance(fault, Exception):
-            answer = asyncio.run(
+            ended = asyncio.run(
                 _checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH))
             )
-            assert _refused(answer) == "approve_freight did not answer: its result was not read"
+            assert ended.outcome == "unanswered"
+            said = "approve_freight did not answer: its result was not read"
+            assert _refused(ended.answer) == said
         else:
             with pytest.raises(asyncio.CancelledError):
                 asyncio.run(
                     _checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH))
                 )
     second = asyncio.run(_checked(gate, partial(_made, _client(answering)), params, _Caller(BOTH)))
-    assert _refused(second) == ("refused: one granted approval: approve_freight reached violated")
+    assert _refused(second.answer) == (
+        "refused: one granted approval: approve_freight reached violated"
+    )
     assert made == ["approve_freight"]
 
 
@@ -2870,12 +2876,14 @@ def test_a_proxy_served_over_stdio_answers_its_client_there(
 
     async def served() -> None:
         async with Client(_upstream([], ANSWERS, LISTING)) as upstream:
-            await serve(upstream)
+            await serve(upstream, digest="00ff00ff00ff00ff")
 
     asyncio.run(served())
     (answer,) = [json.loads(line) for line in written.getvalue().decode().splitlines()]
     assert answer["id"] == 1
-    assert answer["result"]["serverInfo"]["name"] == "valgebra-planning proxy"
+    told = answer["result"]["serverInfo"]
+    assert told["name"] == "valgebra-planning proxy"
+    assert told["version"] == f"{version('valgebra-planning')}+00ff00ff00ff00ff"
 
 
 def _formatted(format_name: str) -> types.Tool:
@@ -3735,7 +3743,9 @@ def test_a_call_answering_what_no_request_asked_resumes_none() -> None:
         ),
     ):
         params = types.CallToolRequestParams(name="find_parcel", arguments={}, **answers)
-        assert _refused(_answered_input(gate, params)) == f"refused: find_parcel {said}"
+        refused = _answered_input(gate, params)
+        assert isinstance(refused, Refusal)
+        assert (refused, refused.rule) == (f"find_parcel {said}", "forwardsElicitation")
 
 
 def test_an_answer_with_no_structured_content_is_read_as_its_text_blocks_joined() -> None:
@@ -3844,7 +3854,7 @@ def test_a_call_no_answer_came_for_may_act_later_and_one_answered_may_not(
     params = types.CallToolRequestParams(name=APPROVAL[0], arguments=APPROVAL[1])
     checking = _checked(gate, partial(_made, _client(down)), params, _Caller(BOTH))
     if isinstance(error, Exception):
-        assert getattr(asyncio.run(checking), "is_error", False)
+        assert getattr(asyncio.run(checking).answer, "is_error", False)
     else:
         with pytest.raises(asyncio.CancelledError):
             asyncio.run(checking)

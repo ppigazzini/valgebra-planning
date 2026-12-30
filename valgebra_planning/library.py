@@ -33,6 +33,7 @@ the sets a program tests a value against by name, `if c1 in sets.within_reach:`,
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -87,6 +88,7 @@ __all__ = [
     "asked_sets",
     "askings",
     "asserts_format",
+    "digest",
     "error_texts",
     "forwards_elicitation",
     "non_text_blocks",
@@ -734,6 +736,32 @@ def _held_tasks(specs: list[Any]) -> list[Any]:
     return specs
 
 
+def digest(directory: Path) -> str:
+    """Return what tells a library's rules from others: 16 hexadecimal digits of their SHA-256.
+
+    It is of the documents a proxy's rules are read from, `tools.json`, `policies.json`,
+    `flows.json`, `sets.json` and each log of observed calls a task names, each as JSON writes it
+    with its keys sorted, so a file laid out anew has the digest it had.
+    """
+    held = {
+        "tools": _document(directory / "tools.json", _TOOLS_KEYS, "tools"),
+        "policies": _listed(directory / "policies.json", "policies", optional=True),
+        "flows": _listed(directory / "flows.json", "flows", optional=True),
+        "sets": _listed(directory / "sets.json", SETS, optional=True),
+        "observed": [
+            _listed(directory / log, "calls")
+            for log in _logs(_held_tasks(_listed(directory / "tasks.json", "tasks", optional=True)))
+        ],
+    }
+    written = json.dumps(held, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(written.encode()).hexdigest()[:16]
+
+
+def _logs(specs: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Return the name of each file of observed calls the tasks read their types from."""
+    return sorted({spec["types"] for spec in specs if "types" in spec})
+
+
 def own_tools(directory: Path) -> dict[str, Contract]:
     """Return the contracts of the tools ``tools.json`` lists itself, by name, claims unread.
 
@@ -758,8 +786,7 @@ def _own_tools(
     if twice := sorted(name for name, count in listed.items() if count > 1):
         message = f"tools.json lists two tools named {', '.join(map(repr, twice))}"
         raise ValueError(message)
-    logs = sorted({spec["types"] for spec in specs if "types" in spec})
-    observed = [call for log in logs for call in _listed(directory / log, "calls")]
+    observed = [call for log in _logs(specs) for call in _listed(directory / log, "calls")]
     shaped = infer_outputs(observed, listing)
     asserted = flag(document, "assertFormat", "tools.json")
     closing = flag(document, "closedResults", "tools.json")

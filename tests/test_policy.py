@@ -2434,6 +2434,18 @@ _LETTING_GO_SPEC: dict[str, Any] = {
 }
 _LETTING_GO = read_policy(_LETTING_GO_SPEC)
 
+
+def _letting_go(*lapses: dict[str, Any]) -> Policy:
+    return read_policy(
+        {**_LETTING_GO_SPEC, "transitions": [*_LETTING_GO_SPEC["transitions"], *lapses]}
+    )
+
+
+_UNUSED = {"from": "asked", "after_s": 30, "to": "unasked"}
+_LETTING_LAPSE = _letting_go(_UNUSED)
+#: A grasp left alone lets go too, into a state that lapses in its turn.
+_LETTING_LAPSE_TWICE = _letting_go(_UNUSED, {"from": "held", "after_s": 20, "to": "asked"})
+
 _OBJECTS = ["cup", "mug", "pen"]
 
 
@@ -2457,33 +2469,59 @@ def _read(monitor: Monitor) -> tuple[object, ...]:
 
 @settings(max_examples=400, deadline=None)
 @given(
-    st.lists(
+    calls=st.lists(
         st.tuples(
             st.sampled_from(["confirm", "grasp", "release", "walk", "reset"]),
             st.sampled_from([None, *_OBJECTS]),
             st.sampled_from(["yes", "no", "let go", "error", "unread", "let go, unread"]),
+            st.sampled_from([0, 0, 10, 30]),
         ),
         max_size=12,
-    )
+    ),
+    policy=st.sampled_from([_LETTING_GO, _LETTING_LAPSE, _LETTING_LAPSE_TWICE]),
 )
 # A value dropped and asked of again is made after one kept, and both reach the bad state.
 @example(
     calls=[
-        ("confirm", None, "yes"),
-        ("confirm", "pen", "yes"),
-        ("grasp", "cup", "yes"),
-        ("grasp", "pen", "yes"),
-        ("walk", None, "yes"),
-    ]
+        ("confirm", None, "yes", 0),
+        ("confirm", "pen", "yes", 0),
+        ("grasp", "cup", "yes", 0),
+        ("grasp", "pen", "yes", 0),
+        ("walk", None, "yes", 0),
+    ],
+    policy=_LETTING_GO,
+)
+# A yes for the cup alone and one for every object, given at two times, lapse at two.
+@example(
+    calls=[
+        ("confirm", "cup", "yes", 0),
+        ("confirm", None, "yes", 10),
+        ("confirm", "pen", "yes", 0),
+        ("confirm", "pen", "yes", 20),
+    ],
+    policy=_LETTING_LAPSE,
+)
+@example(
+    calls=[
+        ("confirm", None, "yes", 0),
+        ("grasp", "cup", "yes", 0),
+        ("release", "cup", "yes", 0),
+        ("confirm", "cup", "yes", 10),
+        ("confirm", "pen", "yes", 0),
+        ("confirm", "pen", "yes", 20),
+    ],
+    policy=_LETTING_LAPSE,
 )
 def test_an_instance_dropped_where_a_new_one_would_start_changes_no_answer(
-    calls: list[tuple[str, str | None, str]],
+    calls: list[tuple[str, str | None, str, int]], policy: Policy
 ) -> None:
     # The two monitors are bisimilar (Roşu and Chen 2012, Cor. 4): each call, refused and
     # taken back as a proxy takes one back, or answered, unread, or read and then left unread as
     # a gate's fault leaves it, gets one answer of both, and every object reads one set of states.
-    dropping, keeping = Monitor(_LETTING_GO), _Keeping(_LETTING_GO)
-    for tool, name, outcome in calls:
+    clock = _Clock()
+    dropping, keeping = Monitor(policy, clock=clock), _Keeping(policy, clock=clock)
+    for tool, name, outcome, passed in calls:
+        clock.now += passed
         arguments = {} if name is None else {"object_id": name}
         answers = []
         for monitor in (dropping, keeping):
@@ -2528,15 +2566,23 @@ def test_a_value_answered_no_leaves_no_instance_past_the_next_call() -> None:
     assert len(monitor.instances) == len(_OBJECTS)
     monitor.observe("walk", {})
     assert not monitor.instances
-    # Under a lapse none is dropped: an unread result read after a later call reads when its own
-    # call was made, which a new instance does not hold.
-    lapse = {"from": "asked", "after_s": 30, "to": "unasked"}
-    spec = {**_LETTING_GO_SPEC, "transitions": [*_LETTING_GO_SPEC["transitions"], lapse]}
-    timed = Monitor(read_policy(spec), clock=_Clock())
-    for name in _OBJECTS:
-        timed.observe("confirm", {"object_id": name})
-        timed.returned("confirm", {"object_id": name}, {"status": "no"})
-    assert len(timed.instances) == len(_OBJECTS)
+
+
+def test_a_yes_that_lapsed_leaves_no_instance_past_the_next_call() -> None:
+    """A value whose yes is never used is asked of once: its instance ends with its lapse."""
+    clock = _Clock()
+    monitor = Monitor(_LETTING_LAPSE, clock=clock)
+    for n in range(1000):
+        clock.now += 1
+        asked = {"object_id": f"o{n}"}
+        monitor.observe("confirm", asked)
+        monitor.returned("confirm", asked, {"status": "yes" if n % 2 else "no"})
+        # A yes every other second is held for 30 of them, and the value answered no last.
+        assert len(monitor.instances) <= 16
+        # The call past one that found a yes lapsed reads its own value's instance alone.
+        assert not monitor.stirred
+    assert monitor.instance_held({"object_id": "o999"}) == {"asked"}
+    assert monitor.instance_held({"object_id": "o900"}) == {"unasked"}
 
 
 def test_a_result_left_unread_after_it_was_read_holds_the_states_before_its_call() -> None:

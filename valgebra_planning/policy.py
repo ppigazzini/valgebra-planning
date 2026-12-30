@@ -51,7 +51,7 @@ import math
 import operator
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, MutableSequence, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -809,7 +809,7 @@ class Monitor:
 
     policy: Policy
     state: str = ""
-    violations: list[str] = field(default_factory=list)
+    violations: MutableSequence[str] = field(default_factory=list)
     #: The other states the run may be in, the states before a call that answered with an error.
     also: frozenset[str] = frozenset()
     #: The states held before the call observed last.
@@ -833,6 +833,8 @@ class Monitor:
     #: The first time a state held may lapse, no time where it is not known: until then an
     #: instance is as it was, and `elapse` leaves it unread.
     wakes: float = field(default=-math.inf, init=False, repr=False, compare=False)
+    #: Whether a lapse moved an instance since `forget` last read them all.
+    stirred: bool = field(default=False, init=False, repr=False, compare=False)
     #: The states every order of the calls out leaves this instance in, where several step it at
     #: once, and the one call out where one does beside calls on other instances (`_orders`).
     race: Race | None = field(default=None, init=False, repr=False)
@@ -929,6 +931,8 @@ class Monitor:
                 ),
                 default=math.inf,
             )
+            if moved.keys() != before:
+                self.stirred = True
             if bad := sorted((moved.keys() - before) & self.policy.bad):
                 found.append((instance, bad[0]))
         if not found:
@@ -1200,7 +1204,7 @@ class Monitor:
         self.violations.append(self.policy.refused(f"{self.named(instance)}: {says} {state}"))
 
     def forget(self) -> None:
-        """Drop each instance the call read last stepped that holds the states this one holds.
+        """Drop each instance the last call or a lapse moved to the states this one holds.
 
         A value with no instance is read in the states the calls carrying none left the policy
         in, where its instance starts (`stepping`), as a parameter instance outside a monitor's
@@ -1209,13 +1213,16 @@ class Monitor:
         carrying no value stepping both and one carrying its value starting a new instance there,
         so a value asked of and answered no leaves none. It is dropped as the next call is read,
         once the outcome of its own is: an error, or a result left unread, holds the states it
-        held before that call (`errored`). Under a lapse none is dropped, since one holds when it
-        entered each state, and neither is one a call still out steps (`_orders`).
+        held before that call (`errored`). None a call still out steps is dropped (`_orders`).
+
+        Under a lapse time moves each instance too, and one holds when it entered each state that
+        lapses: it is dropped where those times are this one's, as a yes never used leaves none
+        once it lapsed.
         """
-        if self.policy.lapses or not self.instances:
+        if not self.instances:
             return
-        state, also, last = self.state, self.also, self.last
-        if last is not _EVERY:
+        state, also, last, entered = self.state, self.also, self.last, self.entered
+        if last is not _EVERY and not self.stirred:
             # A value's call allocates nothing: comparing pairs built two tuples and a list a call,
             # which took a gate's session of 2,000 new objects 2.5 M instructions more, its
             # collector run more often over the instances it holds.
@@ -1224,16 +1231,22 @@ class Monitor:
                 each is not None
                 and each.state == state
                 and each.also == also
+                and each.entered == entered
                 and each.race is None
                 and each.out is None
             ):
                 del self.instances[last]
             return
+        self.stirred = False
         items = self.instances.items()
         for key in [
             key
             for key, each in items
-            if each.state == state and each.also == also and each.race is None and each.out is None
+            if each.state == state
+            and each.also == also
+            and each.entered == entered
+            and each.race is None
+            and each.out is None
         ]:
             del self.instances[key]
 

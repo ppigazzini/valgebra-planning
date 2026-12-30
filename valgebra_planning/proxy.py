@@ -44,6 +44,7 @@ import json
 import logging
 import math
 import warnings
+from collections import deque
 from collections.abc import (
     Awaitable,
     Callable,
@@ -60,8 +61,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import partial
+from importlib.metadata import version
 from itertools import count, islice
-from typing import Any, NamedTuple, TypeAlias, TypedDict, Unpack
+from typing import Any, Literal, NamedTuple, TypeAlias, TypedDict, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
 from mcp.server import MethodHandler, MethodMiddleware, ServerRequestContext
@@ -129,7 +131,10 @@ __all__ = [
     "Call",
     "Gate",
     "GateMiddleware",
+    "Outcome",
     "ProxyRules",
+    "Record",
+    "Refusal",
     "proxy",
     "read_proxy",
     "serve",
@@ -246,6 +251,11 @@ class ProxyRules(TypedDict, total=False):
     so that what one calls changes nothing another reads or does: each is then held by a gate of
     its own, and every rule is of ``scope`` ``"principal"``. ``offers`` returns the names of the
     tools a principal is listed and may call, None standing for the one client over stdio.
+    ``record`` is told how each call ended (`Record`), as MCP asks a client to log the use of tools
+    for audit (MCP 2026-07-28, Tools, Security Considerations). It runs on the loop that answers,
+    so it hands its record on and returns; one that raises is logged, and the call answered all
+    the same, since it has acted by then. With none, the log of ``valgebra_planning.proxy`` warns
+    of each call that is not answered with its result, and names no principal.
     """
 
     policies: Sequence[Policy]
@@ -261,6 +271,64 @@ class ProxyRules(TypedDict, total=False):
     principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None
     apart: bool
     offers: Callable[[Hashable | None], Collection[str]] | None
+    record: Callable[[Record], None] | None
+
+
+class Refusal(str):
+    """Why a call is not made or its result not passed on, and what refuses it.
+
+    ``rule`` is ``policy``, ``flow`` or ``postcondition`` and the rule's name, or what else holds
+    a call: ``input schema``, ``output schema``, ``echoes``, ``mints``, ``preempts``,
+    ``forwardsElicitation``, ``offers``, ``principal``, or ``tools`` for a tool the proxy lacks.
+    ``where`` is where in it: the paths of a value's failures, each with the keyword it breaks, or
+    the bad state a policy holds. Neither holds a value of the call or of its result.
+    """
+
+    __slots__ = ("rule", "where")
+
+    rule: str
+    where: str | None
+
+
+def _refusal(said: str, rule: str, where: str | None = None) -> Refusal:
+    """Return ``said``, the text the agent reads, with the rule it is of."""
+    # A `__new__` that sets the two takes 1,200 instructions more a refusal.
+    refusal = Refusal(said)
+    refusal.rule, refusal.where = rule, where
+    return refusal
+
+
+#: How a call ended, as a `Record` says it.
+Outcome: TypeAlias = Literal[
+    "answered", "asked", "refused", "withheld", "error", "unsent", "unanswered"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """How one call ended: who made it, to which tool, and what refused it, with no value of it.
+
+    ``outcome`` is ``answered``, its checked result passed on; ``asked``, its server's question
+    passed on to a person; ``refused``, the call not made; ``withheld``, the call made and its
+    result not passed on; ``error``, its server's answer; ``unsent``, the call not made, its server
+    not reached or the call over before its turn; or ``unanswered``, no result read of a call that
+    may act yet. ``principal`` is whom `ProxyRules`'s ``principal`` or the call's token names, None
+    over stdio. ``tool`` is None for a name the proxy holds no tool of, which is the caller's own
+    text. ``rule`` and ``where`` are the `Refusal`'s, None where nothing refused the call.
+    """
+
+    principal: Hashable | None
+    tool: str | None
+    outcome: Outcome
+    rule: str | None = None
+    where: str | None = None
+
+    @property
+    def line(self) -> str:
+        """Return the record as a line of a log, its principal left out."""
+        why = "" if self.rule is None else f": {self.rule}"
+        where = "" if self.where is None else f" ({self.where})"
+        return printable(f"{self.tool or 'no tool the proxy holds'} {self.outcome}{why}{where}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -743,7 +811,7 @@ class Gate:
         """Return the stamp a call held in order arrives with: the preempting calls made so far."""
         return self._preempted
 
-    def superseded(self, tool: str, arrived: int) -> str | None:
+    def superseded(self, tool: str, arrived: int) -> Refusal | None:
         """Return why a call that waited in order is not made, or None where it is made.
 
         A preempting call, as a robot's stop, is the later word on every call sent before it, as
@@ -758,10 +826,11 @@ class Gate:
         contract = self.contracts.get(tool)
         if contract is not None and "readOnlyHint" in contract.hints:
             return None
-        return (
+        said = (
             f"{tool} was sent before {self._preempter}, which was made while it waited: "
             "send it again if it is still wanted"
         )
+        return _refusal(said, "preempts")
 
     def ordered(self, tool: str) -> bool:
         """Return whether a call to ``tool`` is held in order: a policy or an ordered rule reads it.
@@ -804,7 +873,7 @@ class Gate:
                     self._moved.setdefault(principal)
                 own = mine.get(at)
                 if own is None:
-                    own = mine[at] = Monitor(monitor.policy, clock=monitor.clock)
+                    own = mine[at] = _monitor(monitor.policy, monitor.clock)
                 monitor = own
             found.append(monitor)
         return found, principal
@@ -863,7 +932,7 @@ class Gate:
             return False
         return all(monitor.unmoved() for monitor in self.everyone())
 
-    def stopped(self, tool: str) -> str | None:
+    def stopped(self, tool: str) -> Refusal | None:
         """Return the bad state a result took a policy to, which refuses a call to ``tool``.
 
         A result reaches a bad state after its call was made, so no call follows it but one to
@@ -881,7 +950,8 @@ class Gate:
             read += [m for principal in self._moved for m in self.instances[principal].values()]
         for monitor in read:
             if (bad := monitor.broke()) is not None:
-                return f"{monitor.policy.name} holds {bad}: no call is made after it"
+                said = f"{monitor.policy.name} holds {bad}: no call is made after it"
+                return _refusal(said, f"policy {monitor.policy.name}", bad)
         if self.scoped and self._alone is None:
             for principal in list(self._moved)[:-1]:
                 self.rest(principal)
@@ -889,7 +959,7 @@ class Gate:
 
     def before(
         self, tool: str, arguments: dict[str, Any], *, resumed: Call | None = None
-    ) -> str | None:
+    ) -> Refusal | None:
         """Return why a call may not be made, or None.
 
         A round answering what the call ``resumed`` asked is held to the contract and the flow
@@ -899,7 +969,7 @@ class Gate:
         """
         contract = self.contracts.get(tool)
         if contract is None:
-            return UNLISTED.format(tool=tool)
+            return _refusal(UNLISTED.format(tool=tool), "tools")
         if self._asked:
             self.expire()
         refused = self.stopped(tool)
@@ -907,18 +977,20 @@ class Gate:
             refused = self.overruled(resumed)
         if refused is not None:
             return refused
+        where = None
         if not contract.accepts.is_valid(arguments):
-            return f"{tool} refuses its arguments ({contract.refused(arguments)})"
-        if not FINITE.is_valid(arguments):
-            where = unwritable(arguments, contract.names())
-            return f"{tool} refuses its arguments ({where}a number its server reads as null)"
+            where = contract.refused(arguments)
+        elif not FINITE.is_valid(arguments):
+            where = f"{unwritable(arguments, contract.names())}a number its server reads as null"
+        if where is not None:
+            return _refusal(f"{tool} refuses its arguments ({where})", "input schema", where)
         passed = frozenset() if resumed is None else resumed.passed
         refused = self.flowing(tool, arguments, passed)
         return refused or self.admitted(contract, arguments, resumed)
 
     def admitted(
         self, contract: Contract, arguments: dict[str, Any], resumed: Call | None
-    ) -> str | None:
+    ) -> Refusal | None:
         """Step each policy on a call the contract and the flow rules admit, as `before` reads."""
         tool, call = contract.name, resumed
         if call is None:
@@ -940,7 +1012,7 @@ class Gate:
                 del self._asked[call.number]
         return refused
 
-    def overruled(self, call: Call) -> str | None:
+    def overruled(self, call: Call) -> Refusal | None:
         """Return why the round answering what ``call`` asked is not made, or None.
 
         One whose request is answered or past its time ended (`expire`). One a preempting call was
@@ -948,7 +1020,7 @@ class Gate:
         answered with an error does, acted or not.
         """
         if call.number not in self._asked:
-            return ANSWERED.format(tool=call.tool)
+            return _refusal(ANSWERED.format(tool=call.tool), _ASKED)
         if call.tool in self.preempts:
             return None
         superseded = self.superseded(call.tool, call.arrived)
@@ -956,7 +1028,7 @@ class Gate:
             self.dropped(call)
         return superseded
 
-    def stepped(self, call: Call, *, resumed: bool) -> str | None:
+    def stepped(self, call: Call, *, resumed: bool) -> Refusal | None:
         """Step each policy reading ``call`` on it; return why it is refused, or None.
 
         A refused call is never made, so no policy steps on it: the session goes on as before. One
@@ -992,7 +1064,7 @@ class Gate:
         self._out[call] = None
         return None
 
-    def refusal(self, monitor: Monitor, call: Call) -> str:
+    def refusal(self, monitor: Monitor, call: Call) -> Refusal:
         """Return why ``monitor`` refuses ``call``, once it holds the states before it again.
 
         The calls that move the policy on from there are named, so an agent reads what admits the
@@ -1000,7 +1072,8 @@ class Gate:
         """
         ways = monitor.ways_out(call.tool, call.hints, call.arguments)
         lost = self.unsettled(lost for lost in self._lost.values() if monitor in lost.monitors)
-        return "; ".join([monitor.violations[-1], *ways, *lost])
+        said = "; ".join([monitor.violations[-1], *ways, *lost])
+        return _refusal(said, f"policy {monitor.policy.name}")
 
     def overlap(self) -> None:
         """Hold the one call out as one of several: another is sent, or it is answered no more."""
@@ -1011,7 +1084,7 @@ class Gate:
 
     def flowing(
         self, tool: str, arguments: dict[str, Any], passed: AbstractSet[str] = frozenset()
-    ) -> str | None:
+    ) -> Refusal | None:
         """Return the flow rule a call breaks, or None; ``passed`` is `Call.passed`."""
         for flow in self.flows:
             if flow.tool != tool or flow.argument not in arguments:
@@ -1024,11 +1097,11 @@ class Gate:
             if flow.only:
                 refused = self.returned_for(flow, arguments, value, passed=flow.name in passed)
                 if refused is not None:
-                    return refused
+                    return _refusal(refused, f"flow {flow.name}")
             elif sources := self._provenance.sources(flow, value, _principal()):
                 named = ", ".join(sorted(sources))
                 said = f"flow {flow.name}: {flow.sink} holds a value read from {named}"
-                return flow.refused(said)
+                return _refusal(flow.refused(said), f"flow {flow.name}")
         return None
 
     def ending(self, tool: str, arguments: Mapping[str, Any], call: Call | None) -> Call:
@@ -1067,7 +1140,7 @@ class Gate:
             self._shown.ends(call, *([value] if how == "result" else []))
         return bad
 
-    def stepped_on(self, call: Call, value: Any) -> str | None:
+    def stepped_on(self, call: Call, value: Any) -> Refusal | None:
         """Step each policy on a call's result; return the bad state it leads to, or None.
 
         A state that lapsed into a bad one refuses the result of any call but one of
@@ -1079,7 +1152,7 @@ class Gate:
         bad = self.ends(call, "result", value)
         if not bad and call.tool not in self.after_violation:
             bad = lapsed or [m for m in self.watching() if m.policy.lapses and m.elapse(m.now())]
-        return bad[0].violations[-1] if bad else None
+        return _refusal(bad[0].violations[-1], f"policy {bad[0].policy.name}") if bad else None
 
     def settled(self, by: Call) -> list[Monitor]:
         """End each lost call ``by`` settles, its answer a result; return the monitors it breaks.
@@ -1128,21 +1201,27 @@ class Gate:
             for monitor in call.monitors:
                 _orders.lost(monitor, call)
 
-    def outside(self, contract: Contract, value: Any, arguments: Mapping[str, Any]) -> str | None:
+    def outside(
+        self, contract: Contract, value: Any, arguments: Mapping[str, Any]
+    ) -> Refusal | None:
         """Return why ``value`` is no result ``contract`` lets a tool return, or None."""
         tool = contract.name
         if contract.returns is not None and not contract.returns.is_valid(value):
             if contract.declared is not None and contract.declared.is_valid(value):
-                return f"{tool} returned a key its output schema does not declare, read closed"
-            detail = contract.refused(value, result=True)
-            return f"{tool} returned a value outside its contract ({detail})"
+                said = f"{tool} returned a key its output schema does not declare, read closed"
+                return _refusal(said, "output schema")
+            where = contract.refused(value, result=True)
+            said = f"{tool} returned a value outside its contract ({where})"
+            return _refusal(said, "output schema", where)
         if not FINITE.is_valid(value):
-            where = unwritable(value, contract.names())
-            read = f"{where}a number read as null"
-            return f"{tool} returned a value its client reads as another ({read})"
+            where = f"{unwritable(value, contract.names())}a number read as null"
+            said = f"{tool} returned a value its client reads as another ({where})"
+            return _refusal(said, "output schema", where)
         if contract.echoes and (other := contract.about_another(value, arguments)) is not None:
-            return other
-        return contract.returned_again(value, self.minted) if contract.mints else None
+            return _refusal(other, "echoes")
+        if contract.mints and (again := contract.returned_again(value, self.minted)) is not None:
+            return _refusal(again, "mints")
+        return None
 
     def after(
         self,
@@ -1151,7 +1230,7 @@ class Gate:
         arguments: Mapping[str, Any] | None = None,
         call: Call | None = None,
         content: Iterable[Any] = (),
-    ) -> str | None:
+    ) -> Refusal | None:
         """Return why a result may not be passed on, or None; hold what the flow rules read of it.
 
         Each policy steps on the result with the call's ``arguments``. A result refused is not
@@ -1165,8 +1244,12 @@ class Gate:
         """
         contract, call = self.contracts[tool], self.ending(tool, arguments or {}, call)
         refused = self.outside(contract, value, call.arguments)
-        if refused is None and self._shown is not None:
-            refused = self._shown.refuses(call, value)
+        if (
+            refused is None
+            and self._shown is not None
+            and (other := self._shown.refuses(call, value)) is not None
+        ):
+            refused = _refusal(other[1], other[0].removeprefix("the "))
         if refused is not None:
             self.ends(call, "unread")
             return refused
@@ -1278,9 +1361,21 @@ def _listed(tool: types.Tool, *, assert_format: bool) -> types.Tool:
     return tool
 
 
-def _refusal(reason: str) -> types.CallToolResult:
+class _Ended(NamedTuple):
+    """What a call is answered with, how it ended, and what refused it (`Record`)."""
+
+    answer: types.CallToolResult | types.InputRequiredResult | MCPError
+    outcome: Outcome
+    refused: Refusal | None = None
+
+
+#: What refuses a question its server may not ask, or an answer to none, as `Refusal` names it.
+_ASKED = "forwardsElicitation"
+
+
+def _refused(reason: Refusal, outcome: Literal["refused", "withheld"] = "refused") -> _Ended:
     text = types.TextContent(text=f"refused: {reason}")
-    return types.CallToolResult(content=[text], is_error=True)
+    return _Ended(types.CallToolResult(content=[text], is_error=True), outcome, reason)
 
 
 def _modes(declared: types.ElicitationCapability | None) -> frozenset[str]:
@@ -1346,7 +1441,7 @@ def _required(error: Exception) -> frozenset[str]:
 
 def _answered_input(
     gate: Gate, params: types.CallToolRequestParams
-) -> types.CallToolResult | tuple[str | None, Call] | None:
+) -> Refusal | tuple[str | None, Call] | None:
     """Return the upstream's state a call's answers resume and the call, or why they are refused.
 
     A call carrying answers resumes a request the proxy forwarded for its tool, and its answers
@@ -1361,17 +1456,20 @@ def _answered_input(
     if params.request_state is None and params.input_responses is None:
         return None
     if params.request_state is None:
-        return _refusal(f"{params.name} answers no request the proxy forwarded")
+        return _refusal(f"{params.name} answers no request the proxy forwarded", _ASKED)
     minted = json.loads(params.request_state)
     call = gate.question(minted["call"])
     if call is None or call.asked_of != _principal():
-        return _refusal(ANSWERED.format(tool=params.name))
+        return _refusal(ANSWERED.format(tool=params.name), _ASKED)
     refused = gate.answers(params.name, params.input_responses, minted["asked"])
-    return _refusal(refused) if refused is not None else (minted["state"], call)
+    return _refusal(refused, _ASKED) if refused is not None else (minted["state"], call)
 
 
 class _WithdrawnError(Exception):
-    """A later round of a call its checks no longer admit; its text is the reason."""
+    """A later round of a call its checks no longer admit, for the reason it holds."""
+
+    def __init__(self, refused: Refusal) -> None:
+        self.refused = refused
 
 
 class _Caller(NamedTuple):
@@ -1469,30 +1567,34 @@ def _read(
     call: Call,
     result: types.CallToolResult | types.InputRequiredResult,
     modes: frozenset[str],
-) -> types.CallToolResult | types.InputRequiredResult | MCPError:
+) -> _Ended:
     """Return what the agent is answered with, the upstream's answer to ``call`` checked.
 
     ``modes`` are those of the elicitation the agent's client declares (`Gate.forwarded`).
     """
     if isinstance(result, types.InputRequiredResult):
-        return gate.forwarded(call, result, modes)
+        answer = gate.forwarded(call, result, modes)
+        if isinstance(answer, types.InputRequiredResult):
+            return _Ended(answer, "asked")
+        return _Ended(answer, "withheld", _refusal(call.tool, _ASKED))
     if result.is_error:
         gate.ends(call, "error")
-        return gate.erred(call.tool, result)
+        return _Ended(gate.erred(call.tool, result), "error")
     value = answered_value(result, gate.contracts[call.tool])
     if value is UNSTRUCTURED:
         gate.ends(call, "unread")
-        return _refusal(f"{call.tool} returned no structured content, which its schema declares")
+        said = f"{call.tool} returned no structured content, which its schema declares"
+        return _refused(_refusal(said, "output schema"), "withheld")
     beside = gate.beside(call.tool, result)
     refused = gate.after(call.tool, value, call.arguments, call, beside)
     if refused is not None:
-        return _refusal(refused)
-    return gate.answered(call.tool, result, value)
+        return _refused(refused, "withheld")
+    return _Ended(gate.answered(call.tool, result, value), "answered")
 
 
 async def _checked(
     gate: Gate, makes: _Makes, params: types.CallToolRequestParams, caller: _Caller
-) -> types.CallToolResult | types.InputRequiredResult | MCPError:
+) -> _Ended:
     """Check a call, make it as ``makes`` does and check its result: the gate's answer.
 
     An error is one the server raises, a mode of elicitation a request needs and the agent's
@@ -1504,20 +1606,20 @@ async def _checked(
     """
     arguments = dict(params.arguments or {})
     resumed = _answered_input(gate, params)
-    if isinstance(resumed, types.CallToolResult):
-        return resumed
+    if isinstance(resumed, Refusal):
+        return _refused(resumed)
     state, waiting = (None, None) if resumed is None else resumed
     refused = gate.before(params.name, arguments, resumed=waiting)
     if refused is not None:
-        return _refusal(refused)
+        return _refused(refused)
     call, answered = gate.made(params.name), False
     try:
         result = await makes(gate, params, call, state, caller)
         answered = True
         return _read(gate, call, result, caller.modes)
-    except _WithdrawnError as refused_since:
+    except _WithdrawnError as withdrawn:
         gate.dropped(call)
-        return _refusal(str(refused_since))
+        return _refused(withdrawn.refused)
     except BaseException as error:
         # Once the call is sent, every way it ends but a result read is an outcome unread, the
         # gate's own fault reading one among them: the call may have acted and returned anything,
@@ -1535,11 +1637,12 @@ async def _checked(
             raise
         lacked = _required(error)
         if lacked - caller.modes and lacked <= gate.asking(params.name).modes:
-            return _undeclared(params.name, lacked - caller.modes)
+            answer = _undeclared(params.name, lacked - caller.modes)
+            return _Ended(answer, "withheld", _refusal(params.name, _ASKED))
         return _unanswered(params.name, error, again=bool(call.number))
 
 
-def _unanswered(tool: str, error: Exception, *, again: bool) -> types.CallToolResult:
+def _unanswered(tool: str, error: Exception, *, again: bool) -> _Ended:
     """Return the answer to a call that ended with ``error`` instead of a result read.
 
     Its message is the server's, the client's or one a value is written in, text no contract
@@ -1550,10 +1653,11 @@ def _unanswered(tool: str, error: Exception, *, again: bool) -> types.CallToolRe
     if never_sent(error):
         why = "its server was not reached, took no token the proxy holds, or forgot the session"
         text = types.TextContent(text=f"{tool} was not sent{' again' if again else ''}: {why}")
-        return types.CallToolResult(content=[text], is_error=True)
+        return _Ended(types.CallToolResult(content=[text], is_error=True), "unsent")
     if isinstance(error, RuntimeError) and refused_by_client(error, tool):
         # The client's text holds the value, so the refusal names the tool alone.
-        return _refusal(f"{tool} returned a value outside its contract, refused by the client")
+        said = f"{tool} returned a value outside its contract, refused by the client"
+        return _refused(_refusal(said, "output schema"), "withheld")
     if isinstance(error, MCPError):
         said = f"error {error.error.code}"
     elif isinstance(error, InputRequiredRoundsExceededError):
@@ -1561,7 +1665,8 @@ def _unanswered(tool: str, error: Exception, *, again: bool) -> types.CallToolRe
     else:
         said = "its result was not read"
     text = types.TextContent(text=f"{tool} did not answer: {said}")
-    return types.CallToolResult(content=[text], is_error=True)
+    outcome = "error" if answered_by_server(error, tool) else "unanswered"
+    return _Ended(types.CallToolResult(content=[text], is_error=True), outcome)
 
 
 def _since(flow: Flow) -> str:
@@ -1569,6 +1674,14 @@ def _since(flow: Flow) -> str:
     if not flow.withdrawn_by:
         return "since the last call that may act"
     return f"since the last call to {', '.join(sorted(flow.withdrawn_by))}"
+
+
+def _monitor(policy: Policy, clock: Callable[[], float]) -> Monitor:
+    """Return a gate's monitor of ``policy``, which keeps the last violation alone.
+
+    A gate reads no other, and an agent that is refused again and again is what a gate is for.
+    """
+    return Monitor(policy, clock=clock, violations=deque(maxlen=1))
 
 
 def _gate(
@@ -1592,7 +1705,7 @@ def _gate(
     """
     return Gate(
         contracts,
-        [Monitor(policy, clock=clock) for policy in policies],
+        [_monitor(policy, clock) for policy in policies],
         flows,
         after_violation=tool_names(after_violation, "after_violation"),
         preempts=tool_names(preempts, "preempts"),
@@ -1614,6 +1727,10 @@ def _gate(
             ).items()
         },
     )
+
+
+#: The outcomes the agent reads what it asked for in: its result, or a person asked for it.
+_PASSED = frozenset({"answered", "asked"})
 
 
 @dataclass(slots=True, eq=False)
@@ -1642,6 +1759,7 @@ class _Callers:
         principal: Callable[[ServerRequestContext[Any, Any]], Hashable | None] | None = None,
         apart: bool = False,
         offers: Callable[[Hashable | None], Collection[str]] | None = None,
+        record: Callable[[Record], None] | None = None,
         **rules: Any,
     ) -> None:
         """Read `ProxyRules`; a rule over every caller's calls is refused ``apart``, by its name."""
@@ -1653,7 +1771,7 @@ class _Callers:
                 'calls of every one: name its "scope": "principal", or leave apart out'
             )
             raise ValueError(message)
-        self.names, self.apart, self.offers = principal, apart, offers
+        self.names, self.apart, self.offers, self.record = principal, apart, offers, record
         self.held = _Held(gate)
         #: Each principal's gate, the one read longest ago first.
         self.own: dict[object, _Held] = {}
@@ -1672,12 +1790,14 @@ class _Callers:
         """Return the tools the caller read last is offered, None for each the proxy holds."""
         return None if self.offers is None else tool_names(self.offers(_principal()), "offers")
 
-    def refuses(self, context: ServerRequestContext[Any, Any], tool: str) -> str | None:
+    def refuses(self, context: ServerRequestContext[Any, Any], tool: str) -> Refusal | None:
         """Read who calls ``tool``; return why the call is made for no one like them, or None."""
         if (caller := self.unnamed(context)) is not None:
-            return UNNAMED.format(tool=tool, caller=caller)
+            return _refusal(UNNAMED.format(tool=tool, caller=caller), "principal")
         offered = self.offered()
-        return None if offered is None or tool in offered else UNLISTED.format(tool=tool)
+        if offered is None or tool in offered:
+            return None
+        return _refusal(UNLISTED.format(tool=tool), "offers")
 
     def listing(
         self, context: ServerRequestContext[Any, Any], tools: Sequence[types.Tool]
@@ -1718,21 +1838,54 @@ class _Callers:
 
         Raises `MCPError` where the call asks a person in a mode its client does not declare.
         """
-        refused = self.refuses(context, params.name)
-        if refused is not None:
-            return _refusal(refused)
-        # A report reaches a client that asked for the call's progress, and no other.
-        caller = _Caller(_askable(context), context.session.report_progress, longest)
-        with self.holding() as held:
-            answer = await self.checked(held, makes, params, caller)
-        if isinstance(answer, MCPError):
-            raise answer
-        return answer
+        sent = False
+
+        async def making(*call: Any) -> types.CallToolResult | types.InputRequiredResult:
+            nonlocal sent
+            sent = True
+            return await makes(*call)
+
+        try:
+            refused = self.refuses(context, params.name)
+            if refused is not None:
+                ended = _refused(refused)
+            else:
+                # A report reaches a client that asked for the call's progress, and no other.
+                caller = _Caller(_askable(context), context.session.report_progress, longest)
+                with self.holding() as held:
+                    ended = await self.checked(held, making, params, caller)
+        except BaseException:
+            # A cancel ends a call with no answer, which one sent may act past, and one that waited
+            # its turn, or that a fault of the gate or of a rule ended, was never made.
+            self.tells(params.name, "unanswered" if sent else "unsent")
+            raise
+        self.tells(params.name, ended.outcome, ended.refused)
+        if isinstance(ended.answer, MCPError):
+            raise ended.answer
+        return ended.answer
+
+    def tells(self, tool: str, outcome: Outcome, refused: Refusal | None = None) -> None:
+        """Tell ``record`` how the call of the caller read last ended, or the log where it is none.
+
+        A record that raises undoes nothing: the call has acted or been refused.
+        """
+        if self.record is None and outcome in _PASSED:
+            return
+        known = tool if tool in self.held.gate.contracts else None
+        why = (None, None) if refused is None else (refused.rule, refused.where)
+        told = Record(_principal(), known, outcome, *why)
+        if self.record is None:
+            _LOG.warning("%s", told.line)
+            return
+        try:
+            self.record(told)
+        except Exception:  # noqa: BLE001 - logged whole: the call has acted or been refused
+            _LOG.exception("record raised")
 
     @staticmethod
     async def checked(
         held: _Held, makes: _Makes, params: types.CallToolRequestParams, caller: _Caller
-    ) -> types.CallToolResult | types.InputRequiredResult | MCPError:
+    ) -> _Ended:
         """Check a call by ``held``, in its order where a rule reads the call (`Gate.ordered`)."""
         gate = held.gate
         # A preempting call, as a robot's stop, is sent at once, past the order: it acts while a
@@ -1743,7 +1896,7 @@ class _Callers:
         async with held.order:
             superseded = gate.superseded(params.name, arrived)
             if superseded is not None:
-                return _refusal(superseded)
+                return _refused(superseded)
             return await _checked(gate, makes, params, caller)
 
     def rest(self) -> None:
@@ -1775,12 +1928,15 @@ def proxy(
     *,
     max_timeout_seconds: float | None = None,
     instructions: str | None = None,
+    digest: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return an MCP server answering ``listing`` through ``upstream``, every call checked.
 
     It serves tools alone: the upstream's resources, prompts and instructions reach no client, and
-    ``instructions`` are what it says of itself in their place.
+    ``instructions`` are what it says of itself in their place. Its version is this package's, and
+    ``digest`` past it, as `valgebra_planning.library.digest` reads a library's rules, so a client
+    tells two proxies of other rules apart, and one started before its rules were changed.
 
     A call a policy reads holds the gate from its check to its result: an action's effect and
     its response travel apart, and a response may arrive after a later call is sent (Mansoor et
@@ -1856,6 +2012,7 @@ def proxy(
 
     server = Server(
         "valgebra-planning proxy",
+        version="+".join([version("valgebra-planning"), *([] if digest is None else [digest])]),
         instructions=instructions,
         on_list_tools=listed,
         on_call_tool=called,
@@ -1978,6 +2135,7 @@ async def read_proxy(
     library: Mapping[str, Contract] | None = None,
     max_timeout_seconds: float | None = None,
     instructions: str | None = None,
+    digest: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> Server[Any]:
     """Return the proxy in front of the server ``upstream`` is connected to, its listing read once.
@@ -1992,9 +2150,10 @@ async def read_proxy(
     `spelled_out` returns it, and one it returns None for is listed as published, with a
     `UserWarning` naming it; spelling out changes no set the gate holds. A tool
     `read_server` leaves out, its schemas unread, is not listed, and a call to it is refused
-    as one to no tool the proxy holds. ``max_timeout_seconds``, ``instructions`` and the ``rules``
-    are `proxy`'s (`ProxyRules`). A server that gives instructions where none are given here is
-    named in a `UserWarning`: its text may change at any opening, so none of it is passed on.
+    as one to no tool the proxy holds. ``max_timeout_seconds``, ``instructions``, ``digest`` and the
+    ``rules`` are `proxy`'s (`ProxyRules`). A server that gives instructions where none are given
+    here is named in a `UserWarning`: its text may change at any opening, so none of it is passed
+    on.
 
     Given ``library``, a library's contracts by tool, the gate holds them in place of the
     listing's, as every plan and check over the library was made against them: each tool the
@@ -2028,6 +2187,7 @@ async def read_proxy(
         contracts,
         max_timeout_seconds=max_timeout_seconds,
         instructions=instructions,
+        digest=digest,
         **rules,
     )
 
@@ -2097,6 +2257,7 @@ async def serve(
     library: Mapping[str, Contract] | None = None,
     max_timeout_seconds: float | None = None,
     instructions: str | None = None,
+    digest: str | None = None,
     **rules: Unpack[ProxyRules],
 ) -> None:
     """Serve the proxy over stdio in front of the server ``upstream`` is connected to.
@@ -2104,7 +2265,7 @@ async def serve(
     The proxy is `read_proxy`'s, its tools read with ``assert_format`` and ``closed_results``,
     listed spelled out with ``spell_out``, held to ``library``'s contracts where it is given, and
     to ``rules`` (`ProxyRules`), its calls timed by ``max_timeout_seconds`` and its ``instructions``
-    given as `proxy` gives them.
+    and ``digest`` given as `proxy` gives them.
     """
     # Only a served proxy needs either.
     from mcp.server.stdio import stdio_server  # noqa: PLC0415
@@ -2119,6 +2280,7 @@ async def serve(
         library=library,
         max_timeout_seconds=max_timeout_seconds,
         instructions=instructions,
+        digest=digest,
         **rules,
     )
     with Lines() as lines:

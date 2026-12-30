@@ -18,7 +18,7 @@ from test_held_values import _gate, _sent
 from test_orders import CONTRACTS, SETTLES, TOOLS, drawn
 
 from valgebra_planning.policy import Monitor, read_policy
-from valgebra_planning.proxy import Call, Gate, _principal, _unnamed
+from valgebra_planning.proxy import Call, Gate, Refusal, _principal, _refusal, _unnamed
 
 WHO = ("ann", "bob", "eve")
 
@@ -26,10 +26,10 @@ WHO = ("ann", "bob", "eve")
 class Plain(Gate):
     """The gate as its rules read: every principal's instance is kept, and read at each call."""
 
-    def stopped(self, tool: str) -> str | None:
+    def stopped(self, tool: str) -> Refusal | None:
         return next(
             (
-                f"{monitor.policy.name} holds a bad state"
+                _refusal("holds a bad state", f"policy {monitor.policy.name}")
                 for monitor in self.everyone()
                 if tool not in self.preempts and monitor.held() & monitor.policy.bad
             ),

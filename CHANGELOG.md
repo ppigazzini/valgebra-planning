@@ -151,6 +151,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   its middleware, with the contracts and the rules `proxy` takes. A server had to run a second one in
   front, with its own transport and tokens. A call costs the servers 0.5 ms of CPU more than with no gate,
   where the proxy in front costs 2.6 ms.
+- `record`, among the rules of `read_proxy`, `proxy`, `serve` and `GateMiddleware`, is told how each call
+  ended: a `Record` of the principal, the tool, the outcome, the rule that refused it and the place in the
+  rule, and no value of the call. A refusal was read by the agent alone, so an operator learned of none.
+- A proxy names its rules by a digest of the library, in the version its client reads and on the standard
+  error as it starts, and `check` prints the same. `digest` of `valgebra_planning.library` returns it, and
+  `proxy`, `read_proxy` and `serve` take it as `digest`.
 - `--server-env NAME` and `--server-env NAME=VALUE` start a server's command with a variable, and
   `--server-token-env NAME` asks a URL with the token that variable holds, on every command that takes
   `--server`. `servers.connect` takes them as `env` and `auth`. A variable that is not set stops the command.
@@ -181,6 +187,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   `value` after it. `Gate.before` takes as `resumed` the call a round answers for, None by default.
 - `Monitor.step`, `Monitor.observe`, `Monitor.returned` and `Monitor.unread` read the time
   themselves, and take no `at` and no `entered`.
+- A proxy with no `record` logs each call that ends in neither its result nor a question to a person, as
+  `look refused: input schema (floor: maximum 9)`, to the log `valgebra_planning.proxy`: the standard
+  error, for the command.
+- `Gate.before`, `Gate.after` and the other checks of a gate return a `Refusal`, a text that also holds the
+  `rule` it is of and `where` in it. `Monitor.violations` takes any sequence, and a gate keeps the last.
 - A session that named many values costs a proxy less. After 1,000 values, a walk and two stops take
   0.05 of the time under a policy with `per` and a tool that preempts, and 0.12 with a lapse. A
   stop sent past a walk takes 1.2 to 1.3 times the instructions under a policy with no `per`, for the
@@ -331,6 +342,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `plan`, `critique`, `stubs` and `run` name on the standard error where a server's tools part from the
   library's. With `--server` each reads the server's in their place, so a walk the library caps at 1 m/s
   was planned and run at 3, and nothing said so.
+- A gate under a lapse keeps no instance of a value whose yes has lapsed, or that was answered no. It kept
+  one for each value ever asked of, and read the time of each at every call, so a proxy that ran for weeks
+  slowed and grew with the orders it had seen.
+- A gate keeps the last violation of a policy alone. It kept the text of each, so an agent that repeated a
+  refused call grew the proxy by a line a call.
 
 ## [0.0.21] - 2026-12-27
 

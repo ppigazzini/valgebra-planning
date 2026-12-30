@@ -146,7 +146,7 @@ def test_a_proxy_told_to_end_waits_for_no_further_line(tmp_path: Path) -> None:
             assert proxy.wait(30) == 130
         finally:
             proxy.kill()
-        assert proxy.stderr.read() == "interrupted\n"
+        assert proxy.stderr.read() == "walk unanswered\ninterrupted\n"
 
 
 def test_a_proxy_ends_with_the_process_it_started_and_answers_the_call_that_ended_it(

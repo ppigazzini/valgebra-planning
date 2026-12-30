@@ -214,7 +214,8 @@ def test_a_claim_reads_only_the_calls_that_give_each_argument_it_fixes() -> None
     box, far = {"at": "box"}, ANSWERS["look"]
     for given, asked, held in ((box, box, True), (box, {}, False), ({}, box, False)):
         said = [*unshown(CLAIMS, ("walk", given, ANSWERS["walk"]), "look", asked, far)]
-        assert said == ["look " + FAR.format("look")] * held
+        named = "the postcondition of walk on look"
+        assert said == [(named, "look " + FAR.format("look"))] * held
 
 
 def test_a_claim_of_a_call_that_acted_holds_no_read() -> None:

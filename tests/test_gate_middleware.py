@@ -722,8 +722,12 @@ def test_a_tool_that_raises_ran_and_has_ended_whatever_a_client_of_its_own_met(
     assert _said(mailed).startswith("refused: no mail after a look: mail reached broken")
     assert "may act yet" not in _said(mailed)
     assert [name for name, _ in made] == ["look"]
-    (told,) = [one for one in caplog.records if one.name == "valgebra_planning.proxy"]
+    told, *lines = [one for one in caplog.records if one.name == "valgebra_planning.proxy"]
     assert told.getMessage() == "look raised"
+    assert [line.getMessage() for line in lines] == [
+        "look error",
+        "mail refused: policy no mail after a look",
+    ]
     assert told.exc_info
     assert told.exc_info[1] is fault
 

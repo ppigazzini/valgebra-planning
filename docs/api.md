@@ -82,12 +82,12 @@ extra.
 | `valgebra_planning.policy` | `Lapse`, `Monitor`, `Policy`, `Reach`, `Snapshot`, `Span`, `Transition`, `listings`, `read_policy` | |
 | `valgebra_planning.flows` | `Flow`, `read_flow` | |
 | `valgebra_planning.mining` | `SlotKey`, `Types`, `infer_outputs`, `mine` | |
-| `valgebra_planning.library` | `BLOCK_TYPES`, `MEDIA_BLOCKS`, `Library`, `Problem`, `Written`, `after_violation`, `asked_sets`, `askings`, `asserts_format`, `error_texts`, `forwards_elicitation`, `non_text_blocks`, `passed_blocks`, `preempts`, `read_library`, `reads_closed`, `refusal_texts`, `settled_tools`, `settles`, `tool_names`, `tool_schemas` | |
+| `valgebra_planning.library` | `BLOCK_TYPES`, `MEDIA_BLOCKS`, `Library`, `Problem`, `Written`, `after_violation`, `asked_sets`, `askings`, `asserts_format`, `digest`, `error_texts`, `forwards_elicitation`, `non_text_blocks`, `passed_blocks`, `preempts`, `read_library`, `reads_closed`, `refusal_texts`, `settled_tools`, `settles`, `tool_names`, `tool_schemas` | |
 | `valgebra_planning.privilege` | `Change`, `Rule`, `Update`, `allowed`, `as_policy`, `describe`, `notes`, `read_privileges`, `read_rules`, `updates` | |
 | `valgebra_planning.vacuity` | `Certainty`, `Finding`, `vacuities` | |
 | `valgebra_planning.meaning` | `findings` | |
 | `valgebra_planning.servers` | `DECLARED`, `MAX_PAGES`, `connect`, `declaring`, `read_listing`, `read_server`, `refused_by_client`, `run_on_server` | the `mcp` extra |
-| `valgebra_planning.proxy` | `ASKER`, `Asking`, `Call`, `Gate`, `GateMiddleware`, `ProxyRules`, `proxy`, `read_proxy`, `serve`, `spelled_out` | the `mcp` extra |
+| `valgebra_planning.proxy` | `ASKER`, `Asking`, `Call`, `Gate`, `GateMiddleware`, `Outcome`, `ProxyRules`, `Record`, `Refusal`, `proxy`, `read_proxy`, `serve`, `spelled_out` | the `mcp` extra |
 
 A module's `__all__` holds what a caller calls, the types those calls take and return, and the
 defaults a caller passes, `DEPTH` among them. Every other name a module defines serves the

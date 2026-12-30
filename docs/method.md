@@ -456,7 +456,7 @@ verifier, which adds a link for it.
   named. A policy reads one program's calls in order, whatever values they carry; with `per`, it is
   read for each value of the argument, by the verifier and the planner as by a run. The runner holds
   one instance per value, and drops one holding the states a new one starts in as the next call is read, so an
-  object asked of and answered no holds none; under a lapse it keeps each. A call breaking the
+  object asked of and answered no holds none, and one whose yes lapsed holds none past the lapse. A call breaking the
   policy for several values moves each, and its refusal names the first by its JSON text. Two values
   a program passes may be one, and no test of a program compares two. Where a policy with `per`
   holds for a value where it is one with another passed and may not where it is none, or the

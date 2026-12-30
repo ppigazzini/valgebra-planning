@@ -606,9 +606,8 @@ def _proxied(
         read_timeout_seconds=None,
     )
     params = types.CallToolRequestParams(name="walk_to", arguments={"place": "a"})
-    return asyncio.run(
-        _checked(gate, partial(_made_by, client), params, _Caller(frozenset()))
-    ), sent
+    ended = asyncio.run(_checked(gate, partial(_made_by, client), params, _Caller(frozenset())))
+    return ended.answer, sent
 
 
 def _state(name: str) -> types.InputRequiredResult:

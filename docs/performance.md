@@ -814,6 +814,16 @@ unasked, and is named with the code that owns it.
   due. In a session that named 1,000 values, three calls take 0.15 of the instructions they take
   reading each instance (`Monitor.elapse` in `valgebra_planning/policy.py`,
   `test_an_instance_lapses_from_its_first_entry_however_many_calls_were_of_others`).
+- **The instances are read together only once a lapse moved one.** A call moves its value's instance, so
+  that one alone is asked, as the next call is read, whether it holds what a new one would. A lapse moves
+  others, and only then is each asked. With a yes every other second that lapses after 30, a
+  monitor holds 16 instances however many values were asked of, where keeping each it holds 1,000 after
+  1,000 and reads the time of all of them at each call (`Monitor.forget` in
+  `valgebra_planning/policy.py`, `test_a_yes_that_lapsed_leaves_no_instance_past_the_next_call`).
+- **A function sets what a refusal holds beside its text.** The agent reads the refusal as a text, and the
+  record reads the rule and the place it holds. Built by its class it costs 4,110
+  instructions, and by a function that builds the text and sets the two slots 2,927 (`_refusal` in
+  `valgebra_planning/proxy.py`).
 - **What names a refusal's keyword is kept by the contract.** A refusal names the keyword each
   failure breaks, which reads a part of the schema compiled, and withholds each key the schemas do
   not declare, whose names are read off both. `Contract.refused` in
