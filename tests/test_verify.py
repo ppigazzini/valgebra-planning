@@ -1118,6 +1118,28 @@ _OPENED = {
 
 
 @pytest.mark.parametrize(
+    ("source", "returns"),
+    [
+        ("c1 = look()\nreturn c1.x\n", ("",)),
+        ("c1 = look()\nif c1.y in ('a',):\n    return c1.x\nstop(c1)\n", ("then",)),
+        ("c1 = look()\nif c1.y in ('z',):\n    return c1.x\nstop(c1)\n", ()),
+        ("c1 = look()\nreturn c1.in_.x\n", ("",)),
+        ("c1 = look()\nreturn c1.none\n", ()),
+        ("c1 = look()\nreturn c2.x\n", ()),
+    ],
+    ids=["a field", "under a test", "no run there", "below a field", "no field", "no value"],
+)
+def test_a_return_reading_a_field_the_result_may_lack_stands_where_a_run_holding_it_returns(
+    source: str, returns: tuple[str, ...]
+) -> None:
+    fields = {"x": {"type": "string"}, "y": {"enum": ["a", "b"]}}
+    record = {"type": "object", "properties": fields, "additionalProperties": False}
+    shown = {**record, "properties": {**fields, "in_": record}, "required": ["y"]}
+    checked = verify(read_program(source), _looked(shown), read_task("t", {}, {"type": "string"}))
+    assert checked.returns == returns
+
+
+@pytest.mark.parametrize(
     ("source", "inputs", "returns", "unproven"),
     [
         (
@@ -1517,7 +1539,7 @@ def test_a_field_a_record_may_lack_read_again_asks_no_inclusion_again() -> None:
     assert verify(program, {"look": look}, task) == first
     again = inside.cache_info()
     assert again.misses == asked.misses
-    assert again.hits - asked.hits == 3
+    assert again.hits - asked.hits == 7
 
 
 def _split_by_two_guards() -> tuple[Any, ...]:

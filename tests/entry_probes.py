@@ -1341,6 +1341,16 @@ def _beside(last: str) -> bool:
     return any("any text on the lines" in one.finding for one in findings(library))
 
 
+def _returned(required: list[str]) -> list[str]:
+    """Return where a program returning a field its result may lack returns."""
+    shown = {"type": "object", "properties": {"x": {"type": "string"}}, "required": required}
+    tools = {
+        "g": read_contract({"name": "g", "inputSchema": _record({}), "outputSchema": shown}),
+    }
+    task = read_task("read", {}, {"type": "string"})
+    return [*verify(read_program("c = g()\nreturn c.x\n"), tools, task).returns]
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -2056,6 +2066,15 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="string",
         alike=False,
+    ),
+    Probe(
+        entry="`Verification.returns` lists a return reading a field the result may lack",
+        question=_returned,
+        case=[],
+        then=[],
+        now=[""],
+        control=["x"],
+        alike=[""],
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",

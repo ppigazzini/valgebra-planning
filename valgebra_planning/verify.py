@@ -1021,6 +1021,10 @@ class _Walk:
             self.inclusion(where, claim, end.ref, held, self.task.goal, env)
             if (asserted := self.task.formatted()) is not None:
                 self.unread(env, end.ref, held, asserted, "the goal")
+        else:
+            # A run whose value holds each key the read may lack returns there, reading it.
+            env, held = self.with_keys(env, end.ref)
+        if held is not None:
             unmet, unproven = self.reach(env)
             if unmet is not None:
                 # A value's belief holds the beliefs of the items read from it, at any depth.
