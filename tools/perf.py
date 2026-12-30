@@ -25,7 +25,9 @@ time.
 refuted: what a critic reads most. ``gate`` holds one call and its result to a task's policies, as
 the proxy does, in a session that named ``NAMED`` objects before it. ``refused`` holds to the gate a
 call whose arguments are each null. ``run`` runs the planned program on tools that answer at once,
-so what it counts is the run's own checks. Needs valgrind, and an interpreter built for no newer
+so what it counts is the run's own checks. ``import:cli`` imports a module of the package again, and
+each module of the package it loads, from the bytecode, which no call after the first shows. Needs
+valgrind, and an interpreter built for no newer
 processor than it simulates, as uv's are. Exits 2 where a count cannot be taken.
 """
 
@@ -34,6 +36,7 @@ from __future__ import annotations
 import argparse
 import functools
 import gc
+import importlib
 import os
 import random
 import re
@@ -83,7 +86,12 @@ CASES = (
     "refused:robot-skills:9",
     "run:parcels:2",
     "run:robot-skills:9",
+    "import:cli",
+    "import:planner",
+    "import:proxy",
 )
+#: What the name of a module of the package starts with.
+BELOW = "valgebra_planning."
 #: How many programs with lines edited `mistakes` verifies.
 MISTAKES = 60
 #: How many draws of its tools' answers `run` looks for a return in.
@@ -185,6 +193,8 @@ def examples(environment: Path) -> Path:
 
 def workload(case: str, source: str | None) -> Callable[[], object]:
     """Return the call a case names, on a library read here; ``source`` is the program it reads."""
+    if case.startswith("import:"):
+        return imported(case.partition(":")[2])
     function, example, task = case.split(":")
     library = read_library(examples(Path(sys.prefix)) / example)
     problem = library.problems[int(task)]
@@ -230,8 +240,32 @@ def workload(case: str, source: str | None) -> Callable[[], object]:
     return calls[function]
 
 
+def imported(module: str) -> Callable[[], object]:
+    """Return an import of ``module`` that finds no module of the package loaded.
+
+    The modules loaded before are put back after it, so a process holds one class of each name.
+    """
+    package, name = importlib.import_module("valgebra_planning"), f"valgebra_planning.{module}"
+
+    def again() -> object:
+        named = dict(vars(package))
+        held = {one: sys.modules.pop(one) for one in [*sys.modules] if one.startswith(BELOW)}
+        try:
+            return importlib.import_module(name)
+        finally:
+            for one in [one for one in sys.modules if one.startswith(BELOW)]:
+                del sys.modules[one]
+            sys.modules.update(held)
+            vars(package).clear()
+            vars(package).update(named)
+
+    return again
+
+
 def program(case: str) -> str | None:
     """Return the text of the program the planner finds for a case's task, if it finds one."""
+    if case.startswith("import:"):
+        return None
     _, example, task = case.split(":")
     found = workload(f"program:{example}:{task}", None)()
     return render(found) if isinstance(found, Block) else None

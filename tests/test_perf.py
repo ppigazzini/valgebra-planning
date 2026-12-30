@@ -14,6 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "tools"))
 import perf
 
+from valgebra_planning import planner as loaded
+
 ROOT = Path(__file__).parent.parent
 PAGE = (ROOT / "docs" / "performance.md").read_text(encoding="utf-8")
 #: A private name, or a class's, as the page writes one.
@@ -31,8 +33,17 @@ def test_a_count_is_read_off_what_cachegrind_prints() -> None:
 def test_each_case_runs(case: str) -> None:
     """A case of a task no program meets, or of no example, would count nothing."""
     source = perf.program(case)
-    assert source is not None
+    assert (source is None) == case.startswith("import:")
     assert perf.workload(case, source)() is not None
+
+
+def test_an_import_is_counted_of_every_module_it_loads_and_leaves_those_loaded_before() -> None:
+    before = {name: module for name, module in sys.modules.items() if "valgebra_planning" in name}
+    again = perf.workload("import:planner", None)()
+    assert vars(again)["Block"] is not vars(loaded)["Block"]
+    after = {name: module for name, module in sys.modules.items() if "valgebra_planning" in name}
+    assert after == before
+    assert vars(sys.modules["valgebra_planning"])["planner"] is loaded
 
 
 def test_the_edited_programs_are_the_same_each_time_and_most_are_refuted() -> None:

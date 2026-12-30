@@ -26,7 +26,7 @@ of its tasks: `verify:parcels:1` verifies the program the planner finds for the 
 [the releasing page](https://github.com/ppigazzini/valgebra-planning/blob/main/docs/dev/releasing.md#the-order)
 makes one, and each count is then read against the first environment named.
 
-Six readings tell different things:
+Seven readings tell different things:
 
 - **A call among many** on one library, the default: what an agent's loop or a critic in its
   repair rounds spends on each program.
@@ -41,6 +41,8 @@ Six readings tell different things:
   answers with the keyword each breaks. A model that repeats a malformed call pays it each time.
 - **A program run**, the case `run`: the planned program on tools that answer at once, so the
   count is what `run` adds to the tools' own work, its copies and its checks.
+- **A module imported**, the case `import`: a module of the package and each it loads, from their
+  bytecode. A command pays it at every start, and no count of a call shows it.
 
 A count is the difference of two runs, of 5 and 15 calls where `CALLS` in `tools/perf.py` names no
 other pair, so start-up and the reading of the library cancel. Both runs are given their call count
