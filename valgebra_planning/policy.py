@@ -68,12 +68,12 @@ from valgebra_planning._valgebra import (
     compile_schema,
     intersection,
     json_key,
-    nothing,
     union,
 )
 from valgebra_planning.contracts import (
     MCP_HINTS,
     Contract,
+    emptiness,
     inside,
     keys_read,
     meet,
@@ -617,7 +617,7 @@ def _answered_after(values: _Pair, earlier: tuple[_Pair, ...], guard: _Pair) -> 
 
 def _taken(record: Validator[Any], guard: Validator[Any]) -> Reach:
     # Each state a call steps from asks its record of the same guards, so the answers are kept.
-    if inside(record, nothing) == "subset":
+    if emptiness(record) == "subset":
         return "never"
     if inside(record, guard) == "subset":
         return "surely"

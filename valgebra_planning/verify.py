@@ -3982,15 +3982,13 @@ def _cells(
     for guard in guards:
         split = []
         for cell, lying in cells:
-            # valgebra may decide a part's emptiness only as the inclusion it is the same as.
-            within_guard = inside(cell, guard)
-            outside = inside(cell, complement(guard))
-            for part, empty, kept in (
-                (intersection(cell, guard), outside == "subset", True),
-                (intersection(cell, complement(guard)), within_guard == "subset", False),
-            ):
-                if not empty and emptiness(part) != "subset":
-                    split.append((part, (*lying, kept)))
+            # valgebra may decide a part's emptiness only as the inclusion it is the same as. What
+            # the cell shares with the guard is asked as a policy's step asks it, and kept once.
+            if inside(cell, complement(guard)) != "subset" and not apart(cell, guard):
+                split.append((intersection(cell, guard), (*lying, True)))
+            left = intersection(cell, complement(guard))
+            if inside(cell, guard) != "subset" and emptiness(left) != "subset":
+                split.append((left, (*lying, False)))
         cells = split
     return tuple(cells)
 
@@ -4120,8 +4118,10 @@ def _at(value: Any, path: tuple[str, ...]) -> Any:
     return value
 
 
-#: Whether valgebra proves the set a test left empty, by the set (`_proven_empty`).
-_EMPTIED: dict[Validator[Any], bool] = {}
+#: What says whether the set a test left is empty, by the set (`_proven_empty`): valgebra's answer
+#: on its lying in no value, or that a value known to the slot lies in it.
+_EMPTIED: dict[Validator[Any], str] = {}
+_KNOWN = "a value known lies in it"
 
 
 def _proven_empty(held: _Held) -> bool:
@@ -4132,16 +4132,16 @@ def _proven_empty(held: _Held) -> bool:
     to `_REFS` sets. A range of integers none of which the set holds leaves it no JSON value
     (`Slot.counted`), whatever instance of a subclass of `int` valgebra finds there.
     """
-    found = _EMPTIED.get(held.values)
-    if found is None:
-        found = not any(map(held.values.is_valid, held.origin.members())) and (
-            inside(held.values, nothing) == "subset"
-        )
+    answer = _EMPTIED.get(held.values)
+    if answer is None:
+        some = any(map(held.values.is_valid, held.origin.members()))
+        answer = _KNOWN if some else emptiness(held.values)
         if len(_EMPTIED) < _REFS:
-            _EMPTIED[held.values] = found
-    if not found and (kept := held.origin.counted()):
-        found = not any(map(held.values.is_valid, kept))
-    return found
+            _EMPTIED[held.values] = answer
+    if answer in {"subset", _KNOWN}:
+        return answer == "subset"
+    kept = held.origin.counted()
+    return bool(kept) and not any(map(held.values.is_valid, kept))
 
 
 def _meeting(

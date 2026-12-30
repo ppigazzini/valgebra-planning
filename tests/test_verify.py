@@ -322,12 +322,11 @@ def test_a_stop_a_member_reaches_asks_no_emptiness(monkeypatch: pytest.MonkeyPat
     # no emptiness of it; a set no member lies in is asked once, and its answer kept.
     asked: list[object] = []
 
-    def counted(values: Validator[Any], target: Validator[Any]) -> str:
-        if target is verifier.nothing:
-            asked.append(values)
-        return inside(values, target)
+    def counted(values: Validator[Any]) -> str:
+        asked.append(values)
+        return emptiness(values)
 
-    monkeypatch.setattr(verifier, "inside", counted)
+    monkeypatch.setattr(verifier, "emptiness", counted)
     monkeypatch.setattr(verifier, "_EMPTIED", {})
     lacking = {"type": "object", "properties": {"a": {"type": "integer"}}}
     program = read_program('r = g()\nif "a" in r:\n    return r.a\nstop(r)\n')
@@ -1615,10 +1614,10 @@ def _tied_fields_passed_on() -> tuple[Any, ...]:
     ("built", "asking"),
     [
         # Three cells, two parts each: two an inclusion proves empty, four asked whether they hold
-        # a value, and a case at each of four branches.
+        # a value, those inside a guard by `apart`, and a case at each of four branches.
         (
             _split_by_two_guards,
-            {("_cells", "inside"): 6, ("_cells", "emptiness"): 4, ("reached", "emptiness"): 4},
+            {("_cells", "inside"): 6, ("_cells", "emptiness"): 2, ("reached", "emptiness"): 4},
         ),
         # The status the test leaves, and the result stopped on.
         (_stopped_or_returned, {("reach", "emptiness"): 1, ("tolerated", "inside"): 1}),
@@ -2395,13 +2394,12 @@ def test_past_the_bound_a_set_a_test_left_is_asked_its_emptiness_each_time(
     # The kept answers are full, so the set a test left is asked again and its answer not kept.
     asked: list[object] = []
 
-    def counted(values: Validator[Any], target: Validator[Any]) -> str:
-        if target is verifier.nothing:
-            asked.append(values)
-        return inside(values, target)
+    def counted(values: Validator[Any]) -> str:
+        asked.append(values)
+        return emptiness(values)
 
-    full: dict[Any, bool] = dict.fromkeys(range(verifier._REFS), False)
-    monkeypatch.setattr(verifier, "inside", counted)
+    full: dict[Any, str] = dict.fromkeys(range(verifier._REFS), "undecided")
+    monkeypatch.setattr(verifier, "emptiness", counted)
     monkeypatch.setattr(verifier, "_EMPTIED", full)
     program = read_program('r = g()\nif "a" in r:\n    return r.a\nstop(r)\n')
     task = read_task("n", {}, {"type": "integer"})

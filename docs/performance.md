@@ -572,7 +572,8 @@ unasked, and is named with the code that owns it.
 - **A policy's step asks each guard once, by its sets.** A call steps a policy from each state
   it may be in, and each asks the call's record of the same guards, so `_taken` in
   `valgebra_planning/policy.py` asks them through `inside` and `meet`
-  (`test_a_step_asked_again_asks_valgebra_nothing_again`). A state's transitions are read in turn,
+  (`test_a_step_asked_again_asks_valgebra_nothing_again`), and whether the record holds a value
+  through `emptiness`, which the walk asks of the same record. A state's transitions are read in turn,
   each on what the guards before it leave, so that answer is kept by the guards and the record too
   (`_taken_after`): a step of three guards in turn on a record holding a pattern, asked again, takes
   0.02 of the instructions of one that builds it.
