@@ -836,6 +836,14 @@ unasked, and is named with the code that owns it.
   instructions of `gate:robot-skills:9` (`Monitor.snapshot`, `Monitor.undo` and `Monitor.alone` in
   `valgebra_planning/policy.py`,
   `test_a_call_s_checks_copy_one_instance_however_many_the_policy_holds`).
+- **A call that gives one of two arguments reads the pairs that hold its value.** A policy `per` an
+  object and a person holds an instance for each pair, and a mug put down is a call on every pair of
+  that mug. An index from each value to the tuples holding it bounds the search for those the call
+  agrees with (Roşu and Chen 2012, Fig. 4), and what a refusal takes back is those alone. With 4,000 pairs
+  held such a call takes 9.9 µs, where reading each pair takes 3.9 ms. The index is made at the first
+  such call, so a policy whose calls all give both keeps none (`Tuples` and `Monitor.agreeing` in
+  `valgebra_planning/policy.py`, `test_a_call_giving_one_value_reads_the_tuples_it_agrees_with_alone`,
+  `test_the_index_reads_the_name_fewest_tuples_hold_and_keeps_none_dropped`).
 - **A state under a lapse is read as it is until the first lapse is due.** A state leaves by its lapse
   no sooner than its seconds past its earliest entry, so holding one works out that time, and each
   reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.43 of the

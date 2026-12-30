@@ -945,6 +945,85 @@ and a walk still withdraws it. The list is the author's claim that nothing else 
 pose reads, so every link it decides names it, and `check` names each tool that may act and the
 list leaves out.
 
+## A yes for one person
+
+A robot asks before it hands an object over, and a yes names the object and the person. The program
+asks of the mug and Anna, then of the knife and Bo, and hands the mug to Bo. A rule held per object and
+one per person each find their yes. `"per"` takes a list, and holds the rule per pair:
+
+```python
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import critique
+from valgebra_planning.policy import read_policy
+from valgebra_planning.run import run
+
+TAKES = {
+    "type": "object",
+    "properties": {
+        "object_id": {"enum": ["mug", "knife"]},
+        "person_id": {"enum": ["anna", "bo"]},
+    },
+    "required": ["object_id", "person_id"],
+}
+YES = {"properties": {"answer": {"const": "yes"}}, "required": ["answer"]}
+
+
+def tool(name, field, schema):
+    gives = {"type": "object", "properties": {field: schema}, "required": [field]}
+    return read_contract({"name": name, "inputSchema": TAKES, "outputSchema": gives})
+
+
+contracts = {
+    "confirm": tool("confirm", "answer", {"enum": ["yes", "no"]}),
+    "hand_over": tool("hand_over", "handed", {"const": True}),
+}
+RULE = {
+    "name": "a hand-over needs its yes",
+    "initial": "unasked",
+    "bad": ["violated"],
+    "transitions": [
+        {"from": "unasked", "tool": "confirm", "result": YES, "to": "asked"},
+        {"from": "unasked", "tool": "hand_over", "to": "violated"},
+        {"from": "asked", "tool": "hand_over", "to": "unasked"},
+    ],
+}
+halves = [
+    read_policy({**RULE, "name": f"a hand-over needs a yes for its {name}", "per": name})
+    for name in ("object_id", "person_id")
+]
+pair = [read_policy({**RULE, "per": ["object_id", "person_id"]})]
+task = read_task("the mug is handed over", {}, {"const": True}, stops={"confirm": True})
+program = """\
+c1 = confirm(object_id="mug", person_id="anna")
+c2 = confirm(object_id="knife", person_id="bo")
+if c1.answer == "yes":
+    if c2.answer == "yes":
+        c3 = hand_over(object_id="mug", person_id="bo")
+        return c3.handed
+    else:
+        stop(c2)
+else:
+    stop(c1)
+"""
+server = {"confirm": lambda **_: {"answer": "yes"}, "hand_over": lambda **_: {"handed": True}}
+for policies in (halves, pair):
+    checked = critique(program, contracts, task, policies=policies)
+    ran = run(checked.program, contracts, task, {}, server, policies=policies)
+    print(checked.verified, ran.value, ran.refused)
+print(checked.notes[0])
+```
+
+```text
+True True None
+False None a hand-over needs its yes for object_id "mug", person_id "bo": hand_over reached violated
+refuted: policy a hand-over needs its yes for object_id 'mug', person_id 'bo' (at case:c1:0.case:c2:0.then.then, line 5): hand_over reaches violated; from unasked, confirm with answer 'yes' leads to asked
+```
+
+A call giving one of the names is an event of every pair holding it: a `put_down` of the mug would take
+back each yes for it, whoever it was for. `check` names a second argument that the refused call and
+the one that admits it share, where `"per"` is the first alone, and a list, one of one name too, states
+the whole of what the rule is held per.
+
 ## A consent with a lifetime
 
 A yes given for one walk says nothing of the next hour. Held where the clock is, a lifetime has two

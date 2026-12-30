@@ -506,6 +506,29 @@ def test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused(rule:
         assert gate.after("walk_to", {"arrived": True}, {}) == lapsed
 
 
+def test_a_time_that_runs_out_as_a_call_is_sent_refuses_its_answer() -> None:
+    """The gate reads the clock at nine seconds of ten and sends a pose no policy reads: whatever it
+    read later, the time ran out while the pose was out."""
+    late = [WALK_MOVES, {"from": "moving", "after_s": 10, "to": "violated"}]
+    policy = {"name": "p", "initial": "idle", "bad": ["violated"], "transitions": late}
+    now, step = 0.0, 0.0
+
+    def clock() -> float:
+        nonlocal now
+        now += step
+        return now
+
+    held = [Monitor(read_policy(policy), clock=clock)]
+    gate = Gate(CONTRACTS, held, [], preempts=frozenset({"stop"}))
+    assert gate.before("walk_to", {}) is None
+    now, step = 8.0, 1.0
+    assert gate.before("pose", {}) is None
+    pose = gate.made("pose")
+    now, step = 20.0, 0.0
+    answered = gate.after("pose", {"distance": 0.4}, {}, pose)
+    assert answered == "p: a state lapsed into violated"
+
+
 #: A walk is to end within ten seconds, and a policy may read the stop that ends it.
 OVERDUE = [WALK_MOVES, {"from": "moving", "after_s": 10, "to": "violated"}]
 ENDS_IT = {"from": "moving", "tool": "stop", "to": "idle"}

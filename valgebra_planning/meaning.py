@@ -1208,6 +1208,7 @@ def findings(library: Library) -> list[Finding]:
         + _unlisted(library)
         + _discharged(library)
         + _unsliced(library)
+        + _unpaired(library)
         + _unkeyed(library)
         + _left(library)
         + _guards(library)
@@ -1510,8 +1511,50 @@ def _unsliced(library: Library) -> list[Finding]:
     return found
 
 
+def _unpaired(library: Library) -> list[Finding]:
+    """Return each argument beside a policy's `per` that a guarded call and what admits it take.
+
+    A yes to hand a mug to Anna, held `per` object, admits handing the mug to Bo: the instance is
+    of the parameters the policy names and of no other (Roşu and Chen 2012, Def. 12). `per` naming
+    both holds one for each pair. A list is every parameter the author means, so it is not noted.
+    """
+    found = []
+    for name, policy in sorted(library.policies.items()):
+        per = policy.per
+        if not isinstance(per, str):
+            continue
+        takes = {
+            tool: {slot.path[0] for slot in contract.arguments} - {per}
+            for tool in policy.tools()
+            if (contract := library.tools.get(tool)) is not None
+            and any(slot.path[0] == per for slot in contract.arguments)
+        }
+        barred = {
+            (step.source, step.tool) for step in policy.transitions if step.target in policy.bad
+        }
+        taking: dict[str, set[str]] = {}
+        for source, guarded in barred:
+            for step in policy.transitions:
+                if step.source == source and {
+                    (step.source, step.tool),
+                    (step.target, guarded),
+                }.isdisjoint(barred):
+                    for argument in takes.get(guarded, set()) & takes.get(step.tool, set()):
+                        taking.setdefault(argument, set()).update((guarded, step.tool))
+        found += [
+            Finding(
+                f"policy {name}",
+                f"{_listed(sorted(tools))} take {argument} too, and its `per` is {per} alone: a "
+                f"call on one {argument} steps it for a call on any other",
+                "proven",
+            )
+            for argument, tools in sorted(taking.items())
+        ]
+    return found
+
+
 def _unkeyed(library: Library) -> list[Finding]:
-    """Return each policy a tool of which takes no argument of the name its `per` gives.
+    """Return each policy a tool of which takes no argument of a name its `per` gives.
 
     A call that carries no value of the parameter is an event of every instance (Roşu and Chen
     2012, Def. 11), so a yes asked for a `target` steps the policy of every object, and one object's
@@ -1519,19 +1562,19 @@ def _unkeyed(library: Library) -> list[Finding]:
     """
     found = []
     for name, policy in sorted(library.policies.items()):
-        lacking = [
-            tool
-            for tool in sorted(policy.tools())
-            if policy.per
-            and (contract := library.tools.get(tool)) is not None
-            and policy.per not in {slot.path[0] for slot in contract.arguments}
-        ]
-        if lacking:
-            said = (
-                f"{_listed(lacking)} take{'s' * (len(lacking) == 1)} no {policy.per}, its `per`: a "
-                f"call to {'it' if len(lacking) == 1 else 'one'} steps it for every {policy.per}"
-            )
-            found.append(Finding(f"policy {name}", said, "proven"))
+        for per in policy.names:
+            lacking = [
+                tool
+                for tool in sorted(policy.tools())
+                if (contract := library.tools.get(tool)) is not None
+                and per not in {slot.path[0] for slot in contract.arguments}
+            ]
+            if lacking:
+                said = (
+                    f"{_listed(lacking)} take{'s' * (len(lacking) == 1)} no {per}, its `per`: a "
+                    f"call to {'it' if len(lacking) == 1 else 'one'} steps it for every {per}"
+                )
+                found.append(Finding(f"policy {name}", said, "proven"))
     return found
 
 

@@ -473,8 +473,8 @@ verifier, which adds a link for it.
   begun yet among them, and a call out acts before it or after. The walk takes none, and names it
   as it does a lapse: `the run is told of no stopped before it reaches walk_to`. A policy reads one
   program's calls in order, whatever values they carry; with `per`, it is
-  read for each value of the argument, by the verifier and the planner as by a run. The runner holds
-  one instance per value, and drops one holding the states a new one starts in as the next call is read, so an
+  read for each value of the argument, or for each tuple of values where it lists several, by the
+  verifier and the planner as by a run. The runner holds one instance per value, and drops one holding the states a new one starts in as the next call is read, so an
   object asked of and answered no holds none, and one whose yes lapsed holds none past the lapse. A call breaking the
   policy for several values moves each, and its refusal names the first by its JSON text. Two values
   a program passes may be one, and no test of a program compares two. Where a policy with `per`
@@ -794,8 +794,10 @@ fail, and every value or none read closed: only a key the schema does not declar
 `statu` for `status` over an open result; and a policy naming no `per` two of whose tools take an
 argument of one name, which is one instance, so a call on one value of the argument steps it for
 a call on any other, as the parcels' freight approval of one parcel admits the booking of another
-(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a tool of a policy that does
-not take the policy's `per`, a call to which is an event of every instance (Roşu and Chen 2012, Def. 11),
+(Roşu and Chen 2012, Def. 12), unless its `"per": null` states that it is; and a second argument that a call a policy refuses and one that
+admits it both take, where `per` is the first alone, as a yes to hand Anna the mug then admits
+handing it to Bo, unless a list states every argument the rule is held per; and a tool of a policy that does
+not take an argument its `per` names, a call to which is an event of every instance (Roşu and Chen 2012, Def. 11),
 as a stop that withdraws every yes is meant to be and a question that names its object otherwise is
 not; and a state no transition leaves whose name is one letter from that of a state one does, past
 which the policy refuses nothing, as a walk that leads back to `unaskd`; and a guard met by a record
@@ -1148,7 +1150,10 @@ m/s lie in one set, so no set tells of a unit the server changed.
   booking another passes a rule that a booking follows its own parcel's approval. That one call
   takes the value another returned is a flow rule with `only`. A policy naming an argument in `per`
   holds an instance for each value of it, the parametric monitoring of Roşu and Chen 2012, so
-  the runner and the proxy refuse a booking of a parcel no approval was for. The walk holds the
+  the runner and the proxy refuse a booking of a parcel no approval was for. One naming several,
+  `["object_id", "person_id"]`, holds an instance for each tuple of their values, and a call giving some of
+  them is an event of each instance holding those: a mug put down takes back each yes for it, whoever it
+  was for. The walk holds the
   instances too, told apart by the names holding each value: a grasp of the object a yes
   was for is proven, one no yes came before refuted, and one of an object read after the yes,
   which may be another, undecided, as two names of one set may hold one value. A test tells two
@@ -1165,7 +1170,8 @@ m/s lie in one set, so no set tells of a unit the server changed.
   refuses. A proxy reads no
   pending state: MCP 2026-07-28 has no session, and a proxy sees no
   end of a task. `check` notes a policy with no `per` two of whose tools take an argument of
-  one name, and not one whose `per` is `null`, which states that one instance reads every call.
+  one name, and not one whose `per` is `null`, which states that one instance reads every call. A second argument
+  the refused call and the one that admits it share is noted beside a name, and not beside a list.
 - **A set does not say where a value came from.** A value is passed wherever its set lies inside
   an argument's, or past a test where the two meet, so a label a task takes as any text fills a
   grasp taking any text, and a label of an object's form passes a test into a confirmation's

@@ -119,6 +119,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   is read, since nothing can refuse it, and so is a report of an event no policy reads. A proof under such
   a policy names `the run is told of no stopped before it reaches walk`. `Policy.reports` holds each as a
   `Report`.
+- `"per"` takes a list of names, `["object_id", "person_id"]`, and the policy is held for each pair of
+  values. A yes to hand Anna the mug admitted handing it to Bo under a rule per object, and under one per
+  person beside it once Bo was asked about the knife. A call giving some of the names is one for every pair
+  that holds what it gives, so putting the mug down takes back each yes for it. `check` notes a second
+  argument the refused call and the one that admits it both take, and a list, `["object_id"]` as well,
+  states that the rule is held by no other.
 - `plan(..., expand=20_000)` bounds the states the search toward a goal expands, so a caller with many
   tools or a deep task says what a plan may cost. A count stops at the same place on every machine,
   where a time limit does not. A program found by then is returned, and with none the reason names the

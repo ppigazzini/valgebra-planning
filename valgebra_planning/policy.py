@@ -34,9 +34,11 @@ per value that argument takes, each checked on its own slice of the trace (Roşu
 Def. 12): a call carrying the argument is an event of the instance its value names alone, and a
 call not carrying it an event of every instance (Roşu and Chen 2012, Def. 11), so "each object
 is confirmed before it is grasped" holds of each object, as Agent-C binds a file read to the
-file opened before it (Kamath et al. 2025, §5.1). The monitor holds the instances at run time,
-and the walk and the planner hold them by the names holding each value
-(`valgebra_planning._instances`).
+file opened before it (Kamath et al. 2025, §5.1). One naming several has an instance per tuple of
+their values, and a call is an event of each instance its values agree with: a yes to hand a mug to
+Anna is one for that pair, and a mug put down is an event of the pairs of the mug. The monitor
+holds the instances at run time, and the walk and the planner hold them by the names holding each
+value (`valgebra_planning._instances`).
 
 A state may lapse (`Lapse`): it is left for a named state once it was held its seconds, with no
 call. The monitor reads it by a clock at each event. The walk reads no time and takes no lapse, and
@@ -55,6 +57,7 @@ from collections.abc import Callable, Iterable, Mapping, MutableSequence, Sequen
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from difflib import get_close_matches
+from itertools import combinations
 from types import GenericAlias
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 
@@ -154,8 +157,11 @@ _UNRETURNED: Any = object()
 #: The state of a monitor, read of each instance.
 _STATE = operator.attrgetter("state")
 
-#: What `Monitor.last` holds where the call it read last stepped every instance.
+#: What `Monitor.last` holds where the call it read last stepped every instance, and what a tuple
+#: of values holds for a name no call gave.
 _EVERY: Any = object()
+#: The values one policy's instances are told apart by in a proof, at most, on a path.
+KEYS = 6
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,9 +229,10 @@ class Policy:
     transitions: tuple[Transition, ...]
     #: The states a path may pass through and must not end in: an obligation still open.
     pending: frozenset[str] = frozenset()
-    #: The argument whose every value has an instance of its own. None is one instance, stated,
-    #: and empty one instance nothing states, which `check` notes.
-    per: str | None = ""
+    #: The argument whose every value has an instance of its own, or a list of them, whose every
+    #: tuple of values has. None is one instance, stated, and empty one instance nothing states,
+    #: which `check` notes, as it does a second argument a name alone leaves out.
+    per: str | tuple[str, ...] | None = ""
     #: Whom a proxy holds the policy's states for: ``"shared"``, every client together, or
     #: ``"principal"``, each principal a token names apart (`valgebra_planning.proxy.Gate`).
     scope: str = "shared"
@@ -255,6 +262,12 @@ class Policy:
             if lapse.source == state:
                 return lapse
         return None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return each argument ``per`` names, none for a policy of one instance."""
+        per = self.per
+        return per if isinstance(per, tuple) else (per,) if per else ()
 
     @property
     def uncalled(self) -> tuple[Lapse | Report, ...]:
@@ -369,14 +382,14 @@ class Policy:
 
         The policy steps on such a call as the walk steps on one (`Policy.sent`, `Policy.answered`),
         so an earlier transition of the state takes its calls first, whatever a later one says.
-        The call holds each argument the guard lists, and the ``per`` argument, where it is given,
+        The call holds each argument the guard lists, and each ``per`` names, where it is given,
         at the value in ``arguments``, since another's is another instance's event. ``call`` is its
         tool and the hints that sets, or None for a tool of which the transition says all there is
         to read.
         """
         tool, hints = call or (transition.tool, frozenset({transition.hint}))
-        per, held = self.per, arguments or {}
-        at = {per: {"const": held[per]}} if per and per in held else {}
+        held = arguments or {}
+        at = {name: {"const": held[name]} for name in self.names if name in held}
         given = _given(tuple(_passed(transition) or ()), json.dumps(at))
         record = intersection(transition.guard, given)
         source = frozenset({transition.source})
@@ -629,7 +642,9 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     ``hint`` a tool must set, and optionally the JSON Schema its ``arguments`` record must meet,
     every record where it names none. With ``result``, the JSON Schema the call's result must
     meet, the transition is taken when the result arrives rather than when the call is made.
-    With ``per``, an argument's name, the policy has an instance for each value it takes. With
+    With ``per``, an argument's name, the policy has an instance for each value it takes, and with a
+    list of names one for each tuple of values, a call giving some of them being an event of each
+    instance holding those (Roşu and Chen 2012, Def. 11). With
     none it is one instance, which ``"per": None`` states and `check` then does not note: a
     property of no parameter reads the whole trace (Roşu and Chen 2012, Def. 11, 12).
     With ``scope`` ``"principal"`` a proxy holds an instance for each principal a token names,
@@ -787,13 +802,27 @@ def _refuse_unreached(spec: Mapping[str, Any]) -> None:
     raise ValueError(message)
 
 
-def _per(spec: Mapping[str, Any]) -> str | None:
-    """Return the argument a policy has an instance per value of, as `Policy.per` holds it."""
+def _per(spec: Mapping[str, Any]) -> str | tuple[str, ...] | None:
+    """Return the arguments a policy has an instance per value of, as `Policy.per` holds them."""
     per = spec.get("per", "")
-    if per is not None and not isinstance(per, str):
-        message = f"policy {spec.get('name')!r}: 'per' is an argument's name, or null for none"
+    if per is None or isinstance(per, str):
+        return per
+    where = f"policy {spec.get('name')!r}: 'per'"
+    if not isinstance(per, list | tuple) or not all(isinstance(name, str) for name in per):
+        message = f"{where} is an argument's name, a list of names, or null for none"
         raise TypeError(message)
-    return per
+    twice = [name for at, name in enumerate(per) if name in per[:at]]
+    if twice or not per or "" in per:
+        why = (
+            f"names {twice[0]!r} twice" if twice else "lists no argument: null states one instance"
+        )
+        message = f"{where} {why}"
+        raise ValueError(message)
+    if len(per) > KEYS:
+        message = f"{where} names {len(per)} arguments, and a proof tells {KEYS} values apart"
+        raise ValueError(message)
+    # The names of a tuple's values have no order, so a rule listing them otherwise is the same.
+    return tuple(sorted(per))
 
 
 def _called(transition: Transition) -> str:
@@ -899,6 +928,61 @@ def listings(schema: object) -> tuple[tuple[tuple[str, ...], tuple[Any, ...]], .
     return tuple(found)
 
 
+class Tuples(dict[Any, "Monitor"]):
+    """The instances of several arguments by their tuples, each found by any one value too.
+
+    A call giving some of the values steps every instance it agrees with, which reading each held
+    would find: an index from fewer values to the tuples holding them bounds the search (Roşu and
+    Chen 2012, Fig. 4, U). It is made at the first call that gives some alone.
+    """
+
+    __slots__ = ("among",)
+
+    def __init__(self, held: Mapping[Any, Monitor]) -> None:
+        super().__init__(held)
+        self.among: dict[tuple[int, object], dict[tuple[object, ...], None]] = {}
+        for key in held:
+            self.placed(key)
+
+    def __setitem__(self, key: Any, each: Monitor) -> None:
+        super().__setitem__(key, each)
+        self.placed(key)
+
+    def __delitem__(self, key: Any) -> None:
+        super().__delitem__(key)
+        for value in enumerate(key):
+            del self.among[value][key]
+            if not self.among[value]:
+                del self.among[value]
+
+    def pop(self, key: Any, default: Any = None) -> Any:
+        """Drop the instance of ``key``, and return it, or ``default`` where none is held."""
+        each = self.get(key, default)
+        if key in self:
+            del self[key]
+        return each
+
+    def placed(self, key: tuple[object, ...]) -> None:
+        """Keep ``key`` beside each value it holds, and beside each name it holds none of."""
+        for value in enumerate(key):
+            self.among.setdefault(value, {})[key] = None
+
+    def meeting(self, given: tuple[object, ...]) -> list[tuple[object, ...]]:
+        """Return the tuples holding the value ``given`` gives one name, and those giving it none.
+
+        The name is the one fewest do, and every tuple that agrees with ``given`` is among them:
+        each held, where it gives no value.
+        """
+        among: Callable[..., Iterable[Any]] = self.among.get
+        read = [
+            (among((at, value), ()), among((at, _EVERY), ()))
+            for at, value in enumerate(given)
+            if value is not _EVERY
+        ]
+        one, none = min(read, key=lambda two: sum(map(len, two)), default=(self, ()))
+        return [*one, *none]
+
+
 @dataclass(slots=True, eq=False)
 class Monitor:
     """A policy stepped on concrete calls, as a run makes them.
@@ -908,10 +992,12 @@ class Monitor:
     as the verifier reads the error's block from either set of states: a call is refused where
     any state the run may be in reaches a bad one.
 
-    A policy with ``per`` holds an instance for each value its argument takes, in ``instances``
-    by the value's JSON text, each started where the calls carrying no value left the policy;
+    A policy with ``per`` holds an instance for each value its argument takes, each started where
+    the calls carrying no value left the policy;
     ``state`` and ``also`` are then the instance those calls step, which every other is too.
-    ``instances`` keys each by the value under JSON equality, and ``value`` names it. An instance
+    ``instances`` keys each by the value under JSON equality, and ``value`` names it. Where ``per``
+    names several arguments, a key is a tuple of their values, `_EVERY` for one no call gave, and
+    an instance starts from the largest held of fewer of its values (`below`). An instance
     holding the states a new one would start in is dropped as the next call is read (`forget`).
 
     Where the policy has lapses, ``entered`` holds when each state held that lapses may have been
@@ -926,15 +1012,17 @@ class Monitor:
     also: frozenset[str] = frozenset()
     #: The states held before the call observed last.
     before: frozenset[str] = field(default=frozenset(), init=False, repr=False)
-    #: The instance of each value the ``per`` argument took, by the value under JSON equality.
+    #: The instance of each value the ``per`` argument took, by the value under JSON equality, or
+    #: of each tuple of values.
     instances: dict[object, Monitor] = field(default_factory=dict, repr=False)
-    #: The value an instance holds the policy for, as JSON text; empty for the policy's own. A
-    #: violation names the first instance breaking the policy in this order.
+    #: The value an instance holds the policy for, as JSON text, or the members of an object of
+    #: them by their names; empty for the policy's own. A violation names the first instance
+    #: breaking the policy in this order.
     value: str = ""
     #: The instances the call observed last stepped.
     touched: list[Monitor] = field(default_factory=list, init=False, repr=False)
     #: The key of the value whose instance the call read last stepped alone, or `_EVERY`.
-    last: object = field(default=_EVERY, init=False, repr=False)
+    last: Any = field(default=_EVERY, init=False, repr=False)
     #: The clock lapses are read by, in seconds: `LAPSE_CLOCK` where none is given.
     clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
     #: When each state held that lapses may have been entered, and each held before the call
@@ -1153,6 +1241,8 @@ class Monitor:
         instances = self.instances
         if key is not None:
             instances = {key: instances[key]} if key in instances else {}
+        elif (some := self.some(arguments)) is not None:
+            instances = {key: instances[key] for key in some if key in instances}
         return Snapshot(
             self.state,
             self.also,
@@ -1187,24 +1277,42 @@ class Monitor:
     def undo(self, arguments: Mapping[str, Any] | None, snapshot: Snapshot) -> None:
         """Return to the states held before a call with ``arguments``, as `snapshot` read them."""
         key = self.alone(arguments)
-        if key is None:
+        keys = [key] if key is not None else self.some(arguments)
+        if keys is None:
             self.restore(snapshot)
-        elif key in snapshot.instances:
-            # A policy whose calls move one instance alone has no lapse, and reads no clock.
-            self.instances[key] = Monitor.at(self.policy, snapshot.instances[key])
-        else:
-            self.instances.pop(key, None)
+            return
+        for key in keys:
+            if key in snapshot.instances:
+                # A policy whose calls move some instances alone has no lapse, and reads no clock.
+                self.instances[key] = Monitor.at(self.policy, snapshot.instances[key])
+            else:
+                self.instances.pop(key, None)
 
     def alone(self, arguments: Mapping[str, Any] | None) -> object:
         """Return the value whose instance is all a call with ``arguments`` may move, or None.
 
-        A call carrying the ``per`` argument steps its value's instance (`stepping`). Under a
-        lapse each call also moves every instance by the time that passed.
+        A call carrying the ``per`` argument steps its value's instance (`stepping`), as one
+        carrying each of several does their tuple's. Under a lapse each call also moves every
+        instance by the time that passed.
         """
         per = self.policy.per
-        if not per or self.policy.lapses or arguments is None or per not in arguments:
+        if not per or self.policy.lapses or arguments is None:
             return None
-        return json_key(arguments[per])
+        if isinstance(per, str):
+            return json_key(arguments[per]) if per in arguments else None
+        if all(name in arguments for name in per):
+            return tuple([json_key(arguments[name]) for name in per])
+        return None
+
+    def some(self, arguments: Mapping[str, Any] | None) -> list[tuple[object, ...]] | None:
+        """Return the tuples whose instances a call giving some of ``per`` may move, or None.
+
+        None is a call that may move any, as one giving none of them, or under a lapse, does.
+        """
+        per = self.policy.per
+        if arguments is None or not isinstance(per, tuple) or self.policy.lapses:
+            return None
+        return None if arguments.keys().isdisjoint(per) else [*self.agreeing(per, arguments)]
 
     def stepped(
         self,
@@ -1244,31 +1352,92 @@ class Monitor:
 
         A call carrying the ``per`` argument is an event of its value's instance alone, started
         where the calls carrying none left the policy; any other call is an event of every
-        instance (Roşu and Chen 2012, Def. 11).
+        instance (Roşu and Chen 2012, Def. 11). One carrying some of several is an event of each
+        instance holding the values it gives (`agreeing`).
         """
         per = self.policy.per
-        if not per or per not in arguments:
+        if not per or not isinstance(per, str) or per not in arguments:
+            if isinstance(per, tuple) and not arguments.keys().isdisjoint(per):
+                return self.sliced(per, arguments)
             self.last = _EVERY
             return [self, *self.instances.values()]
         key = self.last = json_key(arguments[per])
         instance = self.instances.get(key)
         if instance is None:
-            value = json.dumps(arguments[per], sort_keys=True)
-            instance = Monitor(
-                self.policy,
-                self.state,
-                also=self.also,
-                value=value,
-                clock=self.clock,
-                entered=self.entered,
+            instance = self.instances[key] = self.started(
+                json.dumps(arguments[per], sort_keys=True)
             )
-            if self.race is not None or self.out is not None:
-                # The calls out that carry no value step this instance too.
-                instance.race, instance.out = self.race, self.out
-                instance.before, instance.earlier = self.before, self.earlier
-                instance.called = self.called
-            self.instances[key] = instance
         return [instance]
+
+    def started(self, value: str) -> Monitor:
+        """Return a new instance of ``value``, in the states this one holds."""
+        instance = Monitor(
+            self.policy,
+            self.state,
+            also=self.also,
+            value=value,
+            clock=self.clock,
+            entered=self.entered,
+        )
+        if self.race is not None or self.out is not None:
+            # The calls out that step this instance step the new one too.
+            instance.race, instance.out = self.race, self.out
+            instance.before, instance.earlier = self.before, self.earlier
+            instance.called = self.called
+        return instance
+
+    def sliced(self, per: tuple[str, ...], arguments: Mapping[str, Any]) -> list[Monitor]:
+        """Return the instances a call carrying some of ``per`` steps, making those not held."""
+        found = self.agreeing(per, arguments)
+        self.last, mine = [*found], {name: arguments[name] for name in per if name in arguments}
+        for key, (below, beside) in found.items():
+            if key not in self.instances:
+                values = json.loads(f"{{{beside.value}}}") | mine if beside.value else mine
+                self.instances[key] = below.started(json.dumps(values, sort_keys=True)[1:-1])
+        return [self.instances[key] for key in found]
+
+    def agreeing(
+        self, per: tuple[str, ...], arguments: Mapping[str, Any]
+    ) -> dict[tuple[object, ...], tuple[Monitor, Monitor]]:
+        """Return each instance a call carrying some of ``per`` steps, by its key, its own first.
+
+        Beside it come those holding the values the call gives and others too: each held, and the
+        join of the call's values with each held that gives none of them otherwise (Roşu and Chen
+        2012, Fig. 2, lines 3 and 4). One not held yet is given as the instance it starts from
+        (`below`), and beside it the one its other values are of. Those a call may agree with are
+        found by one value it gives (`Tuples.meeting`), so it reads no pair of another object.
+        """
+        given = tuple([json_key(arguments[n]) if n in arguments else _EVERY for n in per])
+        found = {given: (self.instances.get(given) or self.below(given)[0], self)}
+        if _EVERY not in given:
+            return found
+        if not isinstance(self.instances, Tuples):
+            self.instances = Tuples(self.instances)
+        for key in self.instances.meeting(given):
+            pairs = [*zip(given, key, strict=True)]
+            if all(a is _EVERY or b is _EVERY or a == b for a, b in pairs):
+                joined = tuple([b if a is _EVERY else a for a, b in pairs])
+                if joined not in found:
+                    held = self.instances.get(joined) or self.below(joined)[0]
+                    found[joined] = held, self.instances[key]
+        return found
+
+    def below(self, key: tuple[object, ...]) -> list[Monitor]:
+        """Return the largest instances held of fewer of the values of ``key``, or the policy's own.
+
+        The largest is one where every join is held (Roşu and Chen 2012, Prop. 8), and each of
+        several holds the states of the one `forget` dropped above them.
+        """
+        given = [at for at, value in enumerate(key) if value is not _EVERY]
+        found: list[tuple[set[int], Monitor]] = []
+        for size in range(len(given) - 1, 0, -1):
+            for kept in combinations(given, size):
+                if any(larger.issuperset(kept) for larger, _ in found):
+                    continue
+                fewer = tuple([v if at in kept else _EVERY for at, v in enumerate(key)])
+                if (each := self.instances.get(fewer)) is not None:
+                    found.append((set(kept), each))
+        return [each for _, each in found] or [self]
 
     def moved(
         self, tool: str, arguments: Mapping[str, Any], hints: frozenset[str], result: Any, at: Span
@@ -1377,6 +1546,9 @@ class Monitor:
         """
         if not self.instances:
             return
+        if isinstance(self.policy.per, tuple):
+            self.forget_alike()
+            return
         state, also, last, entered = self.state, self.also, self.last, self.entered
         if last is not _EVERY and not self.stirred:
             # A value's call allocates nothing: comparing pairs built two tuples and a list a call,
@@ -1406,10 +1578,43 @@ class Monitor:
         ]:
             del self.instances[key]
 
+    def forget_alike(self) -> None:
+        """Drop each instance of several arguments a new one would be made alike, as `forget` does.
+
+        A value is read in the largest instances held of fewer of its values (Roşu and Chen 2012,
+        Prop. 8), so one holding what each of those holds is dropped: every later call that would
+        step it alone makes it again first, in those states (`agreeing`). Those of fewest values
+        are read first, so one pass leaves none that dropping another made alike. A call steps each
+        instance held of more values than one it steps, so no other became alike by it.
+        """
+        whole = self.last is _EVERY or self.stirred
+        keys: Iterable[Any] = self.instances if whole else self.last
+        self.stirred = False
+        for key in sorted(keys, key=lambda key: -key.count(_EVERY)):
+            each = self.instances.get(key)
+            if (
+                each is not None
+                and each.race is None
+                and each.out is None
+                and all(
+                    each.state == held.state
+                    and each.also == held.also
+                    and each.entered == held.entered
+                    for held in self.below(key)
+                )
+            ):
+                del self.instances[key]
+
     def named(self, instance: Monitor) -> str:
         """Return how a violation names the policy: with the value, for a value's instance."""
-        which = f" for {self.policy.per} {instance.value}" if instance.value else ""
-        return f"{self.policy.name}{which}"
+        per, value = self.policy.per, instance.value
+        if not value:
+            return self.policy.name
+        if isinstance(per, tuple):
+            members = json.loads(f"{{{value}}}").items()
+            told = ", ".join([f"{name} {json.dumps(held)}" for name, held in members])
+            return f"{self.policy.name} for {told}"
+        return f"{self.policy.name} for {per} {value}"
 
     def observe(
         self,
@@ -1479,10 +1684,16 @@ class Monitor:
         calls carrying none left the policy (`stepping`); this reads it and makes none.
         """
         per = self.policy.per
-        if not per or arguments is None or per not in arguments:
+        if not per or arguments is None:
             return self.held()
-        instance = self.instances.get(json_key(arguments[per]), self)
-        return frozenset(instance.lapsed(self.now())[1])
+        if isinstance(per, str):
+            if per not in arguments:
+                return self.held()
+            instance = self.instances.get(json_key(arguments[per]), self)
+            return frozenset(instance.lapsed(self.now())[1])
+        now = self.now()
+        read = [each.lapsed(now)[1] for each, _ in self.agreeing(per, arguments).values()]
+        return frozenset().union(*read)
 
     def refuses(
         self,
@@ -1655,13 +1866,14 @@ def _check_per(policy: Policy, contracts: Mapping[str, Contract]) -> None:
         for tool, contract in contracts.items()
         if any(transition.reads(tool, contract.hints) for transition in policy.transitions)
     ]
-    if policy.per and taken and not any(policy.per in names for names in taken):
-        near = get_close_matches(policy.per, sorted(set().union(*taken)))
-        message = (
-            f"policy {policy.name!r}: 'per' names {policy.per!r}, an argument no tool its "
-            f"transitions read takes{f' ({near[0]}?)' if near else ''}"
-        )
-        raise ValueError(message)
+    for per in policy.names if taken else ():
+        if not any(per in names for names in taken):
+            near = get_close_matches(per, sorted(set().union(*taken)))
+            message = (
+                f"policy {policy.name!r}: 'per' names {per!r}, an argument no tool its "
+                f"transitions read takes{f' ({near[0]}?)' if near else ''}"
+            )
+            raise ValueError(message)
 
 
 def check_after_violation(

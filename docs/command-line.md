@@ -56,7 +56,7 @@ none, as a misspelled `"afterViolation"`, a `stops` that is no tool and no input
 flow rules or two tasks of one name, since a task and a proxy know a rule by its name and
 `critique --task` a task by its own; `errors`, `trusted`, `assertFormat`, `closedResults`, `only` and
 `implicit` are `true` or `false`, a `depth`
-is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it, and `null` states that it has one for them all, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
+is a positive integer, and a transition names a `tool` or a `hint`, one of the two; `per`, an argument's name, gives the policy an instance for each value of it, a list of names one for each tuple of their values, and `null` states that it has one for them all, and `scope`, on a policy or a flow rule, is `"shared"`, every client of a proxy together and the default, or `"principal"`, each principal a token names apart. A file holds the shape the table gives,
 each task, state, rule, tool and source, and a sink's tool and argument, named by a string: a list
 where an object is read, a
 string where a list is, which would read as its letters, or a key lacking that a tool, a policy, a
@@ -133,7 +133,8 @@ any depth too, each name a schema requires that nothing beside it describes, the
 hold any text under a key no schema names, or that declare no output schema, each on one line, each lapse that leaves a
 pending state for one that is not, an obligation ended by the time, and each policy with no
 `per` two of whose tools take an argument of one name, which reads a call on one value of it as
-a call on any other: `"per": null` states that reading, and `"per"` the argument the other, and
+a call on any other: `"per": null` states that reading, and `"per"` the argument the other, each second argument that a call a
+policy refuses and one that admits it both take, which `"per"` listing both holds the rule per, and
 each task's input that a test of it for an argument leaves inside the goal, where a program may
 answer with it ([recipe](recipes.md#an-answer-held-to-the-tool-that-made-it)). With
 `--server`

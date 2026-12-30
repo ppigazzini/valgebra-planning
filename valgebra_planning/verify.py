@@ -49,7 +49,7 @@ from valgebra_planning._facts import (
     remade,
     version_of,
 )
-from valgebra_planning._instances import Instances, Mint, Past
+from valgebra_planning._instances import Instances, Mint, Past, Placed
 from valgebra_planning._valgebra import (
     ARRAY,
     OBJECT,
@@ -217,7 +217,8 @@ class Sameness(NamedTuple):
     value under two names (`valgebra_planning._instances.turning`).
     """
 
-    #: The argument the policy names in ``per``.
+    #: The argument the policy names in ``per``, or those of several it turns on, in parentheses,
+    #: each value then beside the others of its call.
     per: str
     #: A value a call passed there, as the program writes it, "" where the path passes more than
     #: the policy is read apart for.
@@ -770,26 +771,41 @@ class _Walk:
     ) -> tuple[Any, ...]:
         """Return what a call's ``per`` argument holds for each policy: a key, or none at all.
 
-        A key is what a binding reads, one version at one path or one literal (`_Walk.keyed`).
+        A key is what a binding reads, one version at one path or one literal (`_Walk.keyed`), and
+        a policy of several arguments takes the set of them the call carries (`instances.carried`).
         """
         bindings = dict(call.bindings)
         keys: list[Any] = []
         for policy in self.policies:
-            if not policy.per:
+            per = policy.per
+            if isinstance(per, tuple):
+                given = {
+                    n: self.instance_key(env, bindings, bound, n) for n in per if n in bindings
+                }
+                keys.append(instances.carried(per, given))
+            elif not per:
                 keys.append(None)
-                continue
-            if policy.per not in bindings:
+            elif per not in bindings:
                 keys.append(instances.NO_VALUE)
-                continue
-            key = self.keyed(env, bindings[policy.per])
-            if key is None or policy.per not in bound:
-                keys.append(instances.UNNAMED)
-                self.unnamed = True
-                continue
-            if key not in self.first:
-                self.first[key] = bound[policy.per], bindings[policy.per], self.line
-            keys.append(key)
+            else:
+                keys.append(self.instance_key(env, bindings, bound, per))
         return tuple(keys)
+
+    def instance_key(
+        self,
+        env: Mapping[Ref, _Held],
+        bindings: Mapping[str, Ref | Const],
+        bound: Mapping[str, _Held],
+        name: str,
+    ) -> Any:
+        """Return the key of what a call passes ``name``, `instances.UNNAMED` for no reference."""
+        if name not in bound:
+            self.unnamed = True
+            return instances.UNNAMED
+        key = self.keyed(env, bindings[name])
+        if key not in self.first:
+            self.first[key] = bound[name], bindings[name], self.line
+        return key
 
     def awaiting(
         self, states: _States, call: Call, contract: Contract, record: Validator[Any]
@@ -1768,8 +1784,8 @@ class _Walk:
             ways = policy.kept(
                 broke.before, contract.name, record, contract.hints, contract.returns
             )
-            passed = dict(call.bindings).get(policy.per or "")
-            of = "" if passed is None else f"{policy.per} {passed}"
+            passed = dict(call.bindings)
+            of = ", ".join([f"{name} {passed[name]}" for name in policy.names if name in passed])
             found = Breach(policy.name, broke.states, call.tool, line, of, (*ways,), policy.reason)
         else:
             of = "" if ones is None else self.owing(policy, ones)
@@ -1781,14 +1797,20 @@ class _Walk:
 
     def owing(self, policy: Policy, ones: Instances) -> str:
         """Return a value the program passed whose instance is pending, "" where it names none."""
-        named = {
-            str(self.first[key][1])
-            for keys, states in ones.held
-            if not policy.pending.isdisjoint(states)
-            for key in keys
-            if key in self.first
-        }
-        return f"{policy.per} {min(named)}" if named else ""
+        named = []
+        for keys, states in ones.held:
+            if policy.pending.isdisjoint(states):
+                continue
+            passed: dict[int, str] = {}
+            for held in keys:
+                at, key = (held.at, held.key) if isinstance(held, Placed) else (0, held)
+                if key in self.first:
+                    said = str(self.first[key][1])
+                    passed[at] = min(passed.get(at, said), said)
+            if passed:
+                names = policy.names
+                named.append(", ".join([f"{names[at]} {passed[at]}" for at in sorted(passed)]))
+        return min(named, default="")
 
     def breaking(self, at: int, trail: _Trail) -> _Breaking | None:
         """Return the call on ``trail`` that broke the policy at ``at``, None where none did.
@@ -1867,24 +1889,21 @@ class _Walk:
         A policy is read as one set of states past the bound, and past a call passing a value the
         walk cannot name, whose own link is refuted and says so.
         """
-        per = str(policy.per)
         if ones.weak:
             if self.unnamed:
                 return
-            found = Sameness(per, "", (), one=False)
+            found = Sameness(_together(policy.names), "", (), one=False)
         elif (pair := instances.turning(policy, ones, self.first)) is None:
             return
         else:
             key, others, one = pair
-            held = [self.first[each] for each in (key, *others)]
-            names = [str(ref) for _, ref, _ in held]
-            # A name bound again names two values: each is told by the line that passed it.
-            value, *rest = [
-                f"{ref} of line {line}" if names.count(str(ref)) > 1 else str(ref)
-                for _, ref, line in held
-            ]
-            mint = None if one else self.mintable([each.origin for each, _, _ in held])
-            found = Sameness(per, value, tuple(rest), one, mint)
+            told = _columns(policy.names, (key, *others))
+            columns = [[self.first[each] for each in column] for column in told.values()]
+            rows = [_together(row) for row in zip(*map(_shown, columns), strict=True)]
+            value, *rest = dict.fromkeys(rows)
+            minted = (self.mintable([held.origin for held, _, _ in column]) for column in columns)
+            mint = None if one else next(filter(None, minted), None)
+            found = Sameness(_together((*told,)), value, tuple(rest), one, mint)
         if self.alike is None:
             self.alike = {}
         self.alike[len(self.links) - 1] = found
@@ -4699,6 +4718,38 @@ def verify(
         walk.alike or {},
         walk.broken or {},
     )
+
+
+def _together(told: Sequence[str]) -> str:
+    """Return what a policy is read for as a note names it: one value, or several in parentheses."""
+    return told[0] if len(told) == 1 else f"({', '.join(told)})"
+
+
+def _shown(passed: Sequence[tuple[_Held, Ref | Const, int]]) -> list[str]:
+    """Return each value passed as the program writes it, a name of two values beside its line.
+
+    A name bound again names two values.
+    """
+    told = [(str(ref), line) for _, ref, line in passed]
+    names = [name for name, _ in {*told}]
+    return [f"{name} of line {line}" if names.count(name) > 1 else name for name, line in told]
+
+
+def _columns(names: tuple[str, ...], calls: Sequence[Any]) -> dict[str, list[Hashable]]:
+    """Return the keys ``calls`` hold of each of ``names`` a policy turns on, by the name.
+
+    Some call after the first holds another key than it of each (`instances.turning`): whether two
+    values are one is no question of a name they pass alike, nor of one a call passes no value of,
+    which is any value and so the first's.
+    """
+    if not isinstance(calls[0], frozenset):
+        return {names[0]: [*calls]}
+    first, *rest = [{each.at: each.key for each in call} for call in calls]
+    return {
+        name: [first[at], *(call.get(at, first[at]) for call in rest)]
+        for at, name in enumerate(names)
+        if at in first and any(call.get(at, first[at]) != first[at] for call in rest)
+    }
 
 
 def _held_to(policy: Policy, held: frozenset[str], ones: Instances | None) -> Verdict:

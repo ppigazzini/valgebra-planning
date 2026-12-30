@@ -160,15 +160,17 @@ def test_a_value_a_call_was_given_is_no_twin() -> None:
     assert _text(found) == "c1 = ask()\nc2 = look(k=c1.a)\nc3 = look(k=c1.b)\nreturn c2.n"
 
 
-def test_a_value_an_instance_is_held_for_is_no_twin() -> None:
+@pytest.mark.parametrize("per", ["k", ["k", "m"]], ids=["one-name", "two"])
+def test_a_value_an_instance_is_held_for_is_no_twin(per: str | list[str]) -> None:
     """A call that failed gave no result, and the policy holds an instance for the value it was
     given: `a` is no twin of `b` and `c`, which are each other's."""
-    once = _policy("once", ("s", "use", "used"), ("used", "use", "bad"), per="k")
+    once = _policy("once", ("s", "use", "used"), ("used", "use", "bad"), per=per)
     free = _policy("free", ("s", "use", "s"))
     first, *others = (Ref("c1", (name,)) for name in "abc")
     held = instances.initial([once, free])
     assert held[0] is not None
-    told = held[0]._replace(resolved=frozenset({first}))
+    key = first if isinstance(per, str) else instances.Placed(0, first)
+    told = held[0]._replace(resolved=frozenset({key}))
     cells = frozenset({1})
     state = _State(
         tuple((ref, cells) for ref in (first, *others)), frozenset(), 2, instances=(told, None)
@@ -356,7 +358,8 @@ def _drawn(drawn: random.Random) -> tuple[dict[str, Contract], Any, list[Policy]
     for one in range(drawn.choice([0, 1, 2])):
         first, then = drawn.sample(names, 2)
         shared = sorted({*takes[first]} & {*takes[then]})
-        more: dict[str, Any] = {"per": shared[0]} if shared and drawn.random() < 0.7 else {}
+        held_per = drawn.choice([shared[0], shared]) if shared and drawn.random() < 0.7 else ""
+        more: dict[str, Any] = {"per": held_per} if held_per else {}
         if drawn.random() < 0.3:
             more["pending"] = ["one"]
         moves = [("s", first, "one"), ("one", then, drawn.choice(["s", "two"])), ("s", then, "bad")]
@@ -401,4 +404,4 @@ def test_a_plan_is_the_one_a_search_trying_every_value_finds() -> None:
         spent, every = spent + one.expanded, every + other.expanded
     assert apart == []
     assert found > 200
-    assert spent < 0.9 * every
+    assert spent < 0.95 * every

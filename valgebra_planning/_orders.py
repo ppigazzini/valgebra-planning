@@ -749,14 +749,14 @@ def sent(monitor: Monitor, call: Sent, *, ordered: bool) -> tuple[bool, Callable
     at, before = monitor.now(), len(monitor.instances)
     lapsed, now = monitor.elapse(at), at[0]
     instances = monitor.stepping(call.arguments)
-    made = monitor.last if len(monitor.instances) > before else None
+    made = list(monitor.instances)[before:] if len(monitor.instances) > before else ()
     backs = [_states(each) for each in instances]
 
     def back() -> None:
         for restore in backs:
             restore()
-        if made is not None:
-            del monitor.instances[made]
+        for key in made:
+            del monitor.instances[key]
 
     races = [(each, _racing(each)) for each in instances]
     alone = [each for each, race in races if race is None]

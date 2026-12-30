@@ -24,7 +24,7 @@ from typing import Any, NamedTuple, cast
 from valgebra_planning import _instances as instances
 from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed, told
 from valgebra_planning._distance import GOAL, NEVER, Distances, Held, Tool
-from valgebra_planning._instances import Instances, Mint
+from valgebra_planning._instances import Instances, Mint, keys_of
 from valgebra_planning._ranking import _SpentError
 from valgebra_planning._tidying import _refs
 from valgebra_planning._valgebra import (
@@ -552,7 +552,7 @@ class _State(NamedTuple):
         set of cells are one kind, a call on either stepping alike, but for one a tool of ``mints``
         returned where it mints, which is told from every value it minted before.
         """
-        told = {key for ones in self.instances if ones is not None for key in ones.resolved}
+        told = {key for ones in self.instances if ones is not None for key in keys_of(ones)}
         origins = dict(self.origins) if mints else {}
         return {
             ref: (cells, ref if ref in told else _mint(mints, origins, ref))
@@ -1061,7 +1061,7 @@ class _Search:
         )
         if not self.mints:
             return values
-        told = [ref for ones in state.instances if ones is not None for ref in ones.resolved]
+        told = [ref for ones in state.instances if ones is not None for ref in keys_of(ones)]
         # What a new value is told apart from is what one its tool minted before holds.
         return values, frozenset((ref, _mint(self.mints, origins, ref)) for ref in told)
 
@@ -1385,7 +1385,7 @@ class _Search:
             return self.last_twins[1]
         origins = dict(state.origins)
         named: set[object] = {ref for _, given in state.given for _, ref in given}
-        named.update(*(ones.resolved for ones in state.instances if ones is not None))
+        named.update(*(keys_of(ones) for ones in state.instances if ones is not None))
         found: dict[Ref, _Twin] = {}
         many: Counter[object] = Counter()
         for ref, cells in state.refs:
@@ -2810,7 +2810,12 @@ class _Search:
                     states, contract.name, argued(), contract.hints, result, answers=answers
                 )
 
-            key = given.get(policy.per, instances.NO_VALUE)
+            per = policy.per
+            key = (
+                instances.carried(per, given)
+                if isinstance(per, tuple)
+                else given.get(per, instances.NO_VALUE)
+            )
             ones = instances.stepped(ones, key, step, loose, apart)
             after.append(ones.every())
             moved.append(ones)
@@ -3072,7 +3077,7 @@ def _exchanged(picked: Iterable[Ref], twins: Mapping[Ref, _Twin]) -> bool:
 
 def _keyed(state: _State) -> frozenset[Any]:
     """Return the cells of each key a policy's instances are told apart by."""
-    keys = [key for ones in state.instances if ones is not None for key in ones.resolved]
+    keys = [key for ones in state.instances if ones is not None for key in keys_of(ones)]
     if not keys:
         return frozenset()
     held = dict(state.refs)

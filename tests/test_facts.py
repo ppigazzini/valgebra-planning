@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 
 from valgebra_planning import _facts
 from valgebra_planning import verify as walks
-from valgebra_planning._instances import Instances, Past
+from valgebra_planning._instances import Instances, Past, Placed
 from valgebra_planning.contracts import (
     Contract,
     Task,
@@ -244,7 +244,10 @@ def _held(monkeypatch: pytest.MonkeyPatch, source: str, **rules: Any) -> list[Ve
     return checked
 
 
+#: The same rule, held per each door and whether a call to enter passes that one was open.
+PAIRED = replace(EACH, name="asked each pair", per=("door", "ok"))
 RULES: tuple[Mapping[str, Sequence[Any]], ...] = (
+    {"policies": [PAIRED]},
     *({"policies": [policy]} for policy in (ASKED, EACH, LAPSING, CLOSED)),
     *({"policies": [ASKED], "flows": [flow]} for flow in (PLAIN, TESTED, KEYED, FRESH, WITHDRAWN)),
     *({"policies": [EACH], "flows": [flow]} for flow in (PLAIN, WITHDRAWN)),
@@ -414,11 +417,21 @@ APART: dict[str, tuple[str, dict[str, Any]]] = {
 }
 
 
+def _listed(rules: Mapping[str, Any]) -> dict[str, Any]:
+    """Return ``rules`` with each policy's name to hold it per as a list of that name."""
+    policies = [replace(rule, per=rule.names or rule.per) for rule in rules["policies"]]
+    return {**rules, "policies": policies}
+
+
+LISTED = [name for name, (_, rules) in APART.items() if any(r.per for r in rules["policies"])]
+APART |= {f"{name}, per a list": (APART[name][0], _listed(APART[name][1])) for name in LISTED}
 #: Those in which valgebra leaves a question open.
 OPEN = {
     "a yes for what the loop's body read",
     "a yes held into a loop",
     "an iteration's own places",
+    "a yes for what the loop's body read, per a list",
+    "a yes held into a loop, per a list",
 }
 
 
@@ -586,6 +599,15 @@ UNNAMED: dict[str, tuple[str, dict[str, Any], str]] = {
         {"policies": [EACH]},
         "c1",
     ),
+    "a policy's pair is keyed by it": (
+        _lines(
+            "c1 = look(door=y)",
+            "c2 = ask(door=c1.door)",
+            "c3 = open(door=x)",
+        ),
+        {"policies": [PAIRED]},
+        "c1",
+    ),
     "a failed call was given it": (
         _lines(
             "c1 = look(door=y)",
@@ -733,6 +755,13 @@ def test_a_key_is_told_by_the_place_of_its_version_and_one_no_name_holds_by_itse
     keys = [FIRST, SECOND, GONE, (9, ()), (7, ("id",)), (9, ("id",)), Const('"a"'), None]
     assert len({named.key(key) for key in [*keys, *map(Past, keys)]}) == 2 * len(keys)
     assert named.versions == [7, 4]
+
+
+def test_a_key_passed_for_one_name_is_told_from_it_passed_for_another() -> None:
+    named = _named()
+    for first, second in ((FIRST, SECOND), (SECOND, FIRST)):
+        kept = frozenset({Placed(0, named.key(first)), Placed(1, named.key(second))})
+        assert named.key(frozenset({Placed(0, first), Placed(1, second)})) == kept
 
 
 def test_an_object_is_told_from_one_that_holds_the_same() -> None:

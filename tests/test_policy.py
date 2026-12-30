@@ -1729,6 +1729,25 @@ def test_the_run_s_end_reads_the_clock() -> None:
     assert not monitor.ended()
 
 
+def test_a_step_taken_back_leaves_what_an_error_of_the_call_before_it_holds() -> None:
+    """The first call may not have acted, so the state before it is held once it answers an error,
+    whatever was stepped and taken back in between."""
+    steps = [("rest", "raise_arm", "up"), ("up", "swing", "swung")]
+    policy = {
+        "name": "an arm",
+        "initial": "rest",
+        "bad": [],
+        "transitions": [{"from": one, "tool": tool, "to": to} for one, tool, to in steps],
+    }
+    monitor = Monitor(read_policy(policy))
+    monitor.observe("raise_arm", {})
+    kept = monitor.snapshot()
+    monitor.observe("swing", {})
+    monitor.restore(kept)
+    monitor.errored()
+    assert monitor.held() == {"rest", "up"}
+
+
 @pytest.mark.parametrize("of", [{}, {"object_id": "cup"}])
 def test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it(
     of: dict[str, str],
@@ -3268,7 +3287,9 @@ def test_a_transition_names_its_tool_or_its_hint_and_reads_a_format_as_the_polic
 def test_a_policy_s_per_that_is_no_name_is_refused_naming_the_policy() -> None:
     with pytest.raises(TypeError) as raised:
         read_policy({**_READ, "transitions": _TOOLED, "per": 5})
-    assert str(raised.value) == "policy 'p': 'per' is an argument's name, or null for none"
+    assert str(raised.value) == (
+        "policy 'p': 'per' is an argument's name, a list of names, or null for none"
+    )
 
 
 def test_a_hint_no_tool_sets_is_refused_naming_the_policy_and_the_hint() -> None:

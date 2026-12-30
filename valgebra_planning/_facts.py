@@ -17,7 +17,7 @@ from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
-from valgebra_planning._instances import Instances, Past
+from valgebra_planning._instances import Instances, Past, Placed, keys_of
 from valgebra_planning.program import Block, Branch, Const, For, Next, Ref
 
 if TYPE_CHECKING:
@@ -217,13 +217,15 @@ class _Named:
 
         One of a value no name holds any longer keeps its own number, no other path's.
         """
+        if isinstance(key, tuple):
+            version, path = key
+            at = self.order.get(version)
+            return (None, key) if at is None else (at, path)
         if isinstance(key, Past):
             return Past(self.key(key.item))
-        if not isinstance(key, tuple):
-            return key
-        version, path = key
-        at = self.order.get(version)
-        return (None, key) if at is None else (at, path)
+        if isinstance(key, Placed):
+            return Placed(key.at, self.key(key.key))
+        return frozenset(map(self.key, key)) if isinstance(key, frozenset) else key
 
 
 def facts(walk: _Walk, read: Iterable[str], arrival: Arrival) -> Facts:
@@ -271,7 +273,7 @@ def _kept(walk: _Walk, read: Iterable[str], arrival: Arrival) -> frozenset[str]:
     if walk.ties is not None:
         return frozenset(roots)
     kept, named = set(read), {held.version: name for name, held in roots.items()}
-    keys = [key for ones in path.instances if ones for key in ones.resolved]
+    keys = [key for ones in path.instances if ones for key in keys_of(ones)]
     keys += [key for one in path.acted for _, key in one.keys]
     for key in keys:
         version = version_of(key)
@@ -333,7 +335,7 @@ def _held(held: _Held, named: _Named) -> Hashable:
 def _instances(walk: _Walk, ones: Instances, named: _Named) -> Hashable:
     """Return a policy's instances, each key by its place, beside what each was first passed as."""
     first = []
-    for key in ones.resolved:
+    for key in keys_of(ones):
         if key in walk.first:
             held, ref, _ = walk.first[key]
             first.append((named.key(key), ref, held.values if isinstance(ref, Const) else None))
@@ -404,7 +406,7 @@ class Ended:
 
     def named(self) -> set[Any]:
         """Return each key a policy's instances or an attempt at an end hold."""
-        held = {key for _, ones, *_ in self.ends for each in ones if each for key in each.resolved}
+        held = {k for _, ones, *_ in self.ends for each in ones if each for k in keys_of(each)}
         return held.union(key for _, _, made, _ in self.ends for one in made for _, key in one.keys)
 
     def renamed(
@@ -427,9 +429,13 @@ class Ended:
 
 def rekeyed(key: Any, renamed: Callable[[int], int]) -> Any:
     """Return a key with its version ``renamed``."""
+    if isinstance(key, tuple):
+        return renamed(key[0]), key[1]
     if isinstance(key, Past):
         return Past(rekeyed(key.item, renamed))
-    return (renamed(key[0]), key[1]) if isinstance(key, tuple) else key
+    if isinstance(key, Placed):
+        return Placed(key.at, rekeyed(key.key, renamed))
+    return frozenset(rekeyed(k, renamed) for k in key) if isinstance(key, frozenset) else key
 
 
 def reheld(ones: Instances, renamed: Callable[[int], int]) -> Instances:
