@@ -70,9 +70,14 @@ def _tools(given: Any, taken: Any, **document: Any) -> dict[str, Contract]:
         ({"type": "integer", "minimum": 1, "maximum": 1}, {"const": 1}),
         ({"type": ["integer", "null"], "minimum": 1, "maximum": 2}, {"enum": [1, 2, None]}),
         ({"anyOf": [RANGE, {"type": "null"}]}, {"enum": [1, 2, 3, None]}),
+        ({"oneOf": [RANGE, {"type": "null"}]}, {"enum": [1, 2, 3, None]}),
+        ({"allOf": [RANGE, {"minimum": 2}]}, {"enum": [1, 2, 3]}),
         ({"$ref": "#/$defs/page"}, LISTED),
     ],
-    ids=["closed", "open", "between", "steps", "one", "nullable", "a union", "a reference"],
+    ids=[
+        *("closed", "open", "between", "steps", "one", "nullable", "a union", "one of two"),
+        *("a meet", "a reference"),
+    ],
 )
 def test_a_range_of_integers_lies_in_a_list_of_them(given: Any, taken: Any) -> None:
     """The planner tests nothing either: no number the first holds is outside the second."""

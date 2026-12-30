@@ -3227,6 +3227,7 @@ def test_a_schema_declares_the_names_its_properties_and_its_required_list_name()
         "c",
     }
     assert declared({"items": {"type": "string"}, "enum": ["x"], "properties": ["y"]}) == set()
+    assert declared({"allOf": [True, {"anyOf": [{"properties": {"z": {}}}]}]}) == {"z"}
 
 
 #: Every keyword a plain input schema may hold, its annotations among them.

@@ -2665,10 +2665,16 @@ def declared(*roots: object) -> frozenset[str]:
         node = stack.pop()
         if isinstance(node, dict):
             for key, value in node.items():
-                naming = key in _NAMING and isinstance(value, dict)
-                if naming or (key == "required" and isinstance(value, list)):
-                    names.update(name for name in value if isinstance(name, str))
-                stack.append(value)
+                # A value of no kind that holds a schema, or a name, is left where it stands.
+                if isinstance(value, dict):
+                    if key in _NAMING:
+                        names.update([name for name in value if isinstance(name, str)])
+                    stack.append(value)
+                elif isinstance(value, list):
+                    if key == "required":
+                        names.update([name for name in value if isinstance(name, str)])
+                    else:
+                        stack.append(value)
         elif isinstance(node, list):
             stack.extend(node)
     return frozenset(names)
@@ -2709,14 +2715,16 @@ _BOUNDS_KEPT = 64
 #: What names the keyword a failure breaks, and what the keywords found ask for, by location.
 _Locator = tuple[Compiler, dict[str, str | None], bool]
 
-#: The keywords a value meets by one schema of several, as a contract's JSON text writes them.
-_SIDED = '"if":', '"anyOf":', '"oneOf":'
+#: The keywords a value meets by one schema of several, as Python writes a contract's keys.
+_IF, _ANY_OF, _ONE_OF = "'if':", "'anyOf':", "'oneOf':"
 
 
 def _locator(schema: object, compiler: Compiler) -> _Locator:
     """Return what names the failures of ``schema``, a document's root, by ``compiler``."""
-    text = json.dumps(schema)
-    return compiler, {}, any(keyword in text for keyword in _SIDED)
+    # Python writes a contract in fewer steps than `json`, and a text that quotes a keyword as a
+    # key asks for the whole report alone, which names every failure as well.
+    text = repr(schema)
+    return compiler, {}, _IF in text or _ANY_OF in text or _ONE_OF in text
 
 
 def _bound(locator: _Locator, keyword: str | None, location: Any) -> str | None:

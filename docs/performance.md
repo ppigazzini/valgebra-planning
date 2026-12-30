@@ -208,6 +208,10 @@ unasked, and is named with the code that owns it.
   sets are equal, and an argument is asked of no more once two can no longer lie in it (`_fitting` in
   `valgebra_planning/meaning.py`, `test_an_argument_is_asked_of_the_sets_that_may_make_two`): the
   first `findings` call on the robot's library takes 0.94 of the instructions of one that asks each.
+- **A walk leaves a scalar where it stands.** `declared` in `valgebra_planning/contracts.py` pushes the
+  records and lists of a document alone, since nothing else holds a schema or a name: a first
+  refusal takes 0.91 of the instructions on the parcels and 0.95 on the robot's library of one that
+  pushes each value, a `type` and a description among them.
 - **A result is closed only where it meets a target.** A note that a result meets a target through
   undeclared keys alone needs the result read closed, which is a schema to compile, and most results
   meet no target, so `_undeclared_only` asks that first: a `findings` call takes 0.52 of the
@@ -216,7 +220,11 @@ unasked, and is named with the code that owns it.
 - **A refusal reads three failures.** A refusal's text writes the first three, so `failures` in
   `valgebra_planning/contracts.py` asks valgebra for no more, and a value that fails everywhere
   is not walked to its end to count the rest
-  (`test_a_refusal_lists_the_first_three_failures_the_full_report_holds`). On a filter of 1,800
+  (`test_a_refusal_lists_the_first_three_failures_the_full_report_holds`). The whole report is read
+  only of a schema with sides, an `if`, an `anyOf` or a `oneOf`, whose failures say which side the
+  value picks, and a contract is searched for those keywords in the text Python writes it as: a first
+  refusal takes 0.97 of the instructions on the parcels and 0.95 on the robot's library of one that
+  writes it as JSON. On a filter of 1,800
   rows that each lie outside a bound, a refusal past the first (`Contract.refused`) costs
   0.057 ms, its three keywords named, where valgebra's whole report costs 2.8, with valgebra 0.0.43
   on CPython 3.15 on a quiet machine.
