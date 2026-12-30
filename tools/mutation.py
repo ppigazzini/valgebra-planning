@@ -7,6 +7,10 @@ in name order. `tools/mutation_gate.py` reads the reports against the baseline.
     uv run --no-sync python tools/mutation.py --report shard.json --shard 0/8
     uv run --no-sync python tools/mutation.py --report shard.json --patterns touched.txt --shard 0/4
 
+It runs on GitHub alone, where a push and the night start it, and exits 2 anywhere else: a sweep
+holds every core of a machine, and no change waits on one. ``--local`` runs it there, over the
+functions a red lane names, to see its repair, or to work on this script.
+
 With `--contexts`, a coverage file recorded with a context for each test (`--cov-context=test`),
 mutmut is handed the tests whose run executed a line of a function the shard sweeps, and its
 stats, its clean run and every mutant run those alone: a test that runs no line of a function
@@ -237,7 +241,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--patterns", type=Path, help="the functions to sweep, one per line")
     parser.add_argument("--shard", default="0/1", help="the shard K/N of them to sweep")
     parser.add_argument("--contexts", type=Path, help="a coverage file with each test's context")
+    parser.add_argument("--local", action="store_true", help="run off GitHub, to repair a red lane")
     args = parser.parse_args(argv)
+    if not args.local and not os.environ.get("GITHUB_ACTIONS"):
+        print(
+            "mutation: it runs on GitHub alone, where ci.yml sweeps each push and the night; "
+            "--local runs it here, over the functions a red lane names or to work on this script",
+            file=sys.stderr,
+        )
+        return 2
     if args.patterns is None:
         asked = every_pattern()
     else:

@@ -66,7 +66,9 @@ The job `checks` builds the site on every push, after `uv sync --locked --group 
 `uv run --no-sync zensical build --strict`: `mkdocs.yml` raises every check the builder makes on
 a link and on the nav to a warning, so a dead link, a dead anchor or a page off the nav fails it.
 
-**The mutation lanes run on CI, never locally, as valgebra's do.** In `ci.yml`, a push or a pull
+**The mutation lanes run on CI, never while a change is made, as valgebra's do.** `tools/mutation.py`
+exits 2 off GitHub, so no change waits on a sweep, before a commit or before a push. Where a lane is
+red, `--local` runs the mutants it names alone, to see the new tests catch them. In `ci.yml`, a push or a pull
 request mutates the functions it touches, `mutants-plan` naming them from the tip the push
 replaced (`tools/change_base.py`, `tools/code_changes.py`) and four `mutants-diff` shards sweeping
 them; each shard fails on a survivor `tools/mutation_baseline.json` does not accept

@@ -239,6 +239,28 @@ def test_a_push_is_measured_from_the_tip_it_replaced_and_a_base_at_head_from_its
     assert change_base.main([]) == 2
 
 
+@pytest.mark.parametrize(
+    ("hosted", "flags", "swept"), [("", [], False), ("true", [], True), ("", ["--local"], True)]
+)
+def test_a_sweep_runs_on_github_alone_unless_it_is_asked_for_here(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    hosted: str,
+    flags: list[str],
+    *,
+    swept: bool,
+) -> None:
+    """A refused sweep mutates nothing and writes no report."""
+    monkeypatch.setenv("GITHUB_ACTIONS", hosted)
+    ran: list[Path] = []
+    monkeypatch.setattr(mutation, "run", lambda out, *_: ran.append(out) or 0)
+    report = tmp_path / "mutants.json"
+    assert mutation.main(["--report", str(report), *flags]) == (0 if swept else 2)
+    assert ran == ([report] if swept else [])
+    assert ("it runs on GitHub alone" in capsys.readouterr().err) is not swept
+
+
 def test_a_shard_takes_every_n_th_function_and_a_name_its_function_s_mutants_alone() -> None:
     patterns = [f"m.x_{name}__mutmut_*" for name in "abcde"]
     assert mutation.shard(patterns, "1/2") == ["m.x_b__mutmut_*", "m.x_d__mutmut_*"]
