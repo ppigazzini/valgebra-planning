@@ -56,6 +56,11 @@ def _names(breakage: Any) -> tuple[str, str]:
     return below, below
 
 
+def is_met(name: str) -> bool:
+    """Return whether a caller meets ``name``: no parameter that starts with an underscore is."""
+    return not name.rpartition(".")[2].startswith("_")
+
+
 def main() -> int:
     """Print each public name changed since the last tag; return 1 where one is unrecorded."""
     import griffe  # noqa: PLC0415  # the dev group's; the suite imports this module without it
@@ -74,6 +79,8 @@ def main() -> int:
     missing = 0
     for breakage in griffe.find_breaking_changes(old, new):
         below, name = _names(breakage)
+        if not is_met(name):
+            continue
         recorded = is_recorded(entries, name)
         missing += not recorded
         level = "notice" if recorded else "error"

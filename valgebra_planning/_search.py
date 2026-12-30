@@ -616,7 +616,7 @@ class _Solved(NamedTuple):
     tool: str
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Search:
     contracts: Mapping[str, Contract]
     abstraction: Abstraction
@@ -3120,7 +3120,6 @@ def _input_key(ref: Ref) -> SlotKey:
     return ("input", ref.variable, ref.path)
 
 
-@dataclass
 class _Ending(_Search):
     """A search toward a state a path may end in, each path of its program stopping there.
 
@@ -3130,10 +3129,14 @@ class _Ending(_Search):
     the last result.
     """
 
-    on: Ref | None = None
-    #: Each policy whose obligation the search found no way to settle, by its place, with the
-    #: states it was held in.
-    owed: dict[int, frozenset[str]] = field(default_factory=dict)
+    __slots__ = ("on", "owed")
+
+    def __init__(self, **shared: Any) -> None:
+        super().__init__(**shared)
+        self.on: Ref | None = None
+        #: Each policy whose obligation the search found no way to settle, by its place, with the
+        #: states it was held in.
+        self.owed: dict[int, frozenset[str]] = {}
 
     def ended(self, state: _State, depth: int) -> Block | None:
         """Return a program from ``state`` to a stop, or None, unsearched where no path ends.

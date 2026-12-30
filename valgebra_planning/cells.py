@@ -99,7 +99,7 @@ class Cell:
     witness: tuple[Any, ...] = ()
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Split:
     kind: str
     inside: set[int]

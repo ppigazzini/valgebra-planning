@@ -192,7 +192,7 @@ _Asked = tuple[str, dict[str, Any]]
 _T = TypeVar("_T")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Raised(NoResult):
     """What a driver hands back for a call that raised: the exception `_Runner.attempts` reads."""
 
@@ -283,7 +283,7 @@ class Run:
         return self.outcome == "returned" and not self.broken
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Late:
     """The calls of a run no answer came for, each of which may act at any later time."""
 
@@ -300,7 +300,7 @@ class _Late:
         return next((_late(t) for t, call in self.lost.items() if moves(t, call.hints)), None)
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Runner:
     contracts: Mapping[str, Contract]
     tools: Mapping[str, Callable[..., Any]]

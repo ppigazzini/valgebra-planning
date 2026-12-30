@@ -628,7 +628,7 @@ _Places = dict[tuple[str, ...], _Here]
 _Set = tuple[Validator[Any], tuple[object, ...]]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _How(Generic[_Here]):
     """How a walk of a schema's places reads each, and puts together what two schemas say of one."""
 
@@ -652,7 +652,7 @@ class _TooWideError(Exception):
 _MOST_PLACES = 8_192
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Read:
     """A schema document as its places are read, and the sets its slots compiled already.
 

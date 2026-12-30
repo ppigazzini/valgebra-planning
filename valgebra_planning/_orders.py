@@ -48,7 +48,7 @@ _ALWAYS = frozenset({_WHENEVER})
 _EARLY = frozenset({_SENT, _ACTED})
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class Sent:
     """One call a gate or a run admitted, from its send until it ends."""
 
@@ -76,7 +76,7 @@ class NoResult:
     __slots__ = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class Unfinished(NoResult):
     """What a run's tool answers whose call goes on in another round, which ``again`` makes.
 
@@ -87,7 +87,7 @@ class Unfinished(NoResult):
     again: Callable[[], Any]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, repr=False)
 class Reading:
     """How a policy reads one call: where it takes each state as it acts, and as it ends."""
 
@@ -251,7 +251,7 @@ class _Reached:
         return at
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class Race:
     """The states one instance of a policy may hold while calls that step it overlap.
 

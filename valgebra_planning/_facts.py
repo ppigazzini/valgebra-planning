@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Generic, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from valgebra_planning._instances import Instances, Past
 from valgebra_planning.program import Block, Branch, Const, For, Next, Ref
@@ -43,24 +43,32 @@ class _One:
         return isinstance(other, _One) and self.one is other.one
 
 
-class Facts(NamedTuple):
+class Facts:
     """What the rest of a walk reads at one place, and the versions it names, in their order."""
 
-    said: Hashable
-    versions: tuple[int, ...]
+    __slots__ = ("said", "versions")
+
+    def __init__(self, said: Hashable, versions: tuple[int, ...]) -> None:
+        self.said, self.versions = said, versions
 
 
-class Arrival(NamedTuple):
+class Arrival:
     """What a walk held where it reached a place: enough to read its facts there later.
 
     ``within`` are the values held under each test it was in, and ``born`` the last version held
     before the loop's body it was walking. What else the facts read is written once, by version.
     """
 
-    env: Mapping[Ref, _Held]
-    path: _Path
-    within: tuple[Mapping[Ref, _Held], ...]
-    born: int
+    __slots__ = ("born", "env", "path", "within")
+
+    def __init__(
+        self,
+        env: Mapping[Ref, _Held],
+        path: _Path,
+        within: tuple[Mapping[Ref, _Held], ...],
+        born: int,
+    ) -> None:
+        self.env, self.path, self.within, self.born = env, path, within, born
 
 
 #: How many blocks a walk of what follows a place reads for the next to be compared with it: a
@@ -90,21 +98,24 @@ class _Place(Generic[_Left]):
         return facts(walk, read, arrival)
 
 
-class Spot(NamedTuple):
+class Spot:
     """A place in a program: a block from its call at ``start`` on, by its nodes (`spot_of`)."""
 
-    block: Block
-    start: int
-    nodes: tuple[int, ...]
+    __slots__ = ("block", "nodes", "start")
+
+    def __init__(self, block: Block, start: int, nodes: tuple[int, ...]) -> None:
+        self.block, self.start, self.nodes = block, start, nodes
 
 
-class Met(NamedTuple, Generic[_Left]):
+class Met(Generic[_Left]):
     """An arrival, what it is kept by, its facts, and what a walk on the same facts left."""
 
-    arrival: Arrival
-    key: Hashable
-    found: Facts | None
-    left: tuple[_Left, tuple[int, ...]] | None
+    __slots__ = ("arrival", "found", "key", "left")
+
+    def __init__(self, arrival: Arrival, key: Hashable) -> None:
+        self.arrival, self.key = arrival, key
+        self.found: Facts | None = None
+        self.left: tuple[_Left, tuple[int, ...]] | None = None
 
 
 class Places(Generic[_Left]):
@@ -135,7 +146,8 @@ class Places(Generic[_Left]):
         if (place := self.held.get(first.key)) is None:
             return first
         found = place.met(walk, names_read(spot, self.names).names, first.arrival)
-        return first._replace(found=found, left=place.kept.get(found.said))
+        first.found, first.left = found, place.kept.get(found.said)
+        return first
 
     def within(self) -> Places[_Left]:
         """Return none held yet, of the same program: what a loop's body reaches in one walk."""
@@ -180,7 +192,7 @@ class Places(Generic[_Left]):
         cased = path.cased if self.cased and read.loops else ()
         told = path.states, path.tested, path.awaited, shapes, len(path.acted), held, cased
         arrival = Arrival(env, path, tuple(walk.within), walk.born)
-        return Met(arrival, (spot.nodes, told), None, None)
+        return Met(arrival, (spot.nodes, told))
 
 
 class _Named:
@@ -219,7 +231,7 @@ def facts(walk: _Walk, read: Iterable[str], arrival: Arrival) -> Facts:
 
     What `Places.first` reads is left out, the arrivals compared being alike there.
     """
-    env, path, within, _ = arrival
+    env, path, within = arrival.env, arrival.path, arrival.within
     kept, named = _kept(walk, read, arrival), _Named()
     held = tuple((ref, _held(env[ref], named)) for ref in sorted(env) if ref.variable in kept)
     ones = tuple(each and _instances(walk, each, named) for each in path.instances)
@@ -254,7 +266,7 @@ def _kept(walk: _Walk, read: Iterable[str], arrival: Arrival) -> frozenset[str]:
     loop reads narrowed (`_Walk.passed`). One no later step names is read for whether a test left
     it a member, which a path is reached by (`_Walk.reach`), so it is kept where that is open.
     """
-    env, path, _, born = arrival
+    env, path, born = arrival.env, arrival.path, arrival.born
     roots = {ref.variable: held for ref, held in env.items() if not ref.path}
     if walk.ties is not None:
         return frozenset(roots)
@@ -371,7 +383,7 @@ def _told(walk: _Walk, version: int, path: _Path, stale: int, named: _Named) -> 
     return *told, *carried, *keys, inputs
 
 
-class Ended(NamedTuple):
+class Ended:
     """What a silent walk of a loop's body left.
 
     ``ends`` are its iterations' ends, each with the attempts it made alone and the calls made up
@@ -379,10 +391,16 @@ class Ended(NamedTuple):
     walk's versions before and after it.
     """
 
-    ends: tuple[tuple[tuple[frozenset[str], ...], Any, frozenset[_Attempt], _Trail], ...]
-    exits: tuple[frozenset[Any], ...]
-    began: int
-    over: int
+    __slots__ = ("began", "ends", "exits", "over")
+
+    def __init__(
+        self,
+        ends: tuple[tuple[tuple[frozenset[str], ...], Any, frozenset[_Attempt], _Trail], ...],
+        exits: tuple[frozenset[Any], ...],
+        began: int,
+        over: int,
+    ) -> None:
+        self.ends, self.exits, self.began, self.over = ends, exits, began, over
 
     def named(self) -> set[Any]:
         """Return each key a policy's instances or an attempt at an end hold."""
@@ -432,11 +450,13 @@ def remade(one: _Attempt, renamed: Callable[[int], int]) -> _Attempt:
     return replace(one, keys=tuple((name, rekeyed(key, renamed)) for name, key in one.keys))
 
 
-class Reading(NamedTuple):
+class Reading:
     """The names a block reads a value under, below it too, and whether it holds a loop."""
 
-    names: frozenset[str]
-    loops: bool
+    __slots__ = ("loops", "names")
+
+    def __init__(self, names: frozenset[str], *, loops: bool) -> None:
+        self.names, self.loops = names, loops
 
 
 def names_read(spot: Spot, kept: dict[tuple[int, ...], Reading]) -> Reading:
@@ -455,7 +475,7 @@ def names_read(spot: Spot, kept: dict[tuple[int, ...], Reading]) -> Reading:
     found = [names_read(spot_of(each), kept) for each in below]
     reading = kept[spot.nodes] = Reading(
         frozenset(names).union(*(each.names for each in found)),
-        isinstance(end, For) or any(each.loops for each in found),
+        loops=isinstance(end, For) or any(each.loops for each in found),
     )
     return reading
 

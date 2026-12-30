@@ -976,7 +976,7 @@ def _document(schema: object, *, asserted: bool) -> tuple[Validator[Any], object
     return values, root
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Node:
     """A schema told from another by its identity, which it is kept under."""
 

@@ -642,8 +642,13 @@ def test_two_calls_no_answer_came_for_that_the_policy_reads_apart_each_act_once(
     assert session.gate.monitors[0].held() == {"one", "two", "three"}
 
 
-def test_calls_no_answer_came_for_that_the_policy_reads_alike_are_held_as_one() -> None:
-    """Of five walks timed out, one is told apart and one stands for the rest."""
+@pytest.mark.parametrize("kept", [_orders.READINGS, 0], ids=["kept", "past what is kept"])
+def test_calls_no_answer_came_for_that_the_policy_reads_alike_are_held_as_one(
+    monkeypatch: pytest.MonkeyPatch, kept: int
+) -> None:
+    """Of five walks timed out, one is told apart and one stands for the rest, where the policy
+    keeps how it reads a call and where it reads each anew."""
+    monkeypatch.setattr(_orders, "READINGS", kept)
     session = Session(_told(("still", "walk", "moved")))
     for _ in range(5):
         assert session.send("walk", None)

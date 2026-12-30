@@ -421,9 +421,9 @@ unasked, and is named with the code that owns it.
   left unproven, which most ends leave none. Read at every end, it cost 1% more of a
   verification of the parcels' first program (`_Walk.reach` in `valgebra_planning/verify.py`,
   `test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet_it`).
-- **The walk's records are named tuples.** A held value, a read and a path are made at every call
-  and every branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass;
-  a reference the walk looks up is made once (`_ref`).
+- **The walk's records are named tuples.** A held value and a path are made at every call and every
+  branch, and a named tuple is built and replaced in fewer steps than a frozen dataclass; a
+  reference the walk looks up is made once (`_ref`).
 - **A test of text asks no set where the two equalities part.** Each test against constants asks
   whether its value may hold one Python's equality and a run's part on (`parting` in
   `valgebra_planning/contracts.py`). A test listing only text or null, a key test among them, is
@@ -938,6 +938,14 @@ unasked, and is named with the code that owns it.
   in `valgebra_planning/servers.py`,
   `test_a_server_is_read_with_no_authorization_loaded`). `servers` and what it loads take 1.7 times
   the instructions with the class imported at its top.
+- **A record nothing compares generates no method.** Python writes a dataclass's methods as source
+  and compiles it, at each import: a frozen one of six fields takes 3.4 M instructions to define, one
+  with no equality and no `repr` 0.9 M, a named tuple 1.4 M and a plain class 0.06 M. The plain one
+  of four fields is built in 0.64 of the instructions of a named tuple too, and read in 0.35. A private
+  record is a plain class where it has few fields, as `_Given` and `_Read` in
+  `valgebra_planning/verify.py`, and a dataclass with `eq=False` and `repr=False` where it has many,
+  as `_Walk` and `_Search`. A subclass of a dataclass that adds two fields is a plain class too: the
+  decorator would write a method over all it inherits, 65 fields in `_Ending`.
 - **asyncio is imported where a server is asked.** A session with a server needs asyncio, and the
   run of a program, which imports it; planning, critiquing and checking a library's own tools need
   neither. `_served` and `_run` in `valgebra_planning/cli.py` import them for the command that opens

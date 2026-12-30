@@ -456,6 +456,12 @@ def _arrivals(
     return seen
 
 
+def _as(arrival: _facts.Arrival, **changed: Any) -> _facts.Arrival:
+    """Return ``arrival`` with ``changed``, as `dataclasses.replace` would."""
+    held = {name: getattr(arrival, name) for name in _facts.Arrival.__slots__}
+    return _facts.Arrival(**{**held, **changed})
+
+
 def _held_as(**changed: Any) -> Callable[[_facts.Arrival], _facts.Arrival]:
     """Return an arrival whose ``c2`` is held with ``changed``."""
 
@@ -464,13 +470,13 @@ def _held_as(**changed: Any) -> Callable[[_facts.Arrival], _facts.Arrival]:
             ref: held._replace(**changed) if str(ref) in {"c2", "i"} else held
             for ref, held in arrival.env.items()
         }
-        return arrival._replace(env=env)
+        return _as(arrival, env=env)
 
     return other
 
 
 def _path_as(**changed: Any) -> Callable[[_facts.Arrival], _facts.Arrival]:
-    return lambda arrival: arrival._replace(path=arrival.path._replace(**changed))
+    return lambda arrival: _as(arrival, path=arrival.path._replace(**changed))
 
 
 def _root(arrival: _facts.Arrival, name: str) -> Any:
@@ -482,11 +488,12 @@ CHANGED: dict[str, Callable[[_facts.Arrival], _facts.Arrival]] = {
     "the set of a value": lambda a: _held_as(values=_root(a, "x").values)(a),
     "the slot it came from": lambda a: _held_as(origin=_root(a, "x").origin)(a),
     "whether it is a case": lambda a: _held_as(case=not _root(a, "c2").case)(a),
-    "the loop it is an item of": lambda a: a._replace(
+    "the loop it is an item of": lambda a: _as(
+        a,
         env={
             ref: held._replace(loop=replace(held.loop, item="o")) if held.loop else held
             for ref, held in a.env.items()
-        }
+        },
     ),
     "what it rests on": _held_as(assumed=("a postcondition",)),
     "which value it is": lambda a: _held_as(version=_root(a, "c1").version)(a),
@@ -524,7 +531,8 @@ def test_the_facts_of_a_path_tell_each_thing_it_holds_apart(
         if other != arrival:
             held = _facts.facts(walk, names, arrival)
             told += _facts.facts(walk, names, other).said != held.said
-            assert _facts.facts(walk, names, arrival) == held
+            again = _facts.facts(walk, names, arrival)
+            assert (again.said, again.versions) == (held.said, held.versions)
     assert told
 
 
@@ -632,14 +640,14 @@ def _tells(
         if name in names or not any(str(ref) == name for ref in met.env):
             continue
         # A loop's body reads each value held before it, which the others are read apart from.
-        apart = met._replace(path=met.path._replace(last=None), born=0)
+        apart = _as(met, path=met.path._replace(last=None), born=0)
         arrival = met if name == "c0" else apart
         env = {
             ref: held._replace(assumed=("a postcondition",)) if ref.variable == name else held
             for ref, held in arrival.env.items()
         }
         held = _facts.facts(walk, names, arrival)
-        told += _facts.facts(walk, names, arrival._replace(env=env)).said != held.said
+        told += _facts.facts(walk, names, _as(arrival, env=env)).said != held.said
     return told
 
 
@@ -889,7 +897,7 @@ def test_whether_a_call_came_after_a_value_is_told_where_a_rule_reads_it(
     assert arrivals
     for walk, names, arrival in arrivals:
         aged = arrival.path._replace(stale=0 if arrival.path.stale else 99)
-        other = _facts.facts(walk, names, arrival._replace(path=aged))
+        other = _facts.facts(walk, names, _as(arrival, path=aged))
         assert (other.said != _facts.facts(walk, names, arrival).said) is read
 
 
@@ -910,7 +918,7 @@ def test_the_last_call_is_told_where_a_postcondition_reads_it(
         # The names it reads are the same, so the tool alone tells the two apart.
         _, bindings, result = cast("Any", arrival.path.last)
         last = "reset", bindings, result
-        other = arrival._replace(path=arrival.path._replace(last=last))
+        other = _as(arrival, path=arrival.path._replace(last=last))
         told = _facts.facts(walk, names, other).said != _facts.facts(walk, names, arrival).said
         assert told is read
 
@@ -918,8 +926,9 @@ def test_the_last_call_is_told_where_a_postcondition_reads_it(
 def test_a_place_is_told_by_the_calls_from_it_on_and_by_what_ends_its_block() -> None:
     block = read_program("c1 = look(door=x)\nc2 = ask(door=x)\nreturn x\n")
     whole, rest = _facts.spot_of(block), _facts.spot_of(block, 1)
-    assert whole == (block, 0, (*map(id, block.calls), id(block.end)))
-    assert rest == (block, 1, whole.nodes[1:])
+    assert (whole.block, whole.start) == (rest.block, rest.start - 1) == (block, 0)
+    assert whole.nodes == (*map(id, block.calls), id(block.end))
+    assert rest.nodes == whole.nodes[1:]
 
 
 def test_the_names_a_block_reads_are_those_of_the_calls_left_and_of_every_block_below() -> None:
@@ -936,9 +945,10 @@ def test_the_names_a_block_reads_are_those_of_the_calls_left_and_of_every_block_
     )
     kept: dict[tuple[int, ...], _facts.Reading] = {}
     whole = _facts.names_read(_facts.spot_of(block), kept)
-    assert whole == (frozenset({"x", "y", "n", "i", "z", "c0"}), True)
+    assert (whole.names, whole.loops) == ({"x", "y", "n", "i", "z", "c0"}, True)
     # What the calls left read is another reading, kept beside the first.
-    assert _facts.names_read(_facts.spot_of(block, 1), kept) == (whole.names - {"x", "y"}, True)
+    rest = _facts.names_read(_facts.spot_of(block, 1), kept)
+    assert (rest.names, rest.loops) == (whole.names - {"x", "y"}, True)
     tested = read_program(
         _lines(
             "try:",
@@ -949,10 +959,8 @@ def test_the_names_a_block_reads_are_those_of_the_calls_left_and_of_every_block_
             "    c3 = look(door=n)",
         ).replace("return x", "return u")
     )
-    assert _facts.names_read(_facts.spot_of(tested), {}) == (
-        frozenset({"x", "y", "z", "n", "u"}),
-        False,
-    )
+    read = _facts.names_read(_facts.spot_of(tested), {})
+    assert (read.names, read.loops) == ({"x", "y", "z", "n", "u"}, False)
 
 
 def test_a_name_no_later_step_reads_is_kept_where_the_loop_held_it_or_a_test_may_empty_it() -> None:

@@ -143,14 +143,11 @@ class Written(NamedTuple):
 _GUARDS = ("arguments", "result")
 
 
-class _Entries(NamedTuple):
-    """What a library's files list beside its tools, as their readers read them."""
-
-    sets: Mapping[str, object] = MappingProxyType({})
-    postconditions: tuple[Mapping[str, Any], ...] = ()
-    policies: tuple[Mapping[str, Any], ...] = ()
-    flows: tuple[Mapping[str, Any], ...] = ()
-    tasks: tuple[Mapping[str, Any], ...] = ()
+_Specs = tuple[Mapping[str, Any], ...]
+#: What a library's files list beside its tools, as their readers read them: the sets, the
+#: postconditions, the policies, the flow rules and the tasks.
+_Entries = tuple[Mapping[str, object], _Specs, _Specs, _Specs, _Specs]
+_NONE: _Entries = MappingProxyType({}), (), (), (), ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +167,7 @@ class Library:
     #: Whether each schema its files write beside the tools' (`written`) asserts ``format``.
     asserted: bool = False
     #: The entries of those files, which `written` reads.
-    _entries: _Entries = field(default=_Entries(), repr=False)
+    _entries: _Entries = field(default=_NONE, repr=False)
 
     def written(self) -> Iterator[Written]:
         """Yield each schema the library's files write beside the tools', as written."""
@@ -918,7 +915,7 @@ def read_library(
                 postconditions=postconditions,
             )
         )
-    entries = _Entries(named, tuple(declared), tuple(held), tuple(guarded), tuple(specs))
+    entries = named, tuple(declared), tuple(held), tuple(guarded), tuple(specs)
     return Library(tools, tuple(problems), policies, flows, postconditions, sets, asserted, entries)
 
 

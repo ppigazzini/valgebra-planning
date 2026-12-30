@@ -1733,7 +1733,7 @@ def _gate(
 _PASSED = frozenset({"answered", "asked"})
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Held:
     """A gate, the order its calls are held in, and how many calls it is answering."""
 

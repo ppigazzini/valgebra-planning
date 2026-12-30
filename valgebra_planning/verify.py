@@ -396,14 +396,19 @@ class _Held(NamedTuple):
     shown: tuple[Any, ...] = ()
 
 
-class _Given(NamedTuple):
-    """What a call was given, as a rule reading its result asks."""
+# A record no code compares, unpacks or prints is a plain class: Python defines one in a twentieth
+# of a named tuple's instructions, at each import, and builds and reads it in half its time.
+class _Given:
+    """What a call was given, as a rule reading its result asks.
 
-    call: Call
-    #: What the program held where it made the call, in which a key names what an argument read
-    #: (`_Walk.keyed`), and the set each argument held.
-    env: Mapping[Ref, _Held]
-    bound: Mapping[str, _Held]
+    ``env`` is what the program held where it made the call, in which a key names what an argument
+    read (`_Walk.keyed`), and ``bound`` the set each argument held.
+    """
+
+    __slots__ = ("bound", "call", "env")
+
+    def __init__(self, call: Call, env: Mapping[Ref, _Held], bound: Mapping[str, _Held]) -> None:
+        self.call, self.env, self.bound = call, env, bound
 
 
 @lru_cache(maxsize=_REFS)
@@ -413,7 +418,7 @@ def _ref(variable: str, path: tuple[str, ...] = ()) -> Ref:
 
 
 # A walk builds one at each call that may act: a frozen class sets each field through `object`.
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Attempt:
     """A call on the path that answered with an error and may have acted.
 
@@ -429,7 +434,7 @@ class _Attempt:
     across: _Across | None = None
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Across:
     """A loop an attempt outlived an iteration of: its array, and its item.
 
@@ -442,7 +447,7 @@ class _Across:
     item: _Held
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Loop:
     """The array a loop reads its item from, the item's name, and what the program held then."""
 
@@ -451,7 +456,7 @@ class _Loop:
     env: Mapping[Ref, _Held]
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Claims:
     """What a walk reads of the fields a library says its tools mint (`Contract.mints`).
 
@@ -499,7 +504,7 @@ class _Claims:
         return ones
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Walk:
     contracts: Mapping[str, Contract]
     task: Task
@@ -865,7 +870,8 @@ class _Walk:
             if version in self.items:
                 pending.append(self.items[version])
             if version in self.given:
-                call, env, _ = self.given[version]
+                made = self.given[version]
+                call, env = made.call, made.env
                 keys = [self.keyed(env, ref) for _, ref in call.bindings]
                 pending += [key[0] for key in keys if isinstance(key, tuple)]
         return inputs
@@ -1742,7 +1748,7 @@ class _Walk:
             instance=alone,
         )
         reached = (*sorted(stepped & policy.bad),)
-        return _Breaking(moved, before, reached, stepped <= policy.bad) if reached else None
+        return _Breaking(moved, before, reached, surely=stepped <= policy.bad) if reached else None
 
     def stepping(
         self, at: int, keys: tuple[Any, ...], env: Mapping[Ref, _Held], path: _Path
@@ -3635,13 +3641,19 @@ class _Walk:
             return None
 
 
-class _Read(NamedTuple):
+class _Read:
     """A reference read: its set, or valgebra's answer where it stopped, and the record there."""
 
-    held: _Held | None
-    answer: str = "subset"
-    record: _Held | None = None
-    at: int = 0
+    __slots__ = ("answer", "at", "held", "record")
+
+    def __init__(
+        self,
+        held: _Held | None,
+        answer: str = "subset",
+        record: _Held | None = None,
+        at: int = 0,
+    ) -> None:
+        self.held, self.answer, self.record, self.at = held, answer, record, at
 
 
 def _apart(env: dict[Ref, _Held], refs: Iterable[Ref | Const]) -> bool:
@@ -3774,7 +3786,7 @@ def _holder(now: Mapping[Ref, _Held], loop: _Loop) -> tuple[Mapping[Ref, _Held],
     return loop.env, loop.array.variable == loop.item
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class _Among:
     """The arrays holding a value of ``items``, placed where a loop reads its item.
 
@@ -4159,11 +4171,13 @@ _Moved = tuple[
 ]
 
 
-class _Turns(NamedTuple):
+class _Turns:
     """The calls made up to a loop's head: those before the loop, and those of each iteration."""
 
-    before: _Trail
-    turns: tuple[_Trail, ...]
+    __slots__ = ("before", "turns")
+
+    def __init__(self, before: _Trail, turns: tuple[_Trail, ...]) -> None:
+        self.before, self.turns = before, turns
 
 
 #: The calls made on a path, the last first.
@@ -4175,14 +4189,18 @@ def _turned(path: _Path, ends: Sequence[_End]) -> _Trail:
     return _Turns(path.trail, tuple(trail for *_, trail in ends))
 
 
-class _Breaking(NamedTuple):
-    """The call that took a policy to a bad state: the states before it, and the bad ones."""
+class _Breaking:
+    """The call that took a policy to a bad state: the states before it, and the bad ones.
 
-    moved: _Moved
-    before: frozenset[str]
-    states: tuple[str, ...]
-    #: Whether every state it was made from leads to a bad one.
-    surely: bool
+    ``surely`` is whether every state it was made from leads to a bad one.
+    """
+
+    __slots__ = ("before", "moved", "states", "surely")
+
+    def __init__(
+        self, moved: _Moved, before: frozenset[str], states: tuple[str, ...], *, surely: bool
+    ) -> None:
+        self.moved, self.before, self.states, self.surely = moved, before, states, surely
 
 
 class _Path(NamedTuple):
