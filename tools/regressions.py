@@ -19,7 +19,8 @@ difference: a program that makes fewer calls has fewer links to prove, and loses
     uv run --no-sync python tools/regressions.py --against /tmp/last1
 
 `--against` reads the corpus in an environment holding another release, the last one PyPI
-serves, and names each task the tree reads worse than it.
+serves, with that release's examples where the environment holds them, and names each task the tree
+reads worse than it.
 """
 
 from __future__ import annotations
@@ -54,9 +55,18 @@ KINDS = ("strong", "weak", "none")
 Rules = dict[str, Any]
 
 
+def examples(environment: Path) -> Path:
+    """Return the examples an environment reads: its release's where it holds them, or the tree's.
+
+    An example may use a key the last release does not read, so its rows come from its own.
+    """
+    own = environment / "examples"
+    return own if own.is_dir() else ROOT / "examples"
+
+
 def _example(name: str) -> tuple[Mapping[str, Contract], list[tuple[Task, Rules]]]:
     """Return an example's tools and each task with the rules it is planned under."""
-    library = read_library(ROOT / "examples" / name)
+    library = read_library(examples(Path(sys.prefix)) / name)
     tasks = []
     for problem in library.problems:
         rules: Rules = {

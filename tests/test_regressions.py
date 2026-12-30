@@ -101,6 +101,13 @@ def test_a_name_given_every_tool_alike_moves_no_program(library: str) -> None:
         assert one == other, task.name
 
 
+def test_a_release_is_read_on_its_own_examples_where_it_holds_them(tmp_path: Path) -> None:
+    """An example of the tree may use a key the last release does not read."""
+    assert regressions.examples(tmp_path) == regressions.ROOT / "examples"
+    (tmp_path / "examples").mkdir()
+    assert regressions.examples(tmp_path) == tmp_path / "examples"
+
+
 def test_a_loss_of_a_program_or_a_world_or_a_link_left_unproven_is_a_regression() -> None:
     row = {"library": "l", "task": "t", "program": "strong", "links": 4, "proven": 4, "worlds": 9}
     before = {"worlds": 96, "rows": [row]}
