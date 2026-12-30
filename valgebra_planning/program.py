@@ -231,9 +231,26 @@ class Branch:
         return "(" + "".join(f"{v!r}, " for v in self.values).rstrip(" ") + ")"
 
 
-@dataclass(frozen=True, slots=True)
 class Next:
-    """End one iteration of a loop's body."""
+    """End one iteration of a loop's body.
+
+    It holds nothing, so each is equal to any other. A plain class: a dataclass has its methods
+    written and compiled at every import, which costs more than the three it needs.
+    """
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        """Return whether ``other`` ends an iteration too."""
+        return isinstance(other, Next)
+
+    def __hash__(self) -> int:
+        """Return the hash each one has."""
+        return hash(Next)
+
+    def __repr__(self) -> str:
+        """Return the call that builds one."""
+        return "Next()"
 
 
 @dataclass(frozen=True, slots=True)

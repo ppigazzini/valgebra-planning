@@ -945,7 +945,9 @@ unasked, and is named with the code that owns it.
   record is a plain class where it has few fields, as `_Given` and `_Read` in
   `valgebra_planning/verify.py`, and a dataclass with `eq=False` and `repr=False` where it has many,
   as `_Walk` and `_Search`. A subclass of a dataclass that adds two fields is a plain class too: the
-  decorator would write a method over all it inherits, 65 fields in `_Ending`.
+  decorator would write a method over all it inherits, 65 fields in `_Ending`. A compared class of few
+  fields may have its methods written out: `Next`, which holds nothing, takes 0.05 M instructions to
+  define so, where a frozen dataclass of no field takes 2.2 M.
 - **asyncio is imported where a server is asked.** A session with a server needs asyncio, and the
   run of a program, which imports it; planning, critiquing and checking a library's own tools need
   neither. `_served` and `_run` in `valgebra_planning/cli.py` import them for the command that opens

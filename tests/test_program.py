@@ -33,6 +33,13 @@ LOOPED = (
 )
 
 
+def test_the_end_of_an_iteration_is_equal_to_any_other_and_to_nothing_else() -> None:
+    assert Next() == Next()
+    assert Next() != Return(Ref("c1"))
+    assert {Next(), Next()} == {Next()}
+    assert repr(Block((), Next())) == "Block(calls=(), end=Next())"
+
+
 def test_a_loop_s_body_and_what_follows_it_are_each_numbered_on_from_the_calls_before_it() -> None:
     # What the body calls is scoped to its iteration, so the call after the loop takes the
     # number the body's first call took.
