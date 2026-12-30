@@ -75,7 +75,6 @@ from valgebra_planning.program import (
     Stop,
     place,
 )
-from valgebra_planning.verify import exit_tests
 
 __all__ = [
     "CanceledRunError",
@@ -1269,8 +1268,11 @@ def _runner(
         message = f"refusal_texts names a tool whose contract does not refuse: {unknown}"
         raise ValueError(message)
     implicit = bool(flows) and any(flow.implicit for flow in flows)
-    exited = (
-        exit_tests(
+    exited: dict[int, dict[Cells, frozenset[Tested]]] = {}
+    if implicit:
+        from valgebra_planning.verify import exit_tests  # noqa: PLC0415 - no other run walks
+
+        exited = exit_tests(
             program,
             contracts,
             task,
@@ -1279,9 +1281,6 @@ def _runner(
             postconditions=postconditions,
             sets=sets,
         )
-        if implicit
-        else {}
-    )
     return _Runner(
         contracts,
         tools,

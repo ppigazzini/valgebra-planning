@@ -920,15 +920,31 @@ unasked, and is named with the code that owns it.
   (`FINITE` in `valgebra_planning/contracts.py`,
   `test_the_finite_values_are_those_holding_no_number_that_is_not_finite`).
 
-### Starting the command line
+### Importing the package
 
+- **A command loads what it reads.** `check` plans nothing, `plan` reads no meaning, and neither
+  compares privileges, so `valgebra_planning/cli.py` imports the planner, the critic, the notes, the
+  stubs and the privileges in the command that calls each. `import:cli` takes 0.41 of the
+  instructions of one that imports them all at its top
+  (`test_a_command_imports_no_module_another_alone_reads`).
+- **A run loads no verifier.** A run walks its program only under an implicit flow rule, for the
+  tests what follows each loop runs under, so `_runner` in `valgebra_planning/run.py` imports
+  `exit_tests` there. `import:run` takes 0.68 of the instructions of one that imports it at its top,
+  and `import:proxy`, which runs no program, 0.74
+  (`test_a_module_that_runs_a_program_imports_no_verifier`).
+- **An error's class is read where something loaded it.** The module of the mcp client that names
+  `OAuthError` loads 30 more, SQLite's among them, and only a client that asks for a token loads it.
+  No error is of a class nothing has loaded, so a handler asks `sys.modules` first (`_unauthorized`
+  in `valgebra_planning/servers.py`,
+  `test_a_server_is_read_with_no_authorization_loaded`). `servers` and what it loads take 1.7 times
+  the instructions with the class imported at its top.
 - **asyncio is imported where a server is asked.** A session with a server needs asyncio, and the
   run of a program, which imports it; planning, critiquing and checking a library's own tools need
   neither. `_served` and `_run` in `valgebra_planning/cli.py` import them for the command that opens
   a session, as they do the `mcp` extra
   (`test_a_command_asking_no_server_imports_nothing_a_session_needs`). On CPython 3.15.2 with
-  valgebra 0.0.45, under cachegrind, importing `valgebra_planning.cli` takes 492 M instructions,
-  0.80 of the 612 M it takes with asyncio and the run.
+  valgebra 0.0.45, under cachegrind, a process that imports `valgebra_planning.cli` takes 357 M
+  instructions, 0.73 of the 485 M it takes with asyncio and the run.
 
 ## Measured and not taken
 

@@ -16,7 +16,7 @@ import pytest
 from mcp import Client, MCPError, StdioServerParameters, types
 from mcp.server.lowlevel import Server
 
-from valgebra_planning import cli, meaning, proxy, servers
+from valgebra_planning import cli, meaning, proxy, servers, vacuity
 from valgebra_planning import run as run_module
 from valgebra_planning.cli import _text, main
 from valgebra_planning.library import (
@@ -316,6 +316,48 @@ print(status, [name for name in ("asyncio", "mcp") if name in sys.modules], file
         check=False,
     )
     assert ran.stderr.splitlines()[-1:] == ["0 []"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "unread"),
+    [
+        (["check", PARCELS], ["cells", "critic", "planner", "privilege", "run", "verify"]),
+        (["plan", PARCELS], ["critic", "meaning", "privilege", "run", "vacuity"]),
+        (["--help"], ["critic", "meaning", "planner", "privilege", "run", "vacuity", "verify"]),
+    ],
+    ids=["check", "plan", "help"],
+)
+def test_a_command_imports_no_module_another_alone_reads(
+    argv: list[str], unread: list[str]
+) -> None:
+    entry = """\
+import sys
+from valgebra_planning import cli
+try:
+    cli.main(sys.argv[2:])
+except SystemExit:
+    pass
+print(*[n for n in sys.argv[1].split() if f"valgebra_planning.{n}" in sys.modules], "read",
+      file=sys.stderr)"""
+    ran = subprocess.run(  # noqa: S603 - this interpreter, this package
+        [sys.executable, "-c", entry, " ".join(unread), *argv],
+        capture_output=True,
+        text=True,
+        encoding="locale",
+        check=False,
+    )
+    assert ran.stderr.splitlines()[-1:] == ["read"]
+
+
+@pytest.mark.parametrize("module", ["run", "servers"])
+def test_a_module_that_runs_a_program_imports_no_verifier(module: str) -> None:
+    entry = (
+        f"import sys, valgebra_planning.{module}; print('valgebra_planning.verify' in sys.modules)"
+    )
+    ran = subprocess.run(  # noqa: S603 - this interpreter, this package
+        [sys.executable, "-c", entry], capture_output=True, text=True, encoding="locale", check=True
+    )
+    assert ran.stdout.split() == ["False"]
 
 
 def test_run_plans_and_runs_a_task_against_a_live_server() -> None:
@@ -1399,8 +1441,8 @@ def test_check_prints_each_finding_marking_an_undecided_one_and_exits_on_a_vacui
         Finding("tool c", "c.n has no upper bound", "proven"),
         Finding("tool d", "y", "undecided"),
     ]
-    monkeypatch.setattr(cli, "vacuities", lambda _: vacuous)
-    monkeypatch.setattr(cli, "findings", lambda _: wide)
+    monkeypatch.setattr(vacuity, "vacuities", lambda _: vacuous)
+    monkeypatch.setattr(meaning, "findings", lambda _: wide)
     assert main(["check", PARCELS]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "task a: no value meets the goal",

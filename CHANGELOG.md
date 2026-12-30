@@ -218,6 +218,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `Policy.step`, `Policy.answered`, `Policy.kept`, `Monitor.unread` and `Monitor.reach` take `answers`, the set a
   result not read lies in, where whoever reads one holds it to the tool's contract.
 - `predicates` takes `flows`, and `Flow` keeps the JSON Schema of its endorsed set as `endorsed_schema`.
+- The command line loads what a command reads and no more: `check` on the robot's library starts and ends in
+  0.82 of the instructions, `plan` on the parcels in 0.97 and `--help` in 0.77. Importing `run` takes 0.70
+  of the instructions and importing `proxy` 0.79, as neither loads the verifier.
 - Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
   `run_on_server` 0.4 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not

@@ -51,8 +51,7 @@ from valgebra_planning._valgebra import (
     nothing,
     union,
 )
-from valgebra_planning.cells import EDGES
-from valgebra_planning.contracts import FINITE, Contract
+from valgebra_planning.contracts import EDGES, FINITE, Contract
 from valgebra_planning.policy import Policy, Transition
 from valgebra_planning.vacuity import Finding
 

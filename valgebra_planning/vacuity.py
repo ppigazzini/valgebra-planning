@@ -40,8 +40,8 @@ from valgebra_planning._valgebra import (
     nothing,
     union,
 )
-from valgebra_planning.cells import EDGES
 from valgebra_planning.contracts import (
+    EDGES,
     Contract,
     Postcondition,
     Slot,

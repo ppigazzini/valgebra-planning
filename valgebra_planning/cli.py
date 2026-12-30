@@ -41,11 +41,9 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from valgebra_planning.codemode import stubs
 from valgebra_planning.contracts import FINITE, Contract, unwritable
-from valgebra_planning.critic import ProgramError, critique
 from valgebra_planning.library import (
     Library,
     Problem,
@@ -63,19 +61,13 @@ from valgebra_planning.library import (
     refusal_texts,
     settles,
 )
-from valgebra_planning.meaning import drifts, findings
-from valgebra_planning.planner import DEPTH, Plan, plan
-from valgebra_planning.privilege import (
-    Rule,
-    allowed,
-    describe,
-    notes,
-    read_privileges,
-    updates,
-)
 from valgebra_planning.program import printable, render
-from valgebra_planning.vacuity import UNHELD, Finding, vacuities
-from valgebra_planning.verify import Verification, verify
+
+if TYPE_CHECKING:
+    from valgebra_planning.planner import Plan
+    from valgebra_planning.privilege import Rule
+    from valgebra_planning.vacuity import Finding
+    from valgebra_planning.verify import Verification
 
 #: What the command says of itself: a constant, as `python -OO` keeps no docstring.
 _ABOUT = "The command line: plan a library's tasks, or critique a program written for one."
@@ -122,6 +114,9 @@ def _planned(
 
     The depth is ``depth`` where given, else the task's own, else the planner's default.
     """
+    from valgebra_planning.planner import DEPTH, plan  # noqa: PLC0415 - `check` plans nothing
+    from valgebra_planning.verify import verify  # noqa: PLC0415 - nor verifies
+
     found = plan(
         library.tools,
         problem.task,
@@ -210,6 +205,8 @@ def _why(error: Exception) -> str:
 
 
 def _critique(library: Library, name: str, source: Path, *, as_json: bool) -> int:
+    from valgebra_planning.critic import ProgramError, critique  # noqa: PLC0415 - alone here
+
     problem = library.problem(name)
     try:
         written = source.read_text(encoding="utf-8")
@@ -427,6 +424,17 @@ def _ending(row: dict[str, Any]) -> str:
     return "\n".join([_text(row), "", *map(printable, lines)])
 
 
+def _parted(
+    held: Mapping[str, Contract], served: Mapping[str, Contract] | None
+) -> Sequence[Finding]:
+    """Return where a server's tools part from the library's: nowhere where none is asked."""
+    if served is None:
+        return ()
+    from valgebra_planning.meaning import drifts  # noqa: PLC0415 - a server alone drifts
+
+    return drifts(held, served)
+
+
 def _drifted(directory: Path, held: Mapping[str, Contract], served: Mapping[str, Contract]) -> None:
     """Print where a server's tools, read in place of the library's, part from the library's.
 
@@ -434,7 +442,7 @@ def _drifted(directory: Path, held: Mapping[str, Contract], served: Mapping[str,
     the other's. A library that lists no tool is written to read a server's.
     """
     if held:
-        for drift in drifts(held, served):
+        for drift in _parted(held, served):
             print(f"{directory}: {drift.line}", file=sys.stderr)
 
 
@@ -444,6 +452,9 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
     Then, as notes too, where a server's listing parts from the library's, ``drifted``. The exit
     status reads the first alone: a wide contract is a note, the author's to keep.
     """
+    from valgebra_planning.meaning import findings  # noqa: PLC0415 - `plan` reads no meaning
+    from valgebra_planning.vacuity import vacuities  # noqa: PLC0415 - nor what holds vacuously
+
     found = vacuities(library)
     wide = findings(library)
     if as_json:
@@ -466,6 +477,8 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
 
 def _policy(path: Path) -> dict[str, tuple[Rule, ...]]:
     """Return the privilege policy ``path`` holds, each tool's set built, so a refusal is raised."""
+    from valgebra_planning.privilege import allowed, read_privileges  # noqa: PLC0415 - as below
+
     policy = read_privileges(json.loads(path.read_text(encoding="utf-8")))
     for rules in policy.values():
         allowed(rules)
@@ -479,6 +492,8 @@ def _privileges(old: Path, new: Path, library: Path | None, *, as_json: bool) ->
     holding a pattern valgebra-jsonschema does not read, and a library refused, are named, and
     the exit status is then 2.
     """
+    from valgebra_planning.privilege import describe, notes, updates  # noqa: PLC0415 - alone here
+
     read = []
     for path in (old, new):
         try:
@@ -557,6 +572,9 @@ def _on_rules(library: Library) -> list[str]:
     nothing of the rule, so it is told as the proxy starts. A proxy holds every rule, so that no
     task is held to one is not.
     """
+    from valgebra_planning.meaning import findings  # noqa: PLC0415 - as `_check` reads it
+    from valgebra_planning.vacuity import UNHELD, vacuities  # noqa: PLC0415 - as `_check` reads it
+
     said = [found.line for found in vacuities(library) if found.finding != UNHELD]
     said += [f"note: {found.line}" for found in findings(library)]
     return [one for one in said if one.removeprefix("note: ").startswith(("policy ", "flow "))]
@@ -709,7 +727,7 @@ def _main(argv: Sequence[str] | None) -> int:
         _add_server(command, required=command in (running, proxied))
     for command in (planning, running):
         command.add_argument(
-            "--depth", type=int, help=f"calls and tests a path may take; the task's, else {DEPTH}"
+            "--depth", type=int, help="calls and tests a path may take; the task's, else 6"
         )
     for command in (running, proxied):
         _add_timeouts(command)
@@ -762,12 +780,14 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     library = read_library(args.library, tools)
     if args.command == "check":
         _digest(args.library)
-        return _check(library, as_json=args.json, drifted=drifts(held, tools or {}))
+        return _check(library, as_json=args.json, drifted=_parted(held, tools))
     if tools is not None:
         _drifted(args.library, held, tools)
     if args.command == "plan":
         return _plan(library, args.task, args.depth, as_json=args.json)
     if args.command == "stubs":
+        from valgebra_planning.codemode import stubs  # noqa: PLC0415 - alone here
+
         rules = {"policies": [*library.policies.values()], "flows": [*library.flows.values()]}
         print(stubs(library.tools, library.sets, **rules))
         return 0

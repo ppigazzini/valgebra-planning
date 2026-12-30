@@ -1340,7 +1340,7 @@ def test_a_run_walks_its_program_for_the_exit_tests_only_under_an_implicit_rule(
         read.append(args[0])
         return exit_tests(*args, **rules)
 
-    monkeypatch.setattr("valgebra_planning.run.exit_tests", counted)
+    monkeypatch.setattr("valgebra_planning.verify.exit_tests", counted)
     source = 'c1 = web()\nc2 = web2()\nfor it in c2.items:\n    c4 = send(msg="hi")\nreturn c2\n'
     flows = [
         read_flow(
@@ -1374,7 +1374,7 @@ def test_a_run_holds_a_loop_to_the_exit_tests_the_verifier_reads_under_the_run_s
         read.append(found)
         return found
 
-    monkeypatch.setattr("valgebra_planning.run.exit_tests", kept)
+    monkeypatch.setattr("valgebra_planning.verify.exit_tests", kept)
     program = read_program(
         "c1 = web()\nc2 = web2()\nfor it in c2.items:\n    for j in c2.items:\n"
         '        c5 = log(x=j)\n    c4 = send(msg="hi")\n    if c1.flag in ("on",):\n'
