@@ -911,7 +911,7 @@ def test_a_lapse_that_ends_an_obligation_is_noted(
         }
     )
     found = findings(Library({}, (), {policy.name: policy}))
-    said = "the lapse out of the pending holding into free ends an obligation after 30 s"
+    said = "the lapse after 30 s out of the pending holding into free ends an obligation"
     assert [f.finding for f in found] == [f"{said}, with no call that meets it"] * noted
 
 
@@ -1794,7 +1794,13 @@ def test_each_tool_that_may_act_a_fresh_rule_s_list_leaves_out_is_named() -> Non
     ] == [("flow b-listed", f"{tool} may act, {read}", "proven") for tool in left]
 
 
-def test_a_lapse_out_of_an_obligation_into_none_is_named_as_ending_it() -> None:
+@pytest.mark.parametrize(
+    ("move", "named"),
+    [({"after_s": 5}, "the lapse after 5 s"), ({"event": "stopped"}, "the event stopped")],
+)
+def test_a_move_no_call_makes_out_of_an_obligation_into_none_is_named_as_ending_it(
+    move: dict[str, Any], named: str
+) -> None:
     owed = read_policy(
         {
             "name": "owed",
@@ -1803,14 +1809,13 @@ def test_a_lapse_out_of_an_obligation_into_none_is_named_as_ending_it() -> None:
             "pending": ["owed"],
             "transitions": [
                 {"from": "clear", "tool": "notify", "to": "owed"},
-                {"from": "owed", "after_s": 5, "to": "clear"},
+                {"from": "owed", "to": "clear", **move},
                 {"from": "owed", "tool": "book_return", "to": "b"},
             ],
         }
     )
     ended = (
-        "the lapse out of the pending owed into clear ends an obligation after 5 s, with no call "
-        "that meets it"
+        f"{named} out of the pending owed into clear ends an obligation, with no call that meets it"
     )
     found = meaning._discharged(_parcels_with([], [owed]))
     assert [(f.where, f.finding, f.certainty) for f in found] == [("policy owed", ended, "proven")]

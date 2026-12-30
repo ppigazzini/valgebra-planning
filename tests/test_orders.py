@@ -12,6 +12,7 @@ import json
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -66,6 +67,8 @@ class Session:
     calls: list[Sent] = field(default_factory=list)
     settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
     tools: Mapping[str, Contract] = field(default_factory=lambda: CONTRACTS)
+    #: What the host reported, by the second it did.
+    events: dict[int, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.gate = Gate(
@@ -84,6 +87,11 @@ class Session:
         ticket = self.gate.made(tool)
         self.calls.append(Sent(tool, order, [[self.now, None]], "out", ticket, len(self.calls)))
         return True
+
+    def report(self, event: str) -> None:
+        self.events[self.now] = event
+        self.gate.overlap()
+        _orders.reported(self.gate.monitors[0], event, float(self.now))
 
     def ends(self, call: Sent, end: str) -> None:
         arguments = dict(call.ticket.arguments)
@@ -119,9 +127,12 @@ class Policy:
         self.settles = settles
         self.steps: dict[tuple[str, str, str | None], str] = {}
         self.lapses: dict[str, tuple[int, str]] = {}
+        self.reports: dict[str, dict[str, str]] = {}
         for t in spec["transitions"]:
             if "after_s" in t:
                 self.lapses[t["from"]] = (t["after_s"], t["to"])
+            elif "event" in t:
+                self.reports.setdefault(t["event"], {})[t["from"]] = t["to"]
             else:
                 read = t.get("result", {}).get("const")
                 self.steps.setdefault((t["from"], t["tool"], read), t["to"])
@@ -137,8 +148,18 @@ class Policy:
         """Return whether ``by``'s tool ends the calls to ``call``'s that no answer came for."""
         return call.tool in self.settles.get(by.tool, ())
 
-    def states(self, calls: list[Sent], order: str | None, now: int) -> set[str]:
-        """Return every state some assignment of the calls' moments to seconds leaves at ``now``."""
+    def states(
+        self,
+        calls: list[Sent],
+        order: str | None,
+        now: int,
+        events: Mapping[int, str] = MappingProxyType({}),
+    ) -> set[str]:
+        """Return every state some assignment of the calls' moments to seconds leaves at ``now``.
+
+        ``events`` is what the host reported, by the second it did, each a moment of its own.
+        """
+        events = {at: event for at, event in events.items() if event in self.reports}
         mine = [call for call in calls if self.reads(call, order)]
         calls = [call for call in calls if call in mine or call.tool in self.settles]
         over = [
@@ -154,6 +175,7 @@ class Policy:
             call not in mine
             or call.end in ("lost", "asked")
             or len(call.rounds) > 1
+            or any((call.rounds[0][0] or 0) <= at <= last[n] for at in events)
             or any(
                 other is not call
                 and other in mine
@@ -168,21 +190,14 @@ class Policy:
             due = set()
             for at, state, entered in live:
                 due.add((at, *self.lapsed(state, entered, second)))
-            seen, left = set(due), list(due)
-            while left:
-                at, state, entered = left.pop()
-                for which, call in enumerate(calls):
-                    if any(at[n] for n in over[which]):
-                        continue
-                    for phase, read in self.moves(call, at[which], second, spread=spread[which]):
-                        to = self.steps.get((state, call.tool, read)) if call in mine else None
-                        if state in self.bad:
-                            to = None
-                        moved = (*at[:which], phase, *at[which + 1 :])
-                        next_ = (moved, *((state, entered) if to is None else (to, second)))
-                        if next_ not in seen:
-                            seen.add(next_)
-                            left.append(next_)
+            seen = self.moved(due, calls, mine, over, spread, second)
+            if second in events:
+                moves = self.reports[events[second]]
+                told = {
+                    (at, moves[state], second) if state in moves else (at, state, entered)
+                    for at, state, entered in seen
+                }
+                seen = self.moved(told, calls, mine, over, spread, second)
             live = {
                 each
                 for each in seen
@@ -192,6 +207,33 @@ class Policy:
                 )
             }
         return {state for _, state, _ in live}
+
+    def moved(
+        self,
+        due: set[Any],
+        calls: list[Sent],
+        mine: list[Sent],
+        over: list[list[int]],
+        spread: list[bool],
+        second: int,
+    ) -> set[Any]:
+        """Return ``due`` and what any moments of the calls in ``second`` lead from it to."""
+        seen, left = set(due), list(due)
+        while left:
+            at, state, entered = left.pop()
+            for which, call in enumerate(calls):
+                if any(at[n] for n in over[which]):
+                    continue
+                for phase, read in self.moves(call, at[which], second, spread=spread[which]):
+                    to = self.steps.get((state, call.tool, read)) if call in mine else None
+                    if state in self.bad:
+                        to = None
+                    moved = (*at[:which], phase, *at[which + 1 :])
+                    next_ = (moved, *((state, entered) if to is None else (to, second)))
+                    if next_ not in seen:
+                        seen.add(next_)
+                        left.append(next_)
+        return seen
 
     def lapsed(self, state: str, entered: int, second: int) -> tuple[str, int]:
         """Return the state one entered at ``entered`` lapsed to by ``second``, and since when."""
@@ -291,6 +333,23 @@ def drawn(rng: random.Random, *, lapses: bool, bad: bool) -> dict[str, Any]:
     return spec
 
 
+#: What a host reports to the policies `told` draws.
+EVENTS = ("stopped", "cleared")
+
+
+def told(rng: random.Random, spec: dict[str, Any]) -> dict[str, Any]:
+    """Return ``spec`` with events between those of its states that are not bad."""
+    at = {spec["initial"]} | {t[side] for t in spec["transitions"] for side in ("from", "to")}
+    good = [state for state in STATES if state in at]
+    events = [
+        {"from": state, "event": event, "to": rng.choice(good)}
+        for state in good
+        for event in EVENTS
+        if rng.random() < 0.6
+    ]
+    return spec | {"transitions": [*spec["transitions"], *events]}
+
+
 #: The orders each instance is read for, None for the policy's own.
 KEYS = ("x", "y", None)
 
@@ -318,7 +377,7 @@ def step(
         reached = {
             policy.steps.get((state, tool, None))
             for each in orders
-            for state in policy.states(session.calls, each, session.now)
+            for state in policy.states(session.calls, each, session.now, session.events)
         }
         admitted = session.send(tool, order)
         assert not (admitted and tool == "walk" and reached & policy.bad)

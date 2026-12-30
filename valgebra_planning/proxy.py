@@ -129,6 +129,7 @@ __all__ = [
     "ASKER",
     "Asking",
     "Call",
+    "Events",
     "Gate",
     "GateMiddleware",
     "Outcome",
@@ -255,7 +256,8 @@ class ProxyRules(TypedDict, total=False):
     for audit (MCP 2026-07-28, Tools, Security Considerations). It runs on the loop that answers,
     so it hands its record on and returns; one that raises is logged, and the call answered all
     the same, since it has acted by then. With none, the log of ``valgebra_planning.proxy`` warns
-    of each call that is not answered with its result, and names no principal.
+    of each call that is not answered with its result, and names no principal. ``events`` is what
+    the host reports to the policies that read it, as a person's stop (`Events`).
     """
 
     policies: Sequence[Policy]
@@ -272,6 +274,40 @@ class ProxyRules(TypedDict, total=False):
     apart: bool
     offers: Callable[[Hashable | None], Collection[str]] | None
     record: Callable[[Record], None] | None
+    events: Events | None
+
+
+class Events:
+    """What a host tells the policies of its proxy: an event no call makes, as a person's stop.
+
+    `proxy`, `read_proxy` and `GateMiddleware` take one as ``events``, and a transition of a policy
+    reads an event by its name, ``{"from": "yes", "event": "stopped", "to": "unasked"}``. Nothing
+    holds what was reported before a proxy was made: the host reports what still holds as it
+    starts one.
+    """
+
+    def __init__(self) -> None:
+        self.proxies: list[_Callers] = []
+
+    def report(self, event: str) -> None:
+        """Step each policy reading ``event`` on it, for every principal, now.
+
+        Call it on the loop that serves the proxy: another thread hands it over,
+        ``loop.call_soon_threadsafe(events.report, "stopped")``. An event no policy reads is a
+        ValueError, since a stop reported by a misspelled name would stop nothing.
+        """
+        read = {
+            step.event
+            for callers in self.proxies
+            for monitor in callers.held.gate.monitors
+            for step in monitor.policy.reports
+        }
+        if event not in read:
+            named = ", ".join(sorted(read)) or "none"
+            message = f"no policy reads the event {event!r}; those read: {named}"
+            raise ValueError(message)
+        for callers in self.proxies:
+            callers.reported(event)
 
 
 class Refusal(str):
@@ -484,6 +520,9 @@ class Gate:
     _moved: dict[object, None] = field(default_factory=dict, init=False, repr=False)
     #: Whether time alone may move an instance of ``instances``.
     _lapsing: bool = field(default=False, init=False, repr=False)
+    #: The monitors of ``monitors`` whose own states are held: each shared policy's, and that of a
+    #: principal's which time alone may take from where the host's event left it to a bad state.
+    _common: list[Monitor] = field(default_factory=list, init=False, repr=False)
     #: What a read is held to by ``postconditions``, None where there is none.
     _shown: Shown | None = field(default=None, init=False, repr=False)
     #: Whether a policy or a flow rule holds each principal's calls apart.
@@ -503,6 +542,11 @@ class Gate:
         scoped = [m.policy for m in self.monitors if m.policy.scope == "principal"]
         self.scoped = bool(scoped) or any(flow.scope == "principal" for flow in self.flows)
         self._lapsing = any(policy.lapses for policy in scoped)
+        self._common = [
+            m
+            for m in self.monitors
+            if m.policy.scope != "principal" or (m.policy.reports and m.policy.lapses)
+        ]
         for flow in self.flows:
             check_flow(flow, self.contracts)
         # What a rule's sources returned is kept by the rule's name (`Provenance`), so two
@@ -874,6 +918,9 @@ class Gate:
                 own = mine.get(at)
                 if own is None:
                     own = mine[at] = _monitor(monitor.policy, monitor.clock)
+                    if monitor.policy.reports:
+                        # No call steps the gate's own: it holds what the host reported.
+                        own.restore(monitor.snapshot())
                 monitor = own
             found.append(monitor)
         return found, principal
@@ -883,6 +930,14 @@ class Gate:
         self._moved = dict.fromkeys(self.instances)
         shared = [m for m in self.monitors if m.policy.scope != "principal"]
         return shared + [m for mine in self.instances.values() for m in mine.values()]
+
+    def reported(self, event: str, now: float) -> None:
+        """Step every principal's instances on an ``event`` reported ``now``, any call out raced."""
+        self.overlap()
+        self._moved = dict.fromkeys(self.instances)
+        for mine in self.instances.values():
+            for monitor in mine.values():
+                _orders.reported(monitor, event, now)
 
     def moves(self, call: Call) -> None:
         """Read the principal of ``call`` as moved: a call of theirs steps an instance again.
@@ -911,7 +966,8 @@ class Gate:
         last to call is read again at the next call: most calls follow one of the same principal's.
         """
         mine = self.instances[principal]
-        for at in [at for at, monitor in mine.items() if monitor.unmoved()]:
+        of = self.monitors
+        for at in [at for at, monitor in mine.items() if monitor.unmoved(of[at])]:
             del mine[at]
         if not mine:
             del self.instances[principal]
@@ -919,7 +975,7 @@ class Gate:
             del self._moved[principal]
 
     def resting(self) -> bool:
-        """Return whether every later call is answered as by a gate over the same rules, just built.
+        """Return whether every later call is answered as by a gate just built for its principal.
 
         No request it forwarded is open and no call of it may act yet, no rule holds a value, and
         each policy holds what one that read no call does. A call in progress is its caller's to
@@ -930,15 +986,21 @@ class Gate:
             return False
         if self._shown is not None and not self._shown.resting():
             return False
-        return all(monitor.unmoved() for monitor in self.everyone())
+        of = self.monitors
+        return all(
+            monitor.unmoved(of[at])
+            for mine in self.instances.values()
+            for at, monitor in mine.items()
+        )
 
     def stopped(self, tool: str) -> Refusal | None:
         """Return the bad state a result took a policy to, which refuses a call to ``tool``.
 
         A result reaches a bad state after its call was made, so no call follows it but one to
         a tool of ``after_violation``, which no policy reads. Every principal's calls reach the
-        one server, so a bad state any principal's instance holds stops each of them. A
-        preempting call is sent whatever is held: a robot's stop ends what a policy forbids.
+        one server, so a bad state any principal's instance holds stops each of them, that of
+        one yet to call among them. A preempting call is sent whatever is held: a robot's stop ends
+        what a policy forbids.
         """
         if tool in self.preempts:
             return None
@@ -946,7 +1008,7 @@ class Gate:
             self.aged()
         read = self.monitors
         if self.scoped:
-            read = [m for m in read if m.policy.scope != "principal"]
+            read = [*self._common]
             read += [m for principal in self._moved for m in self.instances[principal].values()]
         for monitor in read:
             if (bad := monitor.broke()) is not None:
@@ -1760,10 +1822,15 @@ class _Callers:
         apart: bool = False,
         offers: Callable[[Hashable | None], Collection[str]] | None = None,
         record: Callable[[Record], None] | None = None,
+        events: Events | None = None,
         **rules: Any,
     ) -> None:
         """Read `ProxyRules`; a rule over every caller's calls is refused ``apart``, by its name."""
         gate = _gate(contracts, **rules)
+        if events is not None:
+            events.proxies.append(self)
+        else:
+            _warn_unreported(monitor.policy for monitor in gate.monitors)
         read = (*(monitor.policy for monitor in gate.monitors), *gate.flows)
         if apart and (shared := [rule.name for rule in read if rule.scope != "principal"]):
             message = (
@@ -1775,6 +1842,19 @@ class _Callers:
         self.held = _Held(gate)
         #: Each principal's gate, the one read longest ago first.
         self.own: dict[object, _Held] = {}
+
+    def reported(self, event: str) -> None:
+        """Step the policies on an ``event`` the host reports, for each principal and each to come.
+
+        A call out may act before it or after. Each gate of a principal is over the same monitors,
+        which no call of a policy of ``scope`` ``"principal"`` steps, so each is stepped once. All
+        are at one time: an instance left where one yet to call is may be dropped (`Gate.rest`).
+        """
+        now = self.held.gate.clock()
+        for held in (self.held, *self.own.values()):
+            held.gate.reported(event, now)
+        for monitor in self.held.gate.monitors:
+            _orders.reported(monitor, event, now)
 
     def unnamed(self, context: ServerRequestContext[Any, Any]) -> str | None:
         """Read who makes the request; return why nobody is named, where what it may do turns on it.
@@ -1910,6 +1990,17 @@ class _Callers:
             held = self.own.pop(whose)
             if held.calls or not held.gate.resting():
                 self.own[whose] = held
+
+
+def _warn_unreported(policies: Iterable[Policy]) -> None:
+    """Warn of each policy reading an event no host reports, as under the command line's proxy."""
+    for policy in policies:
+        for step in policy.reports:
+            message = (
+                f"policy {policy.name!r} reads the event {step.event!r}, and nothing reports it: "
+                "give the proxy `events=Events()` and report it there"
+            )
+            warnings.warn(message, stacklevel=4)
 
 
 def _boundary() -> RequestStateBoundary:

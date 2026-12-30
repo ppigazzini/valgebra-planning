@@ -645,6 +645,95 @@ values leaves one record for each.
   `valgebra_planning.proxy`, its `line`, which names no principal.
 - A request the SDK itself refuses, as one whose state no proxy sealed, reaches no gate and has no record.
 
+## A stop no call makes
+
+A person presses the robot's stop, and no tool was called: a policy that reads calls alone still holds the
+yes the person gave before. A transition of `from`, `event` and `to` reads what the host of the proxy
+reports, and `Events` is how the host reports it:
+
+```python
+import asyncio
+
+from mcp import Client, types
+from mcp.server.lowlevel import Server
+
+from valgebra_planning.contracts import read_contract
+from valgebra_planning.policy import read_policy
+from valgebra_planning.proxy import Events, GateMiddleware
+
+LISTING = [
+    {
+        "name": "confirm",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"properties": {"answer": {"enum": ["yes", "no"]}}},
+    },
+    {
+        "name": "walk",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {"properties": {"arrived": {"const": True}}},
+    },
+]
+A_YES = {"properties": {"answer": {"const": "yes"}}, "required": ["answer"]}
+WALK_ON_A_YES = read_policy(
+    {
+        "name": "a walk needs a yes",
+        "initial": "unasked",
+        "bad": ["refused"],
+        "transitions": [
+            {"from": "unasked", "tool": "confirm", "result": A_YES, "to": "yes"},
+            {"from": "unasked", "tool": "walk", "to": "refused"},
+            {"from": "yes", "event": "stopped", "to": "unasked"},
+        ],
+    }
+)
+
+
+async def listed(context, params):
+    return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in LISTING])
+
+
+async def called(context, params):
+    answer = {"answer": "yes"} if params.name == "confirm" else {"arrived": True}
+    return types.CallToolResult(content=[], structured_content=answer)
+
+
+async def session():
+    server = Server("robot", on_list_tools=listed, on_call_tool=called)
+    contracts = {tool["name"]: read_contract(tool) for tool in LISTING}
+    events = Events()
+    server.middleware.append(GateMiddleware(contracts, policies=[WALK_ON_A_YES], events=events))
+    async with Client(server) as client:
+        for name in ("confirm", "walk", "the person's stop", "walk"):
+            if name == "the person's stop":
+                events.report("stopped")
+                continue
+            answer = await client.call_tool(name, {})
+            print(name, answer.structured_content or answer.content[0].text)
+
+
+asyncio.run(session())
+```
+
+```text
+confirm {'answer': 'yes'}
+walk {'arrived': True}
+walk refused: a walk needs a yes: walk reached refused; from unasked, confirm with answer 'yes' leads to yes
+```
+
+`proxy`, `read_proxy`, `serve` and `GateMiddleware` take `events`, and one `Events` may serve several.
+
+- `report` runs on the loop that serves the proxy. A thread, as one that reads the button, hands it over:
+  `loop.call_soon_threadsafe(events.report, "stopped")`.
+- An event names nobody, so it moves each value of `per` and every principal, one who connects after it
+  among them.
+- A call that is out may act before the event or after it. A yes answered past the stop may have been given
+  before it, so the walk is asked for again.
+- Nothing refuses an event, so none leads to a bad state: lead it to a state that calls are refused from. An
+  event no policy reads is a `ValueError`, as a misspelled stop would stop nothing.
+- Nothing holds what was reported before the proxy was made. Report what still holds as you start one.
+- A program is proven for a run told of no event, and `Plan.timing` and `critique` name it: `the run is told
+  of no stopped before it reaches walk`. `run` takes none: cancel its task to end it.
+
 ## Limits
 
 - **The language computes nothing.** A program calls, tests, loops and returns; it has no

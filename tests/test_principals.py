@@ -15,8 +15,9 @@ from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 from test_held_values import _gate, _sent
-from test_orders import CONTRACTS, SETTLES, TOOLS, drawn
+from test_orders import CONTRACTS, EVENTS, SETTLES, TOOLS, drawn, told
 
+from valgebra_planning import _orders
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Call, Gate, Refusal, _principal, _refusal, _unnamed
 
@@ -24,13 +25,16 @@ WHO = ("ann", "bob", "eve")
 
 
 class Plain(Gate):
-    """The gate as its rules read: every principal's instance is kept, and read at each call."""
+    """The gate as its rules read: every principal's instance is kept, and read at each call.
+
+    So is that of a principal yet to call, which holds what the host reported.
+    """
 
     def stopped(self, tool: str) -> Refusal | None:
         return next(
             (
                 _refusal("holds a bad state", f"policy {monitor.policy.name}")
-                for monitor in self.everyone()
+                for monitor in [*self.everyone(), *(m for m in self.monitors if m.policy.reports)]
                 if tool not in self.preempts and monitor.held() & monitor.policy.bad
             ),
             None,
@@ -77,6 +81,13 @@ class Session:
         if not self.alike(lambda gate, _: gate.before(tool, dict(arguments))):
             self.calls.append(([gate.made(tool) for gate in self.gates], False, self.who()))
 
+    def report(self, event: str) -> None:
+        for gate in self.gates:
+            gate.reported(event, self.now)
+            for monitor in gate.monitors:
+                _orders.reported(monitor, event, self.now)
+        self.alike(lambda _, __: None)
+
     def resume(self, made: tuple[list[Call], bool, str]) -> None:
         self.calls.remove(made)
         tickets, _, who = made
@@ -105,10 +116,11 @@ class Session:
             self.alike(lambda gate, at: gate.lost(tickets[at]))
 
 
+@pytest.mark.parametrize("events", [False, True], ids=["", "events"])
 @pytest.mark.parametrize("lapses", ["none", "held", "bad"])
 @pytest.mark.parametrize("seed", range(6))
 def test_a_gate_reads_each_principal_as_one_that_drops_none(
-    lapses: str, seed: int, monkeypatch: pytest.MonkeyPatch
+    lapses: str, seed: int, monkeypatch: pytest.MonkeyPatch, *, events: bool
 ) -> None:
     rng, who, dropped = random.Random(f"{lapses}{seed}"), ["ann"], 0
     monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: who[0])
@@ -120,10 +132,12 @@ def test_a_gate_reads_each_principal_as_one_that_drops_none(
             if lapses == "bad" and (named := {step["to"] for step in steps} - {"bad"}):
                 late = {"from": rng.choice(sorted(named)), "after_s": rng.randint(2, 9)}
                 steps.append(late | {"to": "bad"})
-            specs.append(spec)
+            specs.append(told(rng, spec) if events else spec)
         session = Session([spec for spec in specs if spec["bad"]], lambda: who[0])
         for _step in range(25):
             session.now += rng.choice([0, 0, 1, 3])
+            if events and rng.random() < 0.15:
+                session.report(rng.choice(EVENTS))
             who[0] = rng.choice(WHO)
             asked = [made for made in session.calls if made[1]]
             out = [made for made in session.calls if not made[1]]

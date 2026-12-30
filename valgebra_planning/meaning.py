@@ -33,8 +33,9 @@ which `check` reports beside the vacuous specifications:
 - a result, or a record inside it, that holds any text under a key its schema does not name, as one
   omitting `additionalProperties` does (JSON Schema 2020-12 Core, §10.3.2.3), and a tool that
   declares no output schema, one line of each for the library;
-- a lapse out of a pending state into one that is not: the obligation the state holds ends with
-  the time, and not with the call that meets it, as an object held that no call released;
+- a lapse, or an event the host reports, out of a pending state into one that is not: the
+  obligation the state holds ends with it, and not with the call that meets it, as an object held
+  that no call released;
 - a policy naming no `per` two of whose tools take an argument of one name: it is one instance,
   so a call on one value of the argument steps it for a call on any other, as a yes on one
   object admits a grasp of another;
@@ -98,7 +99,7 @@ from valgebra_planning.contracts import (
     sides,
 )
 from valgebra_planning.library import Library, Written
-from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.policy import Lapse, Policy, Report, Transition
 from valgebra_planning.program import Ref, member, place, quoted
 from valgebra_planning.vacuity import Certainty, Finding, likened, unnamed
 
@@ -1452,22 +1453,30 @@ def _guard_notes(where: str, transition: Transition, contract: Contract) -> list
 
 
 def _discharged(library: Library) -> list[Finding]:
-    """Return each lapse that leaves a pending state for one that is not.
+    """Return each move no call makes that leaves a pending state for one that is not.
 
-    A pending state is an obligation a path may not end in, met by the call that leaves it; a
-    lapse leaves it with no call, so the run ends with the obligation unmet and nothing open.
+    A pending state is an obligation a path may not end in, met by the call that leaves it; a lapse,
+    or an event the host reports, leaves it with no call, so the run ends with the obligation unmet
+    and nothing open.
     """
     return [
         Finding(
             f"policy {name}",
-            f"the lapse out of the pending {lapse.source} into {lapse.target} ends an obligation"
-            f" after {lapse.seconds:g} s, with no call that meets it",
+            f"{_uncalled(step)} out of the pending {step.source} into {step.target} ends an "
+            "obligation, with no call that meets it",
             "proven",
         )
         for name, policy in sorted(library.policies.items())
-        for lapse in policy.lapses
-        if lapse.source in policy.pending and lapse.target not in policy.pending
+        for step in policy.uncalled
+        if step.source in policy.pending and step.target not in policy.pending
     ]
+
+
+def _uncalled(step: Lapse | Report) -> str:
+    """Return how a finding names a move no call makes."""
+    if isinstance(step, Report):
+        return f"the event {step.event}"
+    return f"the lapse after {step.seconds:g} s"
 
 
 def _unsliced(library: Library) -> list[Finding]:
@@ -1535,7 +1544,7 @@ def _left(library: Library) -> list[Finding]:
     """
     found = []
     for name, policy in sorted(library.policies.items()):
-        steps = [*policy.transitions, *policy.lapses]
+        steps = [*policy.transitions, *policy.uncalled]
         states = {at for step in steps for at in (step.source, step.target)}
         kept = {step.source for step in steps} | policy.bad | policy.pending
         for state in sorted(states - kept):

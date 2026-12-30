@@ -18,13 +18,13 @@ import pytest
 from mcp import MCPError, types
 from mcp.server.lowlevel import Server
 from test_callers import DONE, LISTING, OPEN, TEXT, TOLD, TOOLS, _header, _record, _said, _served
-from test_orders import CONTRACTS, SETTLES, drawn
+from test_orders import CONTRACTS, SETTLES, drawn, told
 from test_orders import TOOLS as MOVES
 
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
-from valgebra_planning.proxy import Call, _Callers, _Held
+from valgebra_planning.proxy import Call, Events, _Callers, _Held
 
 ONE, TWO = "customer-1", "customer-2"
 #: A van read since a call that may act was made, though no answer came for it.
@@ -273,8 +273,10 @@ class _Out:
 class _Session:
     """Two proxies asked the same calls: one drops the gates that hold nothing, one drops none."""
 
-    def __init__(self, rng: random.Random, lapses: str, who: list[Hashable]) -> None:
-        self.rng, self.who, self.now = rng, who, 0.0
+    def __init__(
+        self, rng: random.Random, lapses: str, who: list[Hashable], *, events: bool = False
+    ) -> None:
+        self.rng, self.who, self.now, self.events = rng, who, 0.0, Events()
         specs = [drawn(rng, lapses=lapses == "held", bad=True) for _ in range(2)]
         for at, spec in enumerate(specs):
             spec |= {"name": f"p{at}", "scope": "principal"}
@@ -282,13 +284,17 @@ class _Session:
             if lapses == "bad" and named:
                 late = {"from": rng.choice(sorted(named)), "after_s": rng.randint(2, 9)}
                 spec["transitions"].append(late | {"to": "bad"})
+        if events:
+            specs = [told(rng, spec) for spec in specs]
         rules: Any = {
+            "events": self.events,
             "policies": [read_policy(spec) for spec in specs if spec["bad"]],
             "flows": rng.choice([[], [TOLD], [FRESH]]),
             "preempts": ["stop", "halt"],
             "settles": SETTLES,
             "clock": lambda: self.now,
         }
+        self.reports = {step.event for policy in rules["policies"] for step in policy.reports}
         self.proxies = [
             kind(CONTRACTS | VANS, apart=True, **rules) for kind in (_Callers, _Keeping)
         ]
@@ -346,6 +352,8 @@ class _Session:
     def steps(self) -> None:
         """Make, resume or end one call of one caller."""
         self.now += self.rng.choice([0, 0, 1, 3, 3, 700])
+        if self.reports and self.rng.random() < 0.15:
+            self.events.report(self.rng.choice(sorted(self.reports)))
         which = self.rng.random()
         if self.asked and which < 0.2:
             call = self.asked.pop(self.rng.randrange(len(self.asked)))
@@ -370,14 +378,15 @@ def who(monkeypatch: pytest.MonkeyPatch) -> list[Hashable]:
     return named
 
 
+@pytest.mark.parametrize("events", [False, True], ids=["", "events"])
 @pytest.mark.parametrize("lapses", ["none", "held", "bad"])
 @pytest.mark.parametrize("seed", range(6))
 def test_a_proxy_dropping_the_gates_that_hold_nothing_answers_as_one_dropping_none(
-    lapses: str, seed: int, who: list[Hashable]
+    lapses: str, seed: int, who: list[Hashable], *, events: bool
 ) -> None:
     rng, fewer = random.Random(f"apart{lapses}{seed}"), 0
     for _ in range(150):
-        session = _Session(rng, lapses, who)
+        session = _Session(rng, lapses, who, events=events)
         for _step in range(30):
             session.steps()
             kept, every = (len(each.own) for each in session.proxies)

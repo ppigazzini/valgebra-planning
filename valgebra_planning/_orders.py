@@ -338,6 +338,23 @@ class Race:
             seen=self.closed(self.seen, now),
         )
 
+    def reported(self, moves: Mapping[str, str], now: float) -> Race:
+        """Return the race once the host reports an event that ``moves`` each state it is read in.
+
+        It is at one moment, so a call out may have acted before it, and may act after it.
+        """
+        race = self.passed(now)
+        left = (
+            (where, *((state, spans) if (to := moves.get(state)) is None else (to, None)))
+            for where, held in race.at.items()
+            for state, spans in held.items()
+        )
+        return replace(
+            race,
+            at=race.spread({}, left, now),
+            seen={where: self.moved(held, moves.get, now) for where, held in race.seen.items()},
+        )
+
     def sent(self, call: Sent, now: float) -> Race:
         """Return the race once ``call`` is sent."""
         race, reading = self.passed(now), Reading.of(self.policy, call)
@@ -831,6 +848,26 @@ def closing(monitor: Monitor) -> bool:
                 found.append((each, min(bad)))
     says = "past the run's end, a call no answer came for may reach"
     return _broken(monitor, found, says) or monitor.ended()
+
+
+def reported(monitor: Monitor, event: str, now: float) -> None:
+    """Step every instance of ``monitor`` on an ``event`` its host reports ``now``, as no call's.
+
+    An event that names no value of a parameter is one of each value's trace (Roşu and Chen 2012,
+    Def. 11). A state that lapsed is read where it lapsed to first.
+    """
+    moves = {step.source: step.target for step in monitor.policy.reports if step.event == event}
+    if not moves:
+        return
+    at = (now, now) if monitor.policy.lapses else monitor.now()
+    monitor.elapse(at)
+    for each in [monitor, *monitor.instances.values()]:
+        race = _racing(each)
+        if race is None:
+            each.report(moves, at)
+        else:
+            _hold(each, race.reported(moves, at[0]))
+    monitor.stirred = True
 
 
 def asked(monitor: Monitor, call: Sent) -> None:

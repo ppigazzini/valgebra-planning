@@ -302,7 +302,7 @@ def _timing(
     checked: Callable[[Block], Verification],
 ) -> tuple[str, ...]:
     """Return what the program's links rest on of the run: when it reaches a call, and answers."""
-    if not any(call.on_error for call in calls) and not any(p.lapses for p in policies):
+    if not any(call.on_error for call in calls) and not any(p.uncalled for p in policies):
         return ()
     links = checked(program).links
     found = (named for link in links for named in link.assumed if named.startswith("the run "))

@@ -87,6 +87,7 @@ __all__ = [
     "Monitor",
     "Policy",
     "Reach",
+    "Report",
     "Snapshot",
     "Span",
     "Transition",
@@ -185,8 +186,7 @@ class Transition:
         return self.hint in hints if self.hint else self.tool == tool
 
 
-@dataclass(frozen=True, slots=True)
-class Lapse:
+class Lapse(NamedTuple):
     """From ``source`` to ``target`` once ``source`` has been held ``seconds``, with no call.
 
     The time is an event-recording clock's, the time since the event that entered the state
@@ -197,6 +197,19 @@ class Lapse:
 
     source: str
     seconds: float
+    target: str
+
+
+class Report(NamedTuple):
+    """From ``source`` to ``target`` once the host reports ``event``, with no call (`Events`).
+
+    A monitor observes such an event and suppresses none, where it suppresses a call (Hublet et al.
+    2026, §2.3), so none leads to a bad state: nothing would refuse it. A walk of a program, whose
+    calls are all it reads, does not take it.
+    """
+
+    source: str
+    event: str
     target: str
 
 
@@ -220,6 +233,8 @@ class Policy:
     lapses: tuple[Lapse, ...] = ()
     #: Why the policy holds, in its author's words, which a refusal under it carries.
     reason: str = ""
+    #: The events its host reports to it, each taken once from a state.
+    reports: tuple[Report, ...] = ()
     #: What reads a call of each tool (`Policy._read`), by its name and hints.
     steps: dict[
         tuple[str, frozenset[str]],
@@ -238,14 +253,23 @@ class Policy:
         """Return the lapse out of ``state``, or None where it is held until a call leaves it."""
         return next((lapse for lapse in self.lapses if lapse.source == state), None)
 
+    @property
+    def uncalled(self) -> tuple[Lapse | Report, ...]:
+        """Return the moves the policy takes with no call: its lapses, and what is reported."""
+        return self.lapses + self.reports
+
     def due(self, states: frozenset[str]) -> frozenset[str]:
-        """Return ``states`` and every one their lapses may move them to, whatever time passed."""
-        reached = set(states)
-        for state in states:
-            lapse = self.lapse(state)
-            while lapse is not None and lapse.target not in reached:
-                reached.add(lapse.target)
-                lapse = self.lapse(lapse.target)
+        """Return ``states`` and every one they may move to with no call, whatever time passed."""
+        steps = self.uncalled
+        if not steps:
+            return states
+        reached, left = set(states), list(states)
+        while left:
+            state = left.pop()
+            for step in steps:
+                if step.source == state and step.target not in reached:
+                    reached.add(step.target)
+                    left.append(step.target)
         return frozenset(reached)
 
     def moved_by(self, tool: str, hints: frozenset[str]) -> bool:
@@ -261,8 +285,8 @@ class Policy:
         return frozenset(transition.hint for transition in self.transitions if transition.hint)
 
     def entered(self) -> set[str]:
-        """Return each state a transition or a lapse leads to that is not bad."""
-        return {step.target for step in (*self.transitions, *self.lapses)} - self.bad
+        """Return each state a transition, a lapse or an event leads to that is not bad."""
+        return {step.target for step in (*self.transitions, *self.uncalled)} - self.bad
 
     def ways(
         self, held: frozenset[str], leading: set[str], named: Callable[[Transition], bool]
@@ -271,15 +295,19 @@ class Policy:
 
         Those into ``leading`` are named alone where there are any, and otherwise those the fewest
         steps short of it; one that leads back is no way on. A transition is one where ``named``
-        says so, and a lapse always. A step that reaches no state of ``leading`` is not named, since
-        what a refusal names is what is tried next (Lian et al. 2026, §7.3).
+        says so, and a lapse and an event the host reports always. A step that reaches no state of
+        ``leading`` is not named, since what a refusal names is what is tried next (Lian et al.
+        2026, §7.3).
         """
-        steps, bad = [*self.transitions, *self.lapses], self.bad
+        steps, bad = [*self.transitions, *self.uncalled], self.bad
         ways: dict[str, str] = {}
         for lapse in self.lapses:
             if lapse.source in held and lapse.target not in bad:
                 way = f"from {lapse.source}, {lapse.seconds:g} s lead to {lapse.target}"
                 ways[way] = lapse.target
+        for source, event, target in self.reports:
+            if source in held:
+                ways[f"from {source}, a report of {event} leads to {target}"] = target
         for transition in self.transitions:
             if transition.source not in held or transition.target in bad | {transition.source}:
                 continue
@@ -379,8 +407,9 @@ class Policy:
         on it, its guard is read against that set; otherwise it is taken possibly at most, no
         result being known.
 
-        A lapse is not taken, the events of a walk having no times; with ``late``, each may have
-        come due before the call, and before its result. A policy with ``per`` takes each
+        A lapse is not taken, the events of a walk having no times, nor an event the host reports;
+        with ``late``, each may have come before the call, and before its result. A policy with
+        ``per`` takes each
         transition possibly at most, a call being maybe another value's event, unless
         ``instance`` says ``states`` are one instance's and the call that instance's event.
         """
@@ -585,6 +614,7 @@ _POLICY_KEYS = frozenset(
 )
 _TRANSITION_KEYS = frozenset({"from", "to", "tool", "hint", "arguments", "result"})
 _LAPSE_KEYS = frozenset({"from", "to", "after_s"})
+_REPORT_KEYS = frozenset({"from", "to", "event"})
 
 
 def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Policy:
@@ -602,7 +632,8 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     so the critic and the runner read either alike. ``reason`` is why it holds, which a refusal
     under it carries. A transition of ``from``, ``after_s`` and
     ``to`` alone is a lapse, taken where the state has been held that many seconds with no call
-    leaving it (`Lapse`). A key neither reads is refused, naming it, and so is a transition
+    leaving it (`Lapse`), and one of ``from``, ``event`` and ``to`` is taken where the host reports
+    the event (`Report`). A key none reads is refused, naming it, and so is a transition
     naming both a tool and a hint, or neither, a ``scope`` that is neither, and a bad or pending
     state or a transition's source no path of the transitions reaches from ``initial``
     (`_refuse_unreached`). With
@@ -610,8 +641,8 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
     read it.
     """
     keys_read(spec, _POLICY_KEYS, f"policy {spec.get('name')!r}")
-    lapses = _lapses(spec)
-    calls = [t for t in spec["transitions"] if "after_s" not in t]
+    lapses, reports = _lapses(spec), _reports(spec)
+    calls = [t for t in spec["transitions"] if "after_s" not in t and "event" not in t]
     for t in calls:
         where = f"policy {spec.get('name')!r}, a transition from {t.get('from')!r}"
         keys_read(t, _TRANSITION_KEYS, where)
@@ -644,7 +675,41 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
         scope_of(spec, f"policy {spec.get('name')!r}"),
         lapses,
         reason_of(spec, f"policy {spec.get('name')!r}"),
+        reports,
     )
+
+
+def _reports(spec: Mapping[str, Any]) -> tuple[Report, ...]:
+    """Return the events the host reports to a policy, refusing one no monitor could take.
+
+    A bad state is never left, and none is entered by an event, which no refusal averts: the state
+    it leads to is one the calls are refused from. One event leads a state to one.
+    """
+    reports: dict[tuple[str, str], Report] = {}
+    for t in spec["transitions"]:
+        if "event" not in t:
+            continue
+        source, event = t.get("from"), t["event"]
+        where = f"policy {spec.get('name')!r}, an event from {source!r}"
+        keys_read(t, _REPORT_KEYS, where)
+        if not isinstance(event, str) or not event:
+            message = f"{where}: 'event' is the name the host reports it by"
+            raise ValueError(message)
+        if source in spec["bad"]:
+            message = f"{where}: a bad state is never left"
+            raise ValueError(message)
+        if t["to"] in spec["bad"]:
+            message = (
+                f"{where}: {event} is no call, so nothing refuses it: lead it to a state that is "
+                "not bad, and the calls it forbids from there to a bad one"
+            )
+            raise ValueError(message)
+        if (source, event) in reports:
+            to = reports[source, event].target
+            message = f"{where}: {event} is taken once from a state, and it leads to {to!r}"
+            raise ValueError(message)
+        reports[source, event] = Report(source, event, t["to"])
+    return tuple(reports.values())
 
 
 def _lapses(spec: Mapping[str, Any]) -> tuple[Lapse, ...]:
@@ -688,9 +753,9 @@ def _refuse_unreached(spec: Mapping[str, Any]) -> None:
 
     A protocol is well formed only where every state is reachable from its initial one, and one
     that is not is rejected as it is built, naming the states (Sikaroudi 2026, Def. 1, §3.1). A
-    state is reached here through every transition and lapse, whatever its guards, which `check`
-    reads (`valgebra_planning.vacuity`): a bad or pending state, or a transition's source, that
-    none reaches is most often a misspelling of one that is, as `refusd` of `refused`, which
+    state is reached here through every transition, lapse and event, whatever its guards, which
+    `check` reads (`valgebra_planning.vacuity`): a bad or pending state, or a transition's source,
+    that none reaches is most often a misspelling of one that is, as `refusd` of `refused`, which
     would leave the policy refusing nothing it was written to in every command, the proxy's
     among them, where `check` alone names it. Each is named beside the nearest state reached.
     """
@@ -892,13 +957,26 @@ class Monitor:
         if unread:
             self.entered = self.entered | dict.fromkeys(unread, frozenset({self.now()}))
 
-    def unmoved(self) -> bool:
+    def unmoved(self, of: Monitor | None = None) -> bool:
         """Return whether every later call steps this monitor as it steps one just made.
 
         Each instance holds the initial state alone, no call out steps it, and no lapse leaves that
         state, whose time a new one would count from its start. A monitor a parameter's value has
         none of reads as the policy's own (Roşu and Chen 2012, Cor. 4), so this one may be dropped.
+        Where the host reports events to the policy, ``of`` holds the states they left it in alone,
+        which a new one starts in: each instance then holds those, and has told of a lapse into a
+        bad one (`elapse`) where ``of`` has.
         """
+        if self.policy.reports and of is not None:
+            now, bad = self.now(), self.policy.bad
+            (_, held), told = of.lapsed(now), (of.also | {of.state}) & bad
+            return all(
+                each.race is None
+                and each.out is None
+                and (each.also | {each.state}) & bad == told
+                and each.lapsed(now)[1] == held
+                for each in [self, *self.instances.values()]
+            )
         initial = self.policy.initial
         if self.policy.lapse(initial) is not None:
             return False
@@ -1009,6 +1087,15 @@ class Monitor:
         while first not in kept and (lapse := self.policy.lapse(first)) is not None:
             first = lapse.target
         return first, kept
+
+    def report(self, moves: Mapping[str, str], at: Span) -> None:
+        """Move this instance's own states as an event the host reports at ``at`` ``moves`` them."""
+        held: dict[str, frozenset[Span]] = {}
+        for state, spans in self.beliefs().items():
+            target = moves.get(state)
+            to, entered = (state, spans) if target is None else (target, frozenset({at}))
+            held[to] = held.get(to, frozenset()) | entered
+        self.hold(moves.get(self.state, self.state), held)
 
     def hold(self, state: str, held: Mapping[str, Iterable[Span]]) -> None:
         """Hold ``state`` and beside it every other of ``held``, entered when it says."""

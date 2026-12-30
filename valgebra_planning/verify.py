@@ -597,7 +597,7 @@ class _Walk:
     unproven: dict[int, Unproven] = field(default_factory=dict)
     #: Each test against constants Python's equality and a run's may part on (`Parted`).
     parted: dict[Parted, None] = field(default_factory=dict)
-    #: Each state that lapses read by a call so far, in order: what a loop's body added to it.
+    #: Each state left with no call that a call read so far, in order: what a loop's body added.
     awaits: list[_Awaited] = field(default_factory=list)
     #: What each key a `per` argument held was first passed as, in the order of the calls: what it
     #: was bound in, the binding, and the line of the call. A test of another path may have narrowed
@@ -611,8 +611,8 @@ class _Walk:
 
     @property
     def lapsing(self) -> tuple[Policy, ...]:
-        """Return the policies with lapses, whose states whatever time passed are walked too."""
-        return tuple(policy for policy in self.policies if policy.lapses)
+        """Return the policies with moves no call makes, whose states past any are walked too."""
+        return tuple(policy for policy in self.policies if policy.uncalled)
 
     def initial(self) -> _States:
         """Return the states a program starts in."""
@@ -794,15 +794,16 @@ class _Walk:
     def awaiting(
         self, states: _States, call: Call, contract: Contract, record: Validator[Any]
     ) -> frozenset[_Awaited]:
-        """Return each state that lapses held where a call its policy reads, or its result, is.
+        """Return each state left with no call, held where a call its policy reads or its result is.
 
         A wait on the result is one a proof rests on unless the lapse changes nothing the result
         leads to: an assumption whose removal leaves the verdict standing is held vacuously
-        (Kupferman and Vardi 1999, Def. 2, Thm. 1), so it is not named (`_Walk.rests_on`).
+        (Kupferman and Vardi 1999, Def. 2, Thm. 1), so it is not named (`_Walk.rests_on`). An event
+        the host reports is read so before the call too.
         """
         found: list[_Awaited] = []
         for policy, held in zip(self.policies, states, strict=False):
-            if not policy.lapses:
+            if not policy.uncalled:
                 continue
             reading = [t for t in policy.transitions if t.reads(contract.name, contract.hints)]
             sent = policy.sent(held, contract.name, record, contract.hints)
@@ -813,9 +814,14 @@ class _Walk:
                     (f"the result of {call.tool}", sent, True),
                 )
                 for state in sorted(reached)
-                if policy.lapse(state) is not None
-                and any((t.result is not None) == returned for t in reading)
-                and (not returned or self.rests_on(policy, state, contract, record))
+                if any((t.result is not None) == returned for t in reading)
+                and (
+                    (
+                        policy.lapse(state) is not None
+                        and (not returned or self.rests_on(policy, state, contract, record))
+                    )
+                    or self.unheard(policy, state, contract, record)
+                )
             ]
         self.awaits += found
         return frozenset(found)
@@ -838,6 +844,22 @@ class _Walk:
         if late & (policy.bad | policy.pending):
             return True
         return not late <= policy.answered(frozenset({state}), *call, answers=answers)
+
+    @staticmethod
+    def unheard(policy: Policy, state: str, contract: Contract, record: Validator[Any]) -> bool:
+        """Return whether a proof rests on no event being reported from ``state`` before a call.
+
+        It rests on none where the call, or its result, leads from each state the events lead to
+        only where it leads from ``state``.
+        """
+        told = policy.due(
+            frozenset({step.target for step in policy.reports if step.source == state})
+        )
+        if not told:
+            return False
+        call, answers = (contract.name, record, contract.hints), contract.returns
+        late = policy.step(told, *call, answers=answers)
+        return not late <= policy.step(frozenset({state}), *call, answers=answers)
 
     def version(self, contract: Contract | None = None) -> int:
         """Return a version no value has yet, a result's of ``contract`` where a call returns it.
@@ -1693,7 +1715,8 @@ class _Walk:
         timing where it is not with each taken possibly, the reading of a finite word whose
         continuations' times decide the property (Bauer et al. 2011, Def. 4.14): it is proven
         under the assumption it names, that the run reaches each call the policy reads before the
-        state it holds there lapses. One proven past an error rests on the answers `answered` names.
+        state it holds there lapses, or an event the host reports leaves it. One proven past an
+        error rests on the answers `answered` names.
 
         A link names what a library says its tools mint only where it reads otherwise without it,
         as the policy's twin does (`_Claims`): what a verdict stands without does not affect it
@@ -1716,7 +1739,7 @@ class _Walk:
             # The twin holds each instance the other does and more, so it decides no more.
             if twin and ones and verdict != _held_to(policy, twin.every(), twin):
                 assumed += sorted(ones.rests or ())
-            if policy.lapses and verdict == "proven":
+            if policy.uncalled and verdict == "proven":
                 late = self.lapsed(at, policy, path)
                 if policy.reach(late, ended=True) != "never":
                     assumed += _timing(policy, held, path.awaited)
@@ -1885,7 +1908,7 @@ class _Walk:
 
     def lapsed(self, at: int, policy: Policy, path: _Path) -> frozenset[str]:
         """Return the states the policy numbered ``at`` may hold, whatever time passed."""
-        if not policy.lapses:
+        if not policy.uncalled:
             return path.states[at]
         return policy.due(path.states[len(self.policies) + self.lapsing.index(policy)])
 
@@ -4581,19 +4604,28 @@ def _timing(policy: Policy, held: frozenset[str], awaited: frozenset[_Awaited]) 
     """Return the timing a policy's link proven with no lapse taken rests on, as it names it.
 
     ``held`` is the states it ends in: one whose lapse would leave an obligation open, or reach a
-    bad state, is left before it comes due.
+    bad state, is left before it comes due. An event the host reports is one the run is not told of.
     """
-    found = [
-        f"the run reaches {what} within {lapse.seconds:g} s of entering {state}"
-        for name, what, state in sorted(awaited)
-        if name == policy.name and (lapse := policy.lapse(state)) is not None
+    waits = [
+        (f"reaches {what}", state) for name, what, state in sorted(awaited) if name == policy.name
     ]
-    return found + [
-        f"the run ends within {lapse.seconds:g} s of entering {state}"
+    waits += [
+        ("ends", state)
         for state in sorted(held)
-        if (lapse := policy.lapse(state)) is not None
-        and policy.due(frozenset({state})) & (policy.bad | policy.pending)
+        if policy.due(frozenset({state})) & (policy.bad | policy.pending)
     ]
+    found = [
+        f"the run {what} within {lapse.seconds:g} s of entering {state}"
+        for what, state in waits
+        if (lapse := policy.lapse(state)) is not None
+    ]
+    unheard = [
+        f"the run is told of no {step.event} before it {what}"
+        for what, state in waits
+        for step in policy.reports
+        if step.source == state
+    ]
+    return [*dict.fromkeys([*found, *unheard])]
 
 
 #: Whether a path may reach a bad state, read as a verdict on the policy holding.

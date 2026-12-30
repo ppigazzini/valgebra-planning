@@ -111,6 +111,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   action ends, and a policy that allows ten reads is kept by a loop of ten. The count is a whole number
   in the text, at most 1,000. A `while` is refused naming the loop to write, and a tool named `range` is
   called `range_`.
+- A policy reads what no call makes, as a person's stop: a transition `{"from": "yes", "event": "stopped",
+  "to": "unasked"}` is taken as the host of the proxy reports it, `events.report("stopped")`, with `Events`
+  passed to `proxy`, `read_proxy`, `serve` or `GateMiddleware` as `events`. A yes given before the stop
+  admits no walk after it, for every principal, one who connects later among them, and a yes answered past
+  the stop admits none, as it may have been given before. An event into a bad state is refused as the policy
+  is read, since nothing can refuse it, and so is a report of an event no policy reads. A proof under such
+  a policy names `the run is told of no stopped before it reaches walk`. `Policy.reports` holds each as a
+  `Report`.
 - `plan(..., expand=20_000)` bounds the states the search toward a goal expands, so a caller with many
   tools or a deep task says what a plan may cost. A count stops at the same place on every machine,
   where a time limit does not. A program found by then is returned, and with none the reason names the

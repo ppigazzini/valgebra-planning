@@ -50,7 +50,7 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.library import Library
-from valgebra_planning.policy import Policy, Transition
+from valgebra_planning.policy import Lapse, Policy, Report, Transition
 from valgebra_planning.program import printable
 
 __all__ = ["Certainty", "Finding", "vacuities"]
@@ -205,7 +205,7 @@ def _reached(policy: Policy, live: list[Transition], start: str) -> set[str]:
         state = frontier.pop()
         if state in policy.bad:
             continue
-        for step in (*live, *policy.lapses):
+        for step in (*live, *policy.uncalled):
             if step.source == state and step.target not in reached:
                 reached.add(step.target)
                 frontier.append(step.target)
@@ -283,7 +283,7 @@ def _staying(
         if move.result is None and move.reads(contract.name, contract.hints)
     ]
     kept: list[Validator[Any]] = []
-    for state in dict.fromkeys(step.source for step in (*policy.transitions, *policy.lapses)):
+    for state in dict.fromkeys(step.source for step in (*policy.transitions, *policy.uncalled)):
         rest = record
         for move in moves:
             if move.source == state and state not in policy.bad:
@@ -306,6 +306,11 @@ def _unmet(transition: Transition, contract: Contract) -> Certainty | None:
     return _empty(intersection(contract.returns, transition.result), drawn)
 
 
+def _named(step: Lapse | Report) -> str:
+    """Return how a finding names a move no call makes."""
+    return f"event {step.event}" if isinstance(step, Report) else "lapse"
+
+
 def _moves(policy: Policy, live: list[tuple[str, Transition]]) -> list[Finding]:
     """Return each state of a policy a run never enters or never ends past, where it is written.
 
@@ -317,8 +322,10 @@ def _moves(policy: Policy, live: list[tuple[str, Transition]]) -> list[Finding]:
     where, found = f"policy {policy.name}", []
     firing = [transition for _, transition in live]
     reached = _reached(policy, firing, policy.initial)
-    lapses = [(f"{where}, lapse ({one.source} -> {one.target})", one) for one in policy.lapses]
-    for step, move in (*live, *lapses):
+    uncalled = [
+        (f"{where}, {_named(one)} ({one.source} -> {one.target})", one) for one in policy.uncalled
+    ]
+    for step, move in (*live, *uncalled):
         if move.source in policy.bad:
             said = f"starts from {move.source}, a bad state, which is never left"
             found.append(Finding(step, said, "proven"))

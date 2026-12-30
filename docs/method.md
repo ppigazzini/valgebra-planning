@@ -467,7 +467,12 @@ verifier, which adds a link for it.
   there, or its result where a transition reads it, and a plan names the same. A wait on a result
   is named only where the proof rests on it: one whose lapse leads where the result would lead
   anyway, with no lapse of its own and nothing bad or pending past it, is held vacuously and not
-  named. A policy reads one program's calls in order, whatever values they carry; with `per`, it is
+  named. A transition of `from`, `event` and `to` is taken as the host of a proxy reports the event,
+  a person's stop, which a gate observes and cannot refuse (Hublet et al. 2026, §2.3), so none leads
+  to a bad state. It is one event of every instance's (Roşu and Chen 2012, Def. 11), one no call has
+  begun yet among them, and a call out acts before it or after. The walk takes none, and names it
+  as it does a lapse: `the run is told of no stopped before it reaches walk_to`. A policy reads one
+  program's calls in order, whatever values they carry; with `per`, it is
   read for each value of the argument, by the verifier and the planner as by a run. The runner holds
   one instance per value, and drops one holding the states a new one starts in as the next call is read, so an
   object asked of and answered no holds none, and one whose yes lapsed holds none past the lapse. A call breaking the

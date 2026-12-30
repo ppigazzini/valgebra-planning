@@ -662,6 +662,21 @@ IMPLEMENTED-BY: policy.py::Lapse, policy.py::Monitor.moved, policy.py::_counting
 
 HELD-BY: test_a_lapse_is_read_by_a_clock_counting_the_time_the_host_is_suspended, test_a_monitor_a_run_and_a_proxy_read_lapses_by_one_clock_where_none_is_given, test_a_monitor_holds_the_states_the_timed_automaton_does, test_a_yes_lapses_once_it_was_held_its_seconds, test_a_yes_given_again_is_held_from_the_last_one, test_a_chain_of_lapses_is_read_in_the_order_it_came_due, test_a_result_not_read_may_have_entered_its_state_at_any_time_since_the_call, test_a_state_a_call_may_have_left_lapses_beside_the_one_it_reached, test_a_gate_holds_a_yes_for_its_seconds, test_a_walk_a_stop_overtook_enters_its_state_whenever_it_acts_until_it_answers, test_calls_answered_together_acted_at_any_time_since_each_was_sent, test_a_reading_of_the_states_held_leaves_a_lapse_for_the_step_that_takes_it, test_a_result_that_comes_once_a_state_lapsed_into_a_bad_one_is_refused
 
+**An event no call makes is observed, and none leads to a bad state.** An enforcer may suppress the
+events of a fixed set, and only those (Hublet et al. 2026, §2.3): a proxy suppresses a call, and a
+person's stop has happened as it is reported. A policy whose event leads to a bad state asks for what
+no gate holds, so it is refused as it is read. An event names no value of a parameter and no
+principal, so it is one of each instance's trace (Roşu and Chen 2012, Def. 11), and of the trace of
+one no call has begun: the policy's own monitor holds it, where a new instance starts (Roşu and Chen
+2012, Cor. 4), and a bad state that one lapses to is held as any instance's is. It is at one moment,
+so a call that is out acted before it or acts after. The walk of a program takes none, as it takes no
+lapse, and a link that would not be proven with each taken possibly names the event.
+**[LOAD-BEARING: reported-events]**
+
+IMPLEMENTED-BY: policy.py::Report, _orders.py::reported
+
+HELD-BY: test_a_person_s_stop_takes_back_a_yes, test_a_walk_out_as_the_stop_is_reported_answers_and_the_next_waits_for_the_all_clear, test_a_yes_answered_past_a_stop_may_have_been_given_before_it, test_a_deadline_an_event_opens_holds_whoever_calls_first_after_it, test_the_next_calls_drop_everyone_an_event_left_where_a_new_one_starts, test_a_person_who_calls_first_after_the_stop_is_held_to_it, test_a_refusal_names_the_way_on_from_the_state_it_is_in_through_an_event, test_an_event_no_policy_reads_is_refused_as_it_is_reported, test_a_proxy_no_event_reaches_says_which_policy_waits_for_one, test_an_event_no_monitor_could_take_is_refused_as_the_policy_is_read, test_a_policy_holds_the_events_it_reads_apart_from_its_calls, test_an_event_moves_each_value_s_instance_and_leaves_none_that_holds_what_a_new_one_does, test_an_event_is_at_one_time_for_everyone, test_a_state_an_event_joins_with_one_held_before_lapses_for_each_at_its_own_time, test_a_proof_names_the_event_it_takes_not_to_come, test_an_event_out_of_two_states_a_call_may_be_made_in_is_named_once, test_an_event_a_later_call_is_refused_after_is_named_at_each_call_it_would_change, test_an_event_that_changes_no_verdict_is_no_assumption, test_check_reads_an_event_as_a_move_of_the_policy, test_a_gate_holds_every_state_an_event_beside_the_calls_leaves
+
 **The walk of a program reads no time.** A program is read before it runs, its events with no
 times, and a finite timed word whose continuations' times decide a property is read as neither true
 nor false (Bauer et al. 2011, Def. 4.14): every program that asks and then acts on the answer takes

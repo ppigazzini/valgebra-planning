@@ -86,6 +86,9 @@ directions.
   [doi:10.1145/2000799.2000800](https://doi.org/10.1145/2000799.2000800), read in the authors'
   manuscript. A monitor decides a property on a prefix only by a bad or a good one, which a
   pending state is not.
+- **Hublet et al. 2026.** F. Hublet, D. Basin, S. Krstić. Practical runtime enforcement of
+  first-order temporal requirements. [arXiv:2610.04611v1](https://arxiv.org/abs/2610.04611v1), 2026.
+  An enforcer suppresses the events of a fixed set and observes the others (§2.3): a person's stop.
 - **Roşu and Chen 2012.** G. Roşu, F. Chen. Semantics and algorithms for parametric monitoring.
   Logical Methods in Computer Science 8(1:09), 2012. Parametric trace slicing: the instances a
   run and a proxy hold, and those the walk holds of each value.
