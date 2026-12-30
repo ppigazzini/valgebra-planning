@@ -1776,6 +1776,8 @@ def _linked(
         else:
             note = f"{link.verdict}: {link.claim}{_placed(link.where, [link.line])}"
             shown = [_witnessed(link)] if link.counterexample else []
+            if not shown and link.verdict == "refuted" and " <= " in link.claim:
+                shown = ["no JSON value tried lies outside"]
             hint = lacking, place in checked.apart, checked.sameness.get(place)
             remedy = _remedy(link, places, contracts, hint, flows)
             said = [note, *shown, *([] if remedy is None else [remedy])]

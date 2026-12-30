@@ -1274,6 +1274,35 @@ def _scanned(ending: str) -> bool:
     return verify(program, tools, task, flows=[read_flow(flow)]).verified
 
 
+def _page_shown(taken: dict[str, Any]) -> list[Any]:
+    """Return whether a page from 0 to 3 is proven to lie in ``taken``, and the page shown."""
+    page = {"type": "integer", "minimum": 0, "maximum": 3}
+    tools = {
+        "pick": read_contract(
+            {"name": "pick", "inputSchema": _record({}), "outputSchema": _record({"page": page})}
+        ),
+        "show": read_contract({"name": "show", "inputSchema": _record({"page": taken})}),
+    }
+    task = read_task("show", {"said": {"type": "string"}}, {"type": "string"})
+    source = "c = pick()\nd = show(page=c.page)\nreturn said\n"
+    link = verify(read_program(source, task.held), tools, task).links[0]
+    return [link.verdict == "proven", [*link.counterexample]]
+
+
+def _total(least: int) -> list[Any]:
+    """Return the total outside a refund of 1 at least a critic names, of ``least`` at least."""
+    total, amount = ({"type": "integer", "minimum": one} for one in (least, 1))
+    tools = {
+        "find": read_contract(
+            {"name": "find", "inputSchema": _record({}), "outputSchema": _record({"total": total})}
+        ),
+        "refund": read_contract({"name": "refund", "inputSchema": _record({"cents": amount})}),
+    }
+    task = read_task("refund", {"said": {"type": "string"}}, {"type": "string"})
+    source = "c = find()\nd = refund(cents=c.total)\nreturn said\n"
+    return [*verify(read_program(source, task.held), tools, task).links[0].counterexample]
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1935,6 +1964,24 @@ PROBES: tuple[Probe, ...] = (
         now=True,
         control="no errors",
         alike=True,
+    ),
+    Probe(
+        entry="A range of integers passed where its numbers are listed is proven",
+        question=_page_shown,
+        case={"enum": [0, 1, 2, 3]},
+        then=[False, []],
+        now=[True, []],
+        control={"type": "integer", "minimum": 0},
+        alike=[True, []],
+    ),
+    Probe(
+        entry="A refused link names the end of a range that lies outside",
+        question=_total,
+        case=0,
+        then=[],
+        now=[0],
+        control=1,
+        alike=[],
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",

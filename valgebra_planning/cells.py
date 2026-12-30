@@ -35,6 +35,7 @@ from valgebra_planning._valgebra import (
     NUMBER,
     OBJECT,
     STRING,
+    Compiler,
     Unsupported,
     Validator,
     complement,
@@ -44,7 +45,7 @@ from valgebra_planning._valgebra import (
     nothing,
     union,
 )
-from valgebra_planning.contracts import EDGES, Stream, apart, emptiness, inside, listed
+from valgebra_planning.contracts import EDGES, Stream, apart, counted, emptiness, inside, listed
 
 __all__ = ["Abstraction", "Cell", "Predicate", "Status", "abstract", "gather"]
 
@@ -194,6 +195,7 @@ class _Relations:
         self.below: dict[tuple[int, int], bool] = {}
         self.apart: dict[tuple[int, int], bool] = {}
         self.held: dict[int, int] = {}
+        self.numbers: dict[int, tuple[Any, ...] | None] = {}
         self.asked = 0
 
     def members(self, i: int) -> int:
@@ -237,13 +239,40 @@ class _Relations:
             }
             candidate = merged if kind == "object" else [merged]
             if values.is_valid(candidate):
-                place = 1 << len(self.pool)
-                self.pool.append(candidate)
-                for i, members in self.held.items():
-                    if self.predicates[i].values.is_valid(candidate):
-                        self.held[i] = members | place
-                return place
+                return self.kept(candidate)
         return 0
+
+    def kept(self, candidate: Any) -> int:
+        """Return the bit of ``candidate``, which joins the pool."""
+        place = 1 << len(self.pool)
+        self.pool.append(candidate)
+        for i, members in self.held.items():
+            if self.predicates[i].values.is_valid(candidate):
+                self.held[i] = members | place
+        return place
+
+    def counted(
+        self, inside: Iterable[int], values: Validator[Any], answer: str
+    ) -> tuple[int, str]:
+        """Return the bit of a number of ``values``, or 0, and whether it holds a JSON value.
+
+        A range of integers in ``inside`` lists every one it holds (`contracts.counted`), and
+        valgebra may prove ``values`` not empty by an instance of a subclass of `int` alone. A
+        task naming fallbacks spells the union of its goals as the first, so a range is read
+        where valgebra proves the predicate inside what its schema admits.
+        """
+        for i in sorted(inside):
+            if i not in self.numbers:
+                read = self.predicates[i]
+                kept = counted(read.schema, read.root)
+                if kept is not None:
+                    spelled = Compiler(read.root).compile(read.schema)
+                    kept = kept if read.values.relation_to(spelled) == "subset" else None
+                self.numbers[i] = kept
+            if (kept := self.numbers[i]) is not None:
+                found = next(filter(values.is_valid, kept), None)
+                return (0, "subset") if found is None else (self.kept(found), "not_subset")
+        return 0, answer
 
 
 def _bits(values: Validator[Any], pool: Sequence[Any]) -> int:
@@ -310,6 +339,8 @@ def _cut(split: _Split, i: int, predicate: Predicate, relations: _Relations) -> 
         if not witnesses:
             witnesses = relations.built(split.kind, held, values)
         answer = "not_subset" if witnesses else emptiness(values)
+        if answer != "subset" and not witnesses:
+            witnesses, answer = relations.counted(held, values, answer)
         if answer == "undecided":
             pair = _pair(split.kind, held, out, relations)
             # The part below `nothing` is the question already asked.

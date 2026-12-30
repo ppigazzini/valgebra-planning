@@ -159,13 +159,16 @@ class Slot:
     _elements: tuple[tuple[Slot, ...], ...] = field(
         default=(), init=False, repr=False, compare=False
     )
-    #: What `listed`, `members`, `alternatives` and `declared` found, each in a tuple of one, kept
-    #: from its first call.
+    #: What `listed`, `members`, `alternatives`, `counted` and `declared` found, each in a tuple of
+    #: one, kept from its first call.
     _listed: tuple[Sequence[Any] | None, ...] = field(
         default=(), init=False, repr=False, compare=False
     )
     _members: tuple[Sequence[Any], ...] = field(default=(), init=False, repr=False, compare=False)
     _alternatives: tuple[tuple[Sequence[Any], bool], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
+    _counted: tuple[Sequence[Any] | None, ...] = field(
         default=(), init=False, repr=False, compare=False
     )
     _declared: tuple[Sequence[str], ...] = field(default=(), init=False, repr=False, compare=False)
@@ -197,6 +200,12 @@ class Slot:
             kept = {json.dumps(value): value for value in filter(self.values.is_valid, found)}
             object.__setattr__(self, "_alternatives", ((tuple(kept.values()), every),))
         return self._alternatives[0]
+
+    def counted(self) -> Sequence[Any] | None:
+        """Return every JSON value of the slot where its schema bounds its integers (`counted`)."""
+        if not self._counted:
+            object.__setattr__(self, "_counted", (counted(self.schema, self.root),))
+        return self._counted[0]
 
     def members(self) -> Sequence[Any]:
         """Return some of the slot's values, the ones its schema names before one drawn from it.
@@ -1060,22 +1069,66 @@ def _objects(compiler: Compiler, schema: object) -> list[dict[str, Any]]:
 _TYPED: Mapping[object, tuple[Any, ...]] = {"null": (None,), "boolean": (True, False)}
 
 
-def _alternatives(compiler: Compiler, schema: object) -> tuple[list[Any], bool]:
+#: The most integers of a range read one by one, the largest, up to which each is a float, and
+#: the keywords bounding a range.
+_COUNTED = 1024
+_WHOLE = 2**53
+_LIMITS = "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"
+
+
+def counted(schema: object, root: object) -> tuple[Any, ...] | None:
+    """Return JSON values holding each ``schema`` admits, where it bounds its integers, else None.
+
+    valgebra's integers hold each instance of a subclass of `int`, which no JSON text writes, as
+    a bound reads one and a listed number does not: the integers from 1 to 3 are proven to lie
+    outside 1, 2 and 3 by such an instance alone. What a range says of JSON values is read off
+    its integers one by one, each also as the float it equals (JSON Schema 2020-12 Core, §4.2.2).
+    A schema listing its values bounds none, and valgebra decides what it admits.
+    """
+    compiler = Compiler(root)
+    if _alternatives(compiler, schema)[1]:
+        return None
+    found, every = _alternatives(compiler, schema, ranged=True)
+    return tuple(found) if every else None
+
+
+def _ranged(node: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Return the integers an object schema's own bounds admit, () where they leave too many.
+
+    A bound past `_WHOLE` is read as none, so what is returned holds every integer admitted.
+    """
+    bounds = {name: node[name] for name in _LIMITS if abs(node.get(name, math.inf)) <= _WHOLE}
+    low = [math.ceil(bounds["minimum"])] if "minimum" in bounds else []
+    high = [math.floor(bounds["maximum"])] if "maximum" in bounds else []
+    if "exclusiveMinimum" in bounds:
+        low.append(math.floor(bounds["exclusiveMinimum"]) + 1)
+    if "exclusiveMaximum" in bounds:
+        high.append(math.ceil(bounds["exclusiveMaximum"]) - 1)
+    if not low or not high or min(high) - max(low) >= _COUNTED:
+        return ()
+    whole = range(max(low), min(high) + 1)
+    return (*whole, *map(float, whole))
+
+
+def _alternatives(
+    compiler: Compiler, schema: object, *, ranged: bool = False
+) -> tuple[list[Any], bool]:
     """Return the members ``schema`` lists, and whether it admits no other value.
 
     An ``enum``, a ``const`` or a type of a few members lists every value, whichever schema
     applying in place holds it (`_objects`). An `anyOf` or a `oneOf` admits what its branches do
     (Core, sections 10.2.1.2 and 10.2.1.3), so the members of some are part of its own, and those
-    of all the whole. No compiled schema comes back to itself in place, so the reading ends.
+    of all the whole. No compiled schema comes back to itself in place, so the reading ends. With
+    ``ranged`` a range of integers lists those it holds (`counted`).
     """
     some: list[Any] = []
     for node in _objects(compiler, schema):
-        found, every = _enumerated(node)
+        found, every = _enumerated(node, ranged=ranged)
         if every:
             return found, True
         some += found
         for branches in (node[key] for key in ("anyOf", "oneOf") if key in node):
-            read = [_alternatives(compiler, one) for one in branches]
+            read = [_alternatives(compiler, one, ranged=ranged) for one in branches]
             found = [value for members, _ in read for value in members]
             if all(every for _, every in read):
                 return found, True
@@ -1083,14 +1136,17 @@ def _alternatives(compiler: Compiler, schema: object) -> tuple[list[Any], bool]:
     return some, False
 
 
-def _enumerated(node: dict[str, Any]) -> tuple[list[Any], bool]:
+def _enumerated(node: dict[str, Any], *, ranged: bool) -> tuple[list[Any], bool]:
     """Return the members an object schema's own keywords list, and whether they list them all."""
     if isinstance(node.get("enum"), list):
         return list(node["enum"]), True
     if "const" in node:
         return [node["const"]], True
     types = node.get("type")
-    typed = [_TYPED.get(name) for name in (types if isinstance(types, list) else [types])]
+    typed = [
+        _ranged(node) if ranged and name == "integer" else _TYPED.get(name)
+        for name in (types if isinstance(types, list) else [types])
+    ]
     return [value for members in typed for value in members or ()], all(typed)
 
 

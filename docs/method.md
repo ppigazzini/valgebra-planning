@@ -123,7 +123,11 @@ refuted or undecided one carries a value outside the inclusion where the example
 constants a test on the way narrowed the value to, or the values drawn from its own schema hold
 one, shrunk before it is shown, shorter and then nearer zero, while it stays a value the
 program may hold and outside the inclusion. A concrete
-member is a proof, so such a value refutes an undecided link. A field's declared schema may admit more than its record allows, as
+member is a proof, so such a value refutes an undecided link. A range of at most 1024 integers is
+asked by its numbers where none is found so: valgebra's integers hold each instance of a subclass
+of `int`, which no JSON text writes, and such an instance lies between 1 and 3 and equals none of
+them. So the integers from 1 to 3 lie in a list of the three, and the `else` of a test of all three is
+taken by no run. A field's declared schema may admit more than its record allows, as
 where an `allOf` narrows it, so a link on a field its declared set does not prove is asked of
 the value the field belongs to: whether the field lies inside on every such value carrying it.
 That value is asked in its belief, its own set met with each field of it a test on the way
@@ -212,7 +216,8 @@ one, and valgebra is asked where none does. The concrete values are the edges of
 every listed value, a string one character past each bound a schema sets on a string's length,
 and draws from each schema. The long string lies where no draw goes: a name of any length meets a
 subject of at most 200 characters, and the names longer than every subject and no email are a
-cell valgebra leaves undecided where no value shows it inhabited. An open record meets another
+cell valgebra leaves undecided where no value shows it inhabited. A part inside a range of integers
+that none of these values lies in is asked by the range's numbers, as a link is. An open record meets another
 where a value carries both their keys, which no draw from one schema does, so a part that holds
 none of these values is given one: a record drawn from each predicate it lies inside, all merged,
 or an array of one such record, where the part holds it. The predicates are cut in the order of
@@ -1010,6 +1015,10 @@ m/s lie in one set, so no set tells of a unit the server changed.
   in ECMA-262's carries, so a pattern holding one, or a `$` something may follow, leaves a
   narrowing undecided. A set, a note and a program held to a policy are ECMA-262's, so a program
   held inside a policy here may be refused a call by Progent's runtime.
+- **A range of integers inside an array, a record or a policy's guard lies in no list of its
+  numbers.** valgebra decides such a set over the values Python holds, an instance of a subclass of
+  `int` among them, so an array of integers from 1 to 3 is refuted where an array of 1, 2 and 3 is
+  taken, and the note says that no JSON value tried lies outside. A loop passing each item is proven.
 - **A privilege update from listed numbers to a range of them reads as an expansion.** Progent's
   runtime reads JSON calls, and valgebra-jsonschema reads an instance of a subclass of `int` or
   `float`, which no JSON call holds, as `minimum`, `maximum` and `multipleOf` hold it and as

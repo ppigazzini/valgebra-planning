@@ -125,7 +125,7 @@ print(render(plan(contracts, task).program))
 ```text
 False
 refuted: c1.status <= refund.status (line 2); 'open' lies outside; test `if c1.status in refund.status:` and make the call in that branch
-refuted: c1.total_cents <= refund.amount_cents (line 2); test `if c1.total_cents in refund.amount_cents:` and make the call in that branch
+refuted: c1.total_cents <= refund.amount_cents (line 2); 0 lies outside; test `if c1.total_cents in refund.amount_cents:` and make the call in that branch
 True 9 of 9 links proven
 rfd_9
 c1 = escalate(order_id=order_id)

@@ -2904,8 +2904,11 @@ def test_a_value_the_sampler_refuses_to_draw_leaves_a_link_valgebra_s_verdict_al
     monkeypatch.setattr(Sampler, "draw", refusing)
     monkeypatch.setattr("valgebra_planning.contracts._KEPT", {})
     monkeypatch.setattr("valgebra_planning.contracts._MET", set())
-    fields = {"v": {"type": "integer"}, "w": {"type": "integer"}}
-    tools = _taking({"type": "object", "properties": fields, "required": ["v", "w"]}, {"const": 0})
+    named = {"type": "string", "pattern": "^g[0-9]$"}
+    fields = {"v": named, "w": named}
+    tools = _taking(
+        {"type": "object", "properties": fields, "required": ["v", "w"]}, {"const": "g0"}
+    )
     program = read_program("c1 = g()\nc2 = take(v=c1.v)\nc3 = take(v=c1.w)\nreturn c1\n")
     links = verify(program, tools, ANY_VALUE).links
     assert [(link.claim, link.verdict, link.counterexample) for link in links[:2]] == [

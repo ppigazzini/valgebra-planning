@@ -1876,7 +1876,7 @@ class _Walk:
         self.left.setdefault(id(ends), (ends, where, tested, tool))
 
     @staticmethod
-    def emptied(env: dict[Ref, _Held]) -> tuple[Ref, ...]:
+    def emptied(env: Mapping[Ref, _Held]) -> tuple[Ref, ...]:
         """Return each value the program holds that a test on the way left no member.
 
         A path no value reaches is no execution, and its stop no terminal state: its belief is
@@ -1916,6 +1916,8 @@ class _Walk:
                     continue
                 if emptiness(self.belief(env, variable)) == "subset":
                     return True
+            if self.emptied(env):
+                return True
         return False
 
     def misread(self, where: str, claim: str) -> None:
@@ -2922,7 +2924,13 @@ class _Walk:
             # Realize a witness first: a wrong program is refuted on one question of valgebra,
             # and the root is asked only where none is, the case where it may prove the link.
             tried = list(self.candidates(ref, held))
-            found = self.realized(env, ref, [v for v in tried if not target.is_valid(v)][:_ASKED])
+            outside = [v for v in tried if not target.is_valid(v)] or [
+                # A draw seldom takes a range's end, which is where a wider one leaves another.
+                v
+                for v in held.origin.members()
+                if not target.is_valid(v)
+            ]
+            found = self.realized(env, ref, outside[:_ASKED])
             if not found:
                 whole = None if ref.path else answer
                 answer = self.asked(env, ref.variable, within(ref.path, target), whole)
@@ -2934,6 +2942,15 @@ class _Walk:
                         if held.values.is_valid(v) and not target.is_valid(v)
                     ]
                     found = self.realized(env, ref, outside[:_ASKED])
+                if answer != "subset" and not found and (kept := held.origin.counted()):
+                    # An instance of a subclass of `int`, which no JSON text writes, lies in a
+                    # range and equals no number listed: the numbers the range holds are asked.
+                    outside = [
+                        v for v in kept if held.values.is_valid(v) and not target.is_valid(v)
+                    ]
+                    found = self.realized(env, ref, outside[:_ASKED])
+                    carrying = selecting(ref.path, listed(outside)) if outside else nothing
+                    answer = emptiness(intersection(self.belief(env, ref.variable), carrying))
             if found:
                 found = (self.shrunk(env, ref, target, found[0]),)
         verdict = "refuted" if found else _VERDICTS[answer]
@@ -3991,7 +4008,8 @@ def _proven_empty(held: _Held) -> bool:
 
     A known member the test left in the set shows it holds one, so valgebra is asked only where
     none lies in it, and the answer is the set's either way, kept as `inside` keeps its own, up
-    to `_REFS` sets.
+    to `_REFS` sets. A range of integers none of which the set holds leaves it no JSON value
+    (`Slot.counted`), whatever instance of a subclass of `int` valgebra finds there.
     """
     found = _EMPTIED.get(held.values)
     if found is None:
@@ -4000,6 +4018,8 @@ def _proven_empty(held: _Held) -> bool:
         )
         if len(_EMPTIED) < _REFS:
             _EMPTIED[held.values] = found
+    if not found and (kept := held.origin.counted()):
+        found = not any(map(held.values.is_valid, kept))
     return found
 
 

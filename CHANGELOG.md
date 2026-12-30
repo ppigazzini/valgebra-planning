@@ -252,6 +252,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A loop that returns or stops at an action refutes no fresh value for an item after it. "Scan, then grasp
   the first object in reach" was refused as if a second object were read after the grasp, and so was a call
   after a loop whose only action stops the run, or runs under a test the call does not.
+- A range of integers passed where its numbers are listed is proven. The integers from 1 to 3 were refused
+  by an argument listing 1, 2 and 3, with no value named, and a plan tested them first. A side no number
+  takes ends no run either, as the `else` of a test of all three. Up to 1024 integers are read one by one.
+- A refused link names the end of a range that lies outside, where no value drawn did: a total of 0 cents
+  refused by a refund of 1 cent at least. Where no JSON value tried lies outside, the note says so.
 - One dropped connection ends no proxy and no run's client. The mcp client closed at the first network error,
   so the stop after a walk whose connection dropped was never sent, nor any call after it. The next call opens
   another connection, no call is sent again, and the walk is held as one that may act yet.

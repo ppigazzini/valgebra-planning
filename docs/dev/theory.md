@@ -40,7 +40,11 @@ member of is kept as undecided, which can cost a plan and never admits a wrong o
 the predicates it lies inside, met, less those it lies outside, joined, and one set less another
 is empty exactly where the first lies inside the second (Frisch et al. 2008, §4.1). So a part
 whose emptiness valgebra leaves open is asked as that inclusion, which valgebra reads in ways it
-does not read a difference. Each abstract variable stands for one concrete predicate, so the
+does not read a difference. valgebra's integers hold each instance of a subclass of `int`, which no
+JSON text writes, and a part inside a range of integers may hold such an instance alone, one no
+listed number equals; two JSON numbers are equal where their values are (JSON Schema 2020-12 Core,
+§4.2.2), so the range's numbers, tried one by one, tell whether the part holds a JSON value, and
+whether a link's range reaches outside its list. Each abstract variable stands for one concrete predicate, so the
 planner names each set it reads by its kind, its tool or input and its path, apart: a name
 joined into one text would spell the argument `c` of a tool `a.b` and the argument `b.c` of `a`
 alike, which MCP allows, and read the second under the first's predicate.
@@ -48,7 +52,7 @@ alike, which MCP allows, and read the second under the first's predicate.
 
 IMPLEMENTED-BY: cells.py, cells.py::_pair, planner.py::predicates
 
-HELD-BY: test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart, test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each, test_a_string_past_every_length_bound_is_a_candidate, test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair, test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside
+HELD-BY: test_two_places_one_dotted_text_spells_are_two_predicates_and_written_apart, test_a_predicate_is_exactly_the_union_of_its_cells, test_the_kinds_partition_json_values, test_every_value_lies_in_a_cell_the_abstraction_kept, test_every_edge_and_listed_value_lies_in_a_kept_cell, test_cells_are_decided_and_the_relations_asked_once_each, test_a_string_past_every_length_bound_is_a_candidate, test_a_part_valgebra_leaves_open_as_a_difference_is_decided_as_a_pair, test_a_part_s_pair_leaves_out_a_predicate_apart_from_one_it_lies_inside, test_a_cell_of_drawn_ranges_stands_exactly_where_a_number_lies_in_it, test_a_drawn_range_passed_under_a_test_is_refuted_exactly_where_a_number_breaks_it
 
 ## Strong programs
 
