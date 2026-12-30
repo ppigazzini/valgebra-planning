@@ -2142,7 +2142,8 @@ def test_the_weak_program_leaving_the_fewest_cells_uncovered_is_returned(
 def test_a_start_holding_the_goal_under_an_obligation_nothing_settles_is_searched_once() -> None:
     # The strong search fails at every bound, and a weak program from a start holding the goal
     # would end each path where a return of it does, so the ranking of first calls finds none:
-    # 9 expansions, and no path reaches the bound.
+    # 9 expansions, and one more toward an end from where `ask` answers no, which no call reaches
+    # on every answer. No path reaches the bound.
     owed = read_policy(
         {
             "name": "owed until a yes",
@@ -2161,7 +2162,7 @@ def test_a_start_holding_the_goal_under_an_obligation_nothing_settles_is_searche
     )
     tools = {"ask": _asking({"enum": ["yes", "no"]})["ask"]}
     found = plan(tools, read_task("held", {"x": NAMED}, NAMED), policies=[owed], depth=3)
-    assert (found.program, found.expanded, found.cut) == (None, 9, 0)
+    assert (found.program, found.expanded, found.cut) == (None, 10, 0)
 
 
 #: A request's form, and the two speeds `afind` may be fixed to.
@@ -3555,11 +3556,12 @@ SAY_CONFIRMED = read_policy(
             3,
             (
                 "c1 = say(text=text)\n"
-                "c2 = confirm(status=c1.status)\n"
-                "if c2.status in ('spoken',):\n"
-                "    return c2.status\n"
+                "if c1.status in ('spoken',):\n"
+                "    c2 = confirm(status=c1.status)\n"
+                "    return c1.status\n"
                 "else:\n"
-                "    stop(c2.status)"
+                "    c2 = confirm(status=c1.status)\n"
+                "    stop(c1.status)"
             ),
         ),
         (
@@ -3584,8 +3586,8 @@ def test_a_side_of_a_field_test_holding_an_obligation_open_calls_on_before_it_st
     depth: int, program: str
 ) -> None:
     # Each side of a test of the say's status holds the say unconfirmed, so neither stops there:
-    # the side outside the goal confirms and tests again, four steps, and within three the
-    # status is tested only once confirmed.
+    # the side outside the goal confirms and tests again, four steps, and within three it confirms
+    # and stops.
     tools = {
         "say": _closed("say", {"text": {"type": "string"}}, {"status": SAYING}),
         "confirm": _closed("confirm", {"status": SAYING}, {"status": SAYING}),
@@ -4431,7 +4433,7 @@ def test_a_result_lacking_a_key_is_returned_whole_where_the_next_goal_takes_it(
     ended: list[list[str]] = []
     stopping = _Search.stopping
 
-    def kept(self: Any, state: Any, ref: Ref, depth: int, beside: Any = None) -> Block:
+    def kept(self: Any, state: Any, ref: Ref, depth: int, beside: Any = None) -> Block | None:
         ended.append([str(held) for held, _ in state.refs])
         return stopping(self, state, ref, depth, beside)
 
@@ -5325,7 +5327,7 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
         }
     )
     found = plan(tools, BOOK, errors=True, policies=[noted])
-    assert found.expanded == 36
+    assert found.expanded == 37
     assert found.program is not None
     assert render(found.program) == (
         "try:\n"
@@ -9168,8 +9170,8 @@ STEP = {"type": "string", "pattern": "^x_[0-9]+$"}
 def test_a_key_test_s_other_side_past_an_owed_call_takes_no_step_past_the_bound() -> None:
     """`find` may return the id and always a token, and leaves an acknowledgment owed; past it
     the id is returned after `ack`, and without it only `slow1` and `slow2` reach one, through
-    the token. Within 3 calls and tests no program is found: the side lacking the id needs `ack`,
-    `slow1` and `slow2` past the find and its test. Within 4, the strong path is found."""
+    the token. Within 3 calls and tests the side lacking the id acknowledges and stops, `slow1`
+    and `slow2` being two steps past the bound. Within 4, the strong path is found."""
     find = read_contract(
         {
             "name": "find",
@@ -9202,11 +9204,10 @@ def test_a_key_test_s_other_side_past_an_owed_call_takes_no_step_past_the_bound(
     )
     task = read_task("an id", {"q": QUERY}, FOUND_ID)
     short = plan(tools, task, depth=3, policies=[owed])
-    assert short.program is None
-    assert short.reason == (
-        "no program the search writes within the bound of 3 calls and tests, which cut paths short "
-        "of the goal: "
-        "whether a deeper search finds one is not known"
+    assert short.program is not None
+    assert render(short.program) == (
+        'c1 = find(q=q)\nif "id" in c1:\n    c2 = ack()\n    return c1.id\nelse:\n'
+        "    c2 = ack()\n    stop(c1)"
     )
     found = plan(tools, task, depth=4, policies=[owed])
     assert found.program is not None
@@ -9457,7 +9458,7 @@ def test_a_goal_test_meets_the_failure_a_guard_on_the_same_values_found() -> Non
         "c1 = ack1()\nc2 = ack2()\nc3 = get()\nif c3.f in ('a', 'b',):\n    return c3.f\n"
         "else:\n    stop(c3.f)"
     )
-    assert found.expanded == 40
+    assert found.expanded == 39
 
 
 _PATTERNED = {"type": "object", "patternProperties": {"^a": {}}}

@@ -16,14 +16,14 @@ import json
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from valgebra_planning import _instances as instances
 from valgebra_planning._carried import ANSWER, CLEAN, HOLDS_ANSWER, Carried, lets, relayed, told
-from valgebra_planning._distance import Distances, Tool
+from valgebra_planning._distance import GOAL, NEVER, Distances, Held, Tool
 from valgebra_planning._instances import Instances, Mint
 from valgebra_planning._ranking import _SpentError
 from valgebra_planning._tidying import _refs
@@ -650,6 +650,11 @@ class _Search:
     #: The search toward the goal the task accepts after this one's, which a weak program's
     #: stop is filled from where it finds a program.
     fallback: _Search | None = None
+    #: The search toward a state a path may end in, by which a path that would stop where a policy
+    #: holds an obligation open goes on, made at the first such path (`stopping`).
+    settlers: list[_Ending] = field(default_factory=list)
+    #: The states each policy that holds an obligation ends no path in, by its place.
+    pending: tuple[tuple[int, frozenset[str]], ...] = field(init=False)
     #: The reference each constant the task fixes is held under, by its tool and argument, and
     #: the value each such reference holds: only its argument takes it (`call`).
     fixed: dict[tuple[str, str], Ref] = field(default_factory=dict)
@@ -764,6 +769,11 @@ class _Search:
     #: program returned is weighed again from there (`valgebra_planning._ranking._cheapest`).
     solved: dict[int, _Solved] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.pending = tuple(
+            (at, policy.pending) for at, policy in enumerate(self.policies) if policy.pending
+        )
+
     def reads_staleness(self) -> bool:
         """Return whether a value held before a call that may act is read apart.
 
@@ -859,7 +869,11 @@ class _Search:
     def reaching(self, state: _State, depth: int) -> frozenset[str]:
         """Return the tools past whose call from ``state`` a path may return within ``depth``."""
         left = self.left()
-        return left.tools(left.held(self.fed(state), state.policed), depth)
+        return left.tools(self.bits(left, state), depth)
+
+    def bits(self, left: Distances, state: _State) -> Held:
+        """Return what ``state`` holds of what a return needs, as `Distances` reads it."""
+        return left.held(self.fed(state), state.policed)
 
     def leading(self, state: _State, depth: int) -> Collection[str]:
         """Return the tools a program from ``state`` may call on a path of at most ``depth`` steps.
@@ -869,7 +883,7 @@ class _Search:
         if not self.cut:
             return self.contracts.keys()
         left = self.left(loose=True)
-        return left.along(left.held(self.fed(state), state.policed), depth)
+        return left.along(self.bits(left, state), depth)
 
     def left(self, *, loose: bool = False) -> Distances:
         """Return the fewest steps to a return past the key tests the search writes, read once."""
@@ -983,9 +997,9 @@ class _Search:
 
     def settled(self, state: _State) -> bool:
         """Return whether a path may end here: no policy holds an obligation open."""
-        return all(
-            policy.reach(held, ended=True) == "never"
-            for policy, held in zip(self.policies, state.policed, strict=True)
+        # A step into a bad state is no step (`policed`), so a pending one alone keeps a path open.
+        return not self.pending or all(
+            state.policed[at].isdisjoint(pending) for at, pending in self.pending
         )
 
     def acting(self, block: Block) -> int:
@@ -1143,7 +1157,7 @@ class _Search:
 
     def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
         goal = self.returnable(state)
-        if goal is not None and (not self.policies or self.settled(state)):
+        if goal is not None and self.settled(state):
             return Block((), Return(goal))
         held = self.held(state)
         signed = state.signature(held, stale=self.reads_staleness())
@@ -1691,18 +1705,19 @@ class _Search:
         found: list[tuple[Block | None, _State, int]] = []
         for side, left in _past(met, missed, written, depth):
             block = self.solve(side, left, weak=weak)
-            if block is None and not (weak and self.settled(side)):
+            if block is None and not weak:
                 return None
             found.append((block, side, left))
         if not any(block for block, *_ in found):
             return None
         tests = [*reversed(written)]
-        program, *others = (
-            self.stopping(side, test.ref, left) if block is None else block
-            for (block, side, left), test in zip(found, [*tests[:1], *tests], strict=True)
-        )
-        for test, otherwise in zip(tests, others, strict=True):
-            program = Block((), test.branch(program, otherwise))
+        program: Block | None = None
+        # The tests are written inside out: the side every one holds on, then each one fails on.
+        for test, (block, side, left) in zip([*tests[:1], *tests], found, strict=True):
+            ending = self.stopping(side, test.ref, left) if block is None else block
+            if ending is None:
+                return None
+            program = ending if program is None else Block((), test.branch(program, ending))
         return program
 
     def untestable(
@@ -1847,7 +1862,8 @@ class _Search:
         returns the field, and its other side takes a program reaching the goal on every path,
         or, in a weak search, stops, the case a weak plan leaves uncovered (Cimatti et al.
         2003, Def. 2.10). A weak program going on there is searched only where a policy holds an
-        obligation the stop may not leave open, as on the side lacking a key (`lacking`). The
+        obligation the stop may not leave open, as on the side lacking a key (`lacking`), and
+        where it finds none the calls that settle it come before the stop. The
         members are the tool's own, so the test narrows what the tool returned and writes none
         the goal holds of itself; a task input, a constant and a field listing no members are
         never tested into the goal. ``fields`` are those ``after`` holds of the result: the ones
@@ -1873,11 +1889,9 @@ class _Search:
             outside = after.narrowed(ref, cells - tested)
             otherwise = self.solve(outside, depth - 2, weak=False)
             if otherwise is None and weak:
-                otherwise = (
-                    self.stopping(outside, ref, depth - 2)
-                    if self.settled(outside)
-                    else self.solve(outside, depth - 2, weak=True)
-                )
+                if not self.settled(outside):
+                    otherwise = self.solve(outside, depth - 2, weak=True)
+                otherwise = otherwise or self.stopping(outside, ref, depth - 2)
             if otherwise is not None:
                 sides = (otherwise, then) if negated else (then, otherwise)
                 return Block((), Branch(ref, "", "", *sides, values, negated=negated))
@@ -2144,7 +2158,8 @@ class _Search:
         test comes before the stop, toward this goal or a later one. Each stop the test leads to
         is filled toward a later goal as this one is (`stopping`), from a state that knows more,
         so the test reaches less only where the steps it takes leave the bound too short. Where
-        neither finds one and the side holds an obligation open, the program is weak. Elsewhere
+        neither finds one and the side holds an obligation open, the program is weak, or settles
+        it before the stop. Elsewhere
         the side stops, though a weak program going on would dominate the stop as the test does:
         the search returns the first program each opening finds, and a side going on makes a
         program of a branch tried first, which stands before one the ranking puts first
@@ -2153,12 +2168,11 @@ class _Search:
         program = self.solve(state, depth, weak=False)
         if program is None and beside is not None:
             program = beside(self)
-        if program is None and self.settled(state):
-            # A record no argument and no goal reads is held under no cells: the stop names it.
-            unread = () if record in dict(state.refs) else ((record, frozenset[int]()),)
-            stopped = state._replace(refs=(*state.refs, *unread))
-            return self.stopping(stopped, record, depth, beside)
-        return program or self.solve(state, depth, weak=True)
+        if program is None and not self.settled(state):
+            program = self.solve(state, depth, weak=True)
+        if program is None:
+            return self.stopping(state, record, depth, beside)
+        return program
 
     def openings(self, contract: Contract) -> Sequence[_KeyTest]:
         """Return each test of a tool's result that opens fields, the outer first.
@@ -2395,13 +2409,10 @@ class _Search:
     ) -> Block | None:
         """Return a stop on a value a call was given, after its error, or None.
 
-        A path ends only where no policy holds an obligation open, and a stop names a value the
-        program holds, never a constant the task fixes.
+        A stop names a value the program holds, never a constant the task fixes.
         """
         held = [ref for _, ref in bindings if ref not in self.literals]
-        if not held or not self.settled(state):
-            return None
-        return self.stopping(state, held[0], depth)
+        return self.stopping(state, held[0], depth) if held else None
 
     def unhandled(self, state: _State, call: Call, depth: int) -> Call | None:
         """Return ``call`` ending, where it errs, in a stop on a value the path holds, or None.
@@ -2410,19 +2421,17 @@ class _Search:
         a value the program holds, where a constant the call was given is not. Where the path
         holds neither, the error ends the run, a terminal state outside the goal, which a weak
         solution may leave (Cimatti et al. 2003, Def. 2.7, Def. 2.10), unless a program toward a
-        later goal takes its place. Neither is written where a policy holds an obligation open,
-        and both only in the last pass a search makes, so a block a later pass finds stands
-        before them.
+        later goal takes its place. Neither is written where a policy holds an obligation open
+        that no call settles, and both only in the last pass a search makes, so a block a later
+        pass finds stands before them.
         """
-        if not self.final or not self.settled(state):
+        if not self.final:
             return None
         ref = Ref(state.origins[-1][0]) if state.origins else self.given_input
-        if ref is None:
+        if ref is None and self.settled(state):
             return replace(call, on_error=self.filled(state, depth))
-        if ref not in dict(state.refs):
-            # A value no argument and no goal reads is held under no cells: the stop names it.
-            state = state._replace(refs=(*state.refs, (ref, frozenset())))
-        return replace(call, on_error=self.stopping(state, ref, depth))
+        stop = self.stopping(state, ref, depth)
+        return None if stop is None else replace(call, on_error=stop)
 
     def checked(
         self,
@@ -2544,21 +2553,41 @@ class _Search:
             return None
         return Block((Call(contract.name, bindings, result, on_error=stop), *rest.calls), rest.end)
 
-    def stopping(self, state: _State, ref: Ref, depth: int, beside: _Beside | None = None) -> Block:
-        """Return what a weak program does where it would stop on ``ref``.
+    def stopping(
+        self, state: _State, ref: Ref | None, depth: int, beside: _Beside | None = None
+    ) -> Block | None:
+        """Return what a weak program does where it would stop on ``ref``, or None.
 
         Where the task accepts a goal after this search's, a program toward it from here takes
         the stop's place, a strong one first; otherwise the path stops, naming its cells. Any set
         of states is a goal (Cimatti et al. 2003, Def. 2.9), so a program each path of which
         returns in one of the task's goals is a strong solution for their union (Cimatti et al.
         2003, Def. 2.10), as one table is strong for one goal and weak for a part of it (Cimatti
-        et al. 2003, Ex. 2.12).
+        et al. 2003, Ex. 2.12). Where a policy holds an obligation open the path may not end, so
+        the calls that settle it come before the stop (`_Ending`), and there is no program where
+        none does. A path that holds no value has no ``ref``, and stops on what the last of those
+        calls returned.
         """
         filled = self.filled(state, depth, beside)
         if filled is not None:
             return filled
+        if ref is not None and self.settled(state):
+            return self.stop(state, ref)
+        if not self.settlers:
+            self.settlers.append(_ending(self))
+        (settler,) = self.settlers
+        settler.on, cut = ref, settler.cut
+        found = settler.ended(state, depth)
+        self.cut += settler.cut - cut
+        return found
+
+    def stop(self, state: _State, ref: Ref) -> Block:
+        """Return a stop on ``ref``, whose cells it leaves uncovered.
+
+        A value no argument and no goal reads is held under none.
+        """
         stop = Stop(ref)
-        self.stops[id(stop)] = state.cells(ref)
+        self.stops[id(stop)] = dict(state.refs).get(ref, frozenset())
         return Block((), stop)
 
     def filled(self, state: _State, depth: int, beside: _Beside | None = None) -> Block | None:
@@ -2631,7 +2660,7 @@ class _Search:
         if then is None:
             return None
         otherwise = self.solve(outside, depth - 1, weak=weak)
-        if otherwise is None and weak and self.settled(outside):
+        if otherwise is None and weak:
             otherwise = self.stopping(outside, ref, depth - 1)
         return None if otherwise is None else (then, otherwise)
 
@@ -2665,8 +2694,7 @@ class _Search:
         if not any(block for _, block in found):
             return None
         then, otherwise = (
-            self.stopping(side, ref, depth - 1) if block is None and self.settled(side) else block
-            for side, block in found
+            self.stopping(side, ref, depth - 1) if block is None else block for side, block in found
         )
         if then is None or otherwise is None:
             return None
@@ -3088,6 +3116,64 @@ def _result_key(origin: str, ref: Ref) -> SlotKey:
 def _input_key(ref: Ref) -> SlotKey:
     """Return the slot a reference to a task input reads, as the miner names it."""
     return ("input", ref.variable, ref.path)
+
+
+@dataclass
+class _Ending(_Search):
+    """A search toward a state a path may end in, each path of its program stopping there.
+
+    Any set of states is a goal (Cimatti et al. 2003, Def. 2.9), and here it is those no policy
+    holds an obligation open in, whatever values they hold: so ``goal`` holds no cell, and no test
+    of a result reads one into it. A stop names ``on``, or where the path held no value before it,
+    the last result.
+    """
+
+    on: Ref | None = None
+    #: Each policy whose obligation the search found no way to settle, by its place, with the
+    #: states it was held in.
+    owed: dict[int, frozenset[str]] = field(default_factory=dict)
+
+    def ended(self, state: _State, depth: int) -> Block | None:
+        """Return a program from ``state`` to a stop, or None, unsearched where no path ends.
+
+        Every path of it settles, so it is a strong program, and no weak search finds more: past a
+        test of a key, or a call that failed, the policies hold what they held before or more, so
+        what settles them there settles them without. The fewest steps to an end is read no higher
+        than any path takes, so a count of none says that none does at any bound (Canonaco et al.
+        2026, §5.4).
+        """
+        left = self.left()
+        never = left.least(self.bits(left, state)) == NEVER
+        found = None if never else self.solve(state, depth, weak=False)
+        if found is None:
+            for at, pending in self.pending:
+                if owed := state.policed[at] & pending:
+                    self.owed[at] = self.owed.get(at, frozenset()) | owed
+        return found
+
+    def solve(self, state: _State, depth: int, *, weak: bool) -> Block | None:
+        """Return a stop where ``state`` holds no obligation open, else a program toward one."""
+        if self.settled(state):
+            return self.stop(state, self.on or Ref(state.origins[-1][0]))
+        return super().solve(state, depth, weak=weak)
+
+    def bits(self, left: Distances, state: _State) -> Held:
+        """Return what ``state`` holds, a value to end on among it: the policies alone are left."""
+        now, later = super().bits(left, state)
+        return now | GOAL, later
+
+
+def _ending(search: _Search) -> _Ending:
+    """Return a search toward a state a path of ``search`` may end in.
+
+    Its goal holds no cell, so it writes no test into one and shares every set ``search`` reads,
+    but not the steps left to an end, nor a failure to reach one. Being strong, it tests no key.
+    """
+    shared: dict[str, Any] = {
+        one.name: getattr(search, one.name) for one in fields(search) if one.init
+    }
+    shared |= {"goal": frozenset(), "failed": {}, "distances": {}, "asks": 0, "expanded": 0}
+    return _Ending(**shared)
 
 
 def _past(

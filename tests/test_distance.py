@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter
 from collections.abc import Iterator
 from functools import partial
@@ -85,12 +86,15 @@ def _drawn_plan(drawn: random.Random) -> partial[Plan]:
 
 
 def _said(found: Plan) -> tuple[object, ...]:
-    """Return what a plan says, the effort its search took left out."""
+    """Return what a plan says, the effort its search took left out.
+
+    The states a policy held where a path would stop are those of the paths the search tried.
+    """
     return (
         found.program,
         found.strong,
         found.uncovered,
-        found.reason,
+        re.sub(r"; policy p holds [a-z ]+ where a path would stop[^;]*", "", found.reason or ""),
         found.ties,
         found.preferred,
         bool(found.cut),

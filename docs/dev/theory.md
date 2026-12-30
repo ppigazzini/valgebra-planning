@@ -273,6 +273,22 @@ IMPLEMENTED-BY: _search.py::_Search.failure, _search.py::_Search.unhandled
 
 HELD-BY: test_a_call_that_may_refuse_ends_the_run_where_the_path_holds_no_value, test_no_call_is_left_bare_where_its_error_leaves_an_obligation_open, test_a_refusal_of_a_call_given_no_value_stops_on_the_task_s_first_input_by_name, test_a_refusal_past_calls_stops_on_the_last_result_the_path_holds, test_an_error_nothing_handles_ranks_after_no_stop_and_before_a_stop_no_error_leads_to, test_a_call_whose_error_ends_the_run_ranks_after_a_retried_one_stopping_on_as_much, test_a_call_that_may_err_ends_the_run_where_the_path_holds_no_value, test_a_search_toward_a_later_goal_leaves_a_call_bare, test_an_error_nothing_answers_toward_the_goal_is_answered_toward_a_later_one, test_a_stop_on_a_value_no_call_was_given_is_written_in_a_search_s_last_pass, test_a_refusal_of_a_call_given_a_value_stops_on_it, test_a_gap_says_whether_the_program_holds_a_value_there
 
+**A path that would stop with an obligation open makes the calls that settle it first.** Any set of
+states is a goal (Cimatti et al. 2003, Def. 2.9). The search takes for one the states no policy
+holds an obligation open in, whatever values the path holds there, and a program every path of which
+ends in one is a strong solution of that goal (Cimatti et al. 2003, Def. 2.10). No other search
+finds more. Past a test of a key, or from a call's error, each policy holds the states it held
+before, or those among others, and the side lacking the key holds no value it did not, so the calls
+that settle that side settle what came before the test or the call. A count of no steps to an end
+says that no path ends at any bound (Canonaco et al. 2026, §5.4), and nothing is searched there. The
+tools feeding what such a call requires are kept beside those that feed the goal, and where no calls
+settle it the reason names the policy and the states it holds.
+**[LOAD-BEARING: obligations-settled-before-a-stop]**
+
+IMPLEMENTED-BY: _search.py::_Search.stopping, _search.py::_Ending, _search.py::_Ending.ended
+
+HELD-BY: test_no_obligation_one_tool_settles_everywhere_loses_a_plan, test_a_path_a_call_failed_on_settles_what_the_call_may_owe_before_it_stops, test_a_path_that_held_no_value_stops_on_what_the_settling_call_returned, test_the_calls_that_settle_two_obligations_are_counted_in_the_bound, test_a_search_toward_an_end_tests_nothing_and_begins_where_a_call_may_reach_one, test_a_later_goal_s_path_settles_before_it_stops, test_what_a_settling_call_needs_is_read_before_the_call_that_owes_it, test_the_tools_feeding_what_an_awaited_call_requires_are_kept, test_a_reason_names_the_policy_no_call_settles_where_a_path_would_stop
+
 **The verifier reads a program as belief execution.** The set a reference lies in at a point of
 a program is its belief there: a call's result enters as its output set, replacing every belief
 held under its name, and a test narrows the tested reference to the set on its `then` branch and

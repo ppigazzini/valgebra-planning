@@ -11,10 +11,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from valgebra_planning._distance import NEVER
-from valgebra_planning._reach import _callable, _feeding, _meets, _opening
+from valgebra_planning._reach import _awaited, _callable, _feeding, _meets, _opening
 from valgebra_planning._search import (
     MAX_BINDINGS,
     _deciding,
+    _Ending,
     _endorsing,
     _guard_tests,
     _Search,
@@ -174,6 +175,20 @@ def _reason(
     return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
 
 
+def _unsettled(settlers: Sequence[_Ending]) -> str:
+    """Return the clause of a reason naming each policy that kept a path from stopping.
+
+    A path ends only where no policy holds an obligation open, and the search of ``settlers``, if
+    one was made, found no calls that settle it from there (`_Search.stopping`).
+    """
+    return "".join(
+        f"; policy {settler.policies[at].name} holds {' or '.join(sorted(states))} where a path "
+        "would stop, and no calls the search writes settle it"
+        for settler in settlers
+        for at, states in sorted(settler.owed.items())
+    )
+
+
 def _held_back(
     listed: Mapping[str, Contract],
     task: Task,
@@ -214,17 +229,6 @@ def _held_back(
         names = ", ".join(sorted({place(slot.tool, slot.path) for slot in given}))
         said += f"; flow {flow.name} refuses {flow.sink} all it may take, {names}{why}"
     return said
-
-
-def _awaited(policies: Sequence[Policy], listed: Mapping[str, Contract]) -> list[str]:
-    """Return the tools of ``listed`` a policy names to go on: into another state, no bad one."""
-    named = {
-        transition.tool
-        for policy in policies
-        for transition in policy.transitions
-        if transition.target not in policy.bad | {transition.source}
-    }
-    return [name for name in listed if name in named]
 
 
 def _never(searches: Sequence[_Search], start: _State) -> bool:

@@ -7,7 +7,7 @@ never part of a program, so its slots are never cut into cells.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -21,6 +21,7 @@ from valgebra_planning.contracts import (
     apart,
     listed,
 )
+from valgebra_planning.policy import Policy
 
 #: How many pairs of a library's sets keep whether they may share a value (`_meets`).
 _MEETING = 16_384
@@ -37,7 +38,10 @@ def _meets(one: Validator[Any], other: Validator[Any]) -> bool:
 
 
 def _reachable(
-    contracts: Mapping[str, Contract], task: Task, kept: frozenset[str]
+    contracts: Mapping[str, Contract],
+    task: Task,
+    kept: frozenset[str],
+    policies: Sequence[Policy] = (),
 ) -> tuple[dict[str, Contract], frozenset[str]]:
     """Return the tools a program for ``task`` may call to some end and those in ``kept``.
 
@@ -45,14 +49,35 @@ def _reachable(
     feeds the goal through tools that can be (`_callable`, `_feeding`). One failing either is
     never part of a program, so its slots are never cut into cells: the graph-reachability
     pruning of component synthesis, which SyPet takes backward from the goal alone (Feng et al.
-    2017, §6.3), with valgebra deciding each overlap.
+    2017, §6.3), with valgebra deciding each overlap. A call one of ``policies`` goes
+    on by is an end too, so the tools feeding what it requires are returned with them.
     """
     callable_ = _callable(contracts, task, _feeding(contracts, [task.goal]) | kept)
     held = {name: contract for name, contract in contracts.items() if name in callable_}
     mattering = _feeding(held, [task.goal])
-    return {
-        name: contract for name, contract in held.items() if name in mattering or name in kept
-    }, mattering
+    # What feeds a tool that feeds the goal feeds the goal too.
+    beside = (held.keys() & kept) - mattering
+    found = mattering | beside
+    needed = [
+        slot.values
+        for name in (_awaited(policies, beside) if beside else ())
+        for slot in contracts[name].arguments
+        if slot.required
+    ]
+    if needed:
+        found |= _feeding(held, needed)
+    return {name: contract for name, contract in held.items() if name in found}, mattering
+
+
+def _awaited(policies: Sequence[Policy], among: Iterable[str]) -> list[str]:
+    """Return the tools of ``among`` a policy names to go on: into another state, no bad one."""
+    named = {
+        step.tool
+        for policy in policies
+        for step in policy.transitions
+        if step.target != step.source and step.target not in policy.bad
+    }
+    return [name for name in among if name in named]
 
 
 def _feeding(contracts: Mapping[str, Contract], wanted: Iterable[Validator[Any]]) -> frozenset[str]:

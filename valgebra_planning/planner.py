@@ -33,7 +33,14 @@ from typing import Any
 from valgebra_planning import _instances as instances
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _opening, _reachable
-from valgebra_planning._reasons import _given, _literal, _never, _reason, _spent
+from valgebra_planning._reasons import (
+    _given,
+    _literal,
+    _never,
+    _reason,
+    _spent,
+    _unsettled,
+)
 from valgebra_planning._search import (
     _argument_name,
     _checked_key,
@@ -647,7 +654,7 @@ def _within(
     try:
         return seek(), ""
     except _SpentError:
-        return None, _spent(searches)
+        return None, _spent([*searches, *searches[0].settlers])
 
 
 def _bounds(depth: int, expand: int | None) -> tuple[range, int]:
@@ -727,7 +734,7 @@ def plan(
     kept |= frozenset(post.read for post in postconditions if _checked_key(post) is not None)
     # The reason names an argument of a tool the goal needs even where nothing can call it.
     listed = contracts
-    contracts, mattering = _reachable(contracts, task, kept)
+    contracts, mattering = _reachable(contracts, task, kept, policies)
     guards = _guards(policies)
     named = _named_tests(contracts, policies, sets)
     endorsing = _endorsing(contracts, flows, sets) if flows else {}
@@ -768,7 +775,7 @@ def plan(
         one.given_input = min(map(Ref, task.held), key=str, default=None)
     for one, after in itertools.pairwise(searches):
         one.fallback = after
-        after.stops = searches[0].stops
+        after.stops, after.settlers = searches[0].stops, searches[0].settlers
     search = searches[0]
     start = _State(
         tuple(
@@ -836,7 +843,7 @@ def plan(
             strong=strong,
             uncovered=gaps,
             abstraction=abstraction,
-            expanded=sum(each.expanded for each in searches),
+            expanded=sum(each.expanded for each in [*searches, *search.settlers]),
             assumed=(
                 *_assumed(program, types, contracts),
                 *_alike(program, one.alike),
@@ -868,7 +875,7 @@ def plan(
         strong=False,
         uncovered=(),
         abstraction=abstraction,
-        expanded=sum(one.expanded for one in searches),
+        expanded=sum(one.expanded for one in [*searches, *search.settlers]),
         reason=spent
         or _reason(
             search.cut,
@@ -884,6 +891,7 @@ def plan(
             sets=sets,
             flows=flows,
         )
+        + _unsettled(search.settlers)
         + _given(searches, start),
         cut=search.cut,
     )

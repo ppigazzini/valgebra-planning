@@ -31,7 +31,7 @@ Held = tuple[int, int]
 NEVER = sys.maxsize
 
 #: The bit of a value inside the goal, the first.
-_GOAL = 1
+GOAL = 1
 
 
 class Tool(NamedTuple):
@@ -81,8 +81,8 @@ class Distances:
         self.tells = {cells for tool in tools.values() for cells in tool.tells}
         needs = dict.fromkeys(cells for tool in tools.values() for cells in tool.needs)
         states = [(at, one) for at, policy in enumerate(policies) for one in _states(policy)]
-        self.needs = {cells: _GOAL << at for at, cells in enumerate(needs, start=1)}
-        self.states = {one: _GOAL << at for at, one in enumerate(states, start=len(needs) + 1)}
+        self.needs = {cells: GOAL << at for at, cells in enumerate(needs, start=1)}
+        self.states = {one: GOAL << at for at, one in enumerate(states, start=len(needs) + 1)}
         #: For each policy, the states a path may end in.
         self.ends = [
             sum(
@@ -111,9 +111,9 @@ class Distances:
                 if cells & taken:
                     now, later = (now | bit, later) if cells <= taken else (now, later | bit)
             if cells and cells <= self.goal:
-                now |= _GOAL
+                now |= GOAL
             elif cells & self.goal and any(cells <= told for told in self.tells):
-                later |= _GOAL
+                later |= GOAL
             self.values[cells] = now, later
         return self.values[cells]
 
@@ -129,7 +129,7 @@ class Distances:
         for cells, returned in values:
             inside, meets = self.values.get(cells) or self.value(cells)
             if not returned:
-                inside, meets = inside & ~_GOAL, meets & ~_GOAL
+                inside, meets = inside & ~GOAL, meets & ~GOAL
             now, later = now | inside, later | meets
         for at, states in enumerate(policed):
             for state in states:
@@ -165,7 +165,7 @@ class Distances:
         """Return the fewest steps to a return from ``held``, or `NEVER`."""
         if held not in self.fewest:
             at, steps = held, 0
-            while not (at[0] & _GOAL and all(at[0] & end for end in self.ends)):
+            while not (at[0] & GOAL and all(at[0] & end for end in self.ends)):
                 at, before = self.stepped(at), at
                 steps += 1
                 if at == before:
@@ -195,12 +195,12 @@ class Distances:
             inside, meets = self.value(cells)
             now, later = now | inside, later | meets
             if tested and cells & self.goal:
-                later |= _GOAL
+                later |= GOAL
         for cells, tested in tool.opened:
             inside, meets = self.value(cells)
             later |= inside | meets
             if tested and cells & self.goal:
-                later |= _GOAL
+                later |= GOAL
         steps = [
             self._steps(tool, at, policy)
             for at, policy in enumerate(self.policies)

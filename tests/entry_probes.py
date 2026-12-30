@@ -1226,6 +1226,27 @@ def _endorsed(source: str) -> bool:
     return plan(tools, task, flows=[read_flow(rule)]).program is not None
 
 
+def _let_go(errors: str) -> bool:
+    """Return whether a grasp is planned that a release must follow, where a call may err."""
+    opened = {"outputSchema": _record({"open": {"type": "null"}})}
+    grasp = {"name": "grasp", "inputSchema": _record({}), **_ANSWERED}
+    hints = {"annotations": {"idempotentHint": True}}
+    release = {"name": "release", "inputSchema": _record({}), **opened, **hints}
+    tools = {tool.name: tool for tool in map(read_contract, (grasp, release))}
+    steps = [("free", "grasp", "holding"), ("holding", "release", "free")]
+    policy = read_policy(
+        {
+            "name": "let go",
+            "initial": "free",
+            "bad": [],
+            "pending": ["holding"],
+            "transitions": [{"from": a, "tool": b, "to": c} for a, b, c in steps],
+        }
+    )
+    task = read_task("grasp", {"object": {"type": "string"}}, {"const": "ok"})
+    return plan(tools, task, errors=errors == "errors", policies=[policy]).program is not None
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -1877,6 +1898,15 @@ PROBES: tuple[Probe, ...] = (
         then=False,
         now=True,
         control="map",
+        alike=True,
+    ),
+    Probe(
+        entry="`plan` settles what a policy waits for before a path stops",
+        question=_let_go,
+        case="errors",
+        then=False,
+        now=True,
+        control="no errors",
         alike=True,
     ),
 )

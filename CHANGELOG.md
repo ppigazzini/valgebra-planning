@@ -361,6 +361,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - `plan` tests a value a flow rule holds into the set the rule endorses. It said that no program is found
   where `critique` proves one that tests a sign's place against the open rooms before it walks there. A
   reason names each rule that refuses all an argument may take.
+- `plan` settles what a policy waits for before a path stops. A grasp that failed may have closed the hand,
+  so under a policy that a release follows each grasp no plan was found with `errors`, where `critique`
+  proves one that releases and then stops. Where no calls settle it, the reason names the policy and its
+  state.
 - A gate keeps the last violation of a policy alone. It kept the text of each, so an agent that repeated a
   refused call grew the proxy by a line a call.
 

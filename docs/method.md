@@ -416,7 +416,8 @@ verifier, which adds a link for it.
   call was given, else on the last result the path holds, else on the task's first input by name,
   never on a constant the task fixes. Where the path holds none, the call is left bare, `c1 =
   count()`, the run ends in its error, and the plan names the gap `an error of count`, unless a
-  policy holds an obligation open there or a later goal is reached instead. `stop(count)` names no
+  later goal is reached instead, or a policy holds an obligation open there: the path then stops on
+  what the last call that settles it returned. `stop(count)` names no
   value the program holds and is refuted, and `stop()` and `stop(None)` are no program the reader
   reads. Each such program is weak, so `weak=False` plans none; a caller gives the task an input
   whose `stops` tolerate a stop on it. The critic's note on such a gap offers only what can be
@@ -484,7 +485,11 @@ verifier, which adds a link for it.
   cannot decide it (Bauer et al. 2011); the runner reads it when the run ends. A path ends at a
   return, at a stop and at an error no block handles: the verifier names that error as a gap, and
   adds the policy's link there where an obligation may be open, the failed call read as made and
-  as not made. A bad state is never left.
+  as not made. So the planner writes the calls that settle an obligation before the stop, past a
+  grasp that failed a `release` and then `stop(object)`, and first the read of what such a call
+  requires. Where no calls it writes settle it there is no plan, and the reason names the policy:
+  "policy a grasp is followed by a release holds holding where a path would stop, and no calls the
+  search writes settle it". A bad state is never left.
 - **Minted values** (`Contract.mints`, the result fields a library's `tools.json` lists for a tool
   under `"mints"`, or `read_contract(..., mints=...)` and `read_server(..., mints=...)` name). A tool
   that keeps something across calls returns a handle for it, an ordinary string whose newness no

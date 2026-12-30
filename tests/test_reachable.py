@@ -9,7 +9,7 @@ from rebinding import rebind
 from valgebra_planning._reach import _callable, _feeding, _reachable
 from valgebra_planning.contracts import Contract, apart, read_contract, read_task
 from valgebra_planning.planner import plan
-from valgebra_planning.policy import read_policy
+from valgebra_planning.policy import Policy, read_policy
 
 TASK = read_task(
     "reach the end",
@@ -86,6 +86,54 @@ def test_a_tool_a_policy_reads_is_called_on_a_result_that_feeds_no_goal() -> Non
     kept, mattering = _reachable(tools, TASK, frozenset({"audit", "lone", "unlisted"}))
     assert list(kept) == ["reach", "audit"]
     assert mattering == {"reach"}
+
+
+def _audited(target: str, *tools: str) -> Policy:
+    """Return the policy under which a call of ``tools``, or `audit`, leads to ``target``."""
+    steps = [{"from": "owed", "tool": tool, "to": target} for tool in (tools or ("audit",))]
+    if target != "clear":
+        steps.append({"from": "owed", "tool": "unlisted", "to": "clear"})
+    bad = ["bad"] if target == "bad" else []
+    return read_policy({"name": "audited", "initial": "owed", "bad": bad, "transitions": steps})
+
+
+def test_the_tools_feeding_what_an_awaited_call_requires_are_kept() -> None:
+    """`audit` requires what `find` returns, which takes what `open` returns, and may take what
+    `spare` returns."""
+    audit = _spec("audit", "found", "done")
+    audit["inputSchema"]["properties"]["note"] = synthetic.identifier("noted")
+    specs = [
+        _spec("reach", "k0", f"k{synthetic.CHAIN}"),
+        audit,
+        _spec("find", "opened", "found"),
+        _spec("spare", "k0", "noted"),
+        _spec("open", "k0", "opened"),
+    ]
+    tools = {contract.name: contract for contract in map(read_contract, specs)}
+    named = frozenset({"audit", "unlisted"})
+    kept, mattering = _reachable(tools, TASK, named, [_audited("clear")])
+    assert list(kept) == ["reach", "audit", "find", "open"]
+    assert mattering == {"reach"}
+    # A policy that stays in its state at the call, or is violated by it, waits for none.
+    for target in ("owed", "bad"):
+        assert list(_reachable(tools, TASK, named, [_audited(target)])[0]) == ["reach", "audit"]
+
+
+def test_what_feeds_a_tool_feeding_the_goal_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An awaited tool on the way to the goal has the tools feeding it already."""
+    tools, first = _library(12), "step0"
+    waited = _audited("clear", first)
+    fed: list[int] = []
+
+    def counted(contracts: Any, wanted: Any) -> frozenset[str]:
+        fed.append(1)
+        return _feeding(contracts, wanted)
+
+    rebind(monkeypatch, "_feeding", counted)
+    alone = _reachable(tools, TASK, frozenset())
+    asked = len(fed)
+    assert _reachable(tools, TASK, frozenset({first}), [waited]) == alone
+    assert len(fed) == 2 * asked
 
 
 def test_a_tool_feeding_the_goal_through_one_nothing_can_call_is_dropped() -> None:

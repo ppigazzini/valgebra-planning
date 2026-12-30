@@ -877,10 +877,38 @@ def test_the_planner_writes_no_stop_a_policy_s_obligation_is_open_at() -> None:
         "c1 = retry(find_booking(parcel_id=parcel_id))\n"
         'if "label_id" in c1:\n    return c1.label_id\nelse:\n    stop(c1)'
     )
-    # The read's test is searched weak, as a stop may end a side: within 30 expansions.
-    assert found.expanded == 29
+    # The read's test is searched weak, as a stop may end a side: within 40 expansions, 10 of them
+    # toward an end past a booking.
+    assert found.expanded == 39
     checked = verify(found.program, BOOKING, SEND, errors=True, policies=[noted])
     assert {link.verdict for link in checked.links if link.claim.startswith("policy")} == {"proven"}
+
+
+@pytest.mark.parametrize(("refuses", "books"), [(False, True), (True, False)])
+def test_a_block_s_read_settles_what_the_booking_owes_only_where_it_answers(
+    *, refuses: bool, books: bool
+) -> None:
+    """A read that may fail for good leaves the obligation open past its error, where a path may
+    not stop: no block reads it, and the plan looks for a booking first."""
+    seen = read_policy(
+        {
+            "name": "a booking is looked at",
+            "initial": "clear",
+            "bad": [],
+            "pending": ["owed"],
+            "transitions": [
+                {"from": "clear", "tool": "book", "to": "owed"},
+                {"from": "owed", "tool": "find_booking", "to": "clear"},
+            ],
+        }
+    )
+    (spec,) = (spec for spec in BOOKING_SPECS if spec["name"] == "find_booking")
+    tools = {**BOOKING, "find_booking": read_contract(spec, refuses=refuses)}
+    known: dict[str, Any] = {"errors": True, "policies": [seen], "postconditions": [ACTED]}
+    found = plan(tools, SEND, **known)
+    assert found.program is not None
+    assert ("book(parcel_id" in render(found.program)) is books
+    assert verify(found.program, tools, SEND, **known).verified
 
 
 TRACKING = {"type": "string", "pattern": "^trk_[0-9]+$"}
@@ -1643,9 +1671,9 @@ def _owing(moves: list[tuple[str, str, str]]) -> Policy:
     return read_policy(reached_part({**policy, "pending": ["owed"], "transitions": steps}))
 
 
-def test_a_read_whose_error_leaves_an_obligation_open_opens_no_block() -> None:
+def test_a_read_whose_error_leaves_an_obligation_open_is_followed_by_one_that_settles_it() -> None:
     """A read settles what the booking owes, and `find_booking` may refuse, its error leaving the
-    booking unsettled, where no path may end: the address is checked before anything is owed."""
+    booking unsettled, where no path may end: the address is checked before the stop."""
     moves = [("clear", "book", "owed")]
     moves += [(held, read, "read") for held in ("clear", "owed") for read in READS]
     tools = {**BOOKING, "find_booking": replace(BOOKING["find_booking"], refuses=True)}
@@ -1654,21 +1682,23 @@ def test_a_read_whose_error_leaves_an_obligation_open_opens_no_block() -> None:
     found = plan(tools, SEND, **known)
     assert found.program is not None
     assert render(found.program).startswith(
-        "c1 = retry(check_address(parcel_id=parcel_id))\n"
         "try:\n"
-        "    c2 = book(parcel_id=parcel_id)\n"
+        "    c1 = book(parcel_id=parcel_id)\n"
         "except ToolError:\n"
         "    try:\n"
-        "        c2 = find_booking(parcel_id=parcel_id)\n"
+        "        c1 = find_booking(parcel_id=parcel_id)\n"
+        "    except ToolError:\n"
+        "        c1 = retry(check_address(parcel_id=parcel_id))\n"
+        "        stop(parcel_id)\n"
     )
     assert verify(found.program, tools, SEND, **known).verified
-    # A second read opens the block the first does not. It may not follow another read, and a call
-    # made again is a second one, so it is made once, and again only where a key makes the two one.
+    # A read that may not follow another is made once, as a call made again is a second one, and
+    # again only where a key makes the two one.
     tools["find_label"] = replace(BOOKING["find_booking"], name="find_label")
     moves += [("clear", "find_label", "read"), ("owed", "find_label", "read")]
     moves.append(("read", "find_label", "late"))
     again = read_postcondition({**BOOKED, "read": "find_label"}, tools)
-    known = {"errors": True, "policies": [_owing(moves)], "postconditions": [ACTED, again]}
+    known = {"errors": True, "policies": [_owing(moves)], "postconditions": [again]}
     once = "    try:\n        c1 = find_label(parcel_id=parcel_id)\n"
     keyed = "    c1 = retry(find_label(parcel_id=parcel_id))\n"
     for key, read in (("", once), ("parcel_id", keyed)):
