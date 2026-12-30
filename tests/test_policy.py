@@ -1222,13 +1222,14 @@ def test_a_call_the_earlier_guards_take_between_them_leads_nowhere_later() -> No
     assert Monitor(left).ways_out("act") == [
         "from s, ask, by its arguments and result, leads to done"
     ]
-    # A `d` no guard names stays, its answer known or not, and an `a` of no answer may lead on.
+    # A `d` no guard names stays, its answer known or not, and an `a` of no answer known may lead to
+    # `x`, whose guard takes each yes of one.
     other, one = compile_schema(_asked("d")), compile_schema(_asked("a"))
     assert left.step(frozenset({"s"}), "ask", other) == {"s"}
     assert left.step(frozenset({"s"}), "ask", other, result=compile_schema(_answered(True))) == {
         "s"
     }
-    assert left.step(frozenset({"s"}), "ask", one) == {"s", "x", "done"}
+    assert left.step(frozenset({"s"}), "ask", one) == {"s", "x"}
     # A no is left where the earlier guards take the yes of both.
     no = _asking(("x", "a", yes), ("x", "b", yes), ("done", "ab", any_answer))
     walked = functools.partial(no.step, frozenset({"s"}), "ask", compile_schema(_asked("a", "b")))
@@ -3742,13 +3743,13 @@ def test_each_state_held_lapses_past_one_another_s_lapse_reached_no_lapse_leaves
             "initial": "s",
             "bad": [],
             "transitions": [
-                {"from": "s", "tool": "t", "result": {"type": "object"}, "to": "a"},
                 {
                     "from": "s",
                     "tool": "t",
                     "result": {"type": "object", "required": ["k"]},
                     "to": "b",
                 },
+                {"from": "s", "tool": "t", "result": {"type": "object"}, "to": "a"},
                 {"from": "a", "after_s": 1, "to": "a_done"},
                 {"from": "b", "after_s": 1, "to": "b_done"},
             ],

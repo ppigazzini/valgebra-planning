@@ -4929,7 +4929,8 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The cells of the keys an instance is told apart by key a step read back, and a search asks
-    # a step of each binding of a call from one state in turn: it reads them once for the run.
+    # a step of each binding of a call from one state in turn: it reads them once for the run, and
+    # for a call no transition reads not at all.
     read: list[Any] = []
     asked: list[Any] = []
     keyed, policed = _keyed, _Search.policed
@@ -4941,7 +4942,8 @@ def test_a_search_reads_a_state_s_keys_once_for_the_steps_it_asks_of_it_in_turn(
     def stepped(
         self: Any, state: Any, contract: Contract, bindings: Any, result: Any = None
     ) -> Any:
-        asked.append(state)
+        if HANDLED_TWICE.moved_by(contract.name, contract.hints):
+            asked.append(state)
         return policed(self, state, contract, bindings, result)
 
     rebind(monkeypatch, "_keyed", counted)
@@ -8237,8 +8239,8 @@ def test_the_side_a_key_test_leaves_without_the_key_reaches_the_next_goal_within
         ("move a joint", False, 75),
         ("say", False, 85),
         ("pick, never grasping", False, 32),
-        ("grasp the object confirmed", False, 1461),
-        ("grasp the object confirmed", True, 582),
+        ("grasp the object confirmed", False, 603),
+        ("grasp the object confirmed", True, 412),
     ],
 )
 def test_a_state_a_search_failed_is_expanded_again_by_no_search_of_its_reading(
@@ -8841,10 +8843,13 @@ def test_a_booking_made_again_is_followed_by_a_weak_read_of_what_it_ships() -> N
 
 
 @pytest.mark.parametrize(
+    "read", [{}, {"result": {"required": ["label_id"]}}], ids=["call", "answer"]
+)
+@pytest.mark.parametrize(
     ("per", "expanded"), [(None, 31), ("label_id", 32)], ids=["one-policy", "per-label"]
 )
 def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
-    per: str | None, expanded: int
+    per: str | None, expanded: int, read: dict[str, Any]
 ) -> None:
     """The policy, one or one per label, refuses a read of a shipment no booking or read booking
     came before: past a booking made again the plan reads the shipment, the booking having
@@ -8858,7 +8863,7 @@ def test_a_booking_made_again_steps_the_policy_its_shipment_is_held_to(
             "initial": "s0",
             "bad": ["violated"],
             "transitions": [
-                {"from": "s0", "tool": "book", "to": "booked"},
+                {"from": "s0", "tool": "book", "to": "booked", **read},
                 {
                     "from": "s0",
                     "tool": "find_booking",

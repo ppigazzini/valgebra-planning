@@ -19,7 +19,11 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+from valgebra_planning.contracts import JSON
+from valgebra_planning.policy import takeable
+
 if TYPE_CHECKING:
+    from valgebra_planning._valgebra import Validator
     from valgebra_planning.policy import Lapse, Monitor, Policy, Span, Transition
 
 _LOG = logging.getLogger("valgebra_planning.proxy")
@@ -58,6 +62,8 @@ class Sent:
     settles: frozenset[str] = frozenset()
     place: int = 0
     gone: float = math.inf
+    #: The set an answer of its tool lies in, where whoever reads one holds it to its contract.
+    answers: Validator[Any] | None = None
 
     def settling(self, tool: str, gone: float) -> bool:
         """Return whether it settles a call to ``tool`` lost at ``gone``, before its own send."""
@@ -111,16 +117,19 @@ class Reading:
             and step.source not in policy.bad
             and step.guard.is_valid(arguments)
         )
-        held = policy.readings.get(read)
+        # Two tools of one hint are read by the same transitions, their answers in two sets.
+        key = read if call.answers is None else (read, call.answers)
+        held = policy.readings.get(key)
         if held is None:
-            held = cls.by([policy.transitions[at] for at in read])
+            lying = JSON if call.answers is None else call.answers
+            held = cls.by([policy.transitions[at] for at in read], lying)
             if len(policy.readings) < READINGS:
-                policy.readings[read] = held
+                policy.readings[key] = held
         return held
 
     @classmethod
-    def by(cls, steps: Iterable[Transition]) -> Reading:
-        """Return how a call is read by ``steps``, each a transition reading it."""
+    def by(cls, steps: Iterable[Transition], lying: Validator[Any]) -> Reading:
+        """Return how a call is read by ``steps``, each reading it, its result in ``lying``."""
         starts: dict[str, str] = {}
         ends: dict[str, tuple[Transition, ...]] = {}
         for step in steps:
@@ -128,6 +137,7 @@ class Reading:
                 starts.setdefault(step.source, step.target)
             else:
                 ends[step.source] = (*ends.get(step.source, ()), step)
+        ends = {state: left for state, read in ends.items() if (left := takeable(lying, read))}
         phases: dict[str, tuple[tuple[int, Transition | None], ...]] = {}
         size = _ENDED + 1 if ends else _ACTED + 1
         for state, read in ends.items():
@@ -777,7 +787,9 @@ def ended(monitor: Monitor, call: Sent, how: str, value: Any = None) -> bool:
         monitor.errored(alone)
         broken = False
     else:
-        broken = monitor.unread(call.tool, call.arguments, call.hints, among=alone)
+        broken = monitor.unread(
+            call.tool, call.arguments, call.hints, among=alone, answers=call.answers
+        )
     for each in alone:
         each.out = None
     said = "returned" if how == "result" else "may have returned"

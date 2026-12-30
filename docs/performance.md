@@ -419,6 +419,22 @@ unasked, and is named with the code that owns it.
   among 256 tools asks 2,594 pairs and the plan after it none, where asking every tool of every
   value held, pass after pass, asks 137,657 and 137,647. On a first call, the plan of the parcels'
   third task takes 0.77 of the instructions, and on a repeated one 0.92.
+- **A policy's transitions are grouped once by the call that reads them.** Each is found by the tool, its
+  hints and the state it leaves, those read as the call is made apart from those read of its answer, so a
+  step asks nothing of a call no transition reads (`Policy._read` in `valgebra_planning/policy.py`,
+  `test_a_transition_is_asked_of_no_call_it_does_not_read`). Verifying the robot's ninth plan takes 0.97 of
+  the instructions, where reading every transition at every state takes 1.02.
+- **A policy is stepped only on a call that may move it.** One each transition of which reads no such call,
+  or leads back to its own state, is left as it was by every record and result, so none is asked, and the
+  objects a policy with `per` tells apart are not split by a value it never reads (`_Search.movers` in
+  `valgebra_planning/_search.py`, `test_a_search_steps_a_policy_only_on_a_call_that_may_move_it`). The
+  robot's confirmed grasp is found in 603 states, where stepping each policy on each call takes 1,471 and
+  2.6 times the instructions.
+- **The attempts of a retried call are stepped to their fixpoint.** A step is the union of each state's, so
+  an attempt that adds no state to those the one before was made from is every later one
+  (`_Search.retried` in `valgebra_planning/_search.py`,
+  `test_a_plan_reads_a_call_s_attempts_error_and_answer_as_the_walk_does`). Of the 1,236 retries the
+  search for that grasp tries with errors on, none steps a third.
 - **Schemas that compile to one validator are one predicate.** `gather` in
   `valgebra_planning/cells.py` merges the named sets by their validators, where two texts may
   differ by a title alone (`test_two_spellings_of_one_set_are_one_predicate`). The MCP
@@ -586,7 +602,7 @@ unasked, and is named with the code that owns it.
 - **The state an error leaves is built where a block reads it.** A call that answered with an
   error may have acted, so the block run then starts from either set of policy states, before
   the call and after it, each instance joined. `_Search.failure` builds it once it knows a block
-  is searched, so a task allowing no error, and a tool retried, build none
+  is searched, so a task allowing no error, and a tool retried that withdraws nothing, build none
   (`test_a_search_builds_the_state_an_error_leaves_only_for_a_block_it_searches`).
 - **A step from what was read before is read back.** A policy's step after a call reads the
   states and instances held, the call's values and their cells, and the cells of each key an

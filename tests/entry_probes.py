@@ -48,6 +48,7 @@ from valgebra_planning.flows import Flow, read_flow
 from valgebra_planning.library import Library
 from valgebra_planning.meaning import drifts, findings
 from valgebra_planning.mining import mine
+from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, read_policy
 from valgebra_planning.proxy import Gate, proxy, read_proxy
 from valgebra_planning.run import ToolError, UnansweredError, arun, run
@@ -1176,6 +1177,9 @@ def _record(properties: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": [*properties]}
 
 
+_ANSWERED = {"outputSchema": _record({"at": {"const": "ok"}})}
+
+
 def _joined(seen: float) -> bool:
     """Return whether a speed is typed as a distance where both read ``seen`` in one run of two."""
     number = {"type": "number"}
@@ -1196,6 +1200,18 @@ def _joined(seen: float) -> bool:
     ]
     types = mine(log, tools)
     return types.agree(("result", "measure", ("distance_m",)), ("argument", "walk", ("speed",)))
+
+
+def _proven(tool: str) -> bool:
+    """Return whether a planned `look` is proven of a policy bad at a status it never answers."""
+    looks = {"look": read_contract({"name": "look", "inputSchema": _record({}), **_ANSWERED})}
+    broken = {"from": "s", "tool": tool, "to": "bad", "result": _record({"at": {"const": "held"}})}
+    spec = {"name": "p", "initial": "s", "bad": ["bad"], "transitions": [broken]}
+    rules: Any = {"errors": True, "policies": [read_policy(spec)]}
+    task = read_task("look", {"at": {"const": "shelf"}}, {"const": "ok"})
+    found = plan(looks, task, **rules).program
+    assert found is not None
+    return all(link.verdict == "proven" for link in verify(found, looks, task, **rules).links)
 
 
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
@@ -1831,6 +1847,15 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control=4013,
+        alike=True,
+    ),
+    Probe(
+        entry="`plan` returns no program that `verify` leaves undecided",
+        question=_proven,
+        case="look",
+        then=False,
+        now=True,
+        control="walk",
         alike=True,
     ),
 )

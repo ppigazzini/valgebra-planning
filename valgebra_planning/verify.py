@@ -631,10 +631,11 @@ class _Walk:
         the call's argument holds for each, told apart by what ``env`` holds, and its states are
         every state of them.
         """
-        every = len(self.policies)
+        every, answers = len(self.policies), contract.returns
+        call = contract.name, record, contract.hints
         if not path.instances:
             stepped = tuple(
-                policy.step(held, contract.name, record, contract.hints, result, late=at >= every)
+                policy.step(held, *call, result, answers=answers, late=at >= every)
                 for at, (policy, held) in enumerate(
                     zip((*self.policies, *self.lapsing), path.states, strict=True)
                 )
@@ -645,12 +646,11 @@ class _Walk:
             zip((*self.policies, *self.lapsing), path.states, strict=True)
         ):
             if at >= every:
-                step = policy.step(held, contract.name, record, contract.hints, result, late=True)
-                states.append(step)
+                states.append(policy.step(held, *call, result, answers=answers, late=True))
                 continue
             ones = path.instances[at]
             if ones is None:
-                states.append(policy.step(held, contract.name, record, contract.hints, result))
+                states.append(policy.step(held, *call, result, answers=answers))
             else:
                 ones = self.instance_step(env, policy, ones, keys[at], contract, record, result)
                 states.append(ones.every())
@@ -676,12 +676,13 @@ class _Walk:
         result: Validator[Any] | None,
     ) -> Instances:
         """Return a policy's instances once a call is made, its argument holding ``key``."""
+        call, answers = (contract.name, record, contract.hints), contract.returns
 
         def step(states: frozenset[str]) -> frozenset[str]:
-            return policy.step(states, contract.name, record, contract.hints, result, instance=True)
+            return policy.step(states, *call, result, answers=answers, instance=True)
 
         def loose(states: frozenset[str]) -> frozenset[str]:
-            return policy.step(states, contract.name, record, contract.hints, result)
+            return policy.step(states, *call, result, answers=answers)
 
         if self.claims is None or ones.rests is None:
             return instances.stepped(ones, key, step, loose, partial(self.apart, env))
@@ -812,11 +813,11 @@ class _Walk:
         lapse = policy.lapse(state)
         if lapse is None or policy.lapse(lapse.target) is not None:
             return True
-        name, hints = contract.name, contract.hints
-        late = policy.answered(frozenset({lapse.target}), name, record, hints)
+        call, answers = (contract.name, record, contract.hints), contract.returns
+        late = policy.answered(frozenset({lapse.target}), *call, answers=answers)
         if late & (policy.bad | policy.pending):
             return True
-        return not late <= policy.answered(frozenset({state}), name, record, hints)
+        return not late <= policy.answered(frozenset({state}), *call, answers=answers)
 
     def version(self, contract: Contract | None = None) -> int:
         """Return a version no value has yet, a result's of ``contract`` where a call returns it.
@@ -1533,7 +1534,9 @@ class _Walk:
         held = path.states[at]
         if broke is not None:
             _, _, call, contract, record, _, _, _, line = broke.moved
-            ways = policy.kept(broke.before, contract.name, record, contract.hints)
+            ways = policy.kept(
+                broke.before, contract.name, record, contract.hints, contract.returns
+            )
             passed = dict(call.bindings).get(policy.per or "")
             of = "" if passed is None else f"{policy.per} {passed}"
             found = Breach(policy.name, broke.states, call.tool, line, of, (*ways,), policy.reason)
@@ -1591,7 +1594,15 @@ class _Walk:
         ones = self.stepping(at, keys, env, sent)
         before = (sent.states[at] if ones is None else ones.of(keys[at])) - policy.bad
         alone = ones is not None and not ones.weak
-        stepped = policy.step(before, contract.name, record, contract.hints, result, instance=alone)
+        stepped = policy.step(
+            before,
+            contract.name,
+            record,
+            contract.hints,
+            result,
+            answers=contract.returns,
+            instance=alone,
+        )
         reached = (*sorted(stepped & policy.bad),)
         return _Breaking(moved, before, reached, stepped <= policy.bad) if reached else None
 
@@ -4374,7 +4385,14 @@ def exit_tests(
     Neither ``errors`` nor an example moves a test, and the rules move the sets the tests narrow
     as `verify` given them reads them.
     """
-    walk = _Walk(contracts, task, {}, errors=False, policies=tuple(policies), flows=tuple(flows))
+    walk = _Walk(
+        contracts,
+        task,
+        {},
+        errors=False,
+        policies=tuple(policies),
+        flows=tuple(flows),
+    )
     walk.postconditions, walk.sets = tuple(postconditions), sets
     walk.exited = {}
     _walked(walk, program)

@@ -53,7 +53,7 @@ from valgebra_planning.contracts import (
 )
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
-from valgebra_planning.policy import Policy, Reach, Transition, _taken
+from valgebra_planning.policy import Policy, Reach, Transition, _taken, result_guards
 from valgebra_planning.policy import listings as _listings
 from valgebra_planning.program import (
     SETS,
@@ -311,6 +311,8 @@ _Policed = tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]]
 #: The fields each tool mints, by the tool (`valgebra_planning.contracts.Contract.mints`).
 _Mints = Mapping[str, tuple[tuple[str, ...], ...]]
 _NO_MINTS: _Mints = MappingProxyType({})
+#: What a step no answer is known of is kept under, in the place of its result (`policed`).
+_NO_ANSWER = "unread"
 
 #: What a call reads of a value (`_State.kinds`): its cells, and the reference an instance is held
 #: for or the mint that tells it apart.
@@ -645,6 +647,10 @@ class _Search:
     staleness: bool | None = None
     #: The tools whose calls made the failure memo keys a state on (`reads_calls`), once read.
     recalled: frozenset[str] | None = None
+    #: Whether a policy reads a result of each tool a call of which may err (`erred`).
+    answered_by: dict[str, bool] = field(default_factory=dict)
+    #: The place of each policy a call of a tool may move, by its name (`movers`).
+    moved: dict[str, frozenset[int]] = field(default_factory=dict)
     #: Each policy's states and instances after a call, by what the step reads (`policed`).
     steps: dict[Any, Any] = field(default_factory=dict)
     #: One copy of each step `steps` holds, and of each part of a key it is held under.
@@ -1443,9 +1449,9 @@ class _Search:
             made = self.failure(state, policed, contract, bindings, result, depth, weak=weak)
             if made is None:
                 continue
-            call, policed = made
+            call, sending, policed = made
             after = self.after(state, contract, bindings, result, policed)
-            rest = self.rest(state, after, contract, bindings, result, depth, weak=weak)
+            rest = self.rest(sending, after, contract, bindings, result, depth, weak=weak)
             if rest is not None:
                 return Block((call, *rest.calls), rest.end)
         return None
@@ -2124,14 +2130,14 @@ class _Search:
         depth: int,
         *,
         weak: bool,
-    ) -> tuple[Call, _Policed] | None:
+    ) -> tuple[Call, _State, _Policed] | None:
         """Return the call with what it does on an error, or None where nothing covers one.
 
-        Beside it are the policies once it returned: a retried call may have been made more than
-        once. A tool that is read-only or idempotent is retried where its rules admit each attempt
-        (`_Search.retried`). Any other call gets a block searched
-        from the state before the call, the call itself excluded, and a weak program may stop
-        there on the value the call was given, or, given none, on another the path holds or at
+        Beside it are the state its last attempt is made from and the policies once it returned:
+        a retried call may have been made more than once. A tool that is read-only or idempotent is
+        retried where its rules admit each attempt (`_Search.retried`). Any other call gets a block
+        searched from the state before the call, the call itself excluded, and a weak program may
+        stop there on the value the call was given, or, given none, on another the path holds or at
         the error itself (`unhandled`). A tool whose contract `refuses` errs whatever ``errors``
         says and is never retried, a strong solution being strong of the outcomes the model
         holds (Cimatti et al. 2003, Def. 2.1, Def. 2.10). ``state`` is the state the call is
@@ -2139,26 +2145,26 @@ class _Search:
         """
         tool = contract.name
         if not self.errors and not contract.refuses:
-            return Call(tool, bindings, result), policed
+            return Call(tool, bindings, result), state, policed
         if contract.idempotent and not contract.refuses:
             ruled = self.policies or self.flows or self.fresh
-            kept = self.retried(state, policed, contract, bindings) if ruled else policed
+            kept = self.retried(state, policed, contract, bindings) if ruled else (state, policed)
             if kept is not None:
-                return Call(tool, bindings, result, retry=True), kept
+                return Call(tool, bindings, result, retry=True), *kept
         # A tool that answered with an error may still have acted, so the block run then starts
         # from either set of policy states, built here, where a block reads it.
-        without = self.failing(self.either(state, policed), contract, bindings)
+        without = self.failing(self.erred(state, policed, contract, bindings), contract, bindings)
         if weak and (checked := self.checked(without, contract, bindings, depth)) is not None:
-            return Call(tool, bindings, result, on_error=checked), policed
+            return Call(tool, bindings, result, on_error=checked), state, policed
         fallback = self.solve(without, depth - 1, weak=weak)
         if fallback is None and weak:
             fallback = self.stopped(without, bindings, depth - 1)
             if fallback is None:
                 bare = self.unhandled(without, Call(tool, bindings, result), depth - 1)
-                return None if bare is None else (bare, policed)
+                return None if bare is None else (bare, state, policed)
         if fallback is None:
             return None
-        return Call(tool, bindings, result, on_error=fallback), policed
+        return Call(tool, bindings, result, on_error=fallback), state, policed
 
     def retried(
         self,
@@ -2166,8 +2172,8 @@ class _Search:
         policed: _Policed,
         contract: Contract,
         bindings: tuple[tuple[str, Ref], ...],
-    ) -> _Policed | None:
-        """Return the policies after a call made again, or None where a rule refuses an attempt.
+    ) -> tuple[_State, _Policed] | None:
+        """Return what a call made again is sent from and leaves, or None where a rule refuses one.
 
         Each attempt past the first is a call from the state an error of the one before leaves, as
         the verifier walks it: a value a rule reads fresh was read before that one may have acted,
@@ -2175,22 +2181,29 @@ class _Search:
         key the attempts are one call (Liu et al. 2026, §3.2).
         """
         if contract.idempotency_key:
-            return policed
-        before = self.failing(self.either(state, policed), contract, bindings)
-        if any(
-            (contract.name, name) in self.fresh and ref.variable in before.stale
-            for name, ref in bindings
-        ) or not self.flowing(before, contract, bindings):
-            return None
+            return state, policed
+        # What an attempt changes that a rule reads of the next is what it withdraws, and the
+        # states of a policy: one that moves none of them is sent again as it was sent.
+        if "readOnlyHint" not in contract.hints or any(
+            flow.withdraws(contract.name, contract.hints) for flow in self.flows
+        ):
+            left = self.failing(state, contract, bindings)
+            if any(
+                (contract.name, name) in self.fresh and ref.variable in left.stale
+                for name, ref in bindings
+            ) or not self.flowing(left, contract, bindings):
+                return None
+        # An attempt that adds no state to those the one before was made from is every later one.
+        sending = state
         for _ in range(ATTEMPTS - 1):
+            before = self.erred(sending, policed, contract, bindings)
+            if before == sending:
+                break
             after = self.policed(before, contract, bindings)
             if after is None:
                 return None
-            policed, joined = after, self.either(before, after)
-            if joined == before:
-                break
-            before = joined
-        return policed
+            sending, policed = before, after
+        return sending, policed
 
     def ending(self, call: Call) -> bool:
         """Return whether ``call``, written with no error block, may end the run in an error.
@@ -2330,7 +2343,7 @@ class _Search:
             found = self.failure(state, policed, reader, reading, read, left, weak=True)
             if found is None:
                 continue
-            made, policed = found
+            made, _, policed = found
             seen = self.after(state, reader, reading, read, policed).under(read)
             name = _result_name(field_slot(reader.result(), key))
             then = None
@@ -2409,7 +2422,8 @@ class _Search:
         if policed is None or not self.flowing(state, contract, bindings):
             return None
         result = f"c{state.fresh}"
-        stop = self.stopped(self.either(state, policed), bindings, depth - 1)
+        left = self.erred(state, policed, contract, bindings)
+        stop = self.stopped(left, bindings, depth - 1)
         if stop is None:
             return None
         after = self.after(state, contract, bindings, result, policed)
@@ -2577,6 +2591,8 @@ class _Search:
         contract: Contract,
         bindings: tuple[tuple[str, Ref], ...],
         result: Validator[Any] | None = None,
+        *,
+        unread: bool = False,
     ) -> _Policed | None:
         """Return each policy's states and instances after the call, or None if one may turn bad.
 
@@ -2584,9 +2600,11 @@ class _Search:
         holding its value (`valgebra_planning._instances`): two references hold one value only
         where their cells meet, the cells partitioning every value. ``result`` is the set the
         result lies in on one side of a split, and otherwise it lies in the tool's output set, so
-        a guard every result meets is taken surely, and one no result meets never.
+        a guard every result meets is taken surely, and one no result meets never. An ``unread``
+        result may be any of those, or none.
         """
-        if not self.policies:
+        movers = self.movers(contract)
+        if not movers:
             return state.policed, state.instances
         # A side of a split on the result is the one set at each call of the tool (`cuts`), so its
         # step is asked again as the step on every result is.
@@ -2598,7 +2616,7 @@ class _Search:
                     for name, ref in bindings
                 ]
             ),
-            result,
+            _NO_ANSWER if unread else result,
         )
         # The steps read the state through the policies' states and instances, the call and the
         # cells of each key an instance is told apart by, so a step asked again is read back.
@@ -2612,14 +2630,23 @@ class _Search:
         if kept in self.steps:
             return self.steps[kept]
         argued = self.argued(state, bindings)
-        result = contract.returns if result is None else result
+        answers = contract.returns
+        result = None if unread else answers if result is None else result
         apart = self.apart(state)
         given = dict(bindings)
         after, moved = [], []
         for at, (policy, held) in enumerate(zip(self.policies, state.policed, strict=True)):
             ones = state.instances[at] if state.instances else None
+            if at not in movers:
+                after.append(held)
+                moved.append(ones)
+                continue
             if ones is None:
-                after.append(policy.step(held, contract.name, argued(), contract.hints, result))
+                after.append(
+                    policy.step(
+                        held, contract.name, argued(), contract.hints, result, answers=answers
+                    )
+                )
                 moved.append(None)
                 continue
 
@@ -2629,12 +2656,20 @@ class _Search:
                 cached = at, call, states
                 if cached not in self.instance_steps:
                     self.instance_steps[cached] = policy.step(
-                        states, contract.name, argued(), contract.hints, result, instance=True
+                        states,
+                        contract.name,
+                        argued(),
+                        contract.hints,
+                        result,
+                        answers=answers,
+                        instance=True,
                     )
                 return self.instance_steps[cached]
 
             def loose(states: frozenset[str], policy: Policy = policy) -> frozenset[str]:
-                return policy.step(states, contract.name, argued(), contract.hints, result)
+                return policy.step(
+                    states, contract.name, argued(), contract.hints, result, answers=answers
+                )
 
             key = given.get(policy.per, instances.NO_VALUE)
             ones = instances.stepped(ones, key, step, loose, apart)
@@ -2695,12 +2730,48 @@ class _Search:
         refs = {ref for ref, _ in keyed}.union(ref for _, ref in bindings)
         return keyed | {(ref, _mint(self.mints, origins, ref)) for ref in refs}
 
+    def movers(self, contract: Contract) -> frozenset[int]:
+        """Return the place of each policy a call of the tool may move.
+
+        One every transition of which either reads no such call or leads back to its own state is
+        left as it was, whatever the call's arguments and result, so no step of it is asked.
+        """
+        found = self.moved.get(contract.name)
+        if found is None:
+            found = self.moved[contract.name] = frozenset(
+                at
+                for at, policy in enumerate(self.policies)
+                if policy.moved_by(contract.name, contract.hints)
+            )
+        return found
+
+    def erred(
+        self,
+        state: _State,
+        policed: _Policed,
+        contract: Contract,
+        bindings: tuple[tuple[str, Ref], ...],
+    ) -> _State:
+        """Return ``state`` held as an error of a call leaves it, ``policed`` where it returned.
+
+        The call may not have acted, may have acted with its result unread, and may have returned:
+        the walk holds each (`_Walk.sent`).
+        """
+        name = contract.name
+        if name not in self.answered_by:
+            self.answered_by[name] = bool(result_guards(self.policies, name, contract.hints))
+        if self.answered_by[name]:
+            policed = self.policed(state, contract, bindings, unread=True) or policed
+        return self.either(state, policed)
+
     def either(
         self,
         state: _State,
         policed: tuple[tuple[frozenset[str], ...], tuple[Instances | None, ...]],
     ) -> _State:
         """Return the state a call's error leaves: before the call or after it, either."""
+        if policed == (state.policed, state.instances):
+            return state
         states, ones = policed
         either = tuple(a | b for a, b in zip(state.policed, states, strict=True))
         if not state.instances:

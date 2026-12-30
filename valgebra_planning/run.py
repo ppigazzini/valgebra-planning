@@ -582,6 +582,7 @@ class _Runner:
             self.every(),
             settles=late.settles.get(tool, frozenset()),
             place=self.made + 1,
+            answers=self.contracts[tool].returns,
         )
         return out
 
@@ -998,8 +999,8 @@ class _Runner:
         policy's step into one does; return that run. ``how`` is ``error``; ``unread``, a call
         that is over; or ``lost``, one that may act at any later time.
         """
-        tool, hints = call.tool, self.contracts[call.tool].hints
-        if "readOnlyHint" not in hints:
+        tool, contract = call.tool, self.contracts[call.tool]
+        if "readOnlyHint" not in contract.hints:
             # It may have acted with no result to read: no postcondition covers what follows.
             self.last = None
         if how == "lost" or (self.late is not None and self.late.out is not None):
@@ -1012,7 +1013,12 @@ class _Runner:
             late.lost[tool] = out
             return refused
         if how == "unread":
-            return self.policed(lambda monitor: monitor.unread(tool, arguments, hints), tool)
+            return self.policed(
+                lambda monitor: monitor.unread(
+                    tool, arguments, contract.hints, answers=contract.returns
+                ),
+                tool,
+            )
         for monitor in self.every():
             monitor.errored()
         return None

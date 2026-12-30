@@ -211,6 +211,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - The reason no program is found names the argument nothing fills of a call a policy waits for, and that a task
   may fix it among its `constants` or take an input that fills it. A question to a person whose `action` no
   tool returns left a grasp with no plan, and the reason named no cause.
+- `plan` steps a policy only on a call that may move it. The robot library's confirmed grasp takes 0.39 of the
+  instructions, and 0.73 with `errors=True`.
+- `Policy.step`, `Policy.answered`, `Policy.kept`, `Monitor.unread` and `Monitor.reach` take `answers`, the set a
+  result not read lies in, where whoever reads one holds it to the tool's contract.
 - Over tools that answer at once, a run takes 0.90 to 0.94 of the instructions, and a call through
   `run_on_server` 0.4 of the time.
 - A note on a flow names the edits its rule lets by, "pass a value from find_order", or "pass a value not
@@ -351,6 +355,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A small decimal or an empty value two calls share is no evidence of one type. A distance and a speed that
   both read 0.5 once were mined as one, so a plan walked at the distance it had measured. A decimal of four
   digits links as an integer past 1,000 does, and a shorter one an argument to what it was always taken from.
+- `plan` returns no program that `verify` leaves undecided on a policy. A policy bad at a status the tool's
+  schema rules out was left open past an error of the call, so a run refused the program it was planned.
 - A gate keeps the last violation of a policy alone. It kept the text of each, so an agent that repeated a
   refused call grew the proxy by a line a call.
 

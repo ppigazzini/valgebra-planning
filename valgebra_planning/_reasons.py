@@ -415,7 +415,13 @@ def _partly(contract: Contract | None, guard: Validator[Any]) -> bool:
 
 def _refused(policy: Policy, state: str, contract: Contract) -> bool:
     """Return whether a call of the tool in ``state`` may take ``policy`` to a bad state."""
-    stepped = policy.step(frozenset({state}), contract.name, contract.accepts, contract.hints)
+    stepped = policy.step(
+        frozenset({state}),
+        contract.name,
+        contract.accepts,
+        contract.hints,
+        answers=contract.returns,
+    )
     return bool(stepped & policy.bad)
 
 

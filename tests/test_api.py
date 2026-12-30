@@ -84,12 +84,16 @@ def test_each_listed_name_is_defined_in_its_module(stem: str) -> None:
 
 
 def _annotations(value: object) -> list[str]:
-    """Return the annotation text of a function, or of a class's public fields and methods."""
+    """Return the annotation text of a function, or of a class's public fields and its methods.
+
+    A method the class keeps to itself is read too: a mutation sweep runs these tests over copies
+    of each, under names that begin with no underscore.
+    """
     if inspect.isclass(value):
         fields = getattr(value, "__annotations__", {}).items()
         texts = [text for name, text in fields if not name.startswith("_")]
         for name, member in vars(value).items():
-            if not name.startswith("_") and inspect.isfunction(member):
+            if not name.startswith("__") and inspect.isfunction(member):
                 texts += member.__annotations__.values()
         return [str(text) for text in texts]
     if inspect.isfunction(value):

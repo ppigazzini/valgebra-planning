@@ -220,8 +220,13 @@ class Policy:
     lapses: tuple[Lapse, ...] = ()
     #: Why the policy holds, in its author's words, which a refusal under it carries.
     reason: str = ""
+    #: What reads a call of each tool (`Policy._read`), by its name and hints.
+    steps: dict[
+        tuple[str, frozenset[str]],
+        tuple[dict[str, tuple[Transition, ...]], dict[str, tuple[Transition, ...]]],
+    ] = field(default_factory=dict, init=False, repr=False, compare=False)
     #: How it reads a call beside others, by the transitions reading the call (`_orders`).
-    readings: dict[tuple[int, ...], Reading] = field(
+    readings: dict[tuple[Any, ...], Reading] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
 
@@ -289,7 +294,12 @@ class Policy:
         return found
 
     def kept(
-        self, held: frozenset[str], tool: str, record: Validator[Any], hints: frozenset[str]
+        self,
+        held: frozenset[str],
+        tool: str,
+        record: Validator[Any],
+        hints: frozenset[str],
+        answers: Validator[Any] | None = None,
     ) -> list[str]:
         """Return each step toward a state where a call of ``record`` to ``tool`` keeps the policy.
 
@@ -299,7 +309,9 @@ class Policy:
         leading = {
             at
             for at in self.entered()
-            if self.bad.isdisjoint(self.step(frozenset({at}), tool, record, hints, instance=True))
+            if self.bad.isdisjoint(
+                self.step(frozenset({at}), tool, record, hints, answers=answers, instance=True)
+            )
         }
 
         def named(transition: Transition) -> bool:
@@ -350,6 +362,7 @@ class Policy:
         hints: frozenset[str] = frozenset(),
         result: Validator[Any] | None = None,
         *,
+        answers: Validator[Any] | None = None,
         late: bool = False,
         instance: bool = False,
     ) -> frozenset[str]:
@@ -371,11 +384,35 @@ class Policy:
         transition possibly at most, a call being maybe another value's event, unless
         ``instance`` says ``states`` are one instance's and the call that instance's event.
         """
-        waited = self.due if late else frozenset
-        made = self._stepped(waited(states), tool, record, hints, returned=False, instance=instance)
-        return self._stepped(
-            waited(made), tool, record, hints, returned=True, result=result, instance=instance
-        )
+        calls, answered = self._read(tool, hints)
+        loose = bool(self.per) and not instance
+        if late:
+            states = self.due(states)
+        if calls:
+            states = _stepped(states, calls, record, None, loose=loose)
+        if late:
+            states = self.due(states)
+        if answered:
+            lying = (JSON if answers is None else answers) if result is None else result
+            states = _stepped(states, answered, record, lying, loose=loose or result is None)
+        return states
+
+    def _read(
+        self, tool: str, hints: frozenset[str]
+    ) -> tuple[dict[str, tuple[Transition, ...]], dict[str, tuple[Transition, ...]]]:
+        """Return the transitions a call of ``tool`` is read by as it is made, and once answered.
+
+        Each state is given its own, in file order, and one a call leaves as it is none: a bad one,
+        and any no transition reads the call from.
+        """
+        found = self.steps.get((tool, hints))
+        if found is None:
+            found = self.steps[tool, hints] = ({}, {})
+            for transition in self.transitions:
+                if transition.source not in self.bad and transition.reads(tool, hints):
+                    by = found[transition.result is not None]
+                    by[transition.source] = (*by.get(transition.source, ()), transition)
+        return found
 
     def sent(
         self,
@@ -387,7 +424,8 @@ class Policy:
         instance: bool = False,
     ) -> frozenset[str]:
         """Return the states the automaton may be in once a call is made and not yet answered."""
-        return self._stepped(states, tool, record, hints, returned=False, instance=instance)
+        calls, _ = self._read(tool, hints)
+        return _stepped(states, calls, record, None, loose=bool(self.per) and not instance)
 
     def answered(
         self,
@@ -397,87 +435,19 @@ class Policy:
         hints: frozenset[str] = frozenset(),
         result: Validator[Any] | None = None,
         *,
+        answers: Validator[Any] | None = None,
         instance: bool = False,
     ) -> frozenset[str]:
         """Return the states the automaton may be in once a call sent in ``states`` is answered.
 
         A transition reading the result is read as `step` reads it, by the set ``result`` the
-        result lies in where one is given, and taken possibly at most without.
+        result lies in where one is given, and without one taken possibly at most, by one of
+        ``answers``.
         """
-        return self._stepped(
-            states, tool, record, hints, returned=True, result=result, instance=instance
-        )
-
-    def _stepped(
-        self,
-        states: frozenset[str],
-        tool: str,
-        record: Validator[Any],
-        hints: frozenset[str],
-        *,
-        returned: bool,
-        instance: bool,
-        result: Validator[Any] | None = None,
-    ) -> frozenset[str]:
-        after: set[str] = set()
-        for state in states:
-            if state in self.bad:
-                after.add(state)
-                continue
-            reached, stays = self._from(
-                state, tool, record, hints, returned=returned, result=result, instance=instance
-            )
-            after |= reached
-            if stays:
-                after.add(state)
-        return frozenset(after)
-
-    def _from(
-        self,
-        state: str,
-        tool: str,
-        record: Validator[Any],
-        hints: frozenset[str],
-        *,
-        returned: bool,
-        result: Validator[Any] | None,
-        instance: bool,
-    ) -> tuple[set[str], bool]:
-        """Return the states the transitions from ``state`` take on a call, and whether it stays.
-
-        The monitor takes the first transition in file order whose guards hold, so a later one is
-        taken only by what the earlier ones leave: of the call's record or, once it answered, of the
-        pairs of a record and a result.
-        """
-        reached: set[str] = set()
-        stays = True
-        on_call: list[Validator[Any]] = []
-        on_pair: list[_Pair] = []
-        for transition in self.transitions:
-            if (
-                transition.source != state
-                or (transition.result is not None) != returned
-                or not transition.reads(tool, hints)
-            ):
-                continue
-            if transition.result is None:
-                taken = _taken_after(record, tuple(on_call), transition.guard)
-                on_call.append(transition.guard)
-            elif result is None:
-                # No answer is known: one may have been read here, and none may have come.
-                taken = "never" if _taken(record, transition.guard) == "never" else "possibly"
-            else:
-                pair = transition.guard, transition.result
-                taken = _answered_after((record, result), tuple(on_pair), pair)
-                on_pair.append(pair)
-            if self.per and not instance and taken == "surely":
-                # A call may be another value's event: no value's identity is held here.
-                taken = "possibly"
-            if taken != "never":
-                reached.add(transition.target)
-            if taken == "surely":
-                stays = False
-        return reached, stays
+        _, answered = self._read(tool, hints)
+        lying = (JSON if answers is None else answers) if result is None else result
+        loose = result is None or (bool(self.per) and not instance)
+        return _stepped(states, answered, record, lying, loose=loose)
 
     def reach(self, states: frozenset[str], *, ended: bool = False) -> Reach:
         """Return whether a bad state is held, or a pending one where a path ends: surely if all.
@@ -505,6 +475,78 @@ def _taken_after(
     if inside(intersection(values, guard), taken) == "subset":
         return "never"
     return "surely" if inside(values, union(taken, guard)) == "subset" else "possibly"
+
+
+def _stepped(
+    states: frozenset[str],
+    by: Mapping[str, tuple[Transition, ...]],
+    record: Validator[Any],
+    lying: Validator[Any] | None,
+    *,
+    loose: bool,
+) -> frozenset[str]:
+    """Return the states a call leaves, by the transitions ``by`` gives each: its image.
+
+    ``lying`` is the set its answer lies in, or None where those are the ones read as it is made.
+    """
+    after: set[str] = set()
+    for state in states:
+        steps = by.get(state)
+        if steps is None:
+            after.add(state)
+            continue
+        reached, stays = _taking(steps, record, lying, loose=loose)
+        after |= reached
+        if stays:
+            after.add(state)
+    return frozenset(after)
+
+
+def _taking(
+    steps: tuple[Transition, ...],
+    record: Validator[Any],
+    lying: Validator[Any] | None,
+    *,
+    loose: bool,
+) -> tuple[set[str], bool]:
+    """Return the states the transitions from one state take on a call, and whether it stays.
+
+    The monitor takes the first transition in file order whose guards hold, so a later one is
+    taken only by what the earlier ones leave: of the call's record or, once it answered, of the
+    pairs of a record and a result. With ``loose`` each is taken possibly at most: a call may be
+    another value's event, no value's identity being held here, and an answer not read none.
+    """
+    reached: set[str] = set()
+    on_call: list[Validator[Any]] = []
+    on_pair: list[_Pair] = []
+    for transition in steps:
+        if lying is None or transition.result is None:
+            taken = _taken_after(record, tuple(on_call), transition.guard)
+            on_call.append(transition.guard)
+        else:
+            pair = transition.guard, transition.result
+            taken = _answered_after((record, lying), tuple(on_pair), pair)
+            on_pair.append(pair)
+        if taken != "never":
+            reached.add(transition.target)
+        if taken == "surely" and not loose:
+            return reached, False
+    return reached, True
+
+
+def takeable(lying: Validator[Any], steps: Sequence[Transition]) -> tuple[Transition, ...]:
+    """Return each of a state's ``steps`` on a call's result that one of ``lying`` may take.
+
+    The first a result meets is taken, so one holding no result the ones before it leave is not.
+    """
+    guards = tuple([step.result for step in steps if step.result is not None])
+    return tuple(
+        [
+            step
+            for at, step in enumerate(steps)
+            if _taken_after(lying, guards[:at], guards[at]) != "never"
+        ]
+    )
 
 
 @functools.lru_cache(maxsize=_STEPS)
@@ -1369,6 +1411,8 @@ class Monitor:
         arguments: Mapping[str, Any],
         hints: frozenset[str],
         among: list[Monitor] | None = None,
+        *,
+        answers: Validator[Any] | None = None,
     ) -> bool:
         """Hold every state the call observed last may have reached, its outcome unread.
 
@@ -1377,7 +1421,8 @@ class Monitor:
         result no guard reads is no observation, so the run may be anywhere in the call's image
         (Bertoli et al. 2006, Def. 3.4): beside the states before the call, every state a
         transition reading its result reaches from the states the call left. Return whether a
-        bad state may now be held, recording it. ``among`` is as in `errored`.
+        bad state may now be held, recording it. ``among`` is as in `errored`, and ``answers`` is
+        the set the tool's results lie in, where a contract holds each to it.
         """
         at = self.now()
         lapsed = self.elapse(at)
@@ -1387,7 +1432,7 @@ class Monitor:
         ]
         self.errored(among)
         lapsed = self.elapse(at) or lapsed
-        return self.reach(tool, arguments, hints, left, at) or lapsed
+        return self.reach(tool, arguments, hints, left, at, answers) or lapsed
 
     def reach(
         self,
@@ -1396,23 +1441,30 @@ class Monitor:
         hints: frozenset[str],
         left: list[tuple[Monitor, frozenset[str]]],
         at: Span,
+        answers: Validator[Any] | None = None,
     ) -> bool:
         """Hold each state a transition reading a result reaches from ``left``; flag a bad one.
 
         A result not read arrived at no time known: a state it entered was entered between the
         call and ``at``.
         """
-        found = []
+        found, lying = [], JSON if answers is None else answers
         for instance, held in left:
             span = (min(instance.called[0], at[0]), at[1])
             reached = frozenset(
                 transition.target
                 for state in held - self.policy.bad
-                for transition in self.policy.transitions
-                if transition.source == state
-                and transition.result is not None
-                and transition.reads(tool, hints)
-                and transition.guard.is_valid(dict(arguments))
+                for transition in takeable(
+                    lying,
+                    [
+                        step
+                        for step in self.policy.transitions
+                        if step.source == state
+                        and step.result is not None
+                        and step.reads(tool, hints)
+                        and step.guard.is_valid(dict(arguments))
+                    ],
+                )
             )
             instance.add(reached, dict.fromkeys(reached, (span,)))
             if bad := sorted(reached & self.policy.bad):
