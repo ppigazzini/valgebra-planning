@@ -144,7 +144,9 @@ flow rule's source returned before the last call that may act, or for another ke
 sink's call takes, is refuted with the reading to make, `read estimate_pose again after the last
 call that may act before grasp`, since the source is the one the rule trusts. The second
 program tests both and covers every other state, and every link is proven. `codemode.repair` runs
-the same loop with any callable from the last critique to a program as the model.
+the same loop with any callable from the last critique to a program as the model. It reads a
+program answered between code fences, and hands back an answer with a text around one by name,
+`line 2 opens a code fence: send the program alone`.
 
 A task no program covers on every path, as an object a detector may not find, never has a
 program accepted: every program stops somewhere. Such a task names the stops it accepts as ends,

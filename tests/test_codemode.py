@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 from valgebra_planning import codemode
 from valgebra_planning.codemode import PREAMBLE, feedback, repair, stub, stubs
 from valgebra_planning.contracts import read_contract, read_sets, read_task
-from valgebra_planning.critic import ProgramError, critique, read_program
+from valgebra_planning.critic import Critique, ProgramError, critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.library import read_library
 from valgebra_planning.planner import plan
@@ -197,6 +197,71 @@ def test_a_model_s_program_is_repaired_by_the_critique_it_is_handed() -> None:
     assert len(repaired.rounds) == 2
     assert told[1] is not None
     assert "refuted: c1.parcel.state <= book_return.state" in told[1]
+
+
+FENCED = "```python\n{}\n```"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [FENCED, "\n  \n~~~\n{}\n~~~\n\n", "  ```\n{}\n  ```"],
+    ids=["a language named", "tildes", "indented"],
+)
+def test_a_program_in_a_code_fence_is_read_as_the_program(written: str) -> None:
+    planned = plan(TOOLS, SETTLE).program
+    assert planned is not None
+    source = render(planned)
+    indent = "  " if written.startswith(" ") else ""
+    answer = written.format("\n".join(indent + line for line in source.splitlines()))
+    repaired = repair(lambda _: answer, TOOLS, SETTLE)
+    ((read, checked),) = repaired.rounds
+    assert isinstance(checked, Critique)
+    assert (repaired.accepted, read.strip(), checked.program) == (True, source.strip(), planned)
+
+
+@pytest.mark.parametrize(
+    ("answer", "line"),
+    [
+        ("Here it is:\n" + FENCED, 2),
+        (FENCED + "\nIt settles the parcel.", 1),
+        ("```python\n{}", 1),
+        (FENCED + "\n" + FENCED, 1),
+    ],
+    ids=["after a sentence", "before one", "not closed", "two"],
+)
+def test_a_code_fence_with_text_around_it_is_refused_by_name(answer: str, line: int) -> None:
+    told: list[str | None] = []
+    answer = answer.replace("{}", NAIVE.strip())
+
+    def propose(feedback: str | None) -> str:
+        told.append(feedback)
+        return answer
+
+    repaired = repair(propose, TOOLS, SETTLE, rounds=2)
+    assert repaired.rounds[0][0] == answer
+    assert told[1] == (
+        f"the program is not read: line {line} opens a code fence: send the program alone, with no "
+        "fence and no text around it"
+    )
+
+
+def test_a_program_in_a_code_fence_is_refused_at_the_line_the_answer_holds() -> None:
+    refused = repair(lambda _: FENCED.format("import os"), TOOLS, SETTLE, rounds=1)
+    ((_, checked),) = refused.rounds
+    assert isinstance(checked, str)
+    assert checked.startswith("line 2: ")
+
+
+def test_a_fence_a_program_writes_in_a_text_is_the_program_s() -> None:
+    """The program is read as it stands, so a line of its text opens no fence."""
+    text = "```\na\n```"
+    taken = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+    tools = {"say": read_contract({"name": "say", "inputSchema": taken})}
+    task = read_task("say", {"q": {"type": "string"}}, {"type": "string"})
+    source = f'c1 = say(text="""{text}""")\nreturn q\n'
+    repaired = repair(lambda _: source, tools, task)
+    assert repaired.accepted
+    assert repaired.rounds[0][0] == source
 
 
 def test_a_program_the_reader_refuses_is_handed_back_as_the_reason() -> None:
@@ -958,6 +1023,25 @@ def test_a_stub_compiles_whatever_its_listing_s_words_hold(
     doc = getattr(stubbed, alias(contract.name)).__doc__
     assert doc is not None
     assert inspect.cleandoc(doc).startswith(said)
+
+
+@pytest.mark.parametrize(
+    ("names", "parameters"),
+    [
+        (["a-b"], "**named: Any"),
+        (["named"], "*, named: str = ..."),
+        (["a-b", "named"], "*, named: str = ..., **named_: Any"),
+        (["a-b", "named", "named_"], "*, named: str = ..., named_: str = ..., **named__: Any"),
+        (["a-b", "named_"], "*, named_: str = ..., **named: Any"),
+    ],
+)
+def test_the_arguments_python_does_not_spell_are_taken_under_a_name_no_argument_has(
+    names: list[str], parameters: str, tmp_path: Path
+) -> None:
+    schema = {"type": "object", "properties": {name: {"type": "string"} for name in names}}
+    listing = stubs({"tag": read_contract({"name": "tag", "inputSchema": schema})})
+    assert f"def tag({parameters}) -> Any:" in listing
+    assert callable(_loaded(listing, tmp_path).tag)
 
 
 @pytest.mark.parametrize(

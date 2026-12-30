@@ -261,6 +261,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the mcp client failed as it encoded the call and closed the connection, so the stop after it was never
   sent. A call holding such a text from an input or a result fails unsent, naming where, as one holding an
   infinity does.
+- `repair` reads a program a model answers between code fences. It was handed back as "invalid syntax",
+  which names no fence. A text around the fence is refused by name, and the stubs ask for the program alone.
+- `stubs` compile where a tool has an argument called `named` beside one Python does not spell. Both were
+  written `named`, and no listing holding the tool compiled.
 - One dropped connection ends no proxy and no run's client. The mcp client closed at the first network error,
   so the stop after a walk whose connection dropped was never sent, nor any call after it. The next call opens
   another connection, no call is sent again, and the walk is held as one that may act yet.

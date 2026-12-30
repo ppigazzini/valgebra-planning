@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -50,6 +51,7 @@ binding it. It wraps a call to a read-only or idempotent tool
 in `retry(...)`, and one call in `try:`/`except ToolError:`, the call alone in the `try` and no
 `else` or `finally` after it.
 It ends each path in `return value` or `stop(value)`.
+Answer with the program alone, with no code fence and no text around it.
 A program for another task reads:
 
     c1 = find_order(order_id=order_id)
@@ -132,8 +134,15 @@ def stub(contract: Contract) -> str:
         for slot in sorted(contract.arguments, key=lambda slot: not slot.required)
         if spelled(slot.path[0])
     ]
-    unspelled = sorted(s.path[0] for s in contract.arguments if not spelled(s.path[0]))
-    parameters = (["*", *arguments] if arguments else []) + ["**named: Any"] * bool(unspelled)
+    parameters = ["*", *arguments] if arguments else []
+    unspelled: list[str] = []
+    if len(arguments) < len(contract.arguments):
+        names = {slot.path[0] for slot in contract.arguments}
+        unspelled = sorted(name for name in names if not spelled(name))
+        rest = "named"
+        while rest in names:
+            rest += "_"
+        parameters.append(f"**{rest}: Any")
     inputs = contract.arguments[0].root if contract.arguments else {"type": "object"}
     returns = contract.result().schema if contract.results else None
     doc = [f"Arguments, as JSON Schema: {_written(inputs)}"]
@@ -150,8 +159,8 @@ def stub(contract: Contract) -> str:
     if called != contract.name:
         doc.insert(0, _unended(f"The tool {contract.name!r}, called by this name."))
     if unspelled:
-        names = ", ".join(map(quoted, unspelled))
-        passed = f"Passed by name in a dictionary, as **{{{quoted(unspelled[0])}: x}}: {names}."
+        listed = ", ".join(map(quoted, unspelled))
+        passed = f"Passed by name in a dictionary, as **{{{quoted(unspelled[0])}: x}}: {listed}."
         doc.insert(0, _unended(passed))
     body = "\n\n".join(f"    {line}" for line in doc)
     signature = f"def {called}({', '.join(parameters)})"
@@ -289,6 +298,36 @@ def feedback(checked: Critique | str) -> str:
     return "\n".join(checked.notes) if checked.notes else "accepted"
 
 
+#: What opens and closes a code fence, at the start of a line.
+_FENCES = "```", "~~~"
+
+
+def _critiqued(
+    source: str, contracts: Mapping[str, Contract], task: Task, rules: Mapping[str, Any]
+) -> tuple[str, Critique | str]:
+    """Return the program ``source`` holds, and its critique, or why it is not read.
+
+    A model asked for code often answers with it between code fences: a text the critic does not
+    read is read inside the one fence it is, each line of it where it stood, and a text around a
+    fence is refused by name, which `invalid syntax` is not.
+    """
+    try:
+        return source, critique(source, contracts, task, **rules)
+    except ProgramError as error:
+        told = str(error)
+    lines = source.splitlines()
+    fences = [at for at, line in enumerate(lines) if line.lstrip().startswith(_FENCES)]
+    if not fences:
+        return source, told
+    first, *closing = fences
+    last = fences[-1]
+    if len(closing) != 1 or "".join([*lines[:first], *lines[last + 1 :]]).strip():
+        alone = "send the program alone, with no fence and no text around it"
+        return source, f"line {first + 1} opens a code fence: {alone}"
+    inside = "\n".join([*[""] * (first + 1), *lines[first + 1 : last]])
+    return _critiqued(textwrap.dedent(inside), contracts, task, rules)
+
+
 def repair(
     propose: Callable[[str | None], str],
     contracts: Mapping[str, Contract],
@@ -310,11 +349,7 @@ def repair(
     done: list[tuple[str, Critique | str]] = []
     told: str | None = None
     for _ in range(rounds):
-        source = propose(told)
-        try:
-            checked: Critique | str = critique(source, contracts, task, **rules)
-        except ProgramError as error:
-            checked = str(error)
+        source, checked = _critiqued(propose(told), contracts, task, rules)
         done.append((source, checked))
         if isinstance(checked, Critique) and (
             checked.accepted or (accept == "weak" and checked.weak)

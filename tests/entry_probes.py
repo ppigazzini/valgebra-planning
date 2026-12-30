@@ -42,6 +42,7 @@ from mcp.server.lowlevel import Server
 
 from valgebra_planning import cli
 from valgebra_planning import verify as verify_module
+from valgebra_planning.codemode import repair, stubs
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import ProgramError, critique, read_program
 from valgebra_planning.flows import Flow, read_flow
@@ -1312,6 +1313,25 @@ def _written_text(text: str) -> str:
     return "read"
 
 
+SAID = "return said"
+
+
+def _accepted(answer: str) -> bool:
+    """Return whether the rounds accept a program a model answers with as ``answer``."""
+    task = read_task("say", {"said": {"type": "string"}}, {"type": "string"})
+    return repair(lambda _: answer, {}, task, rounds=1).accepted
+
+
+def _tagged(names: list[str]) -> bool:
+    """Return whether the stub of a tool taking arguments of ``names`` compiles."""
+    schema = {"type": "object", "properties": {name: {"type": "string"} for name in names}}
+    try:
+        compile(stubs({"tag": read_contract({"name": "tag", "inputSchema": schema})}), "s", "exec")
+    except SyntaxError:
+        return False
+    return True
+
+
 ENTRY = "from valgebra_planning.cli import main; raise SystemExit(main())"
 
 
@@ -2000,6 +2020,24 @@ PROBES: tuple[Probe, ...] = (
         now="refused",
         control="hello",
         alike="read",
+    ),
+    Probe(
+        entry="`repair` reads a program a model answers between code fences",
+        question=_accepted,
+        case=f"```python\n{SAID}\n```",
+        then=False,
+        now=True,
+        control=SAID,
+        alike=True,
+    ),
+    Probe(
+        entry="`stubs` compile where a tool has an argument called `named`",
+        question=_tagged,
+        case=["a-b", "named"],
+        then=False,
+        now=True,
+        control=["a-b"],
+        alike=True,
     ),
     Probe(
         entry="A loop that returns or stops at an action refutes no fresh value",
