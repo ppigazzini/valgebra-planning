@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -163,10 +164,14 @@ def test_a_problem_is_printed_and_exits_1(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an environment's interpreter lies elsewhere")
-def test_a_release_is_asked_in_its_own_environment(capsys: pytest.CaptureFixture[str]) -> None:
-    held = entries.answers()
-    assert entries.of(Path(sys.prefix)) == held
-    assert held["answers"].keys() == {probe.entry for probe in PROBES}
+def test_a_release_is_asked_in_its_own_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = entries.of(Path(sys.prefix))
+    # `test_each_unreleased_entry_has_a_probe_the_tree_answers` asks this process the same.
+    assert held["release"] == version("valgebra-planning")
+    assert held["answers"] == {probe.entry: [probe.now, probe.alike] for probe in PROBES}
+    monkeypatch.setattr(entries, "of", {Path(sys.prefix): held}.__getitem__)
     # Asked as the last release, the tree gives each unreleased entry's own answer, a problem.
     status = entries.main(["--against", sys.prefix])
     said = capsys.readouterr().out.splitlines()[-1]

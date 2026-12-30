@@ -23,6 +23,12 @@ if TYPE_CHECKING:
 PACKAGE = "valgebra_planning"
 
 
+def pytest_configure() -> None:
+    """Hand ``-X warn_default_encoding`` to each worker, which takes the environment alone."""
+    if sys.flags.warn_default_encoding:
+        os.environ["PYTHONWARNDEFAULTENCODING"] = "1"
+
+
 @pytest.fixture(autouse=True)
 def _fresh_caches() -> None:
     """Empty the cache of every cached function the package's modules define."""

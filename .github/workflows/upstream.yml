@@ -41,6 +41,6 @@ jobs:
       # since a sync would put the locked releases back.
       - run: uv pip install --no-deps "valgebra-jsonschema @ git+https://github.com/ppigazzini/valgebra-jsonschema@main"
       - run: uv pip install "valgebra @ git+https://github.com/ppigazzini/valgebra@main"
-      - run: uv run --no-sync pytest
+      - run: uv run --no-sync pytest -n auto --dist worksteal
       - run: uv run --no-sync python tools/case.py examples/parcels --check docs/studies/parcels.json
       - run: uv run --no-sync python tools/bench.py --check docs/studies/bench.json

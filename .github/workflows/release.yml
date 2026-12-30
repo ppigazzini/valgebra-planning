@@ -171,7 +171,7 @@ jobs:
             "$bin/valgebra-planning" --help > /dev/null
             uv pip install --python "$env" -r suite.txt
             uv pip check --python "$env"
-            "$bin/pytest" -p no:cacheprovider suite/tests
+            "$bin/pytest" -p no:cacheprovider -n auto --dist worksteal suite/tests
           }
           failed=()
           for spec in $LEGS; do

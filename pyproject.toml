@@ -59,6 +59,8 @@ test = [
     # The `mcp` extra's client and server: the live-server and proxy tests run on it.
     "mcp>=2.4.0,<3",
     "pytest>=9.2.0",
+    # Every suite CI runs takes all the cores of its runner.
+    "pytest-xdist>=3.9.0",
 ]
 dev = [
     { include-group = "test" },
