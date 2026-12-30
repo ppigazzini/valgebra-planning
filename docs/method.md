@@ -187,6 +187,14 @@ iteration tested it. A path whose tests leave a value no member ends no iteratio
 of whose iterations goes on, the array holds no item, so the body of a second loop on it is on no
 path: it has no link, and a return in it is unreached.
 
+A loop over `range(10)` reads an array the program writes, the numbers from 0 to 9 in their order. Its
+item is any of them, and no two iterations hold one. The body runs as often as the count says, so a
+policy is stepped through each iteration and not to a fixpoint: what follows the loop holds the states
+the last one left, and a policy that allows three calls is kept by a loop of three. The states are
+finite, so the walk stops where an iteration starts from states an earlier one started from, and a
+loop of 1,000 costs what a short one does. The count is read from no value, so under an `implicit` rule
+the loop is a test of none.
+
 Each value's set is read apart, so what ties two arrays is read of neither: an outer item tested in
 a loop on a second array was tested only where that array held an item, and a link past both may be
 refuted on arrays no run reaches it with. Nor is an item's place read: two loops on one array both
@@ -987,6 +995,9 @@ m/s lie in one set, so no set tells of a unit the server changed.
   handlers, a handler holding two of its blocks, and the reader read 22 nested loops, which
   none of them compiles. Eight hold at most 16 blocks, an `async def` one more, and a loop or a
   handler past them is refused at its line.
+- **A program counts to at most 1000** (`MAX_ROUNDS`), the counts of loops over `range` one inside
+  another multiplied. The count is all that bounds how long a run of the program goes on, and a run
+  makes each call; past it a program is refused, naming the count its loops come to.
 - **A program writes at most 1024 calls** (`MAX_CALLS`), counted in its text.
   The verifier holds what a path returned at each call it walks and copies it there, so its walk
   grows with the square of a path's calls; a program past the bound is refused, naming the count.
@@ -1046,7 +1057,7 @@ m/s lie in one set, so no set tells of a unit the server changed.
   holds no constant but those its task fixes, reads a result to three levels, tests a key only
   toward a field that meets the goal or an argument, on the side lacking a key tests another of the
   result toward a goal and none toward an argument, and holds one only where every value lacking the
-  keys tested carries it, loops over no array, and
+  keys tested carries it, writes no loop, over an array or a count, and
   writes an optional argument only where its task fixes it or an input the task requires read fills
   it, and keeps the first program each opening of its search reaches only where valgebra proves a
   return of it reached, so an opening whose program valgebra leaves open past its tests has none.

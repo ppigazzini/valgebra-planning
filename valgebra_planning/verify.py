@@ -106,6 +106,8 @@ from valgebra_planning.program import (
     Ref,
     Return,
     Stop,
+    counted,
+    counting,
     place,
 )
 
@@ -1076,16 +1078,16 @@ class _Walk:
 
         No value crosses iterations, the reader refusing a text that would carry one, so one walk
         over the item's set holds for every item. The body may run any number of times, so the
-        states a policy may be in when it starts are taken to a fixpoint, the states being
-        finite. How many times it runs is the array's, so
-        its calls run under a test on the array's source (Debenedetti et al. 2025, §5.4). What
-        follows runs only where no iteration ended the run, the returns in the body being terminal
-        states of the program (Cimatti et al. 2003, Def. 2.10), so it runs under every test a path
-        ending the run in the body is under, the array's source among them: an early exit is a
-        test, as a statement after an operation that may end a run early depends on what that
-        operation read (Debenedetti et al. 2025, §7). The item's name binds the item alone:
-        nothing the program held under that name, nor any field of it, is read in the body. The
-        item keeps the array it is read from, so a question its set leaves open is asked of
+        states a policy may be in when it starts are taken to a fixpoint, the states being finite,
+        but where the program writes the count (`_Walk.unrolled`). How many times it runs is the
+        array's, so its calls run under a test on the array's source (Debenedetti et al. 2025,
+        §5.4). What follows runs only where no iteration ended the run, the returns in the body
+        being terminal states of the program (Cimatti et al. 2003, Def. 2.10), so it runs under
+        every test a path ending the run in the body is under, the array's source among them: an
+        early exit is a test, as a statement after an operation that may end a run early depends on
+        what that operation read (Debenedetti et al. 2025, §7). The item's name binds the item
+        alone: nothing the program held under that name, nor any field of it, is read in the body.
+        The item keeps the array it is read from, so a question its set leaves open is asked of
         every item of the array, `_Walk.asked`.
 
         A body that may act runs after its own action from the second item on, so every value
@@ -1097,6 +1099,7 @@ class _Walk:
         with an error and whose handler ran out, may have acted, so the next iteration and what
         follows the loop make their calls after it (`_Walk.carried`).
         """
+        env = self.counted(end, env)
         held = self.held(env, end.ref, where)
         if held is None:
             return
@@ -1115,24 +1118,20 @@ class _Walk:
         # A key read in the body is one value in one iteration: its version is newer than this.
         born, looped = self.versions, _Loop(end.ref, end.item, env)
         inner = self.entered(end, held, env, looped)
-        body_at, tested = _join(where, f"for:{end.item}"), self.under(path, held)
+        body_at = _join(where, f"for:{end.item}")
+        # A count the program writes was read from nothing, so a loop on one is no test of a value.
+        tested = path.tested if end.times else self.under(path, held)
         first = _rebound(path, end.item)
         path, body, mark = self.aged(end, first, held, born)
         body = body._replace(tested=tested)
         states, entry, read = path.states, path.instances, len(self.awaits)
-        holding, kept = reach, reaching = states, entry
-        trail = path.trail
+        holding, kept, start = states, entry, body
         if self.policies:
-            holding, kept, left = self.settled(end, inner, body_at, body, born, held.values)
-            if not apart(held.values, _TWICE):
-                reach, reaching = self.either(env, path, holding, kept)
-                # An iteration past the first starts where an earlier one left a policy.
-                trail = left
+            settled = self.unrolled if end.times > 1 else self.settled
+            holding, kept, start = settled(end, env, inner, body_at, body, born, held.values)
         made, carried = self.carried(end, looped, inner, body_at, body, held)
         if self.policies or carried:
-            body = body._replace(
-                states=reach, instances=reaching, acted=path.acted | carried, trail=trail
-            )
+            body = start._replace(acted=path.acted | carried)
         body = self.repeated_tests(end.body, inner, body_at, body, held)
         ends, exits = self.iterate(end.body, inner, body_at, body, silent=False)
         after = self.followed(end, path, exits)
@@ -1172,6 +1171,16 @@ class _Walk:
             self.within.append(values)
             self.block(end.after, values, here, side)
             self.within.pop()
+
+    def counted(self, end: For, env: dict[Ref, _Held]) -> dict[Ref, _Held]:
+        """Return ``env`` with the array a loop over `range` reads, a value the program writes.
+
+        Its set holds one array, so the body runs, and more than once where the count is over 1.
+        """
+        if not end.times:
+            return env
+        version, slot = self.version(), _counted(end.times)
+        return {**env, end.ref: _Held(slot.values, slot, version=version, returned=version)}
 
     def aged(
         self, end: For, path: _Path, held: _Held, born: int
@@ -1362,19 +1371,82 @@ class _Walk:
     def settled(
         self,
         end: For,
+        env: Mapping[Ref, _Held],
         inner: dict[Ref, _Held],
         where: str,
         path: _Path,
         born: int,
         array: Validator[Any],
-    ) -> tuple[_States, _Instanced, _Trail]:
-        """Return each policy's states and instances once a loop's body ran at least once.
+    ) -> tuple[_States, _Instanced, _Path]:
+        """Return each policy's states and instances once a loop's body ran, and what it starts on.
 
         They are taken to a fixpoint from the first iteration's, which is the last where ``array``,
-        the set of the loop's, holds one item at most. The values an iteration read, whose versions
-        are newer than ``born``, are a past item's once it is over: no key holds them. Where
-        valgebra proves the array holds no item twice, the past items are none the next one is
-        (`Past`). The calls that moved a policy up to there are returned beside them.
+        the set of the loop's, holds one item at most. Elsewhere an iteration past the first starts
+        where an earlier one left a policy, and the path the body is walked on holds both, with the
+        calls that moved a policy up to there.
+        """
+        first, once = path, apart(array, _TWICE)
+        holding, kept = _untaken(path)
+        while True:
+            ends, _ = self.iterate(end.body, inner, where, path, silent=True)
+            grown, widened = self.passing(end, inner, ends, born, array, (holding, kept))
+            if once:
+                return grown, widened, first
+            trail = _turned(path, ends)
+            if grown == holding and widened == kept:
+                reach, reaching = self.either(env, first, grown, widened)
+                start = first._replace(states=reach, instances=reaching, trail=trail)
+                return grown, widened, start
+            holding, kept = grown, widened
+            path = path._replace(states=grown, instances=widened, trail=trail)
+
+    def unrolled(
+        self,
+        end: For,
+        env: Mapping[Ref, _Held],
+        inner: dict[Ref, _Held],
+        where: str,
+        path: _Path,
+        born: int,
+        array: Validator[Any],
+    ) -> tuple[_States, _Instanced, _Path]:
+        """Return what `settled` does of a loop over `range`, stepped as often as it runs.
+
+        Each run of it is the one finite plan it unrolls to (Bertoli et al. 2006, Def. 2.8), so
+        what follows holds what the last iteration left and no count short of it. The states are
+        finite, so the iterations come back to a start they had, and go on from there as they did:
+        a loop of any count is walked at most once for each.
+        """
+        reach, reaching = path.states, path.instances
+        starts, ran = [(reach, reaching)], path
+        for _ in range(end.times):
+            ends, _ = self.iterate(end.body, inner, where, ran, silent=True)
+            left = self.passing(end, inner, ends, born, array, _untaken(path))
+            ran = ran._replace(states=left[0], instances=left[1], trail=_turned(ran, ends))
+            if left in starts:
+                again = starts.index(left)
+                left = starts[again + (end.times - again) % (len(starts) - again)]
+                break
+            starts.append(left)
+        for states, ones in starts[1 : end.times]:
+            before = path._replace(states=reach, instances=reaching)
+            reach, reaching = self.either(env, before, states, ones)
+        return *left, path._replace(states=reach, instances=reaching, trail=ran.trail)
+
+    def passing(
+        self,
+        end: For,
+        inner: dict[Ref, _Held],
+        ends: Sequence[_End],
+        born: int,
+        array: Validator[Any],
+        held: tuple[_States, _Instanced],
+    ) -> tuple[_States, _Instanced]:
+        """Return the states and the instances ``held``, and beside them what ``ends`` hold.
+
+        The values an iteration read, whose versions are newer than ``born``, are a past item's
+        once it is over: no key holds them. Where valgebra proves the ``array`` holds no item
+        twice, the past items are none the next one is (`Past`).
         """
 
         def gone(key: Hashable) -> bool:
@@ -1382,31 +1454,23 @@ class _Walk:
                 key = key.item
             return isinstance(key, tuple) and key[0] > born
 
-        once, item = apart(array, _TWICE), (inner[_ref(end.item)].version, ())
-        holding: _States = tuple(frozenset() for _ in path.states)
-        kept: _Instanced = tuple(None for _ in path.instances)
-        while True:
-            ends, _ = self.iterate(end.body, inner, where, path, silent=True)
-            grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
-            widened = kept
-            # A call has passed the item by the end of the first iteration, or none passes it.
-            single = item in self.first and inside(array, _UNIQUE) == "subset"
-            for _, ended, *_ in ends:
-                widened = tuple(
-                    self.joined(
-                        inner,
-                        one,
-                        None
-                        if other is None
-                        else other.dropped(gone, self.claims, item if single else None),
-                    )
-                    for one, other in zip(widened, ended, strict=True)
+        holding, kept = held
+        item = inner[_ref(end.item)].version, ()
+        grown = tuple(s.union(*(e[0][i] for e in ends)) for i, s in enumerate(holding))
+        # A call has passed the item by the end of the first iteration, or none passes it.
+        single = item in self.first and _distinct(end.ref, array)
+        for _, ended, *_ in ends:
+            kept = tuple(
+                self.joined(
+                    inner,
+                    one,
+                    None
+                    if other is None
+                    else other.dropped(gone, self.claims, item if single else None),
                 )
-            trail = _turned(path, ends)
-            if once or (grown == holding and widened == kept):
-                return grown, widened, trail
-            holding, kept = grown, widened
-            path = path._replace(states=grown, instances=widened, trail=trail)
+                for one, other in zip(kept, ended, strict=True)
+            )
+        return grown, kept
 
     def carried(
         self,
@@ -4184,6 +4248,11 @@ class _Turns:
 _Trail = _Moved | _Turns | None
 
 
+def _untaken(path: _Path) -> tuple[_States, _Instanced]:
+    """Return the states and the instances of the policies of ``path`` where no path is taken."""
+    return tuple(frozenset() for _ in path.states), tuple(None for _ in path.instances)
+
+
 def _turned(path: _Path, ends: Sequence[_End]) -> _Trail:
     """Return the calls made up to a loop's head, ``path`` reaching it and ``ends`` its body's."""
     return _Turns(path.trail, tuple(trail for *_, trail in ends))
@@ -4352,6 +4421,23 @@ _EMPTY = compile_schema({"type": "array", "maxItems": 0})
 _HOLDING = compile_schema({"type": "array", "minItems": 1})
 _TWICE = compile_schema({"type": "array", "minItems": 2})
 _UNIQUE = compile_schema({"type": "array", "uniqueItems": True})
+
+
+@lru_cache(maxsize=_REFS)
+def _counted(times: int) -> Slot:
+    """Return the slot of the array a loop of ``times`` iterations runs over, `range`'s items.
+
+    The array is one value, and the set of its items is said beside it, where a loop reads one.
+    """
+    schema = {
+        "type": "array",
+        "items": {"type": "integer", "minimum": 0, "maximum": times - 1},
+        "const": [*range(times)],
+    }
+    values = compile_schema(schema)
+    return Slot(str(counting(times)), (), schema, values, required=True, root=schema)
+
+
 #: How many of an item's values an array witnessing two iterations is built of at most.
 _PAIRED = 4
 
@@ -4459,7 +4545,12 @@ def _apart_across(across: _Across, item: frozenset[tuple[str, ...]]) -> bool:
     """
     if apart(across.array, _TWICE):
         return True
-    return () in item and inside(across.array, _UNIQUE) == "subset"
+    return () in item and _distinct(across.loop.array, across.array)
+
+
+def _distinct(ref: Ref, array: Validator[Any]) -> bool:
+    """Return whether no item is twice in the ``array`` a loop reads off ``ref``."""
+    return counted(ref) > 0 or inside(array, _UNIQUE) == "subset"
 
 
 def _repeats(done: _Attempt, attempt: _Attempt) -> bool:

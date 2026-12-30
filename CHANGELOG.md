@@ -104,6 +104,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Added
 
+- A program loops a number of times, `for _ in range(10):`, so it waits for an action a server starts in
+  one call and reports on in another. A program could loop over an array alone, so a poll was written
+  out by hand or over an array the task held for its length. The critic walks the loop as the plan it
+  unrolls to: a program that says what follows the last read is proven, with no assumption that the
+  action ends, and a policy that allows ten reads is kept by a loop of ten. The count is a whole number
+  in the text, at most 1,000. A `while` is refused naming the loop to write, and a tool named `range` is
+  called `range_`.
 - `plan(..., expand=20_000)` bounds the states the search toward a goal expands, so a caller with many
   tools or a deep task says what a plan may cost. A count stops at the same place on every machine,
   where a time limit does not. A program found by then is returned, and with none the reason names the

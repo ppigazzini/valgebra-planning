@@ -253,9 +253,27 @@ class Next:
         return "Next()"
 
 
+#: What opens the reference a loop over `range` reads: no name Python spells holds a `(`.
+_COUNTED = "range("
+
+
+def counting(times: int) -> Ref:
+    """Return the reference a loop of ``times`` iterations reads, written ``range(times)``."""
+    return Ref(f"{_COUNTED}{times})")
+
+
+def counted(ref: Ref) -> int:
+    """Return how many times a loop reading ``ref`` runs, or 0 where it reads an array held."""
+    name = ref.variable
+    return int(name[len(_COUNTED) : -1]) if name.startswith(_COUNTED) else 0
+
+
 @dataclass(frozen=True, slots=True)
 class For:
     """Run ``body`` once for each item of the array ``ref`` holds, named ``item``; then ``after``.
+
+    A loop over `range` reads no value the program holds: its reference is `counting`'s, and its
+    items are the whole numbers from 0 up to its ``times``.
 
     What the loop binds, its item and the body's calls, is scoped to its iteration: the next
     iteration and ``after`` read nothing of it. Python scopes no name to an iteration, so
@@ -270,6 +288,11 @@ class For:
     #: The line of the program's text the statement stands on, 1 the first, as `read_program`
     #: reads it; 0 where no text was read. Two programs that differ in it alone are one program.
     line: int = field(default=0, compare=False)
+
+    @property
+    def times(self) -> int:
+        """Return how many times a loop over `range` runs its body, and 0 for one over an array."""
+        return counted(self.ref)
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,9 +323,9 @@ def slot(tool: str, argument: str) -> str:
 
 
 #: The names a program's language spells beside the tools: `stop` ends a path, `retry` calls a
-#: read-only or idempotent tool again, and `ToolError`, the preamble's class, is what a handler
-#: tests a tool's error against.
-LANGUAGE = frozenset({"stop", "retry", "ToolError"})
+#: read-only or idempotent tool again, `ToolError`, the preamble's class, is what a handler
+#: tests a tool's error against, and `range` gives a loop its count.
+LANGUAGE = frozenset({"stop", "retry", "ToolError", "range"})
 
 #: The name a program reads a library's sets off, as `sets.within_reach`. Only a library naming
 #: sets takes it, so a tool named so is refused there alone.

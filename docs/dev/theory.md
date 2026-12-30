@@ -1349,6 +1349,20 @@ IMPLEMENTED-BY: critic.py::_loop
 
 HELD-BY: test_a_loop_binding_a_name_read_past_its_iteration_is_refused_naming_the_binder, test_the_item_a_task_input_names_read_past_the_loop_is_refused, test_what_the_body_calls_is_scoped_to_its_iteration, test_the_preamble_says_what_a_loop_binds_and_the_reader_refuses_the_rest
 
+**A loop over `range` is walked as the plan its count unrolls to.** Its text holds the count, so each
+run of it is one finite conditional plan, the body that many times (Bertoli et al. 2006, Def. 2.8),
+and one that returns on every path is a strong solution with no fairness assumed (Cimatti et al.
+2003, Def. 2.10). An iteration steps the states each policy holds, so what follows holds the states
+the last iteration left, where a loop over an array holds every count's. The step is a function on a
+finite set, so the starts of the iterations come back to one they had and repeat from there: the walk
+reads the body once for each start, and the states past any count are read off the ones it found. A
+count past 1,000 is refused, the product of it for loops one inside another, since a run makes the
+calls and nothing else bounds them. **[LOAD-BEARING: counted-loops]**
+
+IMPLEMENTED-BY: critic.py::_iterated, verify.py::_Walk.unrolled
+
+HELD-BY: test_a_poll_that_says_what_follows_its_last_read_is_a_strong_plan, test_a_run_reads_the_status_as_often_as_the_loop_says, test_a_policy_that_counts_is_held_by_a_loop_counting_no_further, test_a_counted_loop_is_proven_where_its_body_written_out_as_often_is, test_the_counts_of_loops_one_inside_another_are_multiplied
+
 **A weak program is accepted where its task tolerates each stop.** A weak solution reaches the
 goal on some execution (Cimatti et al. 2003, Def. 2.10). A task names, for a tool or an input,
 the set its whole value may lie in where a path stops on it, as an object not found; a program

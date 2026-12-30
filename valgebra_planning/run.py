@@ -207,8 +207,9 @@ _Steps = Generator[_Asked, Any, _T]
 class _Origin(NamedTuple):
     """Where a value a run holds came from, as a flow rule reads it.
 
-    ``name`` is a task input's, or the tool of the call that returned it; ``made`` is that
-    call's place among the calls made, ``-1`` for an input, and ``arguments`` what it was given.
+    ``name`` is a task input's, the tool of the call that returned it, or the `range` a loop counts
+    over; ``made`` is that call's place among the calls made, ``-1`` for a value no call returned,
+    and ``arguments`` what it was given.
     ``read`` is the task inputs it was read from: an input its own, a call's result every input
     its arguments were, as the verifier reads a value's lineage, and ``carried`` what it carries of
     each flow rule, none where no rule reads it. A loop's item came from the call that returned
@@ -445,18 +446,21 @@ class _Runner:
     def loop(self, end: For, env: _Env) -> _Steps[Run | None]:
         """Run a loop's body for each item, then what follows; a body ending the run ends it.
 
-        Whether the body runs is a test on the array. What follows, and the body from its second
-        item on, runs only where no iteration ended the run, so it runs under each test a path
-        of the body that may end the run is under, the array's among them, whichever paths the
-        iterations took (Debenedetti et al. 2025, §7), and under none of a body no path of which
-        a run reaches ends it: the verifier's reading (`exit_tests`).
+        Whether the body runs is a test on the array, and none where the program writes how often,
+        as a loop over `range` does. What follows, and the body from its second item on, runs only
+        where no iteration ended the run, so it runs under each test a path of the body that may
+        end the run is under, the array's among them, whichever paths the iterations took
+        (Debenedetti et al. 2025, §7), and under none of a body no path of which a run reaches ends
+        it: the verifier's reading (`exit_tests`).
         """
-        items = _read(env, end.ref)
-        origin = env[end.ref.variable][1]
+        times = end.times
+        items = [*range(times)] if times else _read(env, end.ref)
+        origin = _Origin(str(end.ref)) if times else env[end.ref.variable][1]
         before, cells, exited = self.tested, self.cells, self.exits(end)
         for index, item in enumerate(items if isinstance(items, list) else ()):
             # From the second item on, the body runs only where no iteration ended the run.
-            self.tested = self.under(before, origin) | (exited if index else frozenset())
+            tested = before if times else self.under(before, origin)
+            self.tested = tested | exited if index else tested
             self.cells = cells
             ended = yield from self.block(end.body, {**env, end.item: (item, origin)})
             if ended is not None:

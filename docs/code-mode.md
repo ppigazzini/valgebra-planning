@@ -168,6 +168,79 @@ value reaches is noted so too, and leaves nothing uncovered: past `if c1 in sets
 `unreached: stop c1 (at else)` says that every measurement lies in the set, so the test guards
 nothing.
 
+## Wait for an action that takes a while
+
+Many servers start an action in one call and report on it in another. A program has no `while`, whose
+text gives a run no end. It reads the status a number of times it writes, `for _ in range(10):`,
+returns under the test that ends the wait, and says past the loop what it does with an action still
+under way:
+
+```python
+from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.critic import critique
+from valgebra_planning.policy import read_policy
+
+
+def record(**fields):
+    return {"type": "object", "properties": fields, "required": [*fields]}
+
+
+command = {"type": "string", "pattern": "^cmd_"}
+tools = {
+    name: read_contract({"name": name, "inputSchema": given, "outputSchema": returned})
+    for name, given, returned in [
+        ("navigate", record(place={"type": "string"}), record(command=command)),
+        ("progress", record(command=command), record(at={"enum": ["there", "blocked", "moving"]})),
+        ("cancel", record(command=command), record(at={"enum": ["canceled"]})),
+    ]
+}
+task = read_task(
+    "go to a place", {"place": {"type": "string"}}, {"enum": ["there", "blocked", "canceled"]}
+)
+program = """
+c1 = navigate(place=place)
+for _ in range(10):
+    c2 = progress(command=c1.command)
+    if c2.at in ("there", "blocked"):
+        return c2.at
+c3 = cancel(command=c1.command)
+return c3.at
+"""
+once = {
+    "name": "one navigation at a time",
+    "initial": "still",
+    "bad": [],
+    "pending": ["moving"],
+    "transitions": [
+        {"from": "still", "tool": "navigate", "to": "moving"},
+        {
+            "from": "moving",
+            "tool": "progress",
+            "result": record(at={"enum": ["there", "blocked"]}),
+            "to": "still",
+        },
+        {"from": "moving", "tool": "cancel", "to": "still"},
+    ],
+}
+policy = read_policy(once)
+print(critique(program, tools, task, policies=[policy]).accepted)
+
+left = program.partition("c3 = ")[0] + "stop(place)\n"
+print(critique(left, tools, task, policies=[policy]).notes[0])
+```
+
+```text
+True
+refuted: policy one navigation at a time (line 7): the path ends in moving, which is pending; from moving, progress with at in ('there', 'blocked') leads to still; from moving, cancel leads to still
+```
+
+The loop is the plan its count unrolls to, so the program returns on every path with no assumption
+that the robot ever arrives. A policy is stepped as often as the loop runs: under one that allows ten
+reads, a loop of ten is proven and one of eleven is not. The count is a whole number written in the
+text, up to 1,000, and loops one inside another multiply theirs; the item is each number from 0 up to
+it, so `for page in range(5):` reads five pages. A run makes each call as soon as the last one answers,
+so how long the wait lasts is the tool's: one that answers at once is read ten times at once.
+
 ## What makes the proof hold
 
 The program that runs is the program proven. `valgebra_planning/run.py` interprets the `Block`
@@ -590,7 +663,9 @@ values leaves one record for each.
   in `valgebra_planning/critic.py`). Read as an alias, it would add a binding the program's
   blocks and the verifier's environment hold beside the calls' results and the loops' items, for
   no value a program cannot already write in place.
-- **A loop runs over every item.** A loop's body ends each iteration where it ends, so a program
+- **A loop runs over every item, or as often as it says.** No text says how often a `while` runs, so a
+  program reads none and the critic names the counted loop to write. A loop's body ends each iteration
+  where it ends, so a program
   reads no `continue` and no `break`, and the critic names either where it stands (`_unread` in
   `valgebra_planning/critic.py`): an item is passed over under a test's other side, and a path
   leaves a loop by its return or its stop alone. A handler ends its path, so a call refused on

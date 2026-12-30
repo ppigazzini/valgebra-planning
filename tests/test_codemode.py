@@ -474,6 +474,15 @@ def test_the_preamble_says_what_a_loop_binds_and_the_reader_refuses_the_rest() -
         read_program("c1 = f()\nfor it in c1.items:\n    c2 = g(s=it)\nreturn it\n")
 
 
+def test_the_preamble_names_the_loop_a_poll_is_and_no_other_wait() -> None:
+    told = " ".join(PREAMBLE.split())
+    assert "`for _ in range(10):` a number of times" in told
+    assert "There is no `while`: a poll is a counted loop returning under its test." in told
+    read_program(
+        "for _ in range(10):\n    c1 = f()\n    if c1 in (1,):\n        return c1\nstop(x)\n"
+    )
+
+
 @pytest.mark.parametrize("test", ["c1.n not in (1,)", "c1.n != 1", "'n' not in c1"])
 def test_the_preamble_names_the_negated_tests_the_reader_reads(test: str) -> None:
     told = " ".join(PREAMBLE.split())

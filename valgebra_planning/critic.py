@@ -17,9 +17,9 @@ against a constant (``==``, ``!=``) or constants a tuple or a list lists (``in``
 the two read by JSON's equality and refused where Python's would part from it, or a key of a record
 (``"field" in ref``), each test also negated by ``not``, as ``not ref in (...)``, which Python
 reads as ``ref not in (...)``; ``retry(tool(...))``; and
-``try:`` around one call with ``except ToolError:``; ``for item in ref:`` over an array, whose
-body ends each iteration where its statements run out, and which binds no name read past the
-iteration binding it; and ``pass``. Anything
+``try:`` around one call with ``except ToolError:``; ``for item in ref:`` over an array, or
+``for _ in range(10):`` a number of times, whose body ends each iteration where its statements run
+out, and which binds no name read past the iteration binding it; and ``pass``. Anything
 else is refused by line, never skipped, a statement no path reaches among it, and so is what
 Python would run otherwise than it is read: a decorated function, a call to a name the program
 binds, a function whose parameters are not the task's inputs, and a text Python's compiler
@@ -66,6 +66,7 @@ from valgebra_planning.program import (
     Stop,
     alias,
     aliases,
+    counting,
     named,
     quoted,
     slot,
@@ -535,7 +536,7 @@ def _runs_out(statements: Sequence[ast.stmt]) -> bool:
 
 
 def _loop(statement: ast.For, rest: Block) -> For:
-    """Read ``for item in ref:`` as a loop whose body ends each iteration, then ``rest``.
+    """Read a ``for`` as a loop whose body ends each iteration, then ``rest``.
 
     Each run of a loop is one of the finite conditional plans it unrolls to (Bertoli et al.
     2006, Def. 2.8), and the walk reads each copy of the body from the beliefs before the loop,
@@ -566,7 +567,28 @@ def _loop(statement: ast.For, rest: Block) -> For:
                 "last item: give the item a name of its own"
             )
             raise _fail(statement, what)
-    return For(_ref(statement.iter), item, body, rest, _line(statement))
+    return For(_iterated(statement.iter), item, body, rest, _line(statement))
+
+
+def _iterated(node: ast.expr) -> Ref:
+    """Read what a loop runs over: an array the program holds, or `range` of a whole number.
+
+    A loop over `range` is the plan its iterations unroll to, no cycle among its states, so what
+    returns on every path of it is a strong solution with no fairness assumed (Cimatti et al. 2003,
+    Def. 2.10): a poll that ends unanswered goes on past the loop, where the program says what
+    it does. The number stands in the text, so the text bounds every run of the program.
+    """
+    if isinstance(node, ast.Call) and _reads(node.func, 0) == ["range"]:
+        count = node.args[0] if len(node.args) == 1 and not node.keywords else None
+        times = count.value if isinstance(count, ast.Constant) else None
+        if type(times) is not int or not 0 < times <= MAX_ROUNDS:
+            what = f"`range` takes one whole number, written there, from 1 to {MAX_ROUNDS}"
+            raise _fail(node, what)
+        return counting(times)
+    if not isinstance(node, (ast.Name, ast.Attribute, ast.Subscript)):
+        what = "a loop runs over an array the program holds, or a number of times, `range(10)`"
+        raise _fail(node, what)
+    return _ref(node)
 
 
 #: Each block a reading has read, by its id, with what `_scope` found of it: one memo over the
@@ -669,11 +691,17 @@ def _unbound(statement: ast.stmt, value: ast.expr, ending: str) -> None:
 
 
 def _unread(statement: ast.stmt) -> str | None:
-    """Return why a program reads no `continue` or `break`, where ``statement`` is one.
+    """Return why a program reads no `while`, `continue` or `break`, where ``statement`` is one.
 
     A loop's body ends each iteration where it ends, and the loop runs over every item of its
-    array, so neither statement has a reading; anywhere it stands, it is named.
+    array, so neither of the last two has a reading, and no text says how often a `while` runs;
+    anywhere one stands, it is named.
     """
+    if isinstance(statement, ast.While):
+        return (
+            "a program reads no `while`, whose text gives no bound: loop a number of times, "
+            "`for _ in range(10):`, with a return under the test that ends it"
+        )
     if isinstance(statement, ast.Continue):
         return "a program reads no `continue`: a loop's body ends each iteration where it ends"
     if isinstance(statement, ast.Break):
@@ -1034,13 +1062,23 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
 
 
 def _bounded(program: Block, module: ast.Module, source: str, *, shared: bool) -> None:
-    """Refuse a program past `MAX_PATHS` or `MAX_CALLS`; ``shared`` says a block is read twice."""
+    """Refuse a program past `MAX_PATHS`, `MAX_ROUNDS` or `MAX_CALLS`.
+
+    ``shared`` says a block is read twice.
+    """
     # A program sharing nothing writes out the end of each path, so its text bounds them.
     paths = _paths(program, {}) if shared or len(source) > MAX_PATHS else 0
     if paths > MAX_PATHS:
         what = (
             f"the program runs {paths} paths, past {MAX_PATHS}: each `if` in a row that runs on "
             "doubles them; end a side with a return or a stop"
+        )
+        raise ProgramError(what)
+    rounds = _rounds(program, {}) if "range" in source else 1
+    if rounds > MAX_ROUNDS:
+        what = (
+            f"the program's loops over `range`, one inside another, run {rounds} times, past "
+            f"{MAX_ROUNDS}: count fewer, or loop once"
         )
         raise ProgramError(what)
     # A call is five characters at least, `x=f()`, so a shorter text writes fewer than the bound.
@@ -1072,7 +1110,9 @@ def _names(block: Block, seen: set[int], names: tuple[set[str], set[str], set[st
             called.add("ToolError")
             _names(call.on_error, seen, names)
     end = block.end
-    if not isinstance(end, Next):
+    if isinstance(end, For) and end.times:
+        called.add("range")
+    elif not isinstance(end, Next):
         read.add(end.ref.variable)
     if isinstance(end, Stop):
         called.add("stop")
@@ -1266,6 +1306,9 @@ MAX_DEPTH = 128
 #: CPython 3.11 to 3.16 compile 20 loops nested in a function, and 10 handlers, each holding two
 #: of its blocks. Eight handlers hold 16, an `async def` one more.
 MAX_BLOCKS = 8
+#: How often loops over `range` run a call, at most, one inside another multiplied: the count a
+#: text writes is all that bounds how long a run of it goes on. One a second is a quarter hour.
+MAX_ROUNDS = 1_000
 #: The calls a program's text may write: the verifier copies what a path holds at each call it
 #: walks, so a path's walk grows with the square of its calls, which its text bounds.
 MAX_CALLS = 1024
@@ -1327,6 +1370,24 @@ def _paths(block: Block, counted: dict[int, int]) -> int:
     total += sum(_paths(call.on_error, counted) for call in block.calls if call.on_error)
     counted[id(block)] = total
     return total
+
+
+def _rounds(block: Block, counted: dict[int, int]) -> int:
+    """Return how often loops over `range` run the call they run most, each shared block once.
+
+    A loop over an array runs as often as its array holds items, which no text says.
+    """
+    if id(block) in counted:
+        return counted[id(block)]
+    end = block.end
+    most = max([1, *(_rounds(call.on_error, counted) for call in block.calls if call.on_error)])
+    if isinstance(end, Branch):
+        most = max(most, _rounds(end.then, counted), _rounds(end.otherwise, counted))
+    elif isinstance(end, For):
+        inside = (end.times or 1) * _rounds(end.body, counted)
+        most = max(most, inside, _rounds(end.after, counted))
+    counted[id(block)] = most
+    return most
 
 
 @dataclass(frozen=True, slots=True)
