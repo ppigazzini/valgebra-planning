@@ -44,8 +44,9 @@ TOOL = "mutmut 3.10.0"
 #: by pytest-timeout's minute, and four such runs at once swapped a 16 GB runner past mutmut's
 #: own bound, which names the mutant a timeout: no verdict. `PLUGIN` fails a test holding
 #: 2 GiB, this less its `HEADROOM`, which mutmut counts as killed. Four runs at the bound fit the
-#: runner, and a run that ends of itself holds under 1.31 GB of address space, its data a part of
-#: it, so the bound changes no other verdict.
+#: runner. A run starts with the data of the process it forks from, which has run a shard's tests
+#: over every mutated module, and one that ends of itself holds under 1.1 GB with it, so the bound
+#: changes no other verdict. A test that keeps what each of its cases held adds it to every run.
 MEMORY = 5 << 29
 #: The pytest plugin every run of the sweep loads, `tools/sweep_plugin.py`: it stops a test short
 #: of `MEMORY`, so pytest has data left to read the test's output and report its failure.

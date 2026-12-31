@@ -49,12 +49,17 @@ allocates is caught sooner: the sweep holds each process to 2.5 GiB of data (`ME
 mutmut's bound, and the plugin stops a test holding 2 GiB. A test that filled the limit would leave
 nothing for what runs next, pytest reading the test's output and writing its native traceback,
 pluggy handing the failure on, and the failures pytest cannot report end its session in an
-exception, which mutmut counts as no verdict. A run that ends of itself holds under 1.31 GB of
-address space, so the bound changes no other verdict. The sweep raises the recursion limit threefold
-for the frames mutmut's trampoline adds to each call. It imports `mcp.client.stdio` before mutmut
-starts: the stdio client sends a server's stderr to the stream `sys.stderr` held when it was
-imported, and mutmut swaps the streams as it collects and runs the suite, so imported there it held
-a stream closed by the time a test started a server, and every mutant was left unjudged.
+exception, which mutmut counts as no verdict. A run starts with the data of the process it forks
+from, which has run a shard's tests over every mutated module, and one that ends of itself holds
+under 1.1 GB with it, so the bound changes no other verdict. A test that keeps what each of its cases
+held adds it to every run: one exception raised in each of a law's runs keeps every run's frames in
+its traceback, so such a test raises it with none. `tests/test_api.py` and `tests/test_boundaries.py`
+parse the package's source, whose copy in a sweep is 60 times as long, and judge no mutant, so no
+sweep runs them. The sweep raises the recursion limit threefold for the frames mutmut's trampoline
+adds to each call. It imports `mcp.client.stdio` before mutmut starts: the stdio client sends a
+server's stderr to the stream `sys.stderr` held when it was imported, and mutmut swaps the streams as
+it collects and runs the suite, so imported there it held a stream closed by the time a test started
+a server, and every mutant was left unjudged.
 
 **The sweep runs under `-X warn_default_encoding`**, as the suite does on CI, so a text read in
 the locale's encoding warns and the suite's `error::EncodingWarning` filter fails the test: a

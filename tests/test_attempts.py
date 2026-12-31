@@ -235,7 +235,8 @@ def test_a_program_is_proven_exactly_where_no_run_of_it_breaks(
         def call(**_: Any) -> Any:
             answer = next(current[0])
             if isinstance(answer, Exception):
-                raise answer
+                # One error raised in every run would keep each run's frames in its traceback.
+                raise answer.with_traceback(None)
             current[0] = next(made, None)
             return answer
 
