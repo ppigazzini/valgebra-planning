@@ -18,7 +18,7 @@ from valgebra_planning.program import Block, For, Ref, Return
 from valgebra_planning.run import ToolError, run
 from valgebra_planning.verify import _going, _Walk, verify
 
-TEXT, SHORT = {"type": "string"}, {"enum": ["a", "c"]}
+TEXT, SHORT, K = {"type": "string"}, {"enum": ["a", "c"]}, {"enum": ["a", "b"]}
 
 
 def _tool(name: str, takes: Mapping[str, Any], gives: Mapping[str, Any], **hints: Any) -> Contract:
@@ -353,6 +353,22 @@ SHAPES = {
         "    return q",
         after="",
     ),
+    "past an iteration the item and the list leave to none, and one they leave": _loop(
+        "for y in a.ids:",
+        "    if y == 'c':",
+        "        return q",
+        "b = say(id=x)",
+        "if x == 'c':",
+        "    b = see(id=x)",
+        after="b = see(id=a.id)",
+    ),
+    "past a side of a loop that counts": (
+        "for i in range(2):\n    if q == 'a':\n        b = say(id=q)\nb = see(id=a.id)"
+    ),
+    "past the other side of a loop that counts": (
+        "for i in range(2):\n    if q == 'a':\n        b = say(id=q)\n"
+        "if q == 'c':\n    b = see(id=a.id)"
+    ),
     "on a side no item takes": _loop(
         "if x == 'z':", "    b = see(id=a.id)", "else:", "    b = say(id=x)", after=""
     ),
@@ -437,6 +453,52 @@ def test_each_rule_reads_the_calls_it_names_as_withdrawing_alone(
     links = verify(read_program(source, task.held), _tools(2), task, flows=flows).links
     told = {link.claim.split()[1]: link.verdict for link in links if "flow" in link.claim}
     assert told == {f"{name}:": verdict for name, verdict in said.items()}
+
+
+@pytest.mark.parametrize(
+    ("before", "body", "proven"),
+    [("b = pay(id=q)", ["b = turn(n=i)"], True), ("", ["b = turn(n=i)", "b = pay(id=q)"], False)],
+    ids=["acting before it", "acting in it"],
+)
+def test_a_loop_s_numbers_are_written_as_it_begins(
+    before: str, body: list[str], *, proven: bool
+) -> None:
+    """They are read after a call before the loop, and before one an iteration made."""
+    number = {"type": "integer"}
+    tools = _tools(2) | {"turn": _tool("turn", {"n": number}, {"ok": TEXT}, readOnlyHint=True)}
+    task = read_task("t", {"q": SHORT}, TEXT, fresh={"turn": ["n"]})
+    source = "\n".join([before, "for i in range(2):", *(f"    {line}" for line in body)])
+    links = verify(read_program(f"{source}\nreturn q\n", task.held), tools, task).links
+    read = [link.verdict for link in links if link.claim.startswith("turn.n is read after")]
+    assert read == ["proven" if proven else "refuted"]
+
+
+K_A = {"properties": {"k": {"const": "a"}}}
+
+
+@pytest.mark.parametrize(
+    ("ruled", "proven"),
+    [
+        ({}, False),
+        ({"allOf": [K_A]}, True),
+        ({"not": {"properties": {"k": {"const": "b"}}}}, True),
+        ({"oneOf": [K_A]}, True),
+        ({"enum": [{"k": "a", "j": "a"}, {"k": "a", "j": "b"}]}, True),
+    ],
+    ids=["a value it returns", "allOf", "not", "oneOf", "enum"],
+)
+def test_an_iteration_a_whole_result_rules_out_makes_nothing_stale(
+    ruled: dict[str, Any], *, proven: bool
+) -> None:
+    """The field's own set holds `b`, and no result the tool's schema admits does."""
+    kind = {"type": "object", "properties": {"k": K, "j": K}, "required": ["k", "j"]}
+    read = {"name": "kind", "inputSchema": {"type": "object"}, "outputSchema": kind | ruled}
+    tools = _tools(2) | {"kind": read_contract(read | {"annotations": {"readOnlyHint": True}})}
+    task = read_task("t", {"q": SHORT}, TEXT, fresh={"see": ["id"]})
+    source = _loop("c = kind()", "if c.k == 'b':", "    b = say(id=x)", after="b = see(id=a.id)")
+    links = verify(read_program(f"a = look()\n{source}\nreturn q\n"), tools, task).links
+    (read_fresh,) = [link for link in links if link.claim.startswith("see.id is read after")]
+    assert read_fresh.verdict == ("proven" if proven else "refuted")
 
 
 @pytest.mark.parametrize("again", ["look()", "see(id=q)"], ids=["the same tool", "another"])

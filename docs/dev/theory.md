@@ -1190,28 +1190,29 @@ HELD-BY: test_no_flood_of_values_makes_a_rule_forget_one, test_a_value_dropped_p
 
 ## Effects
 
-**A reading an action may change is read again after it.** Whether an action's effect holds is
-read in the world, independently of what the action answered (Mansoor et al. 2026, §4.1). This
-package reads the same of anything else an action may have changed: a distance read before a
-walk is no reading of the distance after it. A task names the arguments it reads fresh, and a call whose annotations
-do not say it is read-only may act; the verifier refutes a binding of a value held before the
-last such call before the one it fills, and the planner gives such an argument no such value,
-and lets a read-only call made before an action be made again after it. A loop whose body may
-act runs after its own action from the second item on, so every value held before it, the item
-among them, is read before such a call in the body and after the loop. An iteration that ends the
-run comes before neither: an analysis reading a loop as going on past a path that leaves it cannot
-rule out a use no run makes (Naeem and Lhoták 2008, §5), so what an action ages is read off the
-paths that go on alone, each with its tests on the values held before the loop. Where valgebra proves the
-array holds one item at most, no second iteration runs, and the body reads what the path reaching
-the loop holds. Which calls may act is
-read off their annotations, so a link proven over them lists that assumption unless every
-server is trusted. The claim is of the program's own calls: another process may change what was
-read before the call relying on it is made (Lilienthal and Hong 2025, §3.1), which no link rules
-out and none lists. **[LOAD-BEARING: fresh-reads]**
+**A reading an action may change is read again after it.** Whether an action's effect holds is read
+in the world, independently of what the action answered (Mansoor et al. 2026, §4.1). This package
+reads the same of anything else an action may have changed: a distance read before a walk is no
+reading of the distance after it. A task names the arguments it reads fresh, and a call whose
+annotations do not say it is read-only may act; the verifier refutes a binding of a value held
+before the last such call before the one it fills, and the planner gives such an argument no such
+value, and lets a read-only call made before an action be made again after it. A loop whose body may
+act runs after its own action from the second item on, so every value held before it, the item among
+them, is read before such a call in the body and after the loop. An iteration that ends the run
+comes before neither: an analysis reading a loop as going on past a path that leaves it cannot rule
+out a use no run makes (Naeem and Lhoták 2008, §5), so what an action ages is read off the paths
+that go on alone, each with its tests on the values held before the loop, and off none whose tests
+leave a value the iteration holds no member, a result read whole and not a field at a time. Where
+valgebra proves the array holds one item at most, no second iteration runs, and the body reads what
+the path reaching the loop holds. Which calls may act is read off their annotations, so a link
+proven over them lists that assumption unless every server is trusted. The claim is of the program's
+own calls: another process may change what was read before the call relying on it is made
+(Lilienthal and Hong 2025, §3.1), which no link rules out and none lists.
+**[LOAD-BEARING: fresh-reads]**
 
 IMPLEMENTED-BY: verify.py::_Walk.read_fresh, verify.py::_Walk.loop, verify.py::_Walk.aged, _search.py::_Search.after
 
-HELD-BY: test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_it, test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_it, test_a_loop_of_one_item_at_most_reads_what_reached_it, test_a_drawn_loop_is_refuted_exactly_where_a_run_breaks_the_rule, test_a_drawn_loop_with_tests_and_ends_is_refuted_exactly_where_a_run_is, test_the_planner_reads_again_after_a_call_that_may_act, test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
+HELD-BY: test_a_value_read_before_a_call_that_may_act_is_no_fresh_reading_after_it, test_a_value_read_before_a_loop_whose_body_may_act_is_stale_in_it_and_after_it, test_a_loop_of_one_item_at_most_reads_what_reached_it, test_a_drawn_loop_is_refuted_exactly_where_a_run_breaks_the_rule, test_a_drawn_loop_with_tests_and_ends_is_refuted_exactly_where_a_run_is, test_an_iteration_a_whole_result_rules_out_makes_nothing_stale, test_the_planner_reads_again_after_a_call_that_may_act, test_a_value_read_after_an_action_fills_a_fresh_argument_one_before_does_not
 
 **What a call that returned leaves a later read showing is the library's claim.** An action's
 postcondition encodes domain knowledge no system infers from the call alone (Mansoor et al.

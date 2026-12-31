@@ -1257,13 +1257,15 @@ class _Walk:
                 by = by.union([name for name, at in path.withdrawn if at > born])
             made = [_Aging(by, born, ())] if by else []
             made += [one for one in path.aging if one.returned > born and not self.missed(one, env)]
-            narrowed = [each for each in env.items() if each[1].values is not each[1].origin.values]
-            if not made or [ref for ref, left in narrowed if _proven_empty(left)]:
+            if not made or self.unentered((env,)):
+                # A value's tests may leave it a member and the whole result none, one of a field
+                # its schema rules out beside the others, or of an item and of its array.
                 continue
-            if len(narrowed) > 1 and self.unentered((env,)):
-                # Two tests may leave no member together, as an item's and its array's do.
-                continue
-            tests = [(ref, left.version, left.values) for ref, left in narrowed]
+            tests = [
+                (ref, left.version, left.values)
+                for ref, left in env.items()
+                if left.values is not left.origin.values
+            ]
             tests.append((array, held.version, _HOLDING))
             for one in made:
                 # A loop in this one told what an iteration of its own aged, and under what tests.

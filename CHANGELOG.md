@@ -6,6 +6,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A loop's iteration ages what was read before it only where some result may take it there. A test
+  in the body on a value the field's own set holds and no whole result does, one that `not`, `oneOf`
+  or `enum` beside the properties rules out, is met by no run, so an act under it makes nothing
+  stale. A later read of a value held before the loop, under a fresh rule or a task's `fresh`, was
+  refuted there, and proven with the same test outside a loop.
+
 ## [0.0.22] - 2026-12-30
 
 A release for calls whose order or outcome is not known. A proxy and a run hold every order two
