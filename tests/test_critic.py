@@ -1218,6 +1218,20 @@ FROM_X = read_task("an n", {"x": {"type": "integer"}}, {"type": "integer"})
             "line 3: e is a name the program reads, so Python binds the error to it and clears it",
         ),
         (
+            (
+                "try:\n    c1 = f(x=1)\nexcept ToolError as e:\n    if e.n == 1:\n"
+                "        return x\n    return x\nreturn c1.n\n"
+            ),
+            "line 3: e is a name the program reads, so Python binds the error to it and clears it",
+        ),
+        (
+            (
+                "try:\n    c1 = f(x=1)\nexcept ToolError as e:\n    for i in e.ns:\n"
+                "        c2 = f(x=i)\n    return x\nreturn c1.n\n"
+            ),
+            "line 3: e is a name the program reads, so Python binds the error to it and clears it",
+        ),
+        (
             "try:\n    c1 = tools.f(x=1)\nexcept ToolError as tools:\n    return x\nreturn c1.n\n",
             (
                 "line 3: tools is a name the program reads, so Python binds the error to it and"

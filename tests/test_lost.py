@@ -8,6 +8,7 @@ a call that shows no effect may still be running, and commit).
 from __future__ import annotations
 
 import asyncio
+import itertools
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -17,9 +18,10 @@ from typing import Any
 
 import pytest
 from mcp import MCPError, types
+from mcp.client.streamable_http import SessionNotFoundError
 
 from valgebra_planning import _orders
-from valgebra_planning.contracts import read_contract, read_task
+from valgebra_planning.contracts import echoing, read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
@@ -685,6 +687,32 @@ def test_a_proxy_sends_no_round_of_a_walk_whose_yes_lapsed(
     assert gate.monitors[0].held() == {"lapsed"}
 
 
+@pytest.mark.parametrize("ends", ["never sent", "an error", "asked for more than an answer"])
+def test_a_walk_that_ended_with_no_result_is_read_as_none(ends: str) -> None:
+    """No walk to a place follows one that arrived nowhere, and one that returned nothing is none
+    of those: it leaves the place's policy what it held, as a walk to another place is out."""
+    nowhere = {"properties": {"arrived": {"const": False}}}
+    step = {"from": "ready", "tool": "walk_to", "result": nowhere, "to": "stuck"}
+    spec = {"name": "stuck", "per": "place", "initial": "ready", "bad": ["stuck"]}
+    gate = Gate(TOOLS, [Monitor(read_policy(spec | {"transitions": [step]}))], [])
+
+    def beside() -> None:
+        _made(gate, "walk_to", {"place": "b"})
+
+    if ends == "never sent":
+        _proxied(gate, [SessionNotFoundError(types.INVALID_REQUEST, "x")], beside)
+    elif ends == "an error":
+        _proxied(gate, [types.CallToolResult(content=[], is_error=True)], beside)
+    else:
+        walk = _made(gate, "walk_to", {"place": "a"})
+        beside()
+        roots = types.ListRootsRequest(params=types.RequestParams())
+        asked = types.InputRequiredResult(input_requests={"roots": roots})
+        assert getattr(gate.forwarded(walk, asked, frozenset()), "is_error", False)
+    assert gate.monitors[0].held() == {"ready"}
+    assert gate.before("walk_to", {"place": "a"}) is None
+
+
 def test_a_call_not_done_in_the_rounds_its_client_makes_is_over() -> None:
     gate = _gate()
     answer, sent = _proxied(gate, [_state("s")] * 20)
@@ -1175,3 +1203,169 @@ def test_a_call_that_may_have_answered_is_read_by_its_annotations(hint: str, *, 
 
 def test_an_unanswered_error_says_what_it_is_given() -> None:
     assert [str(UnansweredError()), str(UnansweredError("none came"))] == ["", "none came"]
+
+
+def _stuck(**rest: Any) -> Any:
+    """Return the rule that nothing follows a walk that arrived nowhere, which its answer says."""
+    nowhere = {"properties": {"arrived": {"const": False}}, "required": ["arrived"]}
+    step = {"from": "ready", "tool": "walk_to", "result": nowhere, "to": "stuck"}
+    spec = {"name": "stuck", "initial": "ready", "bad": ["stuck"], "transitions": [step]}
+    return read_policy(spec | rest)
+
+
+ALWAYS = {**TOOLS, "walk_to": _tool("walk_to", {"place": STRING}, {"arrived": {"const": True}})}
+
+
+@pytest.mark.parametrize("ends", [{}, ENDS_WALKS], ids=["alone", "beside-others"])
+def test_a_walk_no_result_is_read_of_may_have_answered_as_its_contract_says(
+    ends: dict[str, list[str]],
+) -> None:
+    """A walk over with no result may have arrived nowhere, unless no walk of its tool does."""
+    for contracts, stands in ((ALWAYS, True), (TOOLS, False)):
+        ended, _ = _ran(
+            PICK, {"walk_to": [OVER]}, policies=[_stuck()], settles=ends, contracts=contracts
+        )
+        assert (ended.refused is None) is stands
+
+
+#: The same walk tried again on the one key each attempt carries.
+RETRIED = PICK.replace("walk_to(place=o)", "retry(walk_to(place=o))")
+
+
+@pytest.mark.parametrize(
+    ("error", "returned", "stands"),
+    [(ToolError("blocked"), YES, True), (OVER, YES, False), (OVER, {"const": True}, True)],
+    ids=["an-error", "no-result", "no-result-of-one-that-always-arrives"],
+)
+def test_attempts_on_one_key_ended_as_the_last_of_them_did(
+    error: Exception, returned: Any, *, stands: bool
+) -> None:
+    """A walk that answered an error arrived nowhere a rule reads, and one over with no result may
+    have arrived anywhere its contract lists."""
+    walk = replace(
+        _tool("walk_to", {"place": STRING}, {"arrived": returned}), idempotency_key="place"
+    )
+    nowhere = {"properties": {"arrived": {"const": False}}, "required": ["arrived"]}
+    steps = [
+        {"from": "ready", "tool": "walk_to", "to": "walking"},
+        {"from": "walking", "tool": "walk_to", "result": nowhere, "to": "stuck"},
+    ]
+    rule = {"name": "stuck", "initial": "ready", "bad": ["stuck"], "transitions": steps}
+    fails = {"walk_to": [error] * ATTEMPTS}
+    rules: dict[str, Any] = {
+        "policies": [read_policy(rule)],
+        "contracts": {**TOOLS, "walk_to": walk},
+    }
+    ended, made = _ran(RETRIED, fails, **rules)
+    assert made[:ATTEMPTS] == ["walk_to"] * ATTEMPTS
+    assert (ended.refused is None) is stands
+
+
+def test_a_walk_a_stop_ended_moves_no_rule_past_a_later_call() -> None:
+    """A lost walk may move the robot again past the pose that found it still, till a stop ends
+    it, whatever the rule reads of a stop."""
+    steps = [
+        {"from": "still", "tool": "walk_to", "to": "moving"},
+        {"from": "moving", "tool": "estimate_pose", "to": "still"},
+        {"from": "moving", "tool": "grasp", "to": "dropped"},
+    ]
+    rule = {"name": "still", "initial": "still", "bad": ["dropped"], "transitions": steps}
+    source = PICK.replace(
+        "    c3 = grasp(distance_m=d)\n",
+        "    c4 = estimate_pose(object_id=o)\n    c3 = grasp(distance_m=c4.distance_m)\n",
+    )
+    for ends, stands in ((ENDS_WALKS, True), ({"stop": ["grasp"]}, False)):
+        fails = {"walk_to": [TIMED_OUT]}
+        ended, _ = _ran(source, fails, policies=[read_policy(rule)], settles=ends)
+        assert (ended.refused is None) is stands
+
+
+def test_a_keyed_call_beside_a_lost_one_answers_its_error_as_any_other_does() -> None:
+    """A grasp that answered an error returned no grasp, so none slipped."""
+    slipped = {"properties": {"grasp_id": {"const": "slipped"}}, "required": ["grasp_id"]}
+    steps = [
+        {"from": "open", "tool": "grasp", "to": "closed"},
+        {"from": "closed", "tool": "grasp", "result": slipped, "to": "dropped"},
+    ]
+    rule = {"name": "grip", "initial": "open", "bad": ["dropped"], "transitions": steps}
+    grasp = replace(TOOLS["grasp"], idempotency_key="distance_m")
+    fails = {"walk_to": [TIMED_OUT], "grasp": [ToolError("blocked")]}
+    rules: dict[str, Any] = {
+        "policies": [read_policy(rule)],
+        "contracts": {**TOOLS, "grasp": grasp},
+    }
+    ended, made = _ran(PICK, fails, settles={}, **rules)
+    assert made == ["walk_to", "stop", "grasp"]
+    assert ended.outcome == "error"
+
+
+@pytest.mark.parametrize("settles", [ENDS_WALKS, {}], ids=["ended", "lost"])
+def test_a_rule_an_ended_walk_may_have_broken_is_logged_as_the_walk_ends(
+    settles: dict[str, list[str]], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A lost walk may have moved the robot past the pose that found it still, and no answer shows
+    that the grasp after it was made as it moved."""
+    steps = [
+        {"from": "still", "tool": "walk_to", "to": "moving"},
+        {"from": "moving", "tool": "estimate_pose", "to": "still"},
+        {"from": "moving", "tool": "grasp", "to": "dropped"},
+    ]
+    rule = {"name": "still", "initial": "still", "bad": ["dropped"], "transitions": steps}
+    source = PICK.replace(
+        "    c2 = stop()\n    c3 = grasp(distance_m=d)\n",
+        "    c4 = estimate_pose(object_id=o)\n    c3 = grasp(distance_m=d)\n    c2 = stop()\n",
+    )
+    fails = {"walk_to": [TIMED_OUT]}
+    with caplog.at_level("WARNING"):
+        _ran(source, fails, policies=[read_policy(rule)], settles=settles, enforce=False)
+    said = [
+        each.getMessage() for each in caplog.records if "no answer rules out" in each.getMessage()
+    ]
+    assert [one.partition(" may")[0] for one in said] == (["still"] if settles else [])
+
+
+def test_an_input_is_older_than_the_first_call_a_run_makes() -> None:
+    """The distance a task starts with was measured before the walk, the first call there is."""
+    flow = read_flow({**RULE, "sources": ["d"], "fresh": ["walk_to"]})
+    said = "flow measured: d from d was returned before walk_to, which the rule names"
+    moved = "c1 = walk_to(place=o)\nc2 = grasp(distance_m=d)\nreturn c2.grasp_id\n"
+    still = "c2 = grasp(distance_m=d)\nreturn c2.grasp_id\n"
+    assert _ran(moved, {}, flows=[flow])[0].refused == said
+    assert _ran(still, {}, flows=[flow])[0].ok
+
+
+def test_a_run_that_is_ok_names_no_obligation() -> None:
+    """A rule may come to hold one as the run ends, which is past the run's last reading of it."""
+    source = "c1 = walk_to(place=o)\nreturn o\n"
+    steps = [
+        {"from": "still", "tool": "walk_to", "to": "moving"},
+        {"from": "tired", "tool": "stop", "to": "still"},
+    ]
+    found = set()
+    for seconds in range(1, 20):
+        ticks = itertools.count()
+        late = {"from": "moving", "after_s": seconds, "to": "tired"}
+        spec = {"name": "rest", "initial": "still", "bad": [], "pending": ["tired"]}
+        rule = read_policy(spec | {"transitions": [*steps, late]})
+        ended, _ = _ran(source, {}, policies=[rule], clock=lambda ticks=ticks: float(next(ticks)))
+        found.add(ended.ok)
+        assert not (ended.ok and ended.pending)
+    assert found == {True, False}
+
+
+@pytest.mark.parametrize("echoes", [{}, {"went": "place"}], ids=["outside", "about-another"])
+def test_a_walk_whose_result_is_refused_is_read_by_the_place_it_was_to(
+    echoes: dict[str, str],
+) -> None:
+    """The rule has an instance a place, and the one the walk was to may be stuck."""
+    walk = _tool("walk_to", {"place": STRING}, {"arrived": YES, "went": STRING})
+    contracts = {
+        **TOOLS,
+        "walk_to": replace(walk, echoes=echoing(walk, echoes)) if echoes else walk,
+    }
+    answer = {"arrived": True, "went": "elsewhere"} if echoes else {"arrived": "late"}
+    owing = _stuck(per="place", pending=["stuck"], bad=[])
+    ended, made = _ran(PICK, {"walk_to": [answer]}, policies=[owing], contracts=contracts)
+    assert made == ["walk_to"]
+    assert ended.refused is not None
+    assert [*ended.pending] == ['stuck for place "obj_1" may hold stuck']

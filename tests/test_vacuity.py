@@ -1547,6 +1547,22 @@ def test_a_state_is_reached_unless_the_transition_into_it_surely_never_fires(
     assert past == [Finding(where, shadowed, certainty), *([] if reached else lost)]
 
 
+def test_a_move_no_call_makes_is_named_by_what_makes_it() -> None:
+    never = {"properties": {"x": {"const": "no number"}}, "required": ["x"]}
+    steps = [
+        {"from": "s", "tool": "t", "arguments": never, "to": "a"},
+        {"from": "a", "event": "stopped", "to": "s"},
+        {"from": "a", "after_s": 5, "to": "b"},
+    ]
+    policy = read_policy({"name": "p", "initial": "s", "bad": ["b"], "transitions": steps})
+    found = vacuity._policy(policy, {"t": _taking({"type": "integer"})})
+    unreached = "starts from a, which no transition that can fire reaches"
+    assert [one.where for one in found if one.finding == unreached] == [
+        "policy p, lapse (a -> b)",
+        "policy p, event stopped (a -> s)",
+    ]
+
+
 def test_a_state_only_a_tool_the_library_lacks_leads_to_is_reached_by_none() -> None:
     policy = _steps({"tool": "ghost", "to": "a"}, {"from": "a"})
     assert [f.finding for f in vacuity._policy(policy, {"t": _taking({"type": "integer"})})] == [

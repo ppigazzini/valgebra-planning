@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -14,6 +15,7 @@ from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Policy, read_policy
+from valgebra_planning.run import ATTEMPTS
 from valgebra_planning.verify import Breach, verify
 
 TEXT = {"type": "string"}
@@ -676,3 +678,149 @@ def test_a_flow_s_note_says_why_the_rule_holds() -> None:
     assert _notes(source, flows=[read_flow(spec)]) == (said,)
     why = "what the camera reads is anyone's"
     assert _notes(source, flows=[read_flow(spec | {"reason": why})]) == (f"{said}: {why}",)
+
+
+MAYBE = {"properties": {"status": {"const": "maybe"}}, "required": ["status"]}
+CAUGHT = "try:\n    c1 = confirm(object=obj)\nexcept ToolError:\n    return obj\nreturn obj\n"
+
+
+def test_a_call_that_failed_is_told_by_the_answers_its_contract_lists() -> None:
+    """A person asked says yes or no, so a step on a "maybe" is none the call took, whatever it
+    answered, and leaves a state where the call keeps the policy one to go to."""
+    policy = _policy(
+        "asked once it is safe",
+        _step("in", "confirm", "lost", result=MAYBE),
+        _step("in", "confirm", "refused"),
+        _step("in", "home", "safe"),
+        _step("in", "walk", "away"),
+        _step("safe", "confirm", "refused", result=MAYBE),
+        _step("away", "confirm", "refused"),
+        bad=["refused", "lost"],
+    )
+    breach = Breach(
+        policy.name, ("refused",), "confirm", 2, "", ("from in, home leads to safe",), ""
+    )
+    found = _breaches(policy, CAUGHT)
+    assert [(where, told) for where, _, told in found] == [("error:confirm", breach), ("", breach)]
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
+def test_a_call_that_failed_steps_a_policy_by_an_answer_its_contract_lists(*, first: bool) -> None:
+    """So it does where another policy holds an instance for each value."""
+    never = _policy("no maybe", _step("in", "confirm", "refused", result=MAYBE))
+    policies = [never, YES_EACH] if first else [YES_EACH, never]
+    links = verify(read_program(CAUGHT), TOOLS, TASK, policies=policies).links
+    assert {link.verdict for link in links if "no maybe" in link.claim} == {"proven"}
+
+
+def test_a_breach_names_the_states_of_the_instance_the_call_steps() -> None:
+    """Door a was walked to and door b was not, and the yes asked for is of door b."""
+    policy = _policy(
+        "a yes before the walk alone",
+        _step("in", "walk", "out"),
+        _step("in", "confirm", "refused"),
+        _step("out", "confirm", "late"),
+        bad=["refused", "late"],
+        per="object",
+    )
+    source = "c1 = walk(object='a')\nc2 = confirm(object='b')\nreturn c1.at\n"
+    assert {breach.states for *_, breach in _breaches(policy, source)} == {("refused",)}
+
+
+def test_a_loop_that_runs_once_has_no_iteration_before_the_one_that_ends() -> None:
+    """The return in it is told the walk before it, and not the way home after."""
+    policy = _policy(
+        "either", _step("in", "walk", "refused", arguments=B_ALONE), _step("in", "home", "refused")
+    )
+    body = (
+        "    c1 = walk(object=obj)\n    if c1.at == 'z':\n        return c1.at\n    c2 = home()\n"
+    )
+    for times, line in ((1, 2), (2, 5)):
+        found = _breaches(policy, f"for _ in range({times}):\n{body}return obj\n")
+        assert [breach.line for *_, breach in found] == [line, 5]
+
+
+def test_a_call_past_one_that_failed_is_told_by_the_answers_its_contract_lists() -> None:
+    """The walk may have been made, and no "maybe" answers the yes asked for past it."""
+    policy = _policy(
+        "a yes before the walk alone",
+        _step("in", "walk", "out"),
+        _step("in", "confirm", "refused"),
+        _step("out", "confirm", "late", result=MAYBE),
+        bad=["refused", "late"],
+    )
+    asked = "".join(f"    {line}\n" for line in CAUGHT.splitlines())
+    source = f"try:\n    c2 = walk(object=obj)\nexcept ToolError:\n{asked}return obj\n"
+    found = _breaches(policy, source)
+    assert [(where, told.states) for where, _, told in found] == [
+        ("error:walk.error:confirm", ("refused",)),
+        ("error:walk", ("refused",)),
+    ]
+
+
+@pytest.mark.parametrize("beside", [[], [YES_EACH]], ids=["alone", "beside instances"])
+def test_a_lapse_of_a_state_no_answer_leads_to_is_no_timing_a_proof_rests_on(
+    beside: list[Policy],
+) -> None:
+    never = _policy(
+        "no maybe held for long",
+        _step("in", "confirm", "asked", result=MAYBE),
+        {"from": "asked", "after_s": 10, "to": "refused"},
+    )
+    links = verify(read_program(CAUGHT), TOOLS, TASK, policies=[*beside, never]).links
+    told = {(link.verdict, link.assumed) for link in links if never.name in link.claim}
+    assert told == {("proven", ("the run gets an answer to each call to confirm",)), ("proven", ())}
+
+
+@pytest.mark.parametrize("beside", [[], [YES_EACH]], ids=["alone", "beside instances"])
+def test_a_lapse_of_a_state_no_answer_leads_to_owes_nothing_at_an_error(
+    beside: list[Policy],
+) -> None:
+    """The run that ends at the error may owe what a "yes" leaves to lapse, and no "maybe" is."""
+    source = "c1 = confirm(object=obj)\nreturn obj\n"
+    for answer, owed in ((MAYBE, False), (YES, True)):
+        late = _policy(
+            "asked for too long",
+            _step("in", "confirm", "asked", result=answer),
+            {"from": "asked", "after_s": 10, "to": "owed"},
+            _step("owed", "home", "in"),
+            bad=[],
+            pending=["owed"],
+        )
+        rules = [*beside, late]
+        links = verify(read_program(source), TOOLS, TASK, policies=rules, errors=True).links
+        told = {link.where for link in links if late.name in link.claim}
+        assert ("error:confirm" in told) is owed
+
+
+def test_a_call_past_the_one_that_broke_a_policy_for_each_value_is_not_the_breach() -> None:
+    each = _policy("home once asked", _step("in", "home", "refused"), per="object")
+    source = "c1 = home()\nc2 = home()\nreturn obj\n"
+    assert [(told.line, told.states) for *_, told in _breaches(each, source)] == [(1, ("refused",))]
+
+
+def test_attempts_made_past_another_value_tell_the_two_apart() -> None:
+    """The one walk to ``here`` is no attempt at ``there``, whose walks are as many as allowed."""
+    states = ["in", *(f"walked {n}" for n in range(1, ATTEMPTS + 1)), "refused"]
+    each = _policy(
+        "a walk an attempt",
+        *(_step(at, "walk", to) for at, to in itertools.pairwise(states)),
+        per="object",
+    )
+    places = {"here": {"const": "a"}, "there": {"const": "b"}}
+    task = read_task("walk", places, True)
+    source = "c1 = walk(object=here)\nc2 = retry(walk(object={}))\nreturn c2.at\n"
+    for place, kept in (("there", True), ("here", False)):
+        links = verify(read_program(source.format(place)), TOOLS, task, policies=[each]).links
+        [verdict] = [link.verdict for link in links if link.claim.startswith("policy ")]
+        assert (verdict == "proven") is kept
+
+
+def test_attempts_made_past_one_value_s_walk_spend_the_walk_allowed() -> None:
+    twice = _policy(
+        "a walk each", _step("in", "walk", "out"), _step("out", "walk", "refused"), per="object"
+    )
+    once = "c1 = walk(object='a')\nc2 = {}\nreturn c2.at\n"
+    for call, verdict in (("walk(object='b')", []), ("retry(walk(object='b'))", ["undecided"])):
+        found = _breaches(twice, once.format(call))
+        assert [told for _, told, _ in found] == verdict

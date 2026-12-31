@@ -17,7 +17,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from valgebra_planning._carried import Carried, came, parts
+from valgebra_planning._carried import Carried, came, parts, relayed
 from valgebra_planning._provenance import _Rule
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import read_program
@@ -93,6 +93,13 @@ def test_a_value_an_untrusted_one_was_read_from_does_not_reach_the_sink() -> Non
     }
     ran = run(read_program(RELAYED), TOOLS, TASK, {"label": "cup"}, answers, flows=[rule])
     assert (ran.outcome, ran.refused) == ("refused", said)
+
+
+def test_a_result_carries_the_sources_of_each_value_its_call_took() -> None:
+    given = [Carried(frozenset({name})) for name in ("read_sign", "read_page", "note")]
+    assert relayed(read_flow(SIGN), "detect", given) == Carried(
+        frozenset({"read_sign", "read_page", "note"})
+    )
 
 
 def test_a_value_read_from_two_sources_names_both_and_not_the_tool_returning_it() -> None:

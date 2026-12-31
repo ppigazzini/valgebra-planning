@@ -174,12 +174,13 @@ def test_a_return_is_told_the_call_an_earlier_iteration_broke_a_policy_by() -> N
     assert [(told.tool, told.line) for told in checked.broken.values()] == [("cancel", 5)] * 2
 
 
-def _round(tail: int, turn: int, pending: int) -> Policy:
+def _round(tail: int, turn: int, pending: int, per: str | None = None) -> Policy:
     """Return a policy each status read steps: ``tail`` states, then ``turn`` in a ring."""
     last = tail + turn - 1
     return read_policy(
         {
             "name": "round",
+            "per": per,
             "initial": "0",
             "bad": [],
             "pending": [str(pending)],
@@ -191,8 +192,9 @@ def _round(tail: int, turn: int, pending: int) -> Policy:
     )
 
 
+@pytest.mark.parametrize("per", [None, "command_id"], ids=["shared", "an instance a command"])
 @pytest.mark.parametrize("ends", [False, True], ids=["runs to its count", "may end at each read"])
-def test_a_loop_leaves_the_state_its_count_steps_to(*, ends: bool) -> None:
+def test_a_loop_leaves_the_state_its_count_steps_to(per: str | None, *, ends: bool) -> None:
     """Past the loop a policy is in the one state so many steps lead to, on the way there or round
     a ring; a return in the body is in the one of its own iteration."""
     task = read_task("poll", {"at": COMMAND}, {"enum": STATUSES})
@@ -202,10 +204,14 @@ def test_a_loop_leaves_the_state_its_count_steps_to(*, ends: bool) -> None:
         states, stepped = tail + turn, [0]
         for _ in range(times):
             stepped.append(stepped[-1] + 1 if stepped[-1] < states - 1 else tail)
-        for pending in range(states):
+        # The instance of a value no call took is in the first state, pending or not.
+        for pending in range(1 if per else 0, states):
             source = f"for _ in range({times}):\n{body}stop(at)\n"
-            policy = _round(tail, turn, pending)
-            links = verify(read_program(source), TOOLS, task, policies=[policy]).links
+            policy = _round(tail, turn, pending, per)
+            checked = verify(read_program(source), TOOLS, task, policies=[policy])
+            links = checked.links
+            named = "command_id at" if per else ""
+            assert {breach.of for breach in checked.broken.values()} <= {named}
             told = {link.line for link in links if link.verdict != "proven"}
             open_at = {4} if ends and pending in stepped[1:] else set()
             open_at |= {5 if ends else 3} if pending == stepped[-1] else set()
@@ -319,6 +325,38 @@ def test_no_two_iterations_hold_one_number() -> None:
     task = read_task("page", {"x": {"type": "string"}}, {"type": "null"})
     for after, kept in (("", True), ("d = page(n=2)\n", False)):
         found = critique(PAGED.format(times=3, after=after), TOOLS, task, policies=[once])
+        assert ("policy each page once" not in "".join(found.notes)) is kept
+
+
+def test_reads_before_a_loop_are_of_another_command_than_its_own() -> None:
+    """Each command is read at most three times, and the loop spends all of one's."""
+    source = (
+        "c1 = status(command_id=a)\nfor _ in range(3):\n    c2 = status(command_id=b)\nstop(a)\n"
+    )
+    for other, kept in (("cmd_2", True), ("cmd_1", False)):
+        task = read_task("poll", {"a": {"const": "cmd_1"}, "b": {"const": other}}, {"type": "null"})
+        found = critique(source, TOOLS, task, policies=[_at_most(3, "command_id")])
+        assert ("policy polls" not in "".join(found.notes)) is kept
+
+
+def test_a_page_read_before_a_loop_is_one_its_iterations_may_read_again() -> None:
+    """The numbers the loop counts are told apart from the one read before it."""
+    once = read_policy(
+        {
+            "name": "each page once",
+            "per": "n",
+            "initial": "unread",
+            "bad": ["again"],
+            "transitions": [
+                {"from": "unread", "tool": "page", "to": "read"},
+                {"from": "read", "tool": "page", "to": "again"},
+            ],
+        }
+    )
+    task = read_task("page", {"x": {"type": "string"}}, {"type": "null"})
+    for number, kept in ((4, True), (1, False)):
+        source = f"d = page(n={number})\n" + PAGED.format(times=3, after="")
+        found = critique(source, TOOLS, task, policies=[once])
         assert ("policy each page once" not in "".join(found.notes)) is kept
 
 

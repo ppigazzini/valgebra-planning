@@ -3854,6 +3854,17 @@ def test_an_input_two_arguments_hold_alike_names_the_choice() -> None:
     assert found.assumed == ()
 
 
+def test_an_input_lying_inside_a_set_and_a_wider_one_names_no_choice() -> None:
+    """The narrowest set an input lies inside is the argument it is written into."""
+    arguments = {"branch": {"type": "string"}, "name": {"enum": ["main", "dev"]}}
+    runs = _listing("list_runs", arguments, {"runs": {"type": "array"}})
+    task = read_task("runs", {"on": {"const": "main"}}, {"type": "array"}, reads=["on"])
+    found = plan({"list_runs": runs}, task)
+    assert found.program is not None
+    assert render(found.program) == "c1 = list_runs(name=on)\nreturn c1.runs"
+    assert found.alike == ()
+
+
 def test_the_reason_names_what_keeps_the_goal_out() -> None:
     """The reason names an argument of a tool the goal needs that nothing fills, callable or not,
     and no argument of a tool the goal does not need.

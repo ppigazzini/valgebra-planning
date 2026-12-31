@@ -8,6 +8,7 @@ the package: tuples and sets alone, no belief kept between two checks.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import random
 from collections.abc import Callable, Mapping
@@ -19,6 +20,7 @@ import pytest
 from reached_part import reached_part
 
 from valgebra_planning import _orders
+from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Monitor, read_policy
@@ -1042,6 +1044,34 @@ def test_the_end_of_a_run_reads_what_its_lost_call_lapsed_into() -> None:
         session.ends(session.calls[0], "lost")
         session.now = seconds
         assert _orders.closing(session.gate.monitors[0]) is broken
+
+
+def test_the_end_of_a_run_reads_what_its_lost_call_lapsed_into_and_must_leave() -> None:
+    """A robot moving for ten seconds owes a rest, and a run may not end before it has one."""
+    spec = _told(("still", "walk", "moving"), ("tired", "halt", "still"))
+    spec["transitions"] += [{"from": "moving", "after_s": 10, "to": "tired"}]
+    spec["pending"] = ["tired"]
+    for seconds, owed in ((9, False), (10, True)):
+        session = Session(spec)
+        assert session.send("walk", None)
+        session.ends(session.calls[0], "lost")
+        # The clock runs on between two readings of it.
+        ticks = itertools.count(seconds * 4)
+        monitor = session.gate.monitors[0]
+        monitor.clock = lambda ticks=ticks: next(ticks) / 4
+        assert _orders.closing(monitor) is owed
+
+
+@pytest.mark.parametrize("answers", [None, "yes"])
+def test_an_outcome_no_check_read_is_one_its_tool_s_contract_lists(answers: str | None) -> None:
+    """A walk answered "no" faults the robot, which a walk that only ever says "yes" never does."""
+    steps = [("still", "walk", "moving"), ("moving", "walk", "bad", {"const": "no"})]
+    monitor = Monitor(read_policy(_told(*steps)))
+    told = None if answers is None else compile_schema({"const": answers})
+    walk = _orders.Sent("walk", {}, frozenset(), [monitor], answers=told)
+    assert not monitor.observe("walk", {})
+    _orders.overlapped(walk)
+    assert _orders.ended(monitor, walk, "unread") is (answers is None)
 
 
 def test_a_call_that_answered_with_an_error_may_not_have_acted_in_the_order_seen() -> None:

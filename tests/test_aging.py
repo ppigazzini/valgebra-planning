@@ -85,6 +85,17 @@ PATHS = {
         _loop("for y in a.ids:", "    b = pay(id=y)", "    return q", "b = see(id=x)"),
         [True, True],
     ),
+    "a call whose error is answered by an action": (
+        _loop(
+            "try:",
+            "    b = see(id=q)",
+            "except ToolError:",
+            "    b = say(id=q)",
+            "if q == 'a':",
+            "    return q",
+        ),
+        [False],
+    ),
     "an action the run never goes on from": (
         _loop("b = say(id=x)", "b = pay(id=x)", "return q"),
         [False, True],
@@ -240,6 +251,51 @@ def test_a_read_past_a_loop_no_iteration_ran_shows_what_was_done_before_it() -> 
     ] == [
         ("empty:x", "proven"),
         ("items:x", "refuted"),
+    ]
+
+
+@pytest.mark.parametrize("fresh", ["task", True, ["say"]], ids=["task", "rule", "named"])
+def test_a_policy_s_walk_of_a_loop_leaves_each_fresh_link_in_its_place(fresh: object) -> None:
+    """The states a policy is in are read off walks of the body that say nothing."""
+    task, flows = _asked("pay", fresh)
+    source = f"a = look()\nb = pay(id=q)\n{_loop('b = say(id=x)', 'b = pay(id=a.id)')}\nreturn q\n"
+    program = read_program(source, task.held)
+    alone = verify(program, _tools(2), task, flows=flows).links
+    beside = verify(program, _tools(2), task, flows=flows, policies=[PAID]).links
+    told = [(link.claim, link.verdict, link.line) for link in alone]
+    held = [link for link in beside if not link.claim.startswith("policy ")]
+    assert {(link.claim, link.verdict, link.line) for link in held} == {*told}
+    assert len([link for link in held if link.line == 4]) == len(
+        [one for one in told if one[2] == 4]
+    )
+
+
+#: A payment tried again: no reading taken before the attempts holds past the first of them.
+RETRIED = "b = retry(pay(id=a.id))"
+
+
+@pytest.mark.parametrize("fresh", ["task", True, ["pay"]], ids=["task", "rule", "named"])
+def test_an_attempt_reads_what_the_one_before_it_left(fresh: object) -> None:
+    assert _proven(RETRIED, "pay", fresh) == [False]
+    assert _proven(RETRIED, "pay", ["say"]) == [True]
+
+
+@pytest.mark.parametrize(("acts", "covered"), [(False, True), (True, False)], ids=["reads", "acts"])
+def test_a_read_made_again_shows_what_was_done_where_it_does_nothing(
+    *, acts: bool, covered: bool
+) -> None:
+    """A read that may act leaves its next attempt another world to read."""
+    tools, task = _tools(2), read_task("t", {"q": SHORT}, {"const": "done"})
+    tools["see"] = _tool(
+        "see", {"id": TEXT}, {"ok": TEXT}, readOnlyHint=not acts, idempotentHint=True
+    )
+    shown = {"properties": {"ok": {"const": "done"}}}
+    said = {"after": "say", "read": "see", "with": {"id": "id"}, "when": True, "shows": shown}
+    post = read_postcondition(said, tools)
+    program = read_program("s = say(id=q)\nt = retry(see(id=q))\nreturn t.ok\n", task.held)
+    links = verify(program, tools, task, postconditions=[post]).links
+    assert [link.verdict == "proven" for link in links if link.claim == "return t.ok <= goal"] == [
+        covered
     ]
 
 

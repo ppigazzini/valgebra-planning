@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import random
 import warnings
@@ -16,6 +17,8 @@ from mcp.server.lowlevel import Server
 from test_orders import ENDS, EVENTS, KEYS, SETTLES, Policy, Session, drawn, held, step, told
 
 from valgebra_planning import _orders
+from valgebra_planning import proxy as proxy_module
+from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique
 from valgebra_planning.library import Library, Problem
@@ -24,6 +27,7 @@ from valgebra_planning.policy import Monitor, Report, read_policy
 from valgebra_planning.policy import Policy as Rule
 from valgebra_planning.proxy import Events, Gate, GateMiddleware, _Callers, proxy
 from valgebra_planning.vacuity import vacuities
+from valgebra_planning.verify import _Walk
 
 TEXT = {"type": "string"}
 
@@ -306,10 +310,11 @@ def test_an_event_no_policy_reads_is_refused_as_it_is_reported() -> None:
 def test_a_proxy_no_event_reaches_says_which_policy_waits_for_one() -> None:
     with pytest.warns(UserWarning, match="nothing reports it") as told_:
         _Callers(TOOLS, policies=[_rule(STEPS), LATCHED])
-    assert [str(each.message).partition(", and")[0] for each in told_] == [
-        "policy 'a walk needs a yes' reads the event 'stopped'",
-        "policy 'no walk after a stop' reads the event 'stopped'",
-        "policy 'no walk after a stop' reads the event 'cleared'",
+    untold = "nothing reports it: give the proxy `events=Events()` and report it there"
+    assert [str(each.message) for each in told_] == [
+        f"policy 'a walk needs a yes' reads the event 'stopped', and {untold}",
+        f"policy 'no walk after a stop' reads the event 'stopped', and {untold}",
+        f"policy 'no walk after a stop' reads the event 'cleared', and {untold}",
     ]
     hidden = _rule([{"from": "ready", "event": "s\x1b[2J", "to": "ready"}], initial="ready", bad=[])
     with pytest.warns(UserWarning, match=r"^[ -~]*nothing reports it[ -~]*$"):
@@ -319,16 +324,41 @@ def test_a_proxy_no_event_reaches_says_which_policy_waits_for_one() -> None:
         _Callers(TOOLS, policies=[LATCHED], events=Events())
 
 
+def test_the_warning_of_an_event_nothing_reports_names_the_line_making_the_gate() -> None:
+    # mutmut calls a mutated function through its trampoline's two frames, which a warning's
+    # level counts: the line the warning names is read where the function is its own.
+    if hasattr(proxy_module._warn_unreported, "__wrapped__"):
+        pytest.skip("the trampoline's frames stand between the warning and its caller")
+
+    def made() -> None:
+        GateMiddleware(TOOLS, policies=[_rule(STEPS)])
+
+    with pytest.warns(UserWarning, match="nothing reports it") as told_:
+        made()
+    line = inspect.getsourcelines(made)[1] + 1
+    assert [(each.filename, each.lineno) for each in told_] == [(__file__, line)]
+
+
 #: How a policy naming an event is refused, by what its transition says.
 WHERE = "policy 'a walk needs a yes', an event from"
+LED = (
+    "fell is no call, so nothing refuses it: lead it to a state that is not bad, and the calls it "
+    "forbids from there to a bad one"
+)
 
 
 @pytest.mark.parametrize(
     ("step_", "said"),
     [
-        ({"from": "yes", "event": "fell", "to": "refused"}, f"{WHERE} 'yes': fell is no call, so"),
+        (
+            {"from": "yes", "event": "fell", "to": "refused"},
+            f"{WHERE} 'yes': {LED}",
+        ),
         ({"from": "refused", "event": "fell", "to": "yes"}, f"{WHERE} 'refused': a bad state is"),
-        ({"from": "yes", "event": "stopped", "to": "yes"}, f"{WHERE} 'yes': stopped is taken once"),
+        (
+            {"from": "yes", "event": "stopped", "to": "yes"},
+            f"{WHERE} 'yes': stopped is taken once from a state, and it leads to 'unasked'",
+        ),
         ({"from": "yes", "event": "", "to": "yes"}, f"{WHERE} 'yes': 'event' is the name the host"),
         ({"from": "yes", "event": 3, "to": "yes"}, f"{WHERE} 'yes': 'event' is the name the host"),
         ({"from": "yes", "event": "s", "tool": "t", "to": "yes"}, f"{WHERE} 'yes': 'tool' is no k"),
@@ -389,6 +419,45 @@ def test_an_event_moves_each_value_s_instance_and_leaves_none_that_holds_what_a_
     assert monitor.held() == {"unasked"}
     confirms("cup")
     assert [*monitor.instances] == ["cup"]
+
+
+def test_an_instance_told_of_a_lapse_is_one_a_new_one_told_of_it_is() -> None:
+    """A halt no one cleared in five seconds is a bad state each instance tells of once."""
+    halted = {"from": "ready", "event": "stopped", "to": "halted"}
+    late = {"from": "halted", "after_s": 5, "to": "refused"}
+    policy, now = _rule([halted, late], initial="ready"), [0.0]
+    told_, new, untold = (Monitor(policy, clock=lambda: now[0]) for _ in range(3))
+    for monitor in (told_, new, untold):
+        _orders.reported(monitor, "stopped", now[0])
+    now[0] = 9.0
+    assert (told_.elapse(told_.now()), new.elapse(new.now())) == (True, True)
+    assert told_.unmoved(new)
+    assert not untold.unmoved(new)
+    assert not told_.unmoved(untold)
+
+
+@pytest.mark.parametrize(
+    ("steps", "rests"),
+    [
+        # A walk leads to the state the event does, and no walk answers "lost" there.
+        ([("ready", {}, "halted"), ("halted", "lost", "refused")], False),
+        # No walk leads on from the first state, so the proof rests on the event not being told.
+        ([("ready", "lost", "walked"), ("halted", {}, "walked"), ("walked", {}, "refused")], True),
+    ],
+    ids=["from the event's state", "from the one before it"],
+)
+def test_a_proof_rests_on_no_event_as_a_result_its_tool_returns_shows(
+    steps: list[tuple[str, Any, str]], *, rests: bool
+) -> None:
+    moves = [
+        {"from": was, "tool": "walk", "to": to}
+        | ({"result": _record(arrived={"const": when})} if when else {})
+        for was, when, to in sorted(steps, key=lambda step: not step[1])
+    ]
+    policy = _rule([{"from": "ready", "event": "stopped", "to": "halted"}, *moves], initial="ready")
+    walk = TOOLS["walk"]
+    record = compile_schema(_record(object={"type": "string"}))
+    assert _Walk.unheard(policy, "ready", walk, record) is rests
 
 
 @pytest.mark.parametrize("apart", [False, True], ids=["one gate", "a gate each"])

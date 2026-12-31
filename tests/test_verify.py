@@ -1187,6 +1187,32 @@ def test_a_return_counts_only_where_each_value_a_test_narrowed_is_proven_to_meet
     )
 
 
+_PEEK = read_contract(
+    {
+        "name": "peek",
+        "inputSchema": {"type": "object"},
+        "outputSchema": {
+            "type": "object",
+            "properties": {"k": {"enum": ["a", "b"]}},
+            "required": ["k"],
+        },
+    }
+)
+_SPLIT_AT_A = read_policy(
+    {
+        "name": "split at a",
+        "initial": "s",
+        "bad": [],
+        "transitions": [
+            {
+                "from": "s",
+                "tool": "peek",
+                "result": {"properties": {"k": {"const": "a"}}},
+                "to": "s",
+            }
+        ],
+    }
+)
 #: How each of a policy's two cases leaves a return: unmet, unproven, or reached.
 _LEFT_BY = {"unmet": ("c1", None), "unproven": (None, "c1"), "reached": (None, None)}
 
@@ -1213,39 +1239,24 @@ def test_a_return_counts_where_a_case_proves_it_reached_and_is_unproven_where_on
     """A policy splitting the result walks the return once a case: it counts where a case proves
     it reached, is unproven where none does and one leaves it open, and is unreached where
     each proves no value meets the tests on the way."""
-    peek = read_contract(
-        {
-            "name": "peek",
-            "inputSchema": {"type": "object"},
-            "outputSchema": {
-                "type": "object",
-                "properties": {"k": {"enum": ["a", "b"]}},
-                "required": ["k"],
-            },
-        }
-    )
-    split = read_policy(
-        {
-            "name": "split at a",
-            "initial": "s",
-            "bad": [],
-            "transitions": [
-                {
-                    "from": "s",
-                    "tool": "peek",
-                    "result": {"properties": {"k": {"const": "a"}}},
-                    "to": "s",
-                }
-            ],
-        }
-    )
     answers = iter((_LEFT_BY[first], _LEFT_BY[second]))
     monkeypatch.setattr(verifier._Walk, "reach", lambda *_: next(answers))
     program = read_program("c1 = peek()\nreturn c1\n")
-    checked = verify(program, {"peek": peek}, read_task("t", {}, True), policies=[split])
+    checked = verify(program, {"peek": _PEEK}, read_task("t", {}, True), policies=[_SPLIT_AT_A])
     assert checked.returns == returns
     assert checked.unproven == tuple(Unproven(where, "c1", ("c1",)) for where in unproven)
     assert checked.unreached == tuple(Unreached(where, "c1", ("c1",)) for where in unreached)
+
+
+def test_a_return_two_cases_leave_at_two_places_is_told_at_the_first() -> None:
+    """The case holding no `b` leaves the whole side, and the other the test inside it."""
+    source = (
+        "c1 = peek()\nif c1.k in ('b',):\n    if c1.k in ('a',):\n        return c1.k\n"
+        "    return c1\nreturn c1\n"
+    )
+    task = read_task("t", {}, True)
+    checked = verify(read_program(source), {"peek": _PEEK}, task, policies=[_SPLIT_AT_A])
+    assert [(one.where, one.returned) for one in checked.unreached] == [("case:c1:0.then", "c1.k")]
 
 
 def test_a_return_its_fields_show_asks_no_whole_belief(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2151,8 +2162,16 @@ def test_a_witness_a_caller_writes_is_not_the_slots(source: str, inside: str) ->
 
 
 def test_a_slot_s_kept_draws_are_those_a_seeded_stream_draws() -> None:
-    """By any seed and count in turn, and what the stream draws next is what it drew next."""
-    slot = _looked(_LOOKED)["look"].result("note")
+    """By any seed and count in turn, and what the stream draws next is what it drew next.
+
+    The schema names a definition of its root's, which the draw reads there.
+    """
+    note = {"$ref": "#/$defs/note"}
+    defined = _LOOKED | {"$defs": {"note": _LOOKED["properties"]["note"]}}
+    slot = _looked(defined | {"properties": _LOOKED["properties"] | {"note": note}})["look"].result(
+        "note"
+    )
+    assert slot.schema == note
     for seed, tries in ((0, 4), (0, 9), (7, 9), (0, 4), (0, 4)):
         rng = random.Random(seed)
         values, state = slot.stream(seed, tries)
@@ -2164,8 +2183,9 @@ def test_a_witness_is_the_one_a_walk_s_stream_draws(monkeypatch: pytest.MonkeyPa
     """The first draw of a walk is kept and the next goes on from where it left the stream."""
     monkeypatch.setattr(verifier._Walk, "shrunk", lambda *a: a[-1])
     code = {"type": "string", "pattern": "^[a-z]{8}$"}
-    fields = {"code": code, "ok": {"type": "boolean"}}
-    tools = _looked({"type": "object", "properties": fields, "required": ["code", "ok"]})
+    fields = {"code": {"$ref": "#/$defs/code"}, "ok": {"type": "boolean"}}
+    looked = {"type": "object", "properties": fields, "required": ["code", "ok"]}
+    tools = _looked(looked | {"$defs": {"code": code}})
     program = read_program(
         "c1 = look()\nif c1.ok in (True,):\n    return c1.code\nreturn c1.code\n"
     )
@@ -4126,3 +4146,37 @@ def test_a_field_is_met_by_the_first_member_or_seeded_draw_inside_its_narrowed_s
     assert _meeting({}, ("s",), origin, [((), narrowed)]) is _NONE
     drawn = next(filter(narrowed.is_valid, origin.stream(0, DRAWS)[0]))
     assert _meeting({}, ("s",), origin, [((), narrowed)], 0) == {"s": drawn}
+
+
+def _holding(**fields: Any) -> dict[str, Any]:
+    return {"type": "object", "properties": fields, "required": [*fields]}
+
+
+M_OR_N = {"enum": ["m", "n"]}
+ALIKE = _holding(x=M_OR_N, y=M_OR_N) | {
+    "anyOf": [{"properties": {"x": {"const": one}, "y": {"const": one}}} for one in ("m", "n")]
+}
+
+
+@pytest.mark.parametrize(("other", "verdict"), [("n", "proven"), ("m", "refuted")])
+@pytest.mark.parametrize("again", [False, True], ids=["held", "bound-again"])
+def test_a_call_no_pair_of_tests_lets_run_is_proven_past_any_value_held_beside(
+    other: str, verdict: str, *, again: bool
+) -> None:
+    """No pair holds "m" and "n", so no run makes the call, whatever else a test left a member."""
+    text = {"type": "string"}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": given, "outputSchema": returned})
+        for name, given, returned in (
+            ("look", _holding(), _holding(id={"enum": ["a", "b"]})),
+            ("pair", _holding(), ALIKE),
+            ("pay", _holding(id={"const": "p"}), _holding(ok=text)),
+        )
+    }
+    lines = ["a = look()", "b = pair()", "if a.id == 'a':", "    if b.x == 'm':"]
+    lines += [f"        if b.y == '{other}':"]
+    lines += ["            b = pair()", "            if b.x == 'm':"] if again else []
+    lines += [f"{'    ' * (4 if again else 3)}c = pay(id=q)", "return q", ""]
+    task = read_task("t", {"q": {"const": "q"}}, text)
+    links = verify(read_program("\n".join(lines)), tools, task).links
+    assert [link.verdict for link in links if "pay" in link.claim] == [verdict]

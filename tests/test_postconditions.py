@@ -571,6 +571,23 @@ def _retries(source: str, *posts: Any) -> list[tuple[str, str]]:
     ]
 
 
+def test_a_read_shows_a_call_did_not_act_past_a_loop_no_iteration_of_which_acted() -> None:
+    """A note changes what the read reported, and a loop over no name writes none."""
+    source = CHECKED.replace(
+        "    try:\n        c3",
+        "    for n in names:\n        c4 = note(parcel_id=parcel_id)\n    try:\n        c3",
+    )
+    step = {"from": "none", "tool": "note", "to": "noted"}
+    noted = read_policy({"name": "noted", "initial": "none", "bad": [], "transitions": [step]})
+    rules: dict[str, Any] = {"policies": [noted], "postconditions": [ACTED]}
+    links = verify(read_program(source), BOOKING, SEND, errors=True, **rules).links
+    assert [
+        (link.where.rpartition(".")[2], link.claim, link.verdict)
+        for link in links
+        if link.claim in {RETRIED, REPEATED}
+    ] == [("empty:n", RETRIED, "proven"), ("items:n", REPEATED, "refuted")]
+
+
 def test_an_acted_postcondition_is_read_from_its_when() -> None:
     assert ACTED.acted
     assert not POST.acted

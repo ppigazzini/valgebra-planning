@@ -4014,3 +4014,140 @@ def test_a_run_ending_with_two_values_owed_names_the_first() -> None:
     monitor = _holding()
     assert monitor.ended()
     assert monitor.violations == ['nothing held falls for object_id "cup": the run ended in held']
+
+
+def _ruled(*steps: dict[str, Any], **rest: Any) -> Policy:
+    spec = {"name": "scans", "initial": "ready", "bad": ["stuck"], "transitions": [*steps]}
+    return read_policy(spec | rest)
+
+
+def _found(*, found: bool | None = None, **fields: Any) -> dict[str, Any]:
+    """Return a schema of results, `found` at the value given where one is."""
+    held = {"found": {"type": "boolean"} if found is None else {"const": found}}
+    return {"type": "object", "properties": held | fields, "required": ["found"]}
+
+
+ANY_RECORD = compile_schema({"type": "object"})
+FOUND, LOST = _found(found=True), _found(found=False)
+
+
+def test_a_call_no_answer_is_read_of_may_take_each_step_reading_its_result() -> None:
+    """Two results of one call are two steps, and neither stands in the other's way."""
+    policy = _ruled(
+        {"from": "ready", "tool": "scan", "result": FOUND, "to": "there"},
+        {"from": "ready", "tool": "scan", "result": LOST, "to": "stuck"},
+    )
+    at = frozenset({"ready"})
+    assert policy.step(at, "scan", ANY_RECORD) == {"ready", "there", "stuck"}
+    # The set its answers lie in leaves out the one it never gives.
+    always = compile_schema(FOUND)
+    assert policy.step(at, "scan", ANY_RECORD, answers=always) == {"ready", "there"}
+
+
+def test_a_step_an_earlier_one_takes_every_call_of_leads_nowhere() -> None:
+    near = _found(found=True, near={"const": True})
+    policy = _ruled(
+        {"from": "ready", "tool": "scan", "result": FOUND, "to": "there"},
+        {"from": "ready", "tool": "scan", "result": near, "to": "aside"},
+        {"from": "ready", "tool": "scan", "result": LOST, "to": "aside"},
+        {"from": "aside", "tool": "scan", "to": "stuck"},
+    )
+    # A scan that found nothing leads aside too, and it is no answer the second step reads.
+    told = [policy.leads(step, None, None) for step in policy.transitions]
+    assert told == [True, False, True, True]
+
+
+def test_the_steps_that_keep_a_policy_read_the_hints_of_the_call_it_keeps() -> None:
+    """A call to `scan`, which only reads, breaks the rule in `ready` by its hint alone."""
+    hints = frozenset({"readOnlyHint"})
+    policy = _ruled(
+        {"from": "ready", "hint": "readOnlyHint", "to": "stuck"},
+        {"from": "ready", "tool": "look", "to": "seen"},
+        {"from": "ready", "tool": "wait", "to": "waited"},
+        {"from": "waited", "hint": "readOnlyHint", "to": "stuck"},
+    )
+    at = frozenset({"ready"})
+    ways = policy.kept(at, "scan", ANY_RECORD, hints)
+    assert any("look" in way for way in ways)
+    assert not any("wait" in way for way in ways)
+
+
+def test_the_steps_that_keep_a_policy_read_the_answers_of_the_call_it_keeps() -> None:
+    """From `seen` a scan breaks the rule by an answer it never gives, so `look` leads there."""
+    policy = _ruled(
+        {"from": "ready", "tool": "scan", "to": "stuck"},
+        {"from": "ready", "tool": "look", "to": "seen"},
+        {"from": "seen", "tool": "scan", "result": LOST, "to": "stuck"},
+    )
+    at, hints = frozenset({"ready"}), frozenset[str]()
+    always = compile_schema(FOUND)
+    assert any("look" in way for way in policy.kept(at, "scan", ANY_RECORD, hints, always))
+    assert not any("look" in way for way in policy.kept(at, "scan", ANY_RECORD, hints))
+
+
+@pytest.mark.parametrize("per", [None, ""])
+def test_a_policy_that_names_no_argument_holds_one_instance(per: str | None) -> None:
+    """An empty name is none, whatever a call carries under it."""
+    steps = [
+        {"from": "still", "tool": "walk", "to": "moving"},
+        {"from": "moving", "tool": "walk", "to": "bad"},
+    ]
+    spec = {"name": "one walk", "initial": "still", "bad": ["bad"], "transitions": steps}
+    monitor = Monitor(read_policy(spec | {"per": per}))
+    assert [monitor.observe("walk", {"": place}) for place in ("a", "b")] == [False, True]
+
+
+def test_a_step_by_a_hint_is_none_where_the_tool_s_own_comes_first() -> None:
+    """Every scan takes the step naming it, so none takes the one a hint names after it."""
+    hints = frozenset({"readOnlyHint"})
+    west = {"type": "object", "properties": {"side": {"const": "west"}}, "required": ["side"]}
+    policy = _ruled(
+        {"from": "ready", "tool": "scan", "to": "stuck"},
+        {"from": "ready", "hint": "readOnlyHint", "arguments": west, "to": "seen"},
+    )
+    assert policy.kept(frozenset({"ready"}), "scan", ANY_RECORD, hints) == []
+    assert policy.kept(frozenset({"ready"}), "look", ANY_RECORD, hints) != []
+
+
+@pytest.mark.parametrize("seconds", [None, 5.0])
+def test_each_state_held_past_an_error_is_stepped_by_the_hints_of_a_call(
+    seconds: float | None,
+) -> None:
+    """A scan that answered with an error may have moved the rule or not, and a look reads both."""
+    steps = [
+        {"from": "ready", "tool": "scan", "to": "scanned"},
+        {"from": "scanned", "hint": "readOnlyHint", "to": "seen"},
+        {"from": "ready", "hint": "readOnlyHint", "to": "stuck"},
+    ]
+    if seconds is not None:
+        steps.append({"from": "seen", "after_s": seconds, "to": "ready"})
+    now = [0.0]
+    monitor = Monitor(_ruled(*steps), clock=lambda: now[0])
+    assert not monitor.observe("scan", {})
+    monitor.errored()
+    assert monitor.held() == {"ready", "scanned"}
+    assert monitor.observe("look", {}, frozenset({"readOnlyHint"}))
+    assert monitor.held() == {"seen", "stuck"}
+    # The first state is where the call the gate saw act left the one held first.
+    assert monitor.state == "seen"
+
+
+def test_a_call_refused_as_it_is_read_leaves_each_state_the_time_it_was_entered() -> None:
+    """A yes lapses five seconds after it was given, whatever call was refused since."""
+    now = [0.0]
+    policy = _ruled(
+        {"from": "ready", "tool": "approve", "to": "yes"},
+        {"from": "yes", "tool": "scan", "to": "ready"},
+        {"from": "yes", "after_s": 5, "to": "ready"},
+        {"from": "ready", "tool": "scan", "to": "stuck"},
+    )
+    monitor = Monitor(policy, clock=lambda: now[0])
+    assert not monitor.observe("approve", {})
+    now[0] = 3.0
+    assert not monitor.observe("scan", {})
+    monitor.unmade()
+    assert (monitor.state, monitor.held()) == ("yes", {"yes"})
+    now[0] = 4.0
+    assert monitor.held() == {"yes"}
+    now[0] = 6.0
+    assert monitor.held() == {"ready"}

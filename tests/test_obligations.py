@@ -280,6 +280,16 @@ def test_a_search_toward_an_end_tests_nothing_and_begins_where_a_call_may_reach_
     assert (planned.expanded, planned.cut) == counted
 
 
+def test_no_state_is_expanded_toward_an_end_a_key_it_may_lack_alone_feeds() -> None:
+    """A release takes the object a look may show, and a path to an end tests no key for it."""
+    look = _tool("look", {}, {"at": AN_ID}, READS, required=[])
+    task = read_task("note", {"said": {"type": "string"}}, {"type": "string"})
+    owed = _steps("p", "owing", ["owing"], ("owing", "release", "free"))
+    planned = _planned((look, GRASP, RELEASE), task, owed, depth=3)
+    assert planned.program is None
+    assert (planned.expanded, planned.cut) == (24, 5)
+
+
 def test_a_search_out_of_states_toward_an_end_says_so() -> None:
     """Whichever of the two searches spends the states it may expand, the reason counts them."""
     tools = (LOOK, UNLOCK, CLOSE)

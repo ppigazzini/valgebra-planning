@@ -720,6 +720,13 @@ def test_loops_one_in_another_are_walked_once_a_state(
     assert verify(read_program(source), TOOLS, TASK, policies=[policy]).links
 
 
+def test_a_program_read_in_as_many_blocks_as_the_bound_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(walks, "MAX_WALKED", 1)
+    assert verify(read_program("return x\n"), TOOLS, TASK).proven
+
+
 def test_a_program_read_in_more_blocks_than_the_bound_is_refused_at_its_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
