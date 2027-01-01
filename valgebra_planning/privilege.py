@@ -32,7 +32,8 @@ from __future__ import annotations
 import json
 import random
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -96,15 +97,30 @@ def _restriction(restriction: object) -> object:
     return False
 
 
+#: What a rule holds in Progent's format, before the fallback its runtime reads.
+_PARTS = 3
+
+
 def read_rules(rules: Iterable[Sequence[Any]]) -> tuple[Rule, ...]:
     """Read a tool's rules in the order they are tried: by priority, forbidding first.
 
-    A priority that is no integer and an effect that is neither 0, which allows, nor 1, which
+    Rules that are no list are a `TypeError`, and a rule of another shape a `ValueError`. A priority
+    that is no integer and an effect that is neither 0, which allows, nor 1, which
     forbids, are a `ValueError`: 1.5 cut to 1 tries a rule before one it stands past, and a policy
     that allows more then reads as a narrowing.
     """
+    if isinstance(rules, str | Mapping) or not isinstance(rules, Iterable):
+        message = f"a tool's rules are a list, not {rules!r}"
+        raise TypeError(message)
     rules = list(rules)
     for rule in rules:
+        listed = isinstance(rule, list | tuple) and len(rule) >= _PARTS
+        if not listed or not isinstance(rule[2], Mapping):
+            message = (
+                "a rule is a list of its priority, its effect and an object of its restrictions, "
+                f"not {rule!r}"
+            )
+            raise ValueError(message)
         if type(rule[0]) is not int or type(rule[1]) is not int or rule[1] not in (0, 1):
             message = f"a rule's priority is an integer and its effect 0 or 1, not {rule[:2]!r}"
             raise ValueError(message)
@@ -134,8 +150,29 @@ def allowed(rules: Sequence[Rule]) -> Validator[Any]:
 
 
 def read_privileges(policy: Mapping[str, Iterable[Sequence[Any]]]) -> dict[str, tuple[Rule, ...]]:
-    """Read a policy in Progent's format: each tool's rules, in the order they are tried."""
-    return {tool: read_rules(rules) for tool, rules in policy.items()}
+    """Read a policy in Progent's format: each tool's rules, in the order they are tried.
+
+    A policy that is no object is a `TypeError`, and a tool's rules are refused as `read_rules`
+    refuses them, naming the tool.
+    """
+    if not isinstance(policy, Mapping):
+        message = f"a privilege policy is an object of each tool's rules, not {policy!r}"
+        raise TypeError(message)
+    read = {}
+    for tool, rules in policy.items():
+        with named(tool):
+            read[tool] = read_rules(rules)
+    return read
+
+
+@contextmanager
+def named(tool: str) -> Generator[None]:
+    """Name ``tool`` in why its rules are refused."""
+    try:
+        yield
+    except (TypeError, ValueError) as refused:
+        refused.args = (f"tool {tool!r}: {refused}",)
+        raise
 
 
 @dataclass(frozen=True, slots=True)

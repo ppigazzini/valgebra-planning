@@ -34,20 +34,20 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- A loop's iteration ages what was read before it only where some result may take it there. A test
+  in the body on a value the field's own set holds and no whole result does, one that `not`, `oneOf`
+  or `enum` beside the properties rules out, is met by no run, so an act under it makes nothing
+  stale. A later read of a value held before the loop, under a fresh rule or a task's `fresh`, was
+  refuted there, and proven with the same test outside a loop.
 - A program of more calls that a policy reads than one walk holds is refused at its line, as a
   `ProgramError` of `critique` and a `WalkError` of `verify`. In 0.0.22 and before, a path of 330 calls
   to a tool whose answer a policy reads ends in Python's `RecursionError`.
 - A program reads a value at most 24 fields below a variable, and a deeper read is refused at its line.
   In 0.0.22 and before, `critique` reads any depth, and a field 60 levels below a result declared as an
   object alone holds it for more than six seconds: a program an agent writes could hold its caller.
-
-### Fixed
-
-- A loop's iteration ages what was read before it only where some result may take it there. A test
-  in the body on a value the field's own set holds and no whole result does, one that `not`, `oneOf`
-  or `enum` beside the properties rules out, is met by no run, so an act under it makes nothing
-  stale. A later read of a value held before the loop, under a fresh rule or a task's `fresh`, was
-  refuted there, and proven with the same test outside a loop.
+- A malformed rule of a privilege policy is refused in one line that names its tool, and `privileges`
+  exits 2. In 0.0.22 and before, an empty rule, a rule of two parts or one whose restrictions are a list
+  ends the command in a traceback and the status 1, which says that the new policy allows more.
 
 ## [0.0.22] - 2026-12-30
 

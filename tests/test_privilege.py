@@ -93,6 +93,35 @@ def test_a_rule_of_no_whole_priority_or_no_known_effect_is_refused(rule: list[An
         read_rules([[1, 0, {}, 0], [*rule, {}, 0]])
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [[], [1, 0], "abc", {0: 1, 1: 0, 2: {}}, [1, 0, []], [1, 0, None, 0]],
+    ids=["empty", "two-parts", "a-text", "an-object", "a-list-of-restrictions", "no-restrictions"],
+)
+def test_a_rule_of_another_shape_is_refused_naming_its_tool(rule: Any) -> None:
+    shape = "a rule is a list of its priority, its effect and an object of its restrictions"
+    with pytest.raises(ValueError, match=f"^{re.escape(f'{shape}, not {rule!r}')}$"):
+        read_rules([[1, 0, {}], rule])
+    with pytest.raises(ValueError, match=f"^tool 'move': {shape}"):
+        read_privileges({"send": [[1, 0, {}]], "move": [rule]})
+
+
+@pytest.mark.parametrize("rules", [5, None, "abc", {"a": 1}])
+def test_rules_that_are_no_list_are_refused_naming_their_tool(rules: Any) -> None:
+    said = re.escape(f"a tool's rules are a list, not {rules!r}")
+    with pytest.raises(TypeError, match=f"^{said}$"):
+        read_rules(rules)
+    with pytest.raises(TypeError, match=f"^tool 'move': {said}$"):
+        read_privileges({"move": rules})
+
+
+@pytest.mark.parametrize("policy", [5, None, [[1, 0, {}]]])
+def test_a_privilege_policy_that_is_no_object_is_refused(policy: Any) -> None:
+    said = f"a privilege policy is an object of each tool's rules, not {policy!r}"
+    with pytest.raises(TypeError, match=f"^{re.escape(said)}$"):
+        read_privileges(policy)
+
+
 def test_a_program_is_held_to_a_privilege_policy_before_it_runs() -> None:
     tools = {
         "send_slack_msg": read_contract(

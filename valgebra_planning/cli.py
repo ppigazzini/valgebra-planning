@@ -480,11 +480,12 @@ def _check(library: Library, *, as_json: bool, drifted: Sequence[Finding] = ()) 
 
 def _policy(path: Path) -> dict[str, tuple[Rule, ...]]:
     """Return the privilege policy ``path`` holds, each tool's set built, so a refusal is raised."""
-    from valgebra_planning.privilege import allowed, read_privileges  # noqa: PLC0415 - as below
+    from valgebra_planning.privilege import allowed, named, read_privileges  # noqa: PLC0415 - as below
 
     policy = read_privileges(json.loads(path.read_text(encoding="utf-8")))
-    for rules in policy.values():
-        allowed(rules)
+    for tool, rules in policy.items():
+        with named(tool):
+            allowed(rules)
     return policy
 
 

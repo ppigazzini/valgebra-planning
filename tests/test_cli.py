@@ -955,6 +955,28 @@ def test_privileges_names_the_dialect_an_expansion_shows_in_and_the_patterns_it_
     ]
 
 
+@pytest.mark.parametrize(
+    ("policy", "said"),
+    [
+        ({"move": [[1, 0]]}, "tool 'move': a rule is a list of its priority, its effect and an"),
+        ({"move": [[1, 0, {"place": {"type": "txt"}}]]}, "tool 'move': keyword 'type' holds 'txt'"),
+        ([], "a privilege policy is an object of each tool's rules, not []"),
+    ],
+    ids=["a-rule", "a-restriction", "the-policy"],
+)
+def test_privileges_exits_2_on_a_malformed_policy_naming_its_tool(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], policy: Any, said: str
+) -> None:
+    """A traceback ends with the status 1, which says that the new policy allows more."""
+    good, bad = tmp_path / "good.json", tmp_path / "bad.json"
+    good.write_text("{}", encoding="utf-8")
+    bad.write_text(json.dumps(policy), encoding="utf-8")
+    for given in ((good, bad), (bad, good)):
+        assert main(["privileges", *map(str, given)]) == 2
+        [line] = capsys.readouterr().err.splitlines()
+        assert line.startswith(f"{bad}: {said}")
+
+
 def test_privileges_notes_the_new_policy_reading_what_the_library_s_tools_take(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1029,7 +1051,7 @@ def test_privileges_names_a_policy_holding_a_pattern_it_cannot_read_and_exits_2(
     assert main(["privileges", str(paths["old"]), str(paths["new"])]) == 2
     printed = capsys.readouterr()
     assert printed.out == ""
-    assert printed.err.startswith(f"{paths[refused]}: pattern ")
+    assert printed.err.startswith(f"{paths[refused]}: tool 't': pattern ")
     assert said in printed.err
 
 

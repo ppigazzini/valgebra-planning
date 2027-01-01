@@ -23,6 +23,7 @@ from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
+from valgebra_planning.privilege import read_privileges
 from valgebra_planning.proxy import Events, proxy
 from valgebra_planning.servers import declaring
 from valgebra_planning.verify import verify
@@ -291,6 +292,15 @@ def _field_returned(depth: int) -> str:
     )
 
 
+def _privileges_read(rule: list[Any]) -> str:
+    """Return the class of the error a privilege policy of one ``rule`` ends in, or ``read``."""
+    try:
+        read_privileges({"move": [rule]})
+    except (LookupError, ValueError) as error:
+        return type(error).__name__
+    return "read"
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A yes given before a stop admits no act after it where the question takes more",
@@ -344,6 +354,15 @@ PROBES: tuple[Probe, ...] = (
         then="read",
         now="ProgramError",
         control=24,
+        alike="read",
+    ),
+    Probe(
+        entry="A malformed rule of a privilege policy is refused in one line that names its tool",
+        question=_privileges_read,
+        case=[1, 0],
+        then="IndexError",
+        now="ValueError",
+        control=[1, 0, {}],
         alike="read",
     ),
     Probe(
