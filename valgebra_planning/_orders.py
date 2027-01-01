@@ -17,10 +17,11 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
 
+from valgebra_planning._valgebra import json_key
 from valgebra_planning.contracts import JSON
-from valgebra_planning.policy import takeable
+from valgebra_planning.policy import Settles, takeable
 
 if TYPE_CHECKING:
     from valgebra_planning._valgebra import Validator
@@ -48,6 +49,25 @@ _ALWAYS = frozenset({_WHENEVER})
 _EARLY = frozenset({_SENT, _ACTED})
 
 
+#: Values a call carries, each an argument and its value's JSON, by which `Settles` tells it apart.
+_Carried: TypeAlias = frozenset[tuple[str, object]]
+
+
+def _carried(arguments: Mapping[str, Any], names: Iterable[str]) -> _Carried:
+    """Return the values ``arguments`` hold at ``names``, one it leaves out left out."""
+    return frozenset([(name, json_key(arguments[name])) for name in names if name in arguments])
+
+
+class Lost(NamedTuple):
+    """Calls no answer will come for, as one that settles them reads them."""
+
+    tool: str
+    #: What tells them from the other calls to their tool, and how many calls were made before no
+    #: answer was known to come for the last.
+    carried: _Carried = frozenset()
+    gone: float = math.inf
+
+
 @dataclass(slots=True, eq=False, repr=False)
 class Sent:
     """One call a gate or a run admitted, from its send until it ends."""
@@ -57,17 +77,45 @@ class Sent:
     hints: frozenset[str]
     #: The monitors of the policies reading it, none where no policy does.
     monitors: Sequence[Monitor] = ()
-    #: The tools whose lost calls it settles, its place among the calls made, and how many were
-    #: made before no answer was known to come for it.
-    settles: frozenset[str] = frozenset()
+    #: The tools whose lost calls it settles, each with the values those carry (`told`), its place
+    #: among the calls made, and how many were made before no answer was known to come for it.
+    settles: Mapping[str, _Carried] = field(default_factory=dict)
     place: int = 0
     gone: float = math.inf
     #: The set an answer of its tool lies in, where whoever reads one holds it to its contract.
     answers: Validator[Any] | None = None
 
-    def settling(self, tool: str, gone: float) -> bool:
-        """Return whether it settles a call to ``tool`` lost at ``gone``, before its own send."""
-        return tool in self.settles and gone < self.place
+    #: The values by which a call that settles it is told from one that does not.
+    carried: _Carried = frozenset()
+
+    def told(self, settles: Settles) -> None:
+        """Read which lost calls it settles, and by what a call settling it is told, by ``settles``.
+
+        A tool may end another's calls that carry what it was called with, as a stop of one arm
+        ends that arm's motion. A call leaving the argument out ends each of them, as it is an
+        event of every instance of a policy `per` that argument (Roşu and Chen 2012, Def. 11),
+        and one lost that left it out is ended by such a call alone: which arm it moves, nothing
+        says.
+        """
+        ended = settles.get(self.tool)
+        if ended:
+            self.settles = {tool: _carried(self.arguments, names) for tool, names in ended.items()}
+        by = [
+            names
+            for ended in settles.values()
+            for tool, names in ended.items()
+            if tool == self.tool
+        ]
+        self.carried = _carried(self.arguments, frozenset().union(*by))
+
+    def left(self) -> Lost:
+        """Return it as one no answer will come for."""
+        return Lost(self.tool, self.carried, self.gone)
+
+    def settling(self, lost: Lost) -> bool:
+        """Return whether it settles ``lost``, gone before its own send."""
+        agreed = self.settles.get(lost.tool)
+        return agreed is not None and lost.gone < self.place and agreed <= lost.carried
 
 
 class NoResult:
@@ -272,10 +320,10 @@ class Race:
     #: answer will come for. One of both was handed over (`Race.asked`): it acts between the two.
     paused: frozenset[Sent] = frozenset()
     lost: frozenset[Sent] = frozenset()
-    #: The calls held past `POSITIONS`, and those of them no answer will come for: the tool, when
-    #: the last was lost (`Sent.gone`), and how the policy reads each.
+    #: The calls held past `POSITIONS`, and those of them no answer will come for, each with how the
+    #: policy reads it.
     loose: Mapping[Sent, Reading] = field(default_factory=dict)
-    late: tuple[tuple[str, float, Reading], ...] = ()
+    late: tuple[tuple[Lost, Reading], ...] = ()
     #: Whether one of ``calls`` settles others (`Race.settled`).
     settling: bool = False
 
@@ -503,7 +551,7 @@ class Race:
         one of them, since two requests may reach their server in either order.
         """
         race = self
-        for call in [call for call in self.lost if by.settling(call.tool, call.gone)]:
+        for call in [call for call in self.lost if by.settling(call.left())]:
             if call in race.paused:
                 # Its next round may be sent yet, and reads what it returns.
                 race = replace(race, lost=race.lost - {call})
@@ -511,13 +559,13 @@ class Race:
             which = race.calls.index(call)
             phases = range(race.readings[which].size)
             race = race.without(which, phases, _without(race.seen, which, _EARLY))
-        late = tuple(held for held in race.late if not by.settling(held[0], held[1]))
+        late = tuple(held for held in race.late if not by.settling(held[0]))
         return replace(race, late=late)
 
-    def overtaken(self, tool: str, gone: float, where: _Where) -> bool:
-        """Return whether one settling a call to ``tool`` lost at ``gone`` acted in ``where``."""
+    def overtaken(self, lost: Lost, where: _Where) -> bool:
+        """Return whether one settling ``lost`` acted in ``where``."""
         return any(
-            call.settling(tool, gone) and phase >= (_ACTED if reading.starts else _ENDED)
+            call.settling(lost) and phase >= (_ACTED if reading.starts else _ENDED)
             for call, reading, phase in zip(self.calls, self.readings, where, strict=True)
         )
 
@@ -551,8 +599,9 @@ class Race:
 
     def beside(self, call: Sent, reading: Reading) -> Race:
         """Return the race with ``call``, read as ``reading``, held to act at any later time."""
-        others = (held for held in self.late if held[0] != call.tool or held[2] != reading)
-        return replace(self, late=(*others, (call.tool, call.gone, reading)))
+        lost = call.left()
+        others = (one for one in self.late if one[0][:2] != lost[:2] or one[1] != reading)
+        return replace(self, late=(*others, (lost, reading)))
 
     def asked(self, call: Sent, now: float, *, handed: bool) -> Race:
         """Return the race once ``call`` ended a round with no result: acted, or not yet.
@@ -616,7 +665,7 @@ class Race:
         self,
         where: _Where,
         state: str,
-        anytime: Iterable[tuple[str, float, Reading]],
+        anytime: Iterable[tuple[Lost, Reading]],
         calls: Iterable[int],
     ) -> Iterator[tuple[_Where, str | None]]:
         """Yield each move one of ``calls`` may make from ``state``: a position, a state or None.
@@ -625,8 +674,8 @@ class Race:
         """
         for which in calls:
             yield from self.moves_of(which, where, state)
-        for tool, gone, reading in anytime:
-            if self.settling and self.overtaken(tool, gone, where):
+        for lost, reading in anytime:
+            if self.settling and self.overtaken(lost, where):
                 continue
             for target in reading.anytime(state):
                 yield where, target
@@ -639,7 +688,7 @@ class Race:
             return []
         over = waits = call in self.paused
         if call in self.lost:
-            over = self.settling and self.overtaken(call.tool, call.gone, where)
+            over = self.settling and self.overtaken(call.left(), where)
         # One that acts no more may have reached what its next round returns.
         if over and (phase == _SENT or not waits):
             return []
@@ -676,11 +725,11 @@ class Race:
             ]
         return found
 
-    def anytime(self) -> list[tuple[str, float, Reading]]:
+    def anytime(self) -> list[tuple[Lost, Reading]]:
         """Return each call held past `POSITIONS`, as ``late`` holds one: many alike are one."""
         if not self.loose:
             return list(self.late)
-        out = {id(reading): ("", math.inf, reading) for reading in self.loose.values()}
+        out = {id(reading): (Lost(""), reading) for reading in self.loose.values()}
         return [*out.values(), *self.late]
 
 

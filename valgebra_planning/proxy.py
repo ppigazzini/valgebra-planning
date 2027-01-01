@@ -269,7 +269,7 @@ class ProxyRules(TypedDict, total=False):
     flows: Sequence[Flow]
     after_violation: Iterable[str]
     preempts: Iterable[str]
-    settles: Mapping[str, Iterable[str]] | None
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]] | None
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]]
     error_texts: Mapping[str, object] | None
     forwards_elicitation: Mapping[str, Mapping[str, object]]
@@ -504,8 +504,9 @@ class Gate:
     minted: set[tuple[str, tuple[str, ...], object]] = field(default_factory=set)
     #: The clock a forwarded request's time is counted by.
     clock: Callable[[], float] = field(default=LAPSE_CLOCK, repr=False)
-    #: The tools each tool settles: once a call to it acts, none of their calls lost before acts.
-    settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: The tools each tool settles, each with the arguments the two calls agree on: once a call to
+    #: it acts, no such call of theirs lost before acts.
+    settles: Mapping[str, Mapping[str, AbstractSet[str]]] = field(default_factory=dict)
     #: What a forwarded request's message opens with: nothing, inside the server that asks.
     asker: str = field(default=ASKER, repr=False)
     #: The numbers forwarded requests are told by, one sequence for every gate of a proxy.
@@ -525,7 +526,7 @@ class Gate:
     _withdrawn: frozenset[str] = field(default=frozenset(), init=False, repr=False)
     #: How many calls were made, and the last of each tool's that no answer will come for.
     _sent: int = field(default=0, init=False, repr=False)
-    _lost: dict[str, Call] = field(default_factory=dict, init=False, repr=False)
+    _lost: dict[tuple[object, ...], Call] = field(default_factory=dict, init=False, repr=False)
     #: How many preempting calls that may act were made, and the last one's tool: a call that
     #: waited in order while one was made was sent before it (`Gate.superseded`).
     _preempted: int = field(default=0, init=False, repr=False)
@@ -843,21 +844,31 @@ class Gate:
     def told(self, names: Iterable[str], between: str = ", ") -> str:
         """Return ``names`` as a refusal says them: a tool the caller is not offered is unnamed.
 
+        A mapping gives what is said of each.
+
         A call to it is answered as to one the proxy lacks, so an agent told its name spends a
         turn on it, or reads it as another route to what was refused (`Monitor.ways_out`).
         """
-        names, hidden = set(names), self.hidden()
-        unnamed = ["a tool you are not offered"] if names & hidden else []
-        return between.join([*sorted(names - hidden), *unnamed])
+        said = names if isinstance(names, Mapping) else {name: name for name in names}
+        hidden = self.hidden()
+        unnamed = ["a tool you are not offered"] if said.keys() & hidden else []
+        return between.join([*(said[name] for name in sorted(said.keys() - hidden)), *unnamed])
 
     def unsettled(self, lost: Iterable[Call]) -> list[str]:
         """Return what a refusal says of each of ``lost``: that it may act yet, and what ends it."""
         said = []
         for call in lost:
-            settling = [by for by, ended in self.settles.items() if call.tool in ended]
+            settling = {
+                by: f"{by} with the same {' and '.join(sorted(ended[call.tool]))}"
+                if ended[call.tool]
+                else by
+                for by, ended in self.settles.items()
+                if call.tool in ended
+            }
             way = f": {self.told(settling, ' or ')} ends it" if settling else ""
             said.append(f"a call to {self.told([call.tool])} no answer came for may act yet{way}")
-        return said
+        # Two lost calls that one argument tells apart are said alike: no value is named.
+        return [*dict.fromkeys(said)]
 
     def made(self, tool: str) -> Call:
         """Read the call to ``tool`` just admitted as sent; return it, as its outcome is read by.
@@ -1117,10 +1128,11 @@ class Gate:
                 contract.hints,
                 monitors,
                 arrived=self._preempted,
-                settles=self.settles.get(tool, frozenset()),
                 place=self._sent + 1,
                 principal=principal,
             )
+            if self.settles:
+                call.told(self.settles)
         if self._timed and tool in self.preempts:
             timed = [monitor for monitor in self.watching() if monitor.policy.lapses]
             for monitor in timed:
@@ -1293,15 +1305,16 @@ class Gate:
         """
         if not by.settles:
             return
-        handed = [call for call in self._asked.values() if by.settling(call.tool, call.gone)]
-        if not handed and by.settles.isdisjoint(self._lost):
+        handed = [call for call in self._asked.values() if by.settling(call.left())]
+        over = {key for key, call in self._lost.items() if by.settling(call.left())}
+        if not handed and not over:
             return
         for monitor in self.everyone():
             _orders.settled(monitor, by)
         for call in handed:
             call.handed, call.gone = False, math.inf
             self.landed(call)
-        self._lost = {t: call for t, call in self._lost.items() if not by.settling(t, call.gone)}
+        self._lost = {key: call for key, call in self._lost.items() if key not in over}
         self._withdrawn = frozenset().union(*(call.withdraws for call in self._lost.values()))
         self._late = any(call.monitors for call in self._lost.values())
 
@@ -1326,7 +1339,8 @@ class Gate:
         answered with a state alone and no round followed (`waits`). It ends where a call to a tool
         of ``settles`` made since is answered (`settled`).
         """
-        call.gone, self._lost[call.tool] = min(call.gone, self._sent), call
+        call.gone = min(call.gone, self._sent)
+        self._lost[call.left()[:2]] = call
         if self._shown is not None:
             self._shown.ends(call)
         self._withdrawn |= call.withdraws
@@ -1856,7 +1870,7 @@ def _gate(
     flows: Sequence[Flow] = (),
     after_violation: Iterable[str] = (),
     preempts: Iterable[str] = (),
-    settles: Mapping[str, Iterable[str]] | None = None,
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]] | None = None,
     non_text_blocks: Iterable[str] | Mapping[str, Iterable[str]] = (),
     error_texts: Mapping[str, object] | None = None,
     forwards_elicitation: Mapping[str, Mapping[str, object]] | None = None,

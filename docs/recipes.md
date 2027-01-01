@@ -795,6 +795,15 @@ moves the robot after. A stop that answers as it is received, the robot still sl
 walk, and is not named. Neither is a tool that reads: a pose that has not changed fits a walk about
 to start as it fits one that is over.
 
+A robot of two arms stops each by itself, and a stop of the right one says nothing of a motion of the
+left. An object in place of the list names the arguments the two calls agree on:
+`"settles": {"stop_arm": {"move_arm": ["arm"]}}`. `stop_arm(arm='left')` then ends the lost motion of
+the left arm, its value read as `per` reads one, and the refusal of a grasp meanwhile says `a call to
+move_arm no answer came for may act yet: stop_arm with the same arm ends it`. A stop called without the
+argument ends the motion of each arm, as a call lacking a policy's `per` is an event of every instance:
+where the server stops one arm then, list the argument under `required` in the stop's schema. A motion
+called without it is ended by such a stop alone.
+
 ## A distance measured for the object, since the last move
 
 A grasp at a distance measured before the robot moved, or measured for another object, reaches

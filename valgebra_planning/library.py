@@ -496,8 +496,13 @@ def preempts(directory: Path) -> frozenset[str]:
     return _named(directory, "preempts")
 
 
-def settles(directory: Path) -> dict[str, frozenset[str]]:
+def settles(directory: Path) -> dict[str, dict[str, frozenset[str]]]:
     """Return the tools whose lost calls each tool ends: ``"settles": {tool: [...]}``.
+
+    Each stands with the arguments a call ends the calls agreeing on, which an object in place of
+    the list names, as ``{"stop_arm": {"move_arm": ["arm"]}}`` of a robot whose arms stop apart: a
+    stop that leaves the argument out ends the motion of each. A list names none, and a call ends
+    every call of the tool.
 
     A call that timed out may act at any later time, so a policy and a fresh rule are held as if
     it may until a call to a tool named for it here, sent since, answers with a result. The claim
@@ -508,17 +513,29 @@ def settles(directory: Path) -> dict[str, frozenset[str]]:
     return _settled(_document(directory / "tools.json", _TOOLS_KEYS, "tools"))
 
 
-def _settled(document: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+def _settled(document: Mapping[str, Any]) -> dict[str, dict[str, frozenset[str]]]:
     """Return what `settles` reads of a library's ``tools.json``."""
     return settled_tools(document.get("settles", {}), "tools.json: 'settles'")
 
 
-def settled_tools(named: object, what: str) -> dict[str, frozenset[str]]:
-    """Return the tools ``named`` lists for each tool, for the rule ``what``; refuse any other."""
-    refusal = f"{what} maps a tool's name to a list of tool names, not {named!r}"
+def settled_tools(named: object, what: str) -> dict[str, dict[str, frozenset[str]]]:
+    """Return the tools ``named`` holds for each tool, for the rule ``what``; refuse any other.
+
+    Each stands with the arguments the two calls agree on, none where a list names it.
+    """
+    refusal = (
+        f"{what} maps a tool's name to a list of tool names, or to an object of each one's "
+        f"arguments the two agree on, not {named!r}"
+    )
     if not isinstance(named, Mapping):
         raise TypeError(refusal)
-    return {tool: _names_in(ended, refusal) for tool, ended in named.items()}
+    held: dict[str, dict[str, frozenset[str]]] = {}
+    for tool, ended in named.items():
+        if isinstance(ended, Mapping):
+            held[tool] = {name: _names_in(agreed, refusal) for name, agreed in ended.items()}
+        else:
+            held[tool] = dict.fromkeys(_names_in(ended, refusal), frozenset())
+    return held
 
 
 #: The blocks other than text a tool's result may hold (MCP 2026-07-28, Tool Result).

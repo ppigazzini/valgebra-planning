@@ -13,6 +13,7 @@ from mcp import Client, types
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract, read_postcondition, unshown
+from valgebra_planning.policy import agreeing
 from valgebra_planning.proxy import Gate, read_proxy
 
 ARRIVED = {"properties": {"arrived": {"const": True}}, "required": ["arrived"]}
@@ -97,7 +98,7 @@ def _orders(calls: int) -> Iterator[tuple[int, ...]]:
 
 def _session(order: tuple[int, ...], calls: Sequence[_Interval]) -> Iterator[tuple[Any, Any]]:
     """Make ``calls`` in ``order``; yield what the gate says of each read and what it should."""
-    gate = _gate(settles={"stop": frozenset({"walk", "turn"})})
+    gate = _gate(settles=agreeing({"stop": ["walk", "turn"]}))
     for now, which in enumerate(order):
         one = calls[which]
         if one.sent == math.inf:

@@ -59,6 +59,8 @@ from valgebra_planning.policy import (
     Cells,
     Monitor,
     Policy,
+    Settles,
+    agreeing,
     check_settles,
     result_guards,
 )
@@ -289,16 +291,17 @@ class _Late:
     """The calls of a run no answer came for, each of which may act at any later time."""
 
     #: The tools whose lost calls each tool ends, and those called whatever a lost call may do.
-    settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    settles: Settles = field(default_factory=dict)
     preempts: frozenset[str] = frozenset()
-    #: The last call of each tool that is lost.
-    lost: dict[str, _orders.Sent] = field(default_factory=dict)
+    #: The last lost call of each tool, or of each value a call that settles it is told by.
+    lost: dict[tuple[object, ...], _orders.Sent] = field(default_factory=dict)
     #: The call being made, where it is held beside others: one is lost, or it goes on in rounds.
     out: _orders.Sent | None = None
 
     def yet(self, moves: Callable[[str, frozenset[str]], bool]) -> str | None:
         """Return what a refusal says of the first lost call ``moves`` holds of, or None."""
-        return next((_late(t) for t, call in self.lost.items() if moves(t, call.hints)), None)
+        lost = self.lost.values()
+        return next((_late(call.tool) for call in lost if moves(call.tool, call.hints)), None)
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -355,8 +358,9 @@ class _Runner:
         """Record a broken check; return the run it ends when contracts are enforced."""
         self.broken.append(message)
         if self.enforce:
-            held = self.late.lost if self.late and check in _HELD_LATE else ()
-            why = Refusal(check, tool, lapsed=lapsed, lost=next(iter(held), None))
+            held = self.late.lost if self.late and check in _HELD_LATE else {}
+            lost = next((call.tool for call in held.values()), None)
+            why = Refusal(check, tool, lapsed=lapsed, lost=lost)
             return Run(None, None, tuple(self.broken), message, why)
         return None
 
@@ -583,10 +587,10 @@ class _Runner:
             arguments,
             self.contracts[tool].hints,
             self.every(),
-            settles=late.settles.get(tool, frozenset()),
             place=self.made + 1,
             answers=self.contracts[tool].returns,
         )
+        out.told(late.settles)
         return out
 
     def beside(self, tool: str, arguments: dict[str, Any]) -> tuple[_Late, _orders.Sent]:
@@ -605,13 +609,13 @@ class _Runner:
         read before the lost call acted, so a rule naming the lost call takes none.
         """
         late.out = None
-        over = {t: call for t, call in late.lost.items() if by.settling(t, call.gone)}
+        over = [call for call in late.lost.values() if by.settling(call.left())]
         if over:
             for flow in self.flows:
-                for tool, call in over.items():
-                    if flow.withdrawn_by and flow.withdraws(tool, call.hints):
-                        self.withdrawn[flow.name] = (self.made - 1, tool)
-            late.lost = {t: call for t, call in late.lost.items() if t not in over}
+                for call in over:
+                    if flow.withdrawn_by and flow.withdraws(call.tool, call.hints):
+                        self.withdrawn[flow.name] = (self.made - 1, call.tool)
+            late.lost = {key: call for key, call in late.lost.items() if call not in over}
             refused = self.policed(lambda monitor: _orders.settled(monitor, by), by.tool)
             if refused is not None:
                 return refused
@@ -1017,7 +1021,7 @@ class _Runner:
                 return self.policed(lambda monitor: _orders.ended(monitor, out, how), tool)
             out.gone = self.made
             refused = self.policed(lambda monitor: _orders.lost(monitor, out), tool)
-            late.lost[tool] = out
+            late.lost[out.left()[:2]] = out
             return refused
         if how == "unread":
             return self.policed(
@@ -1139,7 +1143,7 @@ class RunRules(TypedDict, total=False):
     refusal_texts: Mapping[str, object] | None
     #: The tools whose calls that timed out each tool ends, as `valgebra_planning.library.settles`
     #: reads them.
-    settles: Mapping[str, Iterable[str]] | None
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]] | None
     #: The tools called whatever a call that timed out may do after, as a robot's stop: a policy
     #: refuses a call to one only for what the calls before it did.
     preempts: Collection[str]
@@ -1220,7 +1224,7 @@ def _ruled(
     sets: Mapping[str, Slot] | None = None,
     error_texts: Mapping[str, object] | None = None,
     refusal_texts: Mapping[str, object] | None = None,
-    settles: Mapping[str, Iterable[str]] | None = None,
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]] | None = None,
     preempts: Collection[str] = (),
     clock: Callable[[], float] = LAPSE_CLOCK,
     pause: Callable[[int], float] = paced,
@@ -1322,12 +1326,12 @@ def _runner(
 
 
 def _claimed(
-    settles: Mapping[str, Iterable[str]],
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]],
     preempts: frozenset[str],
     contracts: Mapping[str, Contract],
 ) -> _Late:
     """Return what a run holds of its lost calls, each tool the two claims name one it is given."""
-    late = _Late({tool: frozenset(ended) for tool, ended in settles.items()}, preempts)
+    late = _Late(agreeing(settles), preempts)
     check_settles(late.settles, contracts)
     if unknown := sorted(preempts - contracts.keys()):
         message = f"preempts: {unknown[0]!r} is no tool listed"

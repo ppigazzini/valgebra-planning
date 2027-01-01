@@ -548,19 +548,28 @@ def test_a_library_names_the_tools_called_after_a_violation_in_a_list(
         assert reader(tmp_path) == {"stop"}
 
 
-@pytest.mark.parametrize("named", ["stop", ["stop"], {"stop": "walk"}, {"stop": [1]}], ids=repr)
+@pytest.mark.parametrize(
+    "named",
+    ["stop", ["stop"], {"stop": "walk"}, {"stop": [1]}, {"stop": {"walk": "arm"}}],
+    ids=repr,
+)
 def test_a_library_maps_each_tool_to_the_tools_whose_lost_calls_it_ends(
     tmp_path: Path, named: object
 ) -> None:
-    def read(value: object) -> dict[str, frozenset[str]]:
+    def read(value: object) -> dict[str, dict[str, frozenset[str]]]:
         text = json.dumps({"tools": [], "settles": value})
         (tmp_path / "tools.json").write_text(text, encoding="utf-8")
         return settles(tmp_path)
 
-    says = f"tools.json: 'settles' maps a tool's name to a list of tool names, not {named!r}"
+    says = (
+        "tools.json: 'settles' maps a tool's name to a list of tool names, or to an object of each"
+        f" one's arguments the two agree on, not {named!r}"
+    )
     with pytest.raises(TypeError, match=f"^{re.escape(says)}$"):
         read(named)
-    assert read({"stop": ["walk"]}) == {"stop": {"walk"}}
+    assert read({"stop": ["walk"]}) == {"stop": {"walk": set()}}
+    arms = {"stop": {"walk": [], "move": ["arm", "speed"]}}
+    assert read(arms) == {"stop": {"walk": set(), "move": {"arm", "speed"}}}
     (tmp_path / "tools.json").write_text('{"tools": []}', encoding="utf-8")
     assert settles(tmp_path) == {}
 
@@ -1107,7 +1116,7 @@ def test_run_holds_a_run_to_what_the_library_says_ends_a_lost_call(
     library = _library(tmp_path, settles={"close_case": ["open_claim"]}, preempts=["close_case"])
     assert main(["run", library, *SETTLE, "--server", SERVER]) == 0
     capsys.readouterr()
-    assert held["settles"] == {"close_case": {"open_claim"}}
+    assert held["settles"] == {"close_case": {"open_claim": set()}}
     assert held["preempts"] == {"close_case"}
 
 
@@ -1619,7 +1628,7 @@ def test_the_proxy_takes_every_rule_and_reading_its_library_names(
         "closed_results": True,
         "after_violation": {"find_parcel"},
         "preempts": {"close_case"},
-        "settles": {"close_case": {"open_claim"}},
+        "settles": {"close_case": {"open_claim": set()}},
         "non_text_blocks": {"redirect": {"image"}},
         "error_texts": {"find_parcel": {"pattern": "^no parcel "}},
         "forwards_elicitation": {"open_claim": CLAIMING},

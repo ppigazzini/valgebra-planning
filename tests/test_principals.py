@@ -18,7 +18,7 @@ from test_held_values import _gate, _sent
 from test_orders import CONTRACTS, EVENTS, SETTLES, TOOLS, drawn, told
 
 from valgebra_planning import _orders
-from valgebra_planning.policy import Monitor, read_policy
+from valgebra_planning.policy import Monitor, agreeing, read_policy
 from valgebra_planning.proxy import Call, Gate, Refusal, _principal, _refusal, _unnamed
 
 WHO = ("ann", "bob", "eve")
@@ -53,7 +53,7 @@ class Session:
                 [Monitor(policy, clock=lambda: self.now) for policy in self.policies],
                 [],
                 preempts=frozenset({"stop", "halt"}),
-                settles=SETTLES,
+                settles=agreeing(SETTLES),
                 clock=lambda: self.now,
             )
             for kind in (Gate, Plain)
@@ -373,7 +373,7 @@ def test_a_principal_whose_lost_call_another_s_stop_settled_is_dropped(
     who = ["ann"]
     monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: who[0])
     steps = (("s", "halt", None, "t"), ("t", "walk", "no", "bad"), ("s", "stop", None, "s"))
-    gate = Gate(CONTRACTS, [Monitor(read_policy(_bad(*steps)))], [], settles=SETTLES)
+    gate = Gate(CONTRACTS, [Monitor(read_policy(_bad(*steps)))], [], settles=agreeing(SETTLES))
     gate.lost(_sends(gate, who, "ann", "walk"))
     for _ in range(3):
         gate.errored("stop", _sends(gate, who, "bob", "stop"))

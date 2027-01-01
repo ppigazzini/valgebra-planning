@@ -26,7 +26,7 @@ from valgebra_planning import _orders
 from valgebra_planning.contracts import echoing, read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
-from valgebra_planning.policy import Monitor, read_policy
+from valgebra_planning.policy import Monitor, agreeing, read_policy
 from valgebra_planning.proxy import (
     SEALED_SECONDS,
     Asking,
@@ -353,7 +353,7 @@ def test_a_run_refuses_a_claim_its_contracts_do_not_bear(rules: dict[str, Any], 
     with pytest.raises(ValueError, match=f"^{re.escape(says)}$"):
         _ran(PICK, {}, **rules)
     if "settles" in rules:
-        named = {tool: frozenset(ended) for tool, ended in rules["settles"].items()}
+        named = agreeing(rules["settles"])
         with pytest.raises(ValueError, match=f"^{re.escape(says)}$"):
             _gate(settles=named)
 
@@ -541,7 +541,7 @@ def _answered(gate: Gate, tool: str, arguments: dict[str, Any]) -> str | None:
     return gate.after(tool, ANSWERS[tool], arguments, call)
 
 
-SETTLES = {"stop": frozenset({"walk_to"})}
+SETTLES = {"stop": {"walk_to": frozenset[str]()}}
 POSE, GRASP = {"object_id": "obj_1"}, {"distance_m": 0.4}
 
 
@@ -991,7 +991,7 @@ def test_the_calls_a_gate_admits_are_placed_as_they_are_made() -> None:
 
 
 def test_a_refusal_names_each_tool_that_ends_the_call_it_waits_on() -> None:
-    gate = _gate(settles={"stop": frozenset({"walk_to"}), "grasp": frozenset({"walk_to"})})
+    gate = _gate(settles=agreeing({"stop": ["walk_to"], "grasp": ["walk_to"]}))
     gate.lost(_made(gate, "walk_to", {"place": "a"}))
     assert (gate.before("grasp", GRASP) or "").endswith(f"{LATE}: grasp or stop ends it")
 
@@ -1538,3 +1538,135 @@ def test_a_walk_whose_result_is_refused_is_read_by_the_place_it_was_to(
     assert made == ["walk_to"]
     assert ended.refused is not None
     assert [*ended.pending] == ['stuck for place "obj_1" may hold stuck']
+
+
+#: A robot of two arms: each call takes the arm, and `measure` returns a distance.
+ARM = {"enum": ["left", "right"]}
+FIELDS = {"type": "object", "properties": {"arm": ARM, "distance": NUMBER}}
+ARMS = {
+    name: read_contract(
+        {
+            "name": name,
+            "inputSchema": FIELDS,
+            "outputSchema": FIELDS,
+            "annotations": {"readOnlyHint": name == "measure"},
+        }
+    )
+    for name in ("move_arm", "stop_arm", "measure", "grasp")
+}
+BESIDE = read_policy(
+    {
+        "name": "no grasp beside a motion",
+        "initial": "still",
+        "bad": ["crashed"],
+        "transitions": [
+            {"from": "still", "tool": "move_arm", "to": "moving"},
+            {"from": "moving", "tool": "stop_arm", "to": "still"},
+            {"from": "moving", "tool": "grasp", "to": "crashed"},
+        ],
+    }
+)
+MEASURED_SINCE = read_flow(
+    {
+        "name": "a distance measured since the last motion",
+        "sources": ["measure"],
+        "sink": {"tool": "grasp", "argument": "distance"},
+        "only": True,
+        "fresh": ["move_arm"],
+    }
+)
+BY_ARM = {"stop_arm": {"move_arm": ["arm"]}}
+LEFT, RIGHT, EITHER = {"arm": "left"}, {"arm": "right"}, {}
+
+
+@pytest.mark.parametrize(
+    ("lost", "stops", "ended"),
+    [
+        ([LEFT], [LEFT], True),
+        ([LEFT], [RIGHT], False),
+        ([LEFT], [EITHER], True),
+        ([LEFT, RIGHT], [LEFT], False),
+        ([LEFT, RIGHT], [RIGHT], False),
+        ([LEFT, RIGHT], [RIGHT, LEFT], True),
+        ([LEFT, RIGHT], [EITHER], True),
+        ([EITHER], [LEFT, RIGHT], False),
+        ([EITHER], [EITHER], True),
+        ([LEFT, LEFT], [LEFT], True),
+        ([LEFT, RIGHT], [], False),
+        ([LEFT, RIGHT, LEFT], [LEFT], False),
+    ],
+)
+@pytest.mark.parametrize("rules", [{"flows": [MEASURED_SINCE]}, {"policies": [BESIDE]}])
+def test_a_stop_of_one_arm_ends_the_lost_motion_of_that_arm_alone(
+    lost: list[dict[str, str]], stops: list[dict[str, str]], rules: dict[str, Any], *, ended: bool
+) -> None:
+    """A grasp waits for each arm's motion to be over, under a fresh rule and under a policy."""
+    gate = _gate_of(ARMS, settles=BY_ARM, **rules)
+    for given in lost:
+        assert gate.before("move_arm", given) is None
+        gate.lost(gate.made("move_arm"))
+    for tool, given in [*(("stop_arm", given) for given in stops), ("measure", {})]:
+        assert gate.before(tool, given) is None
+        assert gate.after(tool, {"distance": 0.3}, given, gate.made(tool)) is None
+    refused = gate.before("grasp", {"distance": 0.3})
+    assert (refused is None) is ended
+    if refused is not None:
+        # Two motions still lost are said once, and no arm is named.
+        end = "no answer came for may act yet: stop_arm with the same arm ends it"
+        assert refused.count(f"a call to move_arm {end}") == refused.count("may act yet") == 1
+
+
+def test_a_refusal_names_each_argument_a_stop_shares_with_the_motion_it_ends() -> None:
+    gate = _gate_of(
+        ARMS, settles={"stop_arm": {"move_arm": ["distance", "arm"]}}, policies=[BESIDE]
+    )
+    assert gate.before("move_arm", LEFT) is None
+    gate.lost(gate.made("move_arm"))
+    refused = gate.before("grasp", {"distance": 0.3})
+    assert refused is not None
+    assert refused.endswith("may act yet: stop_arm with the same arm and distance ends it")
+
+
+@pytest.mark.parametrize(
+    ("claim", "says"),
+    [
+        ({"stop_arm": {"move_arm": ["hand"]}}, "settles: stop_arm takes no argument 'hand'"),
+        ({"stop_arm": {"walk": ["arm"]}}, "settles: 'walk' is no tool listed"),
+        ({"stop_arm": {"home": ["arm"]}}, "settles: home takes no argument 'arm'"),
+    ],
+)
+def test_a_claim_agreeing_on_an_argument_either_tool_does_not_take_is_refused(
+    claim: dict[str, Any], says: str
+) -> None:
+    """Left out of every call, a name misspelled would have each stop end every motion."""
+    tools = {**ARMS, "home": read_contract({"name": "home", "inputSchema": {"type": "object"}})}
+    with pytest.raises(ValueError, match=f"^{re.escape(says)}$"):
+        _gate_of(tools, settles=claim)
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["one-lost", "both-lost"])
+@pytest.mark.parametrize("stopped", ["left", "right"])
+def test_a_run_s_stop_of_one_arm_ends_the_lost_motion_of_that_arm_alone(
+    stopped: str, *, both: bool
+) -> None:
+    ended, tried = stopped == "left" and not both, "try:\n    c1 = move_arm(arm=moved)\n"
+    last = "c2 = stop_arm(arm=stopped)\n    c3 = grasp(arm=moved)\n    return moved\nreturn moved\n"
+    if both:
+        last = f"pass\ntry:\n    c0 = move_arm(arm=stopped)\nexcept ToolError:\n    {last}"
+        last = last.replace("stop_arm(arm=stopped)", "stop_arm(arm='right')")
+    program = read_program(f"{tried}except ToolError:\n    {last}")
+
+    def moving(**_: Any) -> Any:
+        raise TIMED_OUT
+
+    ran = run(
+        program,
+        ARMS,
+        read_task("pick", {"moved": ARM, "stopped": ARM}, ARM),
+        {"moved": "left", "stopped": stopped},
+        {"move_arm": moving, "stop_arm": dict, "grasp": dict},
+        policies=[BESIDE],
+        settles=BY_ARM,
+    )
+    assert (ran.refused is None) is ended
+    assert ended or (ran.why is not None and ran.why.lost == "move_arm")

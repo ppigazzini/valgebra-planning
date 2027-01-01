@@ -883,9 +883,10 @@ then on, and refuses a call that some order of the two takes to a bad state, a v
 or the task holds fresh that was read before the lost call may have acted, and the run's own end
 where an order leaves a policy broken past it. The refusal says so, `a call to walk_to no answer
 came for may act yet`, and `Refusal.lost` names the tool. A call to a tool `tools.json` maps to it
-under `"settles"`, as `{"stop": ["walk_to"]}`, ends it once it answers with a result, and so does a
-later attempt that answers where the library names the tool's idempotency key. A tool of `"preempts"` is called whatever the lost call may
-do after it. `run_on_server` raises `UnansweredError` with `over` true where the server answered the
+under `"settles"`, as `{"stop": ["walk_to"]}`, ends it once it answers with a result; mapped with an
+argument, as `{"stop_arm": {"move_arm": ["arm"]}}`, a stop of the same arm does, or one that names
+none. So does a later attempt that answers where the library names the tool's idempotency key. A tool
+of `"preempts"` is called whatever the lost call may do after it. `run_on_server` raises `UnansweredError` with `over` true where the server answered the
 call and its outcome is not read, and such a call acts no more. A
 call a server answers with its state alone is sent again by the client that made it, a call of
 several rounds (MCP 2026-07-28, Multi Round-Trip Requests): the run and the proxy hold each later

@@ -7,14 +7,13 @@ import inspect
 import json
 import random
 import warnings
-from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
 import pytest
 from mcp import Client, types
 from mcp.server.lowlevel import Server
-from test_orders import ENDS, EVENTS, KEYS, SETTLES, Policy, Session, drawn, held, step, told
+from test_orders import ENDS, EVENTS, KEYS, SETTLES, Claim, Policy, Session, drawn, held, step, told
 
 from valgebra_planning import _orders
 from valgebra_planning import proxy as proxy_module
@@ -657,7 +656,7 @@ def test_check_reads_an_event_as_a_move_of_the_policy() -> None:
 )
 @pytest.mark.parametrize("lapses", [False, True], ids=["untimed", "timed"])
 def test_a_gate_holds_every_state_an_event_beside_the_calls_leaves(
-    ends: tuple[str, ...], settles: Mapping[str, frozenset[str]], *, lapses: bool
+    ends: tuple[str, ...], settles: Claim, *, lapses: bool
 ) -> None:
     """An event is at one moment, and a call out acts before it or after: the oracle walks both."""
     exact = more = beside = 0

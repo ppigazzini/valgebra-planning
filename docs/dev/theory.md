@@ -576,15 +576,17 @@ made since leaves (Bertoli et al. 2006, §3). A call one order takes to a bad st
 is the end of a run past which one still leads there, since no later check reads it. Two guarantees
 end it. A library names under `"settles"` the tools a call to which ends another tool's, as a robot's
 stop ends its walk: once one sent since answers with a result, a call lost before it was sent acts no
-more. And where a tool takes a key its library names, an attempt that answers stands for each
-attempt before it that timed out, a replay adding no effect (Liu et al. 2026, §3.2). A
-read that shows no effect fits a call still running (Liu et al. 2026, §3.3), so no read-only tool is
-named.
+more. Where the library names arguments the two agree on, as the arm a stop takes, the one sent since
+ends the lost calls carrying its values alone, and one that leaves an argument out ends those of every
+value, as an event lacking a policy's parameter is one of every instance (Roşu and Chen 2012, Def. 11).
+And where a tool takes a key its library names, an attempt that answers stands for each attempt before
+it that timed out, a replay adding no effect (Liu et al. 2026, §3.2). A read that shows no effect fits
+a call still running (Liu et al. 2026, §3.3), so no read-only tool is named.
 **[LOAD-BEARING: lost-calls]**
 
-IMPLEMENTED-BY: _orders.py, policy.py::check_settles, run.py::_Runner.again
+IMPLEMENTED-BY: _orders.py, _orders.py::Sent.told, policy.py::check_settles, run.py::_Runner.again
 
-HELD-BY: test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered, test_a_stop_that_gave_no_result_ends_no_walk, test_an_attempt_that_timed_out_may_act_yet_unless_a_result_of_its_key_is_read, test_an_attempt_no_answer_came_for_may_act_yet_but_under_a_key, test_under_a_key_a_lost_attempt_alone_may_act_in_the_wait, test_a_gate_admits_what_a_lost_walk_held_once_a_stop_that_ends_it_is_answered, test_a_stop_ends_no_walk_still_out_when_it_was_sent, test_a_run_refuses_a_claim_its_contracts_do_not_bear
+HELD-BY: test_a_gate_holds_the_states_the_executions_of_its_calls_leave, test_a_run_holds_a_walk_that_timed_out_until_a_stop_that_ends_it_is_answered, test_a_stop_that_gave_no_result_ends_no_walk, test_an_attempt_that_timed_out_may_act_yet_unless_a_result_of_its_key_is_read, test_an_attempt_no_answer_came_for_may_act_yet_but_under_a_key, test_under_a_key_a_lost_attempt_alone_may_act_in_the_wait, test_a_gate_admits_what_a_lost_walk_held_once_a_stop_that_ends_it_is_answered, test_a_stop_ends_no_walk_still_out_when_it_was_sent, test_a_run_refuses_a_claim_its_contracts_do_not_bear, test_a_stop_of_one_arm_ends_the_lost_motion_of_that_arm_alone
 
 **The walk reads every error as an answer.** A program's `except` catches a tool that answered with
 an error and one no answer came for alike, and the second may act after every call that follows (Liu

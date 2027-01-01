@@ -1900,20 +1900,41 @@ def check_after_violation(
                 raise ValueError(message)
 
 
-def check_settles(
-    settles: Mapping[str, AbstractSet[str]], contracts: Mapping[str, Contract]
-) -> None:
+#: The tools whose lost calls each tool ends, each with the arguments the two calls agree on.
+Settles: TypeAlias = Mapping[str, Mapping[str, AbstractSet[str]]]
+
+
+def agreeing(
+    settles: Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]],
+) -> dict[str, dict[str, frozenset[str]]]:
+    """Return ``settles`` with the arguments each pair agrees on, none where a list names a tool."""
+    return {
+        by: {tool: frozenset(names) for tool, names in ended.items()}
+        if isinstance(ended, Mapping)
+        else dict.fromkeys(ended, frozenset())
+        for by, ended in settles.items()
+    }
+
+
+def check_settles(settles: Settles, contracts: Mapping[str, Contract]) -> None:
     """Refuse a claim that a tool ends another's calls where either is no tool, or it only reads.
 
     A call settles others by ending them, which is an act. A read that shows nothing happened fits
     a call still running as it fits one that is over (Liu et al. 2026, §3.3), so no read-only
-    tool settles one. Each is refused naming the tool, a `ValueError`.
+    tool settles one. An argument the two agree on is one both take: a name neither does would be
+    left out of every call, and each would end the calls of all. Each is refused naming the tool, a
+    `ValueError`.
     """
     for tool, ended in sorted(settles.items()):
         for name in (tool, *sorted(ended)):
             if name not in contracts:
                 message = f"settles: {name!r} is no tool listed"
                 raise ValueError(message)
+        for name, argument in sorted((name, each) for name, held in ended.items() for each in held):
+            for one in (tool, name):
+                if all(slot.path[0] != argument for slot in contracts[one].arguments):
+                    message = f"settles: {one} takes no argument {argument!r}"
+                    raise ValueError(message)
         if "readOnlyHint" in contracts[tool].hints:
             message = f"settles: {tool} only reads, by its annotations, so it ends no call"
             raise ValueError(message)

@@ -11,10 +11,10 @@ import dataclasses
 import itertools
 import json
 import random
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypeAlias
 
 import pytest
 from reached_part import reached_part
@@ -23,7 +23,7 @@ from valgebra_planning import _orders
 from valgebra_planning._valgebra import compile_schema
 from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
-from valgebra_planning.policy import Monitor, read_policy
+from valgebra_planning.policy import Monitor, agreeing, read_policy
 from valgebra_planning.proxy import SEALED_SECONDS, Call, Gate
 
 TOOLS = ("walk", "stop", "halt")
@@ -69,6 +69,19 @@ class Sent:
         return self.rounds[-1][2]
 
 
+#: Which tools' lost calls each tool ends: all of them, or those of its own order.
+Claim: TypeAlias = Mapping[str, Iterable[str] | Mapping[str, Iterable[str]]]
+
+
+def settled_by(settles: Claim, by: Sent, call: Sent) -> bool:
+    """Return whether ``by``'s tool ends ``call``, as the library claims."""
+    ended = settles.get(by.tool, ())
+    if call.tool not in ended:
+        return False
+    apart = isinstance(ended, Mapping) and "order" in ended[call.tool]
+    return not apart or by.order is None or by.order == call.order
+
+
 @dataclass
 class Session:
     """A gate and the calls made through it, on a clock of whole seconds."""
@@ -76,7 +89,7 @@ class Session:
     spec: dict[str, Any]
     now: int = 0
     calls: list[Sent] = field(default_factory=list)
-    settles: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    settles: Claim = field(default_factory=dict)
     tools: Mapping[str, Contract] = field(default_factory=lambda: CONTRACTS)
     #: What the host reported, by the second it did.
     events: dict[int, str] = field(default_factory=dict)
@@ -87,7 +100,7 @@ class Session:
             [Monitor(read_policy(self.spec), clock=lambda: float(self.now))],
             [],
             preempts=frozenset({"stop", "halt"}),
-            settles=self.settles,
+            settles=agreeing(self.settles),
             clock=lambda: float(self.now),
         )
 
@@ -129,7 +142,7 @@ class Session:
                 # A stop made since is the later word on the call, sent no more: it is over, acted
                 # or not, but where its server works on.
                 settled = any(
-                    call.tool in self.settles.get(by.tool, ())
+                    settled_by(self.settles, by, call)
                     for by in self.calls
                     if by.end in ("yes", "no") and by.place >= call.gone
                 )
@@ -148,7 +161,7 @@ class Session:
 class Policy:
     """A drawn policy's steps, by the state, the tool and the answer read, None for the call."""
 
-    def __init__(self, spec: dict[str, Any], settles: Mapping[str, frozenset[str]]) -> None:
+    def __init__(self, spec: dict[str, Any], settles: Claim) -> None:
         self.settles = settles
         self.steps: dict[tuple[str, str, str | None], str] = {}
         self.lapses: dict[str, tuple[int, str]] = {}
@@ -171,7 +184,7 @@ class Policy:
 
     def settled(self, by: Sent, call: Sent) -> bool:
         """Return whether ``by``'s tool ends the calls to ``call``'s that no answer came for."""
-        return call.tool in self.settles.get(by.tool, ())
+        return settled_by(self.settles, by, call)
 
     def states(
         self,
@@ -427,7 +440,9 @@ def step(
 
 
 #: What a robot's library says its tools end: a stop the walks, and a halt the stops and itself.
-SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
+SETTLES = {"stop": ["walk"], "halt": ["stop", "halt"]}
+#: The same, each ending the calls of its own order alone, and a call of none those of every one.
+APART = {"stop": {"walk": ["order"]}, "halt": {"stop": ["order"], "halt": ["order"]}}
 
 
 @pytest.mark.parametrize(
@@ -441,6 +456,8 @@ SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
         ((*ENDS, "lost", "asked"), SETTLES),
         ((*ENDS, "handed"), {}),
         ((*ENDS, "asked", "handed", "handed"), SETTLES),
+        ((*ENDS, "lost", "lost"), APART),
+        ((*ENDS, "asked", "handed", "handed"), APART),
     ],
     ids=[
         "answers",
@@ -451,6 +468,8 @@ SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
         "settled-asked",
         "handed",
         "settled-handed",
+        "settled-apart",
+        "settled-apart-handed",
     ],
 )
 @pytest.mark.parametrize("lapses", [False, True], ids=["untimed", "timed"])
@@ -458,7 +477,7 @@ SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
 def test_a_gate_holds_every_state_an_order_of_the_calls_moments_leaves(
     monkeypatch: pytest.MonkeyPatch,
     ends: tuple[str, ...],
-    settles: Mapping[str, frozenset[str]],
+    settles: Claim,
     positions: int,
     *,
     lapses: bool,
@@ -487,14 +506,14 @@ SAYS = {"out": "reached", "yes": "returned into", "no": "returned into"}
 
 @pytest.mark.parametrize(
     ("ends", "settles"),
-    [(ENDS[:4], {}), (ENDS, {}), ((*ENDS, "lost"), SETTLES)],
-    ids=["errors", "lost", "settled"],
+    [(ENDS[:4], {}), (ENDS, {}), ((*ENDS, "lost"), SETTLES), ((*ENDS, "lost"), APART)],
+    ids=["errors", "lost", "settled", "settled-apart"],
 )
 @pytest.mark.parametrize("positions", [10**6, 1])
 def test_a_gate_records_a_break_where_the_order_it_saw_reaches_one(
     monkeypatch: pytest.MonkeyPatch,
     ends: tuple[str, ...],
-    settles: Mapping[str, frozenset[str]],
+    settles: Claim,
     positions: int,
 ) -> None:
     """A call that takes the order the gate saw into a bad state is named with how it ended, and
@@ -1007,7 +1026,7 @@ def test_one_that_settles_the_walks_ends_each_of_them_and_no_halt() -> None:
             ("one", "walk", "gone"),
             ("two", "walk", "gone"),
         ),
-        settles={"stop": frozenset({"walk"})},
+        settles={"stop": ["walk"]},
     )
     for tool in ("walk", "walk", "halt", "halt"):
         assert session.send(tool, None)
@@ -1185,7 +1204,7 @@ def test_a_question_no_one_answers_beside_another_call_returned_no_result() -> N
 def test_a_walk_lost_after_a_stop_ended_one_is_ended_by_the_next() -> None:
     """The halt may act yet, so the calls are held beside each other all along."""
     steps = [("still", "walk", "moving"), ("moving", "stop", "still"), ("still", "halt", "shut")]
-    session = Session(_told(*steps), settles={"stop": frozenset({"walk"})})
+    session = Session(_told(*steps), settles={"stop": ["walk"]})
     assert session.send("halt", None)
     session.ends(session.calls[0], "lost")
     for _ in range(2):
@@ -1199,7 +1218,7 @@ def test_a_stop_still_out_ends_the_lost_walk_whatever_other_call_was_answered() 
     """The stop is out as the halt beside it is answered. Once the stop has acted the walk that
     timed out moves nothing, so the robot is at rest or was never stopped."""
     steps = [("still", "stop", "at rest"), ("at rest", "walk", "gone"), ("still", "halt", "still")]
-    session = Session(_told(*steps), settles={"stop": frozenset({"walk"})})
+    session = Session(_told(*steps), settles={"stop": ["walk"]})
     assert session.send("walk", None)
     session.ends(session.calls[0], "lost")
     for tool in ("stop", "halt"):
@@ -1324,7 +1343,7 @@ STEPS: dict[str, Callable[[Monitor, _orders.Sent], Any]] = {
     "lost": _orders.lost,
     "asked": _orders.asked,
     "settled": lambda m, _: _orders.settled(
-        m, Call("stop", {}, frozenset(), settles=frozenset({"walk"}))
+        m, Call("stop", {}, frozenset(), settles={"walk": frozenset()})
     ),
     "closing": lambda m, _: _orders.closing(m),
 }

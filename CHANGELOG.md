@@ -38,6 +38,10 @@ All notable changes to valgebra-planning are recorded here. The format follows
   bounds by time a call its server answers with its state alone. Such a call is sent again until the
   server has done the work, so a walk of a minute needs no change of the mcp client's bound, ten rounds,
   which holds where no time is given.
+- `"settles"` names the arguments a stop and what it stops agree on, as `{"stop_arm": {"move_arm":
+  ["arm"]}}`: a stop of the right arm then ends no lost motion of the left, for a proxy and for a run. A
+  list maps a tool to those it ends whatever either is called with. `settles` and `settled_tools` of
+  `valgebra_planning.library` return each tool it ends with those arguments, none for a list.
 
 ### Fixed
 
