@@ -20,7 +20,7 @@ from mcp.client.session import ElicitationFnT
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract, read_task
-from valgebra_planning.critic import read_program
+from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.proxy import Events, proxy
@@ -266,6 +266,31 @@ def _grasped_as_the_robot_walks(rounds: int) -> bool:
     return _proxied(listing, called, session, policies=[policy], preempts=["stop"])
 
 
+def _refused(source: str, tools: list[dict[str, Any]], **rules: Any) -> str:
+    """Return the class of the error `critique` ends in, or ``read`` where it reads the program."""
+    task = read_task("t", {}, {})
+    try:
+        critique(source, {one["name"]: read_contract(one) for one in tools}, task, **rules)
+    except (ValueError, RecursionError) as error:
+        return type(error).__name__
+    return "read"
+
+
+def _calls_a_policy_reads(calls: int) -> str:
+    yes = _record(answer={"const": "yes"})
+    steps = [{"from": "unasked", "tool": "confirm", "result": yes, "to": "asked"}]
+    spec = {"name": "a yes is heard", "initial": "unasked", "bad": [], "transitions": steps}
+    asks = _listed("confirm", _record(answer={"enum": ["yes", "no"]}))
+    source = "".join(f"c{n} = confirm()\n" for n in range(calls)) + "return c1\n"
+    return _refused(source, [asks], policies=[read_policy(spec)])
+
+
+def _field_returned(depth: int) -> str:
+    return _refused(
+        f"c1 = look()\nreturn c1{'.a' * depth}\n", [_listed("look", {"type": "object"})]
+    )
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A yes given before a stop admits no act after it where the question takes more",
@@ -302,6 +327,24 @@ PROBES: tuple[Probe, ...] = (
         now=False,
         control=False,
         alike=True,
+    ),
+    Probe(
+        entry="A program of more calls that a policy reads than one walk holds is refused",
+        question=_calls_a_policy_reads,
+        case=330,
+        then="RecursionError",
+        now="ProgramError",
+        control=20,
+        alike="read",
+    ),
+    Probe(
+        entry="A program reads a value at most 24 fields below a variable",
+        question=_field_returned,
+        case=27,
+        then="read",
+        now="ProgramError",
+        control=24,
+        alike="read",
     ),
     Probe(
         entry="A loop's iteration ages what was read before it only where some result may take it",

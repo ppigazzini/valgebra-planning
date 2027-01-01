@@ -97,11 +97,20 @@ def _line(statement: ast.stmt) -> int:
     return statement.lineno - _ADDED.get()
 
 
+#: The fields a value may be read below a variable. valgebra answers a question on a JSON value
+#: nested 25 objects deep in some milliseconds and gives one nested 26 deep up after hundreds, and
+#: the verifier asks several a field.
+MAX_FIELDS = 24
+
+
 def _ref(node: ast.expr) -> Ref:
     if isinstance(node, ast.Name):
         return Ref(node.id)
     path: list[str] = []
+    whole = node
     while True:
+        if len(path) == MAX_FIELDS and not isinstance(node, ast.Name):
+            raise _fail(whole, f"a value is read at most {MAX_FIELDS} fields below a variable")
         if isinstance(node, ast.Attribute):
             path.append(node.attr)
             node = node.value
@@ -1908,10 +1917,10 @@ def critique(
     `valgebra_planning.verify.verify` holds them. Mined ``types`` decide nothing: a binding
     crossing two types the observed calls show is a note, and the program is accepted or not on
     its links alone. Raises `ProgramError` for a program the reader does not read or the verifier
-    reads in more blocks than its bound (`valgebra_planning.verify.WalkError`), and at the
-    line of a test against constants where Python's equality and a run's may part on the value
-    tested (`valgebra_planning.verify.Parted`): the text would run otherwise than it is read. A
-    tool whose name Python does not spell is called by its alias
+    reads in more blocks than its bound or its stack holds (`valgebra_planning.verify.WalkError`),
+    and at the line of a test against constants where Python's equality and a run's may part on the
+    value tested (`valgebra_planning.verify.Parted`): the text would run otherwise than it is read.
+    A tool whose name Python does not spell is called by its alias
     (`valgebra_planning.program.alias`).
     """
     program = read_program(source, task.held)

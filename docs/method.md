@@ -1014,8 +1014,13 @@ m/s lie in one set, so no set tells of a unit the server changed.
   tests, each returning on one side and far inside `MAX_PATHS`, overflowed Python's recursion
   where it should have been read or refused; a program past the bound is refused, naming the
   count. Reading and verifying take about four of Python's frames a level, so 128 take about 530
-  of the default limit, 1000. A reading from deeper in the stack than the rest leaves is refused,
-  and a verification there raises `RecursionError`.
+  of the default limit, 1000. A reading from deeper in the stack than the rest leaves is refused, and
+  so is a verification there, naming the line it stood at. Each call whose result a policy reads holds
+  what follows it as a test does, so a path of about 300 such calls is refused at that line too.
+- **A value is read at most 24 fields below a variable** (`MAX_FIELDS`), as `c1.order.lines`, and a
+  deeper read is refused at its line. valgebra gives up a question on a JSON value nested 26 objects
+  deep, a third of a second after it was asked, and the verifier asks several for a field no schema
+  declares.
 - **A path nests at most 8 loops and handlers one inside another** (`MAX_BLOCKS`). Python's
   compiler refuses blocks nested past a limit of its own, "too many statically nested blocks",
   and documents none: CPython 3.11 to 3.16 compile 20 loops nested in a function and 10

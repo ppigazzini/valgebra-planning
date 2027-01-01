@@ -17,6 +17,7 @@ from valgebra_planning.codemode import repair
 from valgebra_planning.contracts import Contract, read_contract, read_task
 from valgebra_planning.critic import (
     MAX_CALLS,
+    MAX_FIELDS,
     MAX_NESTING,
     MAX_PATHS,
     MAX_VALUES,
@@ -1335,6 +1336,16 @@ def test_a_program_past_the_path_bound_is_refused_with_its_count(tests: int, *, 
         assert str(raised.value).endswith(
             "each `if` in a row that runs on doubles them; end a side with a return or a stop"
         )
+
+
+@pytest.mark.parametrize("field", [".a", '["a"]'], ids=["attribute", "subscript"])
+def test_a_value_is_read_at_most_so_many_fields_below_a_variable(field: str) -> None:
+    deepest = f"x{field * MAX_FIELDS}"
+    for source in (f"return {deepest}\n", f"if {deepest} == 'y':\n    return x\nreturn x\n"):
+        read_program(source)
+        refused = f"^line 2: a value is read at most {MAX_FIELDS} fields below a variable$"
+        with pytest.raises(ProgramError, match=refused):
+            read_program("pass\n" + source.replace(deepest, deepest + field))
 
 
 @pytest.mark.parametrize(("calls", "read"), [(MAX_CALLS, True), (MAX_CALLS + 1, False)])

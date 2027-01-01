@@ -153,14 +153,21 @@ _TIED_DEPTH = 2
 
 
 class WalkError(ValueError):
-    """A program whose paths and the cases on them are more than a walk reads."""
+    """A program whose paths and the cases on them are more than a walk reads.
 
-    def __init__(self, line: int, most: int) -> None:
-        super().__init__(
-            f"line {line}: the program is read in more than {most} blocks: a call whose result a "
-            "policy reads parts a path in cases, and a loop in a loop is read again for each "
-            "state the outer one may be in; make fewer such calls in a row"
+    They take more than ``most`` blocks, or, with None, more of Python's stack than the caller left.
+    """
+
+    def __init__(self, line: int, most: int | None = None) -> None:
+        why = (
+            "Python's stack holds no more of the program's walk: each call whose result a policy "
+            "reads holds what follows it"
+            if most is None
+            else f"the program is read in more than {most} blocks: a call whose result a policy "
+            "reads parts a path in cases, and a loop in a loop is read again for each state the "
+            "outer one may be in"
         )
+        super().__init__(f"line {line}: {why}; make fewer such calls in a row")
 
 
 @dataclass(frozen=True, slots=True)
@@ -962,6 +969,8 @@ class _Walk:
         holder = self.line
         try:
             self.statements(block, env, where, path, start)
+        except RecursionError:
+            raise WalkError(self.line) from None
         finally:
             self.line = holder
 

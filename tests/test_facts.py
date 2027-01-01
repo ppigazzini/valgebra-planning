@@ -744,6 +744,41 @@ def test_a_program_read_in_more_blocks_than_the_bound_is_refused_at_its_line(
         critique(source, TOOLS, TASK, policies=[ASKED])
 
 
+@pytest.mark.parametrize("calls", [330, 1000])
+def test_a_program_of_more_calls_than_the_stack_holds_is_refused_at_its_line(calls: int) -> None:
+    """Each call whose answer the policy reads holds what follows it in a frame of Python's."""
+    source = "".join(f"c{n} = ask(door=x)\n" for n in range(calls)) + "return x\n"
+    refused = (
+        r"^line (\d+): Python's stack holds no more of the program's walk: each call whose result "
+        r"a policy reads holds what follows it; make fewer such calls in a row$"
+    )
+    for asked, error in ((verify, WalkError), (critique, ProgramError)):
+        program: Any = read_program(source) if asked is verify else source
+        with pytest.raises(error, match=refused) as raised:
+            asked(program, TOOLS, TASK, policies=[ASKED])
+        said = re.match(refused, str(raised.value))
+        assert said is not None
+        assert 100 < int(said[1]) <= calls
+    # The same calls read by no policy are walked one after another.
+    assert verify(read_program(source), TOOLS, TASK).links
+
+
+def test_a_walk_the_stack_ends_in_names_the_call_it_stood_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    walked = walks._Walk.call
+
+    def ends(walk: Any, call: Any, *given: Any) -> Any:
+        if call.line == 2:
+            raise RecursionError
+        return walked(walk, call, *given)
+
+    monkeypatch.setattr(walks._Walk, "call", ends)
+    source = "c1 = ask(door=x)\nc2 = ask(door=x)\nreturn x\n"
+    with pytest.raises(WalkError, match=r"^line 2: "):
+        verify(read_program(source), TOOLS, TASK, policies=[ASKED])
+
+
 #: Two values facts name, in this order, and one they do not.
 FIRST, SECOND, GONE = (7, ()), (4, ()), (1, ())
 
