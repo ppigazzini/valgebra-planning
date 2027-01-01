@@ -11,7 +11,7 @@ anyio==4.17.0
     #   mcp
     #   sse-starlette
     #   starlette
-attrs==26.1.0
+attrs==26.2.0
     # via
     #   jsonschema
     #   referencing
@@ -45,7 +45,7 @@ mcp-types==2.4.1
     # via mcp
 opentelemetry-api==1.46.2
     # via mcp
-pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pycparser==3.13 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
 pydantic==2.14.4
     # via
@@ -100,7 +100,7 @@ typing-inspection==0.4.5
     #   pydantic
 uvicorn==0.58.0 ; sys_platform != 'emscripten'
     # via mcp
-valgebra==0.0.46
+valgebra==0.0.47
     # via
     #   valgebra-jsonschema
     #   valgebra-planning

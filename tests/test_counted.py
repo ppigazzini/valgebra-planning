@@ -119,8 +119,9 @@ def test_a_range_reaching_past_its_argument_names_a_number_outside(
 @pytest.mark.left_open
 @pytest.mark.parametrize("last", [799, 800])
 def test_a_range_valgebra_leaves_open_is_decided_by_its_numbers(last: int) -> None:
+    """A function reads a step that is no binary fraction, and no proof sees what it takes."""
     given = {"type": "integer", "minimum": 0, "maximum": last}
-    taken = {"enum": [*range(800)]}
+    taken = {"anyOf": [{"enum": [*range(800)]}, {"type": "integer", "multipleOf": 0.7}]}
     sets = [(at, compile_schema(one), one, one) for at, one in enumerate((given, taken))]
     ranged = [cell for cell in abstract(gather(sets)).cells if 0 in cell.inside]
     assert [cell.status for cell in ranged] == ["inhabited"] * (last - 798)
