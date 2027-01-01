@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 import random
 import sys
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -177,7 +177,7 @@ def named(tool: str) -> Generator[None]:
 
 @dataclass(frozen=True, slots=True)
 class Update:
-    """Whether a new policy narrows an old one for a tool, and a call showing an expansion.
+    """Whether a new policy narrows an old one for a tool, and the calls showing an expansion.
 
     The verdict holds where each pattern is read in ECMA-262's dialect, as valgebra-jsonschema
     and the proxy read it, and where it is read in Python's, as Progent's runtime does
@@ -194,15 +194,30 @@ class Update:
     unread: tuple[str, ...] = ()
 
 
+def _stated(rule: Rule) -> Iterator[dict[str, Any]]:
+    """Yield a call for each value ``rule`` states of an argument: a bound, or a member it lists.
+
+    A limit raised allows its new bound, and a list made longer its new member.
+    """
+    for name, restriction in rule.condition["properties"].items():
+        if isinstance(restriction, dict):
+            yield from (
+                {name: restriction[key]} for key in ("maximum", "minimum") if key in restriction
+            )
+            listed = restriction.get("enum")
+            yield from ({name: value} for value in (listed if isinstance(listed, list) else ()))
+
+
 def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
-    """Return candidate calls: drawn from each rule's condition, and edges for every argument.
+    """Return candidate calls: each value a rule states, edges for every argument, and draws.
 
     The draws use a fixed seed; the edges are one-argument records holding each edge value of
     the cells, for every argument a rule restricts. Each candidate comes again with a line feed
     after each string it holds, before which Python's ``$`` matches and ECMA-262's does not. None
     holds an infinity, which no JSON text of a call writes: the largest number one does comes last.
     """
-    drawn: list[Any] = [{name: edge} for name in sorted(restricted) for edge in EDGES]
+    drawn: list[Any] = [call for rule in rules for call in _stated(rule)]
+    drawn += [{name: edge} for name in sorted(restricted) for edge in EDGES]
     for rule in rules:
         try:
             drawn += Sampler(rule.condition, random.Random(0)).draw(rule.condition, 24)
@@ -219,18 +234,36 @@ def _drawn(rules: Sequence[Rule], restricted: Iterable[str]) -> list[Any]:
 def _verdict(
     before: Sequence[Rule], after: Sequence[Rule], calls: Iterable[Any]
 ) -> tuple[Change, tuple[Any, ...]]:
-    """Return whether ``after``'s calls lie inside ``before``'s, and a call refuting it.
+    """Return whether ``after``'s calls lie inside ``before``'s, and the calls refuting it.
 
     An update allowing no call the old policy refuses needs no approval (Shi et al. 2025, §4.3).
-    The call is the first of ``calls`` that ``after`` allows and ``before`` does not; without
-    one, valgebra decides the inclusion, over the values valgebra-jsonschema reads: an instance
-    of a subclass of `int`, which no JSON call holds, lies in a range and in no `enum`, so a
-    range of listed numbers in place of the list is no subset.
+    Of ``calls`` that ``after`` allows and ``before`` does not, each comes down to the arguments
+    that show it, and the first for each set of them is returned, so that a policy widened in two
+    arguments is shown by a call for each, and a tool opened whole, to the call that passes
+    nothing as well, by one; without one, valgebra decides the inclusion, over the
+    values valgebra-jsonschema reads: an instance of a subclass of `int`, which no JSON call
+    holds, lies in a range and in no `enum`, so a range of listed numbers in place of the list is
+    no subset.
     """
     old, new = allowed(before), allowed(after)
+
+    def widened(call: dict[str, Any]) -> bool:
+        return new.is_valid(call) and not old.is_valid(call)
+
+    opened = widened({})
+    shown: dict[frozenset[str], dict[str, Any]] = {}
     for call in calls:
-        if new.is_valid(call) and not old.is_valid(call):
-            return "expansion", (call,)
+        if widened(call):
+            if opened:
+                return "expansion", (call,)
+            least = call
+            for name in call:
+                fewer = {other: value for other, value in least.items() if other != name}
+                if widened(fewer):
+                    least = fewer
+            shown.setdefault(frozenset(least), least)
+    if shown:
+        return "expansion", tuple(shown.values())
     answer = new.relation_to(old)
     if answer == "subset":
         return "narrowing", ()
@@ -296,13 +329,16 @@ def as_policy(name: str, privileges: Mapping[str, Sequence[Rule]], tools: Iterab
 
 
 def describe(update: Update) -> str:
-    """Return an update as a line: the tool, the change, and the call showing an expansion.
+    """Return an update as a line: the tool, the change, and the calls showing an expansion.
 
-    The line names Python's dialect where the expansion shows only there, and the patterns it
-    reads apart where they leave the change undecided.
+    There is one for each argument, or set of them, the new policy widens, and the line says so
+    where no call was found. It names Python's dialect where the expansion shows only there, and
+    the patterns it reads apart where they leave the change undecided.
     """
     dialect = " in Python's dialect" if update.python else ""
-    shown = f", allowing {json.dumps(update.witness[0])}" if update.witness else ""
+    shown = ", no call found that shows it" if update.change == "expansion" else ""
+    if update.witness:
+        shown = f", allowing {' and '.join(map(json.dumps, update.witness))}"
     unread = f", Python's dialect reading {', '.join(update.unread)} apart" if update.unread else ""
     return f"{update.tool}: {update.change}{dialect}{shown}{unread}"
 

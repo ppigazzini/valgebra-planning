@@ -235,6 +235,19 @@ def test_plan_takes_a_depth_and_says_why_no_program_was_found(
     assert main(["plan", PARCELS, "--task", "settle a parcel"]) == 0
 
 
+def test_plan_takes_the_states_a_search_expands_and_says_they_were_spent(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["plan", PARCELS, "--task", "settle a parcel", "--expand", "1"]) == 1
+    assert "no program found in the 1 states the search may expand" in capsys.readouterr().out
+    assert main(["plan", PARCELS, "--task", "settle a parcel", "--expand", "20000"]) == 0
+    with pytest.raises(SystemExit) as stopped:
+        main(["plan", PARCELS, "--expand", "0"])
+    assert stopped.value.code == 2
+    refused = "--expand is a positive integer, the states a search expands, not 0\n"
+    assert f"valgebra-planning plan: error: {refused}" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("depth", ["0", "-1"])
 @pytest.mark.parametrize(
     "command",
@@ -265,7 +278,12 @@ def test_critique_refuses_the_naive_chain_and_accepts_the_planned_program(
     planned = tmp_path / "planned.py"
     planned.write_text(json.loads(capsys.readouterr().out)[0]["program"], encoding="utf-8")
     assert main(["critique", PARCELS, "--task", "notify a parcel's contact", str(planned)]) == 0
-    assert capsys.readouterr().out.endswith("accepted\n")
+    accepted = capsys.readouterr().out
+    assert accepted.endswith("accepted\n")
+    # An editor may save the same text behind a byte order mark, which Python skips.
+    planned.write_text(planned.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert main(["critique", PARCELS, "--task", "notify a parcel's contact", str(planned)]) == 0
+    assert capsys.readouterr().out == accepted
 
 
 def test_a_program_the_reader_refuses_exits_2(
@@ -284,6 +302,16 @@ def test_a_program_python_cannot_parse_exits_2(
     bad.write_text("c1 = find_parcel(\nreturn c1\n", encoding="utf-8")
     assert main(["critique", PARCELS, "--task", "return a parcel", str(bad)]) == 2
     assert "line 1: '(' was never closed" in capsys.readouterr().err
+
+
+def test_critique_says_a_file_of_no_statement_is_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = tmp_path / "empty.py"
+    empty.touch()
+    assert main(["critique", PARCELS, "--task", "return a parcel", str(empty)]) == 2
+    told = f"{empty}: the program is empty: it ends in a `return` or a `stop`\n"
+    assert capsys.readouterr().err == told
 
 
 # `--server` is split as a POSIX shell splits it, so the interpreter's path is quoted.
@@ -1182,6 +1210,8 @@ def test_run_prints_the_check_refusing_a_run_and_the_cause(
 def test_run_with_no_program_prints_why_and_runs_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert main(["run", PARCELS, *SETTLE, "--server", SERVER, "--expand", "1"]) == 1
+    assert "no program found in the 1 states the search may expand" in capsys.readouterr().out
     assert main(["run", PARCELS, *SETTLE, "--server", SERVER, "--depth", "1"]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "## settle a parcel",
@@ -1294,6 +1324,7 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "--task TASK a task by name; repeatable",
         "--server SERVER a URL or a command",
         "--depth DEPTH calls and tests a path may take; the task's, else 6",
+        "--expand STATES states the search toward each goal expands; any number by default",
     ],
     ("critique",): [
         "usage: valgebra-planning critique [-h] --task TASK [--json] [--server SERVER]"
@@ -1303,6 +1334,7 @@ HELP: dict[tuple[str, ...], list[str]] = {
         "--inputs INPUTS a JSON object",
         "--server SERVER a URL or a command",
         "--depth DEPTH calls and tests a path may take; the task's, else 6",
+        "--expand STATES states the search toward each goal expands; any number by default",
         (
             "--timeout TIMEOUT seconds a call waits for its answer; no limit by default, and 60 for"
             " the server's opening"

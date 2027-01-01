@@ -65,6 +65,7 @@ from valgebra_planning.contracts import (
     read_postcondition,
     read_sets,
     read_task,
+    refused_at,
     unshadowed,
 )
 from valgebra_planning.flows import Flow, check_flow, read_flow
@@ -977,9 +978,9 @@ def _check_answering(
         for tool, schema in schemas.items():
             try:
                 read(schema)
-            except Unsupported as error:
-                message = f"tools.json: {key!r}: {tool}: {error}"
-                raise Unsupported(message) from error
+            except Unsupported as refused:
+                refused_at(refused, f"tools.json: {key!r}: {tool}")
+                raise
     check_after_violation(after, policies, tools)
 
 

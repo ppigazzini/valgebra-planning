@@ -120,7 +120,23 @@ _NO_ELSE = (
     "the tests before it leave no other value, write it as their `else`"
 )
 _CONTINUE = "a program reads no `continue`: a loop's body ends each iteration where it ends"
-_BREAK = "a program reads no `break`: a loop runs over every item of its array"
+_BREAK = (
+    "a program reads no `break`: write in its place what follows the loop, to its `return` or "
+    "`stop`"
+)
+#: What is told of a test Python joins of two, and of one on a name bound inside it.
+_AND = (
+    "a test compares one value once: for `and`, write the second test inside the first, `if a:` "
+    "and under it `if b:`"
+)
+_OR = (
+    "a test compares one value once: for `or`, write a test for each, `if a:` then `elif b:`, or "
+    "list the constants one value may equal, `if value in (1, 2):`"
+)
+_BOUND = (
+    "a name is bound on a line of its own: write `c2 = walk(...)` before this one, and read `c2` "
+    "here"
+)
 #: What each test a program does not read is told, and what to write for it.
 _NOT_HELD = "not with another it holds: call a tool that compares them, and test its answer"
 _ORDERS_TWO = (
@@ -130,6 +146,7 @@ _ORDERS_NONE = (
     "a test orders no value: test it against a set the library names for the bound, "
     "`if value in sets.within_reach:`, or against the argument it is passed to"
 )
+_EMPTY = "the program is empty: it ends in a `return` or a `stop`"
 _NO_IDENTITY = "`is` tests an identity, which no JSON value has: write `==`"
 
 
@@ -156,6 +173,20 @@ def _caught(handler: str) -> str:
         ("c1.a is not None", _NO_IDENTITY),
         ("c1.a < c1.b is True", _NO_IDENTITY),
         ("c1.a in (1,) in (2,)", "a test compares one value once"),
+        ("walk()", "a test compares one value once"),
+        ("c1.a == 1 and c1.b == 2", _AND),
+        ("not (c1.a and c1.b)", _AND),
+        ("c1.a == 1 or c1.a == 2", _OR),
+        ("c1.a == 1 and c1.b == 2 or c1.b == 3", _OR),
+        # Each side of a range orders a value, so no test inside another is read either.
+        ("c1.a <= 3 and c1.a >= 0", _ORDERS_NONE),
+        ("c1.a == 1 or not c1.b < 3", _ORDERS_NONE),
+        ("c1.a == 1 and c1.a < c1.b", _ORDERS_TWO),
+        ("c2 := walk()", _BOUND),
+        ("(c2 := walk()).a == 1", _BOUND),
+        ("(c2 := await tools.walk(at=c1)).a['b'] == 1", _BOUND.replace("= walk", "= await walk")),
+        ("(c2 := c1.a) == 1", _BOUND.replace("walk(...)", "c1.a")),
+        ("(c2 := c1.walk()) == 1", _BOUND.replace("walk(...)", "tool(...)")),
     ],
 )
 def test_a_test_no_program_makes_is_told_what_to_write(test: str, told: str) -> None:
@@ -199,7 +230,16 @@ def test_a_test_no_program_makes_is_told_what_to_write(test: str, told: str) -> 
             _tested("not not c1"),
             "line 2: a test names the value it looks for: write `c1 == True` for a boolean",
         ),
-        (_tested("c1.a in (1,) and c1.b"), "line 2: a test compares one value once"),
+        (_tested("c1.a in (1,) and c1.b"), f"line 2: {_AND}"),
+        (
+            f"{_FOUND}c2: Parcel = notify(tracking=c1)\nreturn c2\n",
+            "line 2: an assignment states no type: write `c2 = notify(...)`",
+        ),
+        (
+            f"{_FOUND}c2: int = 5",
+            "line 2: an assignment states no type: write `c2 = 5`",
+        ),
+        (f"{_FOUND}c2: int\nreturn c1\n", "line 2: a program states no type: leave this line out"),
         (
             _tested("c1.parcel.weight_g == -tracking"),
             f"line 2: a value is compared for equality with a constant, {_NOT_HELD}",
@@ -276,6 +316,9 @@ def test_a_test_no_program_makes_is_told_what_to_write(test: str, told: str) -> 
         "a-truth-negated",
         "a-truth-negated-twice",
         "two-tests",
+        "a-type-stated",
+        "a-type-stated-of-a-constant",
+        "a-type-alone",
         "a-name-below-zero",
         "a-boolean-below-zero",
         "chained",
@@ -1919,7 +1962,8 @@ def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_
             "try:\n    c1 = f()\n    c2 = g()\nexcept ToolError:\n    return x\nreturn c1\n",
             "line 1: a try holds one call and one `except ToolError:`",
         ),
-        ("", "line ?: a block ends in a return, a stop or a test"),
+        ("", _EMPTY),
+        ("\ufeff# to write\n", _EMPTY),
         (
             'c1 = f(x={"a": (1, 2)})\nreturn c1\n',
             "line 1: a constant is a JSON value: no tuple, set, bytes or complex number",
@@ -1942,6 +1986,7 @@ def test_a_critique_draws_its_witness_from_the_examples_given_and_names_the_top_
         "a-positional-argument",
         "two-calls-tried",
         "empty",
+        "a-comment-after-a-mark",
         "a-record-holding-a-tuple",
         "a-key-no-text",
         "a-try-returning-under-a-test",
@@ -3161,3 +3206,38 @@ def test_a_test_parts_only_where_the_walk_has_not_narrowed_the_other_kind_out() 
         "    stop(c1)\nstop(c1)\n"
     )
     assert critique(narrowed, _held({"enum": [True, 2, 3]}), task).verification.verified
+
+
+@pytest.mark.parametrize("mark", ["", "\ufeff"], ids=["none", "a-byte-order-mark"])
+def test_a_byte_order_mark_before_a_program_is_skipped_as_python_skips_it(mark: str) -> None:
+    source = f"{_FOUND}return c1\n"
+    assert read_program(mark + source) == read_program(source)
+    # One past the first is a character of the text, as Python has it.
+    with pytest.raises(ProgramError, match=r"^line 1: invalid non-printable character U\+FEFF$"):
+        read_program(f"\ufeff\ufeff{source}")
+
+
+def test_a_call_of_no_tool_left_unbound_is_told_so_where_the_tools_are_known() -> None:
+    record = {"type": "object", "properties": {}}
+    tools = {
+        name: read_contract({"name": name, "inputSchema": record, "outputSchema": record})
+        for name in ("find", "robot.wave")
+    }
+    task = read_task("find", {}, record)
+
+    def told(line: str) -> str:
+        with pytest.raises(ProgramError) as refused:
+            critique(f"c1 = find()\n{line}\nreturn c1\n", tools, task)
+        return str(refused.value)
+
+    assert told("print(c1)") == (
+        "line 2: print is no tool, and a program calls the library's tools alone: leave it out"
+    )
+    # A tool is known by the name Python spells it by, and a method has no name to look up.
+    assert told("robot_wave()") == (
+        "line 2: a call's result is bound to a name: `c2 = robot_wave(...)`"
+    )
+    assert told("c1.show()") == "line 2: a call's result is bound to a name: `c2 = tool(...)`"
+    # Read with no library, a name is not known to be no tool.
+    with pytest.raises(ProgramError, match=r"`c2 = print\(\.\.\.\)`$"):
+        read_program("c1 = find()\nprint(c1)\nreturn c1\n")

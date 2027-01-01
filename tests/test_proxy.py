@@ -836,7 +836,10 @@ AGAIN = {"name": "fetch_remote", "inputSchema": {"type": "object"}}
 @pytest.mark.parametrize(
     ("added", "warned"),
     [
-        ([REMOTE], r"^fetch_remote is left out: \$ref 'https://example"),
+        (
+            [REMOTE],
+            r"^fetch_remote is left out: tool 'fetch_remote', inputSchema: \$ref 'https://example",
+        ),
         ([AGAIN, AGAIN], "^fetch_remote is left out: the server lists 2 tools of that name$"),
     ],
     ids=["unread", "named-twice"],

@@ -703,7 +703,9 @@ a string, a substring test in Python, is refused, naming the tuple to write, and
 any value but a tuple or a list display of constants: Python tests `in` a dict by its keys, and a
 set display hashes. A bare value, `if c2.arrived:`, is refused naming the test to write,
 `c2.arrived == True`, since Python reads it by its truth, which `0`, `""` and `[]` lack beside
-`False`, and a program says which of them it looks for. A test compares as a run does, by JSON's
+`False`, and a program says which of them it looks for. Two tests joined by `and` or `or`, a `break`, a
+name given a type and a name bound inside a test are each refused naming what to write, and a call
+of no tool, as `print`, is told to be left out. A test compares as a run does, by JSON's
 equality, under which a boolean is no number (JSON Schema 2020-12 Core, §4.2.2), and Python holds `True` equal to `1` and `False` to
 `0` at any depth, so a test is refused at its line where the value may hold a boolean where the
 test lists the number it behaves as, or the number where it lists the boolean, and listing both
@@ -1350,9 +1352,9 @@ minutes its state is sealed for, after which the call ends as one that answered 
   `plan` takes another depth, and so do a task's `depth` and the command line's `--depth`; `plan`'s
   may be 0, which plans a return of a value the task holds or no program. The states a search
   expands grow with each step of the depth, about fourfold for the robot's confirmed grasp, and with
-  each tool whose result may fill an argument of another or the goal; `plan(..., expand=20_000)` stops the search toward each goal the
-  task names once it expanded that many, the same ones on every machine. A program found by then is
-  returned, and with none the reason says the states were spent and what was being sought, and
+  each tool whose result may fill an argument of another or the goal; `plan(..., expand=20_000)`, the
+  command line's `--expand 20000`, stops the search toward each goal the task names once it expanded
+  that many, the same ones on every machine. A program found by then is returned, and with none the reason says the states were spent and what was being sought, and
   nothing of whether a program exists. A strong program is sought up to the whole depth before a
   weak one is, so a smaller depth may find a weak program where a larger one spends the states. A plan with no program
   says why in `Plan.reason`, which claims no program but of those the search writes, `no program the

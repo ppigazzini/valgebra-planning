@@ -58,6 +58,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the source is asked about reaches the sink as its own.
 - A critique names the field a program likely meant before the key test: `c1 lists no "distance": read
   c1.distance_m for it`. Where no value of the result holds the key, it offers no test.
+- `plan` and `run` take `--expand STATES`, which ends the search toward each goal once it expanded that
+  many: `plan(..., expand=N)` on the command line. A search cut by it says so, and says nothing of
+  whether a program exists.
 - A plan that finds no program names each argument that mined `types` part from every value whose set
   fits it, and each optional argument a policy's guard waits for that neither a constant nor an input
   the task reads gives.
@@ -80,6 +83,18 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Fixed
 
+- `privileges` shows a call for each argument a new policy widens: `walk: expansion, allowing {"speed":
+  0.6} and {"place": "stairs"}`. In 0.0.22 and before, a speed limit raised from 0.5 to 0.6 is an
+  expansion with no call beside it, and one raised with a place added is shown by a call to the place, at
+  a speed the old policy allows. Where no call is found, the line says so.
+- A schema refused in a library names where it stands: `tool 'go', outputSchema: keyword 'type' holds
+  'nubmer', as no schema may`, and so for a task's goals and stops, a policy's transition, a flow rule
+  and a postcondition. In 0.0.22 and before, one typo among twelve tools names none of them.
+- A program refused for `and` or `or`, for a `break`, for a stated type or for a name bound in a test
+  is told what to write for it, and a call of no tool, as `print`, is told to be left out. In 0.0.22 and
+  before, a `break` is answered by what a loop runs over, and `print(c1)` is told to take a name.
+- `critique` and `repair` read a program past the byte order mark an editor writes before it, as Python
+  does, and say of a file with no statement that it is empty.
 - A loop's iteration ages what was read before it only where some result may take it there. A test
   in the body on a value the field's own set holds and no whole result does, one that `not`, `oneOf`
   or `enum` beside the properties rules out, is met by no run, so an act under it makes nothing

@@ -495,7 +495,7 @@ effect, a condition and a fallback (Shi et al. 2025); valgebra-planning reads a 
 forbidding, so the calls
 it allows a tool are a set. Whether an update narrows a policy is an inclusion between two such
 sets, every rule and argument at once; an expansion comes with a call the new policy allows and
-the old one denies:
+the old one denies, one for each argument it widens:
 
 ```python
 from valgebra_planning.privilege import describe, read_privileges, updates
@@ -517,7 +517,7 @@ for update in updates(read_privileges(OLD), read_privileges(NEW)):
 
 ```text
 notify: narrowing
-refund: expansion, allowing {"amount_cents": 15968}
+refund: expansion, allowing {"amount_cents": 50000}
 ```
 
 A narrowing can be applied without asking, and an expansion needs approval, as Progent has it.

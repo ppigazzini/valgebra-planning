@@ -43,7 +43,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from valgebra_planning._valgebra import Validator, compile_schema
+from valgebra_planning._valgebra import Unsupported, Validator, compile_schema
 from valgebra_planning.contracts import (
     MCP_HINTS,
     Contract,
@@ -51,6 +51,7 @@ from valgebra_planning.contracts import (
     inside,
     keys_read,
     reason_of,
+    refused_at,
     scope_of,
 )
 from valgebra_planning.program import place
@@ -180,14 +181,19 @@ def read_flow(spec: Mapping[str, Any], *, assert_format: bool = False) -> Flow:
         message = f"{where}: 'fresh' and 'key' read a value's return, so they need 'only'"
         raise ValueError(message)
     endorsed, sources = spec.get("endorsed"), frozenset(spec["sources"])
+    try:
+        admitted = (
+            None if endorsed is None else compile_schema(endorsed, assert_format=assert_format)
+        )
+    except Unsupported as refused:
+        refused_at(refused, f"{where}, 'endorsed'")
+        raise
     return Flow(
         name=spec["name"],
         sources=sources,
         tool=tool,
         argument=argument,
-        endorsed=None
-        if endorsed is None
-        else compile_schema(endorsed, assert_format=assert_format),
+        endorsed=admitted,
         implicit=implicit,
         only=only,
         fresh=fresh,

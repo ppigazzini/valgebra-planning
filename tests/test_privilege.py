@@ -159,8 +159,65 @@ def test_an_expansion_no_drawn_call_shows_is_named_with_no_call() -> None:
     new = {"t": [[1, 0, {"n": {"type": "integer"}}, 0]]}
     (update,) = updates(read_privileges(old), read_privileges(new))
     assert (update.change, update.witness) == ("expansion", ())
-    assert describe(update) == "t: expansion"
+    assert describe(update) == "t: expansion, no call found that shows it"
     assert _changes(new, old) == {"t": "narrowing"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "shown"),
+    [
+        pytest.param({"maximum": 0.5}, {"maximum": 0.99}, 0.99, id="a-limit-raised"),
+        pytest.param({"minimum": 0.5}, {"minimum": 0.3}, 0.3, id="a-limit-lowered"),
+        # An integer limit raised by one: no edge and no draw is the one number between them.
+        pytest.param(
+            {"type": "integer", "maximum": 7}, {"type": "integer", "maximum": 8}, 8, id="by-one"
+        ),
+        # Of a list of 40, the 24 draws miss its last.
+        pytest.param(
+            {"enum": [f"p{at}" for at in range(39)]},
+            {"enum": [f"p{at}" for at in range(40)]},
+            "p39",
+            id="a-member-added",
+        ),
+    ],
+)
+def test_an_expansion_is_shown_by_the_value_the_new_rule_states(
+    old: dict[str, Any], new: dict[str, Any], shown: object
+) -> None:
+    before, after = (read_privileges({"t": [[1, 0, {"n": each}, 0]]}) for each in (old, new))
+    (update,) = updates(before, after)
+    assert update == Update("t", "expansion", ({"n": shown},))
+    assert describe(update) == f't: expansion, allowing {{"n": {json.dumps(shown)}}}'
+
+
+def test_a_rule_whose_schema_states_no_value_is_drawn_from_or_refused_as_it_was() -> None:
+    # A number is no restriction and matches no value, and the rule after it is drawn from.
+    never = {"t": [[1, 0, {"n": 5}, 0], [2, 0, {"n": {"const": "a"}}, 0]]}
+    (update,) = updates(read_privileges({"t": [[1, 0, {"n": 5}, 0]]}), read_privileges(never))
+    assert update.witness == ({"n": "a"},)
+    with pytest.raises(Unsupported, match="keyword 'enum' holds 7"):
+        updates({}, read_privileges({"t": [[1, 0, {"n": {"enum": 7}}, 0]]}))
+
+
+def test_a_policy_widened_in_two_arguments_is_shown_by_a_call_for_each() -> None:
+    old = {"walk": [[1, 0, {"speed": {"maximum": 0.5}, "place": {"enum": ["hall"]}}, 0]]}
+    new = {"walk": [[1, 0, {"speed": {"maximum": 0.6}, "place": {"enum": ["hall", "stairs"]}}, 0]]}
+    (update,) = updates(read_privileges(old), read_privileges(new))
+    assert describe(update) == ('walk: expansion, allowing {"speed": 0.6} and {"place": "stairs"}')
+    # One speed anywhere, or any speed in the hall: a second speed on the stairs widens neither
+    # argument alone, so the call that shows it passes both.
+    either = [[1, 0, {"speed": {"const": 1}}, 0], [2, 0, {"place": {"const": "hall"}}, 0]]
+    added = [3, 0, {"speed": {"const": 2}, "place": {"const": "stairs"}}, 0]
+    (joined,) = updates(*(read_privileges({"walk": r}) for r in (either, [*either, added])))
+    assert joined.witness == ({"speed": 2, "place": "stairs"},)
+    # A third argument the new rule also bounds is left out of it: no call needs it to show both.
+    bounds = {"speed": {"const": 2}, "place": {"const": "stairs"}, "note": {"const": "slowly"}}
+    noted = [3, 0, bounds, 0]
+    (told,) = updates(*(read_privileges({"walk": r}) for r in (either, [*either, noted])))
+    assert told.witness == joined.witness
+    # A tool opened whole, to the call that passes nothing too, is shown by one call.
+    (opened,) = updates({}, read_privileges(new))
+    assert opened.witness == ({"speed": 0.6},)
 
 
 def test_an_inclusion_valgebra_leaves_open_is_undecided() -> None:
@@ -207,7 +264,8 @@ def test_a_rule_is_drawn_from_with_its_references_resolved_in_its_condition() ->
     # `b` is read by `a`'s restriction, a reference into the rule's own condition.
     old = read_privileges({"t": [[1, 0, {"a": {"const": "x"}, "b": {"const": "x"}}, 0]]})
     new = read_privileges({"t": [[1, 0, {"a": "q[a-z]{5}$", "b": {"$ref": "#/properties/a"}}, 0]]})
-    assert updates(old, new) == [Update("t", "expansion", ({"a": "qydtzi"},))]
+    shown = {"a": "qydtzi"}, {"b": "qtugrp"}
+    assert updates(old, new) == [Update("t", "expansion", shown)]
 
 
 def test_the_calls_allowed_are_each_allowing_rule_s_past_every_rule_tried_before_it() -> None:
@@ -248,7 +306,10 @@ def test_a_privilege_policy_denies_every_call_to_a_tool_it_names_no_rule_for() -
 
 @pytest.mark.parametrize(
     ("refused", "shown"),
-    [("fkqidt", 't: expansion, allowing {"to": "fkqidt"}'), ("xbrieh", "t: expansion")],
+    [
+        ("fkqidt", 't: expansion, allowing {"to": "fkqidt"}'),
+        ("xbrieh", "t: expansion, no call found that shows it"),
+    ],
     ids=["among-the-draws", "past-them"],
 )
 def test_an_expansion_names_a_call_one_of_the_rule_s_24_tries_draws(

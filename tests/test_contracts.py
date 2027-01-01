@@ -335,6 +335,17 @@ def test_a_slot_past_valgebra_s_limit_holds_the_set_valgebra_jsonschema_reads() 
     assert not shut.is_valid({"p": member, "q": 1})
 
 
+@pytest.mark.parametrize("side", ["inputSchema", "outputSchema"])
+def test_a_format_no_library_may_assert_is_refused_by_its_tool_and_its_schema(side: str) -> None:
+    """Read as a note it refuses nothing, so the schema is at fault for the assertion asked."""
+    noted = {"type": "object", "properties": {"u": {"format": "made-up"}}}
+    spec = {"name": "t", "inputSchema": {"type": "object"}, side: noted}
+    assert read_contract(spec).name == "t"
+    said = f"tool 't', {side}: keyword 'format' holds 'made-up', which is not asserted here"
+    with pytest.raises(Unsupported, match=f"^{said}$"):
+        read_contract(spec, assert_format=True)
+
+
 @pytest.mark.parametrize("asserted", [False, True], ids=["annotated", "asserted"])
 def test_a_slot_past_valgebra_s_limit_reads_format_as_the_library_asks(*, asserted: bool) -> None:
     # The fallback reads the schema with the contract's own reading of `format`; a string leaf

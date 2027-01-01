@@ -27,7 +27,7 @@ from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
-from valgebra_planning.privilege import read_privileges
+from valgebra_planning.privilege import read_privileges, updates
 from valgebra_planning.proxy import Events, GateMiddleware, proxy
 from valgebra_planning.servers import declaring
 from valgebra_planning.verify import verify
@@ -87,6 +87,32 @@ def _read_after(ruled: dict[str, Any]) -> str:
     links = verify(read_program(source, task.held), tools, task).links
     [read] = [link for link in links if link.claim.startswith("use.code is read after")]
     return read.verdict
+
+
+def _shown(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the calls a privilege update is shown by, from the first conditions to the second."""
+    old, new = (read_privileges({"walk": [[1, 0, each, 0]]}) for each in rules)
+    return [*updates(old, new)[0].witness]
+
+
+def _told(source: str) -> str:
+    """Return why `critique` refuses a program of a library of one tool, ``find``."""
+    task = read_task("find", {}, {})
+    find = read_contract({"name": "find", "inputSchema": _record(), "outputSchema": _record()})
+    try:
+        critique(source, {"find": find}, task)
+    except ValueError as refused:
+        return str(refused)
+    return "read"
+
+
+def _contract_told(spec: dict[str, Any]) -> str:
+    """Return why a tool's entry is refused."""
+    try:
+        read_contract(spec)
+    except ValueError as refused:
+        return str(refused)
+    return "read"
 
 
 def _record(**fields: Any) -> dict[str, Any]:
@@ -572,5 +598,46 @@ PROBES: tuple[Probe, ...] = (
         now="proven",
         control={},
         alike="refuted",
+    ),
+    Probe(
+        entry="`privileges` shows a call for each argument a new policy widens",
+        question=_shown,
+        case=[
+            {"speed": {"maximum": 0.5}, "place": {"enum": ["hall"]}},
+            {"speed": {"maximum": 0.6}, "place": {"enum": ["hall"]}},
+        ],
+        then=[],
+        now=[{"speed": 0.6}],
+        control=[{"speed": {"maximum": 0.5}}, {"speed": {"maximum": 0.4}}],
+        alike=[],
+    ),
+    Probe(
+        entry="A schema refused in a library names where it stands",
+        question=_contract_told,
+        case={"name": "go", "inputSchema": {"type": "object"}, "outputSchema": {"type": "nubmer"}},
+        then="keyword 'type' holds 'nubmer', as no schema may",
+        now="tool 'go', outputSchema: keyword 'type' holds 'nubmer', as no schema may",
+        control={"name": "go"},
+        alike="tool 'go' has no inputSchema",
+    ),
+    Probe(
+        entry="A program refused for `and` or `or`, for a `break`, for a stated type or for a name",
+        question=_told,
+        case="c1 = find()\nprint(c1)\nreturn c1\n",
+        then="line 2: a call's result is bound to a name: `c2 = print(...)`",
+        now=(
+            "line 2: print is no tool, and a program calls the library's tools alone: leave it out"
+        ),
+        control="c1 = find()\nfind()\nreturn c1\n",
+        alike="line 2: a call's result is bound to a name: `c2 = find(...)`",
+    ),
+    Probe(
+        entry="`critique` and `repair` read a program past the byte order mark an editor writes",
+        question=_told,
+        case="\ufeffc1 = find()\nreturn c1\n",
+        then="line 1: invalid non-printable character U+FEFF",
+        now="read",
+        control="c1 = find()\nreturn c1\n",
+        alike="read",
     ),
 )

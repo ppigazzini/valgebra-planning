@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from valgebra_planning.contracts import Contract, Slot, Task, unshadowed
-from valgebra_planning.critic import Critique, ProgramError, critique
+from valgebra_planning.critic import MARK, Critique, ProgramError, critique
 from valgebra_planning.flows import Flow
 from valgebra_planning.policy import Policy
 from valgebra_planning.program import SETS, alias, aliases, place, printable, quoted, spelled
@@ -308,7 +308,7 @@ def _critiqued(
         return source, critique(source, contracts, task, **rules)
     except ProgramError as error:
         told = str(error)
-    lines = source.splitlines()
+    lines = source.removeprefix(MARK).splitlines()
     fences = [at for at, line in enumerate(lines) if line.lstrip().startswith(_FENCES)]
     if not fences:
         return source, told

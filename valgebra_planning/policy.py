@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 from valgebra_planning._valgebra import (
     ANNOTATIONS,
     JSON,
+    Unsupported,
     Validator,
     compile_schema,
     intersection,
@@ -78,6 +79,7 @@ from valgebra_planning.contracts import (
     keys_read,
     meet,
     reason_of,
+    refused_at,
     scope_of,
 )
 from valgebra_planning.program import quoted, spelled
@@ -670,26 +672,34 @@ def read_policy(spec: Mapping[str, Any], *, assert_format: bool = False) -> Poli
             message = f"{where}: a transition names a tool or a hint, one of the two"
             raise ValueError(message)
     _refuse_unreached(spec)
-    transitions = tuple(
-        Transition(
-            source=t["from"],
-            tool=t.get("tool", ""),
-            guard=compile_schema(t.get("arguments", True), assert_format=assert_format),
-            result=None
-            if "result" not in t
-            else compile_schema(t["result"], assert_format=assert_format),
-            result_schema=t.get("result"),
-            guard_schema=t.get("arguments"),
-            target=t["to"],
-            hint=t.get("hint", ""),
+    transitions = []
+    for t in calls:
+        key = "arguments"
+        try:
+            guard = compile_schema(t.get(key, True), assert_format=assert_format)
+            key = "result"
+            result = compile_schema(t[key], assert_format=assert_format) if key in t else None
+        except Unsupported as refused:
+            where = f"policy {spec.get('name')!r}, a transition from {t['from']!r}, {key!r}"
+            refused_at(refused, where)
+            raise
+        transitions.append(
+            Transition(
+                source=t["from"],
+                tool=t.get("tool", ""),
+                guard=guard,
+                result=result,
+                result_schema=t.get("result"),
+                guard_schema=t.get("arguments"),
+                target=t["to"],
+                hint=t.get("hint", ""),
+            )
         )
-        for t in calls
-    )
     return Policy(
         spec["name"],
         spec["initial"],
         frozenset(spec["bad"]),
-        transitions,
+        tuple(transitions),
         frozenset(spec.get("pending", ())),
         _per(spec),
         scope_of(spec, f"policy {spec.get('name')!r}"),

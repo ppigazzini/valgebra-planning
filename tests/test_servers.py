@@ -118,7 +118,10 @@ def test_a_tool_a_server_lists_with_a_number_the_wire_writes_as_null_is_left_out
         async with Client(Server("bounded", on_list_tools=listed)) as client:
             return await read_server(client)
 
-    with pytest.warns(UserWarning, match="^walk is left out: keyword 'maximum' holds None"):
+    with pytest.warns(
+        UserWarning,
+        match="^walk is left out: tool 'walk', inputSchema: keyword 'maximum' holds None",
+    ):
         assert asyncio.run(read()) == {}
 
 

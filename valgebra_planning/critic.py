@@ -144,7 +144,12 @@ def _stepped(whole: ast.expr) -> Ref:
                 )
             path.append(_text(node, node.slice.value))
         else:
-            raise _fail(node, "a value is a variable and the fields below it")
+            raise _fail(
+                whole,
+                _bound_inside(node)
+                if isinstance(node, ast.NamedExpr)
+                else "a value is a variable and the fields below it",
+            )
         node = node.value
     return Ref(node.id, tuple(reversed(path)))
 
@@ -471,7 +476,48 @@ def _comparison(statement: ast.If) -> tuple[ast.Compare, bool]:
         raise _fail(
             statement, f"a test names the value it looks for: write `{wanted}` for a boolean"
         )
+    elif isinstance(test, ast.BoolOp):
+        for part in test.values:
+            compared, _ = _negated(part)
+            if isinstance(compared, ast.Compare) and not _ADMITTED.issuperset(
+                map(type, compared.ops)
+            ):
+                _unordered(statement, compared)
+        raise _fail(statement, _JOINED[type(test.op)])
+    elif isinstance(test, ast.NamedExpr):
+        raise _fail(statement, _bound_inside(test))
     raise _fail(statement, "a test compares one value once")
+
+
+#: What a program writes for two tests Python joins in one.
+_JOINED: dict[type[ast.boolop], str] = {
+    ast.And: (
+        "a test compares one value once: for `and`, write the second test inside the first, "
+        "`if a:` and under it `if b:`"
+    ),
+    ast.Or: (
+        "a test compares one value once: for `or`, write a test for each, `if a:` then `elif b:`, "
+        "or list the constants one value may equal, `if value in (1, 2):`"
+    ),
+}
+
+
+def _bound_inside(node: ast.NamedExpr) -> str:
+    """Return what to write for a name bound inside an expression."""
+    name = node.target.id
+    return (
+        f"a name is bound on a line of its own: write `{name} = {_short(node.value)}` before this "
+        f"one, and read `{name}` here"
+    )
+
+
+def _short(value: ast.expr) -> str:
+    """Return ``value`` as a hint writes it, a call by its tool's name alone."""
+    if isinstance(value, ast.Await):
+        return f"await {_short(value.value)}"
+    if isinstance(value, ast.Call):
+        return f"{_called(value.func) or 'tool'}(...)"
+    return ast.unparse(value)
 
 
 #: The operators a test is written with: each asks whether a value lies in a set.
@@ -755,11 +801,11 @@ def _unbound(statement: ast.stmt, value: ast.expr, ending: str) -> None:
 
 
 def _unread(statement: ast.stmt) -> str | None:
-    """Return why a program reads no `while`, `continue` or `break`, where ``statement`` is one.
+    """Return why a program reads no ``statement`` of this form, wherever one stands, or None.
 
-    A loop's body ends each iteration where it ends, and the loop runs over every item of its
-    array, so neither of the last two has a reading, and no text says how often a `while` runs;
-    anywhere one stands, it is named.
+    No text says how often a `while` runs, and a loop's body ends each iteration where it ends. A
+    `break` runs on into what follows its loop, which a program writes where the `break` stands.
+    An annotation states a type no verifier reads.
     """
     if isinstance(statement, ast.While):
         return (
@@ -769,7 +815,15 @@ def _unread(statement: ast.stmt) -> str | None:
     if isinstance(statement, ast.Continue):
         return "a program reads no `continue`: a loop's body ends each iteration where it ends"
     if isinstance(statement, ast.Break):
-        return "a program reads no `break`: a loop runs over every item of its array"
+        return (
+            "a program reads no `break`: write in its place what follows the loop, to its `return` "
+            "or `stop`"
+        )
+    if isinstance(statement, ast.AnnAssign):
+        if statement.value is None:
+            return "a program states no type: leave this line out"
+        bound = f"{ast.unparse(statement.target)} = {_short(statement.value)}"
+        return f"an assignment states no type: write `{bound}`"
     return None
 
 
@@ -800,9 +854,10 @@ def _misplaced(statement: ast.stmt) -> str:
             return (
                 "a `stop` ends its path: nothing after it runs, so it is a block's last statement"
             )
-        return (
-            f"a call's result is bound to a name: `{_fresh()} = {_called(called) or 'tool'}(...)`"
-        )
+        name, tools = _called(called), _TOOLS.get()
+        if name is not None and tools is not None and name not in map(alias, tools):
+            return f"{name} is no tool, and a program calls the library's tools alone: leave it out"
+        return f"a call's result is bound to a name: `{_fresh()} = {name or 'tool'}(...)`"
     if isinstance(statement, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)):
         return "the tools are given: write the program alone, with no import, function or class"
     return (
@@ -811,6 +866,8 @@ def _misplaced(statement: ast.stmt) -> str:
     )
 
 
+#: The library's tools, by name, where a critique reads a program: None where no library is given.
+_TOOLS: ContextVar[Collection[str] | None] = ContextVar("_TOOLS", default=None)
 #: The module a reading reads, where a hint names a call: None outside a reading.
 _MODULE: ContextVar[ast.Module | None] = ContextVar("_MODULE", default=None)
 #: A name of the form a call's result takes, `c` and a number.
@@ -853,9 +910,7 @@ _READ: ContextVar[dict[tuple[tuple[int, ...], bool], Block] | None] = ContextVar
 )
 
 
-def _block(
-    statements: Sequence[ast.stmt], parent: ast.AST | None = None, *, looping: bool = False
-) -> Block:
+def _block(statements: Sequence[ast.stmt], parent: ast.AST, *, looping: bool = False) -> Block:
     """Read statements as a block; in a loop's body, running out of them ends the iteration."""
     statements = [s for s in statements if not isinstance(s, ast.Pass)]
     read = _READ.get()
@@ -867,7 +922,7 @@ def _block(
     return read[key]
 
 
-def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, looping: bool) -> Block:
+def _statements(statements: Sequence[ast.stmt], parent: ast.AST, *, looping: bool) -> Block:
     """Read statements as a block, each `if` and handler running on into what follows it."""
     calls: list[Call] = []
     for at, statement in enumerate(statements):
@@ -899,9 +954,11 @@ def _statements(statements: Sequence[ast.stmt], parent: ast.AST | None, *, loopi
             ", and this one has no `else`: write one, or, where the tests before it leave no "
             "other value, write it as their `else`"
         )
-    raise _fail(statements[-1] if statements else parent or ast.Pass(), what)
+    raise _fail(statements[-1] if statements else parent, what)
 
 
+#: The byte order mark, which some editors write before a file's first line.
+MARK = "\ufeff"
 #: The file name every text the reader parses is given: Python names the module a warning of the
 #: parse comes from after it, so a filter keyed on it drops the warnings of these parses and of
 #: no other, in any thread, with no filter swapped (`_parse`).
@@ -1067,7 +1124,12 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
     text Python cannot parse, as Python names it; a text Python's parser refuses naming no line,
     nested or long past what it holds, is refused naming none. It raises no other class.
     """
-    module, wrapped = _parsed(source)
+    # Python skips the mark an editor may write before a file's first line (The Python Language
+    # Reference, 3.15, §2.1.4).
+    module, wrapped = _parsed(source.removeprefix(MARK))
+    if not module.body:
+        what = "the program is empty: it ends in a `return` or a `stop`"
+        raise ProgramError(what)
     # A value or a key is a character at least, so a shorter text writes fewer than the bound.
     values = _values(module) if len(source) > MAX_VALUES else 0
     if values > MAX_VALUES:
@@ -1083,7 +1145,7 @@ def read_program(source: str, inputs: Collection[str] | None = None) -> Block:
         body = body[0].body
     # A program holding no statement but `pass` and a docstring is named by its function, or by
     # its first statement, as a block is by the statement holding it.
-    first = function or (body[0] if body else None)
+    first = function or body[0]
     body = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
     # A level is a statement of five characters at least, `if a:`, so a shorter text nests fewer.
     depth = _depth(body) if len(source) > 5 * MAX_DEPTH else 0
@@ -2020,7 +2082,11 @@ def critique(
     A tool whose name Python does not spell is called by its alias
     (`valgebra_planning.program.alias`).
     """
-    program = read_program(source, task.held)
+    given = _TOOLS.set(contracts)
+    try:
+        program = read_program(source, task.held)
+    finally:
+        _TOOLS.reset(given)
     if [*map(alias, contracts)] != [*contracts]:
         program = named(program, aliases(contracts))
     walked = partial(

@@ -204,8 +204,8 @@ FENCED = "```python\n{}\n```"
 
 @pytest.mark.parametrize(
     "written",
-    [FENCED, "\n  \n~~~\n{}\n~~~\n\n", "  ```\n{}\n  ```"],
-    ids=["a language named", "tildes", "indented"],
+    [FENCED, "\n  \n~~~\n{}\n~~~\n\n", "  ```\n{}\n  ```", "\ufeff" + FENCED],
+    ids=["a language named", "tildes", "indented", "past a byte order mark"],
 )
 def test_a_program_in_a_code_fence_is_read_as_the_program(written: str) -> None:
     planned = plan(TOOLS, SETTLE).program

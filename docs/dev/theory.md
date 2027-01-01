@@ -1128,12 +1128,13 @@ Python's meaning: `.` as `[^\n]`, and a `$` ending a branch as `\n?$`. An update
 where either reading shows one, a narrowing where both inclusions are proven, and undecided where
 a pattern holds any other construct, `\d`, `\w`, `\s` and `\b` among them, which Python reads
 over the Unicode tables of the interpreter running it, so no pattern written in ECMA-262's
-carries their meaning.
+carries their meaning. A condition reads each argument apart, so a call showing an expansion
+comes down to the arguments that show it, and a policy widened in two is shown by a call for each.
 **[LOAD-BEARING: privilege-update-dialects]**
 
 IMPLEMENTED-BY: _dialect.py, privilege.py::updates
 
-HELD-BY: test_a_pattern_of_constructs_the_dialects_read_alike_keeps_python_s_meaning, test_a_pattern_python_reads_apart_or_either_refuses_is_left_unread, test_an_update_python_reads_as_an_expansion_is_one_shown_in_python_s_dialect, test_an_update_holding_a_class_python_reads_over_unicode_is_undecided, test_an_update_narrowing_in_both_dialects_is_a_narrowing
+HELD-BY: test_a_pattern_of_constructs_the_dialects_read_alike_keeps_python_s_meaning, test_a_pattern_python_reads_apart_or_either_refuses_is_left_unread, test_an_update_python_reads_as_an_expansion_is_one_shown_in_python_s_dialect, test_an_update_holding_a_class_python_reads_over_unicode_is_undecided, test_an_update_narrowing_in_both_dialects_is_a_narrowing, test_a_policy_widened_in_two_arguments_is_shown_by_a_call_for_each
 
 **An update is decided over the values valgebra reads, not over the JSON calls a runtime
 reads.** An update needs approval where the new policy allows a call the old one refuses (Shi et

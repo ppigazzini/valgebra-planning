@@ -1,9 +1,10 @@
 """The command line: plan a library's tasks, or critique a program written for one.
 
-    valgebra-planning plan LIBRARY [--task NAME] [--depth N] [--server SERVER] [--json]
+    valgebra-planning plan LIBRARY [--task NAME] [--depth N] [--expand N] [--server SERVER]
+        [--json]
     valgebra-planning critique LIBRARY --task NAME PROGRAM [--server SERVER] [--json]
     valgebra-planning run LIBRARY --task NAME --inputs JSON --server SERVER [--depth N]
-        [--timeout S] [--max-timeout S] [--json]
+        [--expand N] [--timeout S] [--max-timeout S] [--json]
     valgebra-planning check LIBRARY [--server SERVER] [--json]
     valgebra-planning privileges OLD NEW [--library LIBRARY] [--json]
     valgebra-planning stubs LIBRARY [--server SERVER]
@@ -108,19 +109,22 @@ def _links(checked: Verification) -> list[dict[str, Any]]:
 
 
 def _planned(
-    library: Library, problem: Problem, depth: int | None = None
+    library: Library, problem: Problem, bounds: tuple[int | None, int | None] = (None, None)
 ) -> tuple[dict[str, Any], Plan]:
     """Return a problem's row, its program verified, and the plan the row reads.
 
-    The depth is ``depth`` where given, else the task's own, else the planner's default.
+    ``bounds`` are the depth, where None the task's own or else the planner's default, and the
+    states the search toward each goal expands, where None any number.
     """
     from valgebra_planning.planner import DEPTH, plan  # noqa: PLC0415 - `check` plans nothing
     from valgebra_planning.verify import verify  # noqa: PLC0415 - nor verifies
 
+    depth, expand = bounds
     found = plan(
         library.tools,
         problem.task,
         depth=depth or problem.depth or DEPTH,
+        expand=expand,
         errors=problem.errors,
         policies=problem.policies,
         flows=problem.flows,
@@ -196,10 +200,14 @@ def _text(row: dict[str, Any]) -> str:
 
 
 def _plan(
-    library: Library, names: Sequence[str] | None, depth: int | None, *, as_json: bool
+    library: Library,
+    names: Sequence[str] | None,
+    bounds: tuple[int | None, int | None],
+    *,
+    as_json: bool,
 ) -> int:
     problems = [library.problem(name) for name in names] if names else list(library.problems)
-    rows = [_planned(library, problem, depth)[0] for problem in problems]
+    rows = [_planned(library, problem, bounds)[0] for problem in problems]
     print(_json(rows) if as_json else "\n\n".join(map(_text, rows)))
     return 0 if all(row["program"] is not None for row in rows) else 1
 
@@ -330,13 +338,14 @@ def _run(
     server: str,
     *,
     reached: Mapping[str, Any],
-    depth: int | None,
+    bounds: tuple[int | None, int | None],
     timeouts: tuple[float | None, float | None],
     as_json: bool,
 ) -> int:
     """Plan a task over a live server's tools and run the program against it, in one session.
 
-    ``timeouts`` are the seconds a call may be silent, and those it may take in all.
+    ``bounds`` are the search's, as `_planned` reads them, and ``timeouts`` the seconds a call may
+    be silent, and those it may take in all.
     """
     from asyncio import CancelledError  # noqa: PLC0415 - a session alone needs it
 
@@ -361,7 +370,7 @@ def _run(
                 library = read_library(directory, served)
                 _drifted(directory, held, served)
                 problem = library.problem(name)
-                row, found = _planned(library, problem, depth)
+                row, found = _planned(library, problem, bounds)
                 program = found.program
                 if program is None:
                     print(_json(row) if as_json else _text(row))
@@ -735,6 +744,12 @@ def _main(argv: Sequence[str] | None) -> int:
         command.add_argument(
             "--depth", type=int, help="calls and tests a path may take; the task's, else 6"
         )
+        command.add_argument(
+            "--expand",
+            type=int,
+            metavar="STATES",
+            help="states the search toward each goal expands; any number by default",
+        )
     for command in (running, proxied):
         _add_timeouts(command)
     for command in (planning, critic, checking, stubbed):
@@ -744,11 +759,8 @@ def _main(argv: Sequence[str] | None) -> int:
             help="seconds the server has for each answer; 60 by default",
         )
     args = parser.parse_args(argv)
-    # A depth of 0 would read as none given, and the task's or the default would plan.
-    if args.command in {"plan", "run"} and args.depth is not None and args.depth < 1:
-        (planning if args.command == "plan" else running).error(
-            f"--depth is a positive integer, as a task's 'depth' is, not {args.depth}"
-        )
+    if args.command in {"plan", "run"}:
+        _bounded(args, planning if args.command == "plan" else running)
     if args.command == "privileges":
         return _privileges(args.old, args.new, args.library, as_json=args.json)
     if args.command == "proxy":
@@ -764,6 +776,19 @@ def _main(argv: Sequence[str] | None) -> int:
         return 2
 
 
+def _bounded(args: argparse.Namespace, command: argparse.ArgumentParser) -> None:
+    """End in the command's usage where a bound of its search is below 1.
+
+    A depth of 0 would read as none given, and the task's or the default would plan.
+    """
+    if args.depth is not None and args.depth < 1:
+        command.error(f"--depth is a positive integer, as a task's 'depth' is, not {args.depth}")
+    if args.expand is not None and args.expand < 1:
+        command.error(
+            f"--expand is a positive integer, the states a search expands, not {args.expand}"
+        )
+
+
 def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     """Run a command that reads a library, and return its exit status."""
     if args.command == "run":
@@ -773,7 +798,7 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
             args.inputs,
             args.server,
             reached=reached,
-            depth=args.depth,
+            bounds=(args.depth, args.expand),
             timeouts=(args.timeout, args.max_timeout),
             as_json=args.json,
         )
@@ -790,7 +815,7 @@ def _on_library(args: argparse.Namespace, reached: Mapping[str, Any]) -> int:
     if tools is not None:
         _drifted(args.library, held, tools)
     if args.command == "plan":
-        return _plan(library, args.task, args.depth, as_json=args.json)
+        return _plan(library, args.task, (args.depth, args.expand), as_json=args.json)
     if args.command == "stubs":
         from valgebra_planning.codemode import stubs  # noqa: PLC0415 - alone here
 

@@ -21,7 +21,14 @@ import random
 import sys
 import unicodedata
 from collections import deque
-from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Collection,
+    Hashable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, NamedTuple, TypeAlias
 
@@ -35,6 +42,7 @@ from valgebra_planning._valgebra import (
     SUPPORTED,
     Compiler,
     Sampler,
+    Tool,
     Unsupported,
     ValidationError,
     Validator,
@@ -1045,6 +1053,11 @@ def _root(schema: object) -> object:
     return upgrade(schema, older(schema))
 
 
+def refused_at(refused: Unsupported, where: str) -> None:
+    """Name ``where``, the part of a library or a listing read, in why its schema is refused."""
+    refused.args = (f"{where}: {refused}",)
+
+
 def _reader(schema: object, *, asserted: bool) -> Compiler:
     """Return a compiler of ``schema`` as `_root` reads it, the document it reads its ``root``."""
     return _reading(_root(schema), asserted=asserted)
@@ -1896,6 +1909,29 @@ def _idempotent(given: Mapping[str, Any]) -> bool:
     return given.get("readOnlyHint") is True or given.get("idempotentHint") is True
 
 
+def _tool(spec: Mapping[str, Any], *, asserted: bool) -> Tool:
+    """Return the two sets a tool's entry declares, a refusal naming the tool and the schema.
+
+    `read_tool` names the tool where the entry itself is refused, and no schema it refuses: one
+    bad schema among a server's tools would be looked for by hand.
+    """
+    try:
+        return read_tool(spec, assert_format=asserted)
+    except Unsupported:
+        output = spec.get("outputSchema")
+        sides = {
+            "inputSchema": spec.get("inputSchema", True),
+            "outputSchema": True if output is None else output,
+        }
+        for side, schema in sides.items():
+            try:
+                compile_schema(schema, assert_format=asserted)
+            except Unsupported as refused:
+                refused_at(refused, f"tool {spec.get('name')!r}, {side}")
+                raise
+        raise
+
+
 def read_contract(
     spec: Mapping[str, Any],
     *,
@@ -1937,7 +1973,7 @@ def read_contract(
     are no object or a hint that is no boolean; and `ValueError` for a name of ``mints`` that
     `minting` refuses, an ``idempotency_key`` `keying` does, or ``echoes`` `echoing` does.
     """
-    tool = read_tool(spec, assert_format=assert_format)
+    tool = _tool(spec, asserted=assert_format)
     annotations = _annotations(spec, tool.name)
     compiler = _reader(spec["inputSchema"], asserted=assert_format)
     root = compiler.root
@@ -1967,9 +2003,9 @@ def read_contract(
             shut = closed(output)
             try:
                 returns = compiled(Compiler(shut, assert_format=assert_format), shut)
-            except Unsupported as error:
-                msg = f"tool {tool.name!r}: its output schema read closed: {error}"
-                raise Unsupported(msg) from error
+            except Unsupported as refused:
+                refused_at(refused, f"tool {tool.name!r}: its output schema read closed")
+                raise
             declared, out_root = whole, shut
             results = (replace(results[0], schema=shut, values=returns, root=shut), *results[1:])
     contract = Contract(
@@ -2014,9 +2050,9 @@ def read_sets(named: Mapping[str, object], *, assert_format: bool = False) -> di
     for name, schema in named.items():
         try:
             values, root = _document(schema, asserted=assert_format)
-        except Unsupported as error:
-            message = f"{place(SETS, (name,))}: {error}"
-            raise Unsupported(message) from error
+        except Unsupported as refused:
+            refused_at(refused, place(SETS, (name,)))
+            raise
         read[name] = Slot(
             SETS,
             (name,),
@@ -2143,6 +2179,26 @@ def by_name(inputs: Mapping[str, Any]) -> bool:
     return all(isinstance(schema, (dict, bool)) for schema in inputs.values())
 
 
+def _ends(
+    task: str, goals: Sequence[object], stops: Mapping[str, object], *, asserted: bool
+) -> tuple[tuple[tuple[Validator[Any], object], ...], tuple[tuple[str, Validator[Any]], ...]]:
+    """Return the sets a task's goals and its tolerated stops admit, a refusal naming which one."""
+    wanted: list[tuple[Validator[Any], object]] = []
+    tolerated: list[tuple[str, Validator[Any]]] = []
+    try:
+        wanted.extend(_document(schema, asserted=asserted) for schema in goals)
+        tolerated.extend(
+            (origin, compile_schema(schema, assert_format=asserted))
+            for origin, schema in stops.items()
+        )
+    except Unsupported as refused:
+        places = [f"goals[{at}]" for at in range(len(goals))] if len(goals) > 1 else ["goal"]
+        places += [f"stops[{origin!r}]" for origin in stops]
+        refused_at(refused, f"task {task!r}, {places[len(wanted) + len(tolerated)]}")
+        raise
+    return tuple(wanted), tuple(tolerated)
+
+
 def read_task(
     name: str,
     inputs: Mapping[str, object],
@@ -2195,9 +2251,9 @@ def read_task(
         # may hold, as a `required` that is no list, is refused, not read as no input.
         try:
             whole = compile_schema(inputs, assert_format=assert_format)
-        except Unsupported as error:
-            msg = f"task {name!r} reads its inputs as one schema: {error}"
-            raise Unsupported(msg) from error
+        except Unsupported as refused:
+            refused_at(refused, f"task {name!r} reads its inputs as one schema")
+            raise
         compiler = _reader(inputs, asserted=assert_format)
         schemas, sets, required = _names(compiler, compiler.root, whole)
         for var in sorted(required):
@@ -2212,14 +2268,10 @@ def read_task(
             try:
                 reader = _reader(schema, asserted=assert_format)
                 held[var] = _guaranteed(var, reader, reader.root)
-            except Unsupported as error:
-                msg = f"task {name!r} reads its input {var!r} by its own schema: {error}"
-                raise Unsupported(msg) from error
-    goals = tuple(_document(schema, asserted=assert_format) for schema in (goal, *fallbacks))
-    tolerated = tuple(
-        (origin, compile_schema(schema, assert_format=assert_format))
-        for origin, schema in (stops or {}).items()
-    )
+            except Unsupported as refused:
+                refused_at(refused, f"task {name!r} reads its input {var!r} by its own schema")
+                raise
+    goals, tolerated = _ends(name, (goal, *fallbacks), stops or {}, asserted=assert_format)
     fixed = [
         (tool, argument, value)
         for tool, values in _by_tool(name, constants, "constants", Mapping).items()
@@ -2713,12 +2765,19 @@ def read_postcondition(
         if not isinstance(schema, dict | bool):
             msg = f"{what}: {key!r} is a JSON Schema, not {type(schema).__name__}"
             raise TypeError(msg)
+    sets: list[Validator[Any]] = []
+    try:
+        sets.extend(compile_schema(one, assert_format=assert_format) for one in (when, shows))
+    except Unsupported as refused:
+        refused_at(refused, f"{what}, {('when', 'shows')[len(sets)]!r}")
+        raise
+    met, shown = sets
     return Postcondition(
         after,
-        compile_schema(when, assert_format=assert_format),
+        met,
         read,
         given,
-        compile_schema(shows, assert_format=assert_format),
+        shown,
         (when, shows),
         assert_format,
         acted,

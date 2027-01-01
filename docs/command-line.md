@@ -83,7 +83,8 @@ program, and the row says why: the depth bound cut a path short of the goal, and
 search finds one is not known, or no path reached it; and each argument no tool returns a value
 for, which a task input fills only under a test, or which no value the task holds meets. `--depth` sets the calls and tests a path may take, for every task planned, a
 positive integer as a task's `depth` is, and the command exits 2 on any other; a task with a `depth` of its own is planned to it
-otherwise, and any other to six.
+otherwise, and any other to six. `--expand` ends the search toward each goal once it expanded that many
+states, a count that is the same on every machine ([search bounds](method.md#limits)).
 
 ## Critique a program written elsewhere
 
@@ -158,7 +159,8 @@ uv run valgebra-planning privileges old.json new.json
 reads two privilege policies written as Progent's code writes them, `{"tool": [[priority,
 effect, condition, fallback], ...]}` (Shi et al. 2025, whose paper names the same four fields
 in an object), and prints for each tool the new one names whether it narrows the old one,
-expands it, with a call it newly allows, or is left undecided. The exit status is 0 only when
+expands it, with a call it newly allows for each argument it widens, or is left undecided; an expansion
+no call was found for says so. The exit status is 0 only when
 every tool narrows, and 2 where a policy is refused, as one holding a pattern
 valgebra-jsonschema does not read, naming it. Under them it notes each call the new policy allows that its author likely
 does not mean: a value an allowing rule's pattern matches only in part, a string restriction
@@ -238,8 +240,8 @@ until the walk is done (MCP 2026-07-28, the multi round-trip pattern). `--max-ti
 by time, counted from the first, and a person's time to answer a question is not counted. Without it
 they end after the ten the mcp client makes, about two seconds of a server that answers at once. A call whose server was not reached, or that took no token the command holds, was not sent, so
 it is held as one that answered with an error, and one whose connection closed after it was sent as
-one no answer came for. No call is sent again, and the next one opens another connection. `--depth` sets the calls and tests a path of the planned program may take, as for
-`plan`. A canceled run sends no call after the cancel, and `--json` holds what it left pending under
+one no answer came for. No call is sent again, and the next one opens another connection. `--depth` and
+`--expand` bound the search of the planned program, as for `plan`. A canceled run sends no call after the cancel, and `--json` holds what it left pending under
 `pending`. `tests/parcel_server.py` serves the example's
 tools over stdio.
 

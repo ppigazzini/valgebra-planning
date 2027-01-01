@@ -18,9 +18,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from valgebra import ValidationError
+from valgebra_jsonschema import UnsupportedDialect
 
 from valgebra_planning import library
-from valgebra_planning._valgebra import compile_schema
+from valgebra_planning._valgebra import Unsupported, compile_schema
 from valgebra_planning.contracts import read_contract
 from valgebra_planning.critic import critique
 from valgebra_planning.library import (
@@ -916,3 +917,158 @@ def test_a_misspelled_keyword_is_noted_in_a_stop_an_endorsed_set_and_inputs_read
             ("task tell", said.format("/inputs/properties/to")),
             ("task tell", said.format("/stops/ask~1~0me")),
         ]
+
+
+#: A schema no draft admits, and a tool a library's other files name.
+_TYPO = {"properties": {"at": {"type": "nubmer"}}}
+_GO = {
+    "name": "go",
+    "inputSchema": {"type": "object", "properties": {"at": {"type": "number"}}, "required": ["at"]},
+    "outputSchema": {"type": "object", "properties": {"at": {"type": "number"}}},
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "where"),
+    [
+        (
+            {"tools": {"tools": [{"name": "go", "inputSchema": {"type": "object", **_TYPO}}]}},
+            "tool 'go', inputSchema",
+        ),
+        (
+            {
+                "tools": {
+                    "tools": [
+                        {"name": "go", "inputSchema": {"type": "object"}, "outputSchema": _TYPO}
+                    ]
+                }
+            },
+            "tool 'go', outputSchema",
+        ),
+        ({"tasks": {"tasks": [{"name": "t", "inputs": {}, "goal": _TYPO}]}}, "task 't', goal"),
+        (
+            {"tasks": {"tasks": [{"name": "t", "inputs": {}, "goals": [{}, _TYPO]}]}},
+            "task 't', goals[1]",
+        ),
+        (
+            {
+                "tasks": {
+                    "tasks": [
+                        {"name": "t", "inputs": {}, "goal": {}, "stops": {"see": {}, "go": _TYPO}}
+                    ]
+                }
+            },
+            "task 't', stops['go']",
+        ),
+        ({"sets": {"sets": {"near": _TYPO}}}, "sets.near"),
+        (
+            {
+                "policies": {
+                    "policies": [
+                        {
+                            "name": "p",
+                            "initial": "a",
+                            "bad": ["b"],
+                            "transitions": [
+                                {"from": "a", "tool": "go", "arguments": _TYPO, "to": "b"}
+                            ],
+                        }
+                    ]
+                }
+            },
+            "policy 'p', a transition from 'a', 'arguments'",
+        ),
+        (
+            {
+                "policies": {
+                    "policies": [
+                        {
+                            "name": "p",
+                            "initial": "a",
+                            "bad": ["b"],
+                            "transitions": [
+                                {"from": "a", "tool": "go", "result": _TYPO, "to": "b"}
+                            ],
+                        }
+                    ]
+                }
+            },
+            "policy 'p', a transition from 'a', 'result'",
+        ),
+        (
+            {
+                "flows": {
+                    "flows": [
+                        {
+                            "name": "f",
+                            "sources": ["go"],
+                            "sink": {"tool": "go", "argument": "at"},
+                            "endorsed": _TYPO,
+                        }
+                    ]
+                }
+            },
+            "flow 'f', 'endorsed'",
+        ),
+        (
+            {
+                "tools": {
+                    "tools": [_GO, _GO | {"name": "see"}],
+                    "postconditions": [
+                        {
+                            "after": "go",
+                            "read": "see",
+                            "with": {"at": "at"},
+                            "when": _TYPO,
+                            "shows": {},
+                        }
+                    ],
+                }
+            },
+            "postcondition of 'go' on 'see', 'when'",
+        ),
+        (
+            {
+                "tools": {
+                    "tools": [_GO, _GO | {"name": "see"}],
+                    "postconditions": [
+                        {"after": "go", "read": "see", "with": {"at": "at"}, "shows": _TYPO}
+                    ],
+                }
+            },
+            "postcondition of 'go' on 'see', 'shows'",
+        ),
+    ],
+    ids=[
+        "input",
+        "output",
+        "goal",
+        "goals",
+        "stops",
+        "set",
+        "arguments",
+        "result",
+        "endorsed",
+        "when",
+        "shows",
+    ],
+)
+def test_a_schema_refused_in_a_library_is_named_by_where_it_stands(
+    tmp_path: Path, files: dict[str, Any], where: str
+) -> None:
+    for name, document in ({"tools": {"tools": [_GO]}} | files).items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(Unsupported) as refused:
+        read_library(tmp_path)
+    assert str(refused.value) == f"{where}: keyword 'type' holds 'nubmer', as no schema may"
+
+
+def test_a_tool_s_entry_refused_for_itself_is_named_once_and_a_refusal_keeps_its_class() -> None:
+    rootless = {"name": "go", "inputSchema": {"type": "array"}, "outputSchema": None}
+    with pytest.raises(Unsupported, match=r"^tool 'go' has an inputSchema whose root does not"):
+        read_contract(rootless)
+    with pytest.raises(Unsupported, match=r"^tool 'go' has no inputSchema$"):
+        read_contract({"name": "go"})
+    drafted = {"$schema": "https://a.test/dialect", "type": "object"}
+    with pytest.raises(UnsupportedDialect, match=r"^tool 'go', outputSchema: \$schema 'https:"):
+        read_contract(_GO | {"outputSchema": drafted})
