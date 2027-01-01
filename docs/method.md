@@ -1008,7 +1008,8 @@ call may have reached, a transition reading its result taken possibly, before an
 call. One no answer came for leaves each there from then on, since it may act yet, and a call one
 of those states would take to a bad one is refused, the refusal naming the call and each tool that
 ends it. A flow rule reads a value's
-source from equality with what a source tool returned, an assumption. With `only` that is the
+source from equality with what a source tool returned, an assumption, and what another tool answers to a
+call handed that value is of the same source, but for [a small number](#limits). With `only` that is the
 grounding gate of Sah et al. 2026: an argument equal to no value its sources returned is refused,
 and a value from a task input with it, since a proxy sees no task. An `only` rule with `fresh`
 admits only a value its sources returned since the last call that may act, and one with `key` only
@@ -1098,6 +1099,18 @@ m/s lie in one set, so no set tells of a unit the server changed.
   `check` notes a source that returns an argument it takes, proven where `"echoes"` names the field and
   undecided where the two have one name, unless a second `only` rule says what the source may be asked
   about.
+- **A proxy follows no small number through another tool.** Two small numbers are equal by chance, a
+  page and a limit of 1 (Guo et al. 2022, §7.4), so what a tool answers is of a rule's source where
+  the call hands it a value of that source that is a text, an integer past 1000, or a decimal whose
+  digits, read as an integer, pass 1000. A marker anyone may stick on a box reads 17, and the box's ID
+  that a second tool answers for 17 reaches the grasp. Name that tool among the rule's sources, or
+  write the rule with `only` and the tools that may name an object. The critic and a run follow the
+  reference, whatever the number.
+- **A call that asks a person is taken to act no more until the answer is sent.** Each round of a call
+  is a request of its own (MCP 2026-07-28, Multi Round-Trip Requests), and the protocol says nothing of
+  the work between two. So a distance measured while a walk asks whether to go on is a fresh one, and
+  the grasp that takes it is admitted. A tool that still moves the robot answers with its state alone,
+  which the gate holds as a call that may act, and asks once the robot stands.
 - **A privilege update holding `\d`, `\w`, `\s` or `\b` is undecided.** Progent's runtime reads a
   string restriction and a schema's `pattern` in Python's dialect, which parts from ECMA-262's at
   `$`, `.`, `\d`, `\w`, `\s` and `\b` without a refusal. An update is a narrowing only where it

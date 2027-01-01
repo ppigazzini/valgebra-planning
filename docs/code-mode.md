@@ -276,7 +276,8 @@ each call as it comes. What it holds is of two kinds.
   whose results leave one open.
 - **Flow rules hold against no attacker that adapts.** A proxy sees values, not references, so
   it reads provenance by equality: an argument that is or holds a value an untrusted tool
-  returned is taken as that tool's, and so is what another tool answers when handed one. A value
+  returned is taken as that tool's, and so is what another tool answers when handed one, but for a
+  number of 1000 or less ([limits](method.md#limits)). A value
   the model upper-cases, encodes or cuts equals none it was
   returned and passes. A defense an attacker can steer through the model's output is judged
   against an attacker who adapts to it (Nasr et al. 2025), and this one stops none that does.
