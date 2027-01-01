@@ -15,6 +15,7 @@ from typing import Any
 import httpx2
 import pytest
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
+from mcp.client.streamable_http import SessionNotFoundError
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import ConnectionClosedError
 
@@ -138,7 +139,8 @@ def test_a_call_is_sent_again_as_often_as_its_client_allows(most: int) -> None:
             unmade.close()
             with pytest.raises(InputRequiredRoundsExceededError) as raised:
                 await made
-        assert answered_by_server(raised.value, "walk")
+        # The server works on what its last state stands for.
+        assert not answered_by_server(raised.value, "walk")
         return str(raised.value), len(states)
 
     ours, theirs = asyncio.run(ended(driven=True)), asyncio.run(ended(driven=False))
@@ -406,7 +408,7 @@ UNSTRUCTURED = "Tool {} has an output schema but did not return structured conte
         (MCPError(types.INTERNAL_ERROR, "down"), True),
         (MCPError(types.REQUEST_TIMEOUT, "no answer"), False),
         (MCPError(types.CONNECTION_CLOSED, "closed"), False),
-        (InputRequiredRoundsExceededError(10), True),
+        (InputRequiredRoundsExceededError(10), False),
         (RuntimeError(REFUSED), True),
         (RuntimeError(UNSTRUCTURED.format("walk")), True),
         (RuntimeError(UNSTRUCTURED.format("stop")), False),
@@ -512,19 +514,42 @@ def test_a_round_that_ended_past_a_time_limit_is_the_last() -> None:
     assert result.why == Refusal("policy", "walk", lapsed=True)
 
 
+#: The server knows the client's session no more: it is handed no call.
+UNKNOWN = SessionNotFoundError(types.INVALID_REQUEST, "unknown")
+
+
+@pytest.mark.usefixtures("waits")
 @pytest.mark.parametrize(
-    ("answer", "lost"), [(MCPError(-32603, "down"), None), (5.0, "walk")], ids=["over", "lost"]
+    ("answers", "lost"),
+    [
+        ([MCPError(types.INTERNAL_ERROR, "down")], None),
+        ([MCPError(types.REQUEST_TIMEOUT, "no answer")], "walk"),
+        ([UNKNOWN], None),
+        ([_state("s1"), UNKNOWN], "walk"),
+        ([_state("s1"), MCPError(types.INTERNAL_ERROR, "down")], None),
+        ([_state("s1"), _state("s2", go=QUESTION)], None),
+        ([_state("s")] * 3, "walk"),
+    ],
+    ids=[
+        "over",
+        "lost",
+        "unsent",
+        "worked-on",
+        "worked-on-then-over",
+        "worked-on-then-asks",
+        "worked-on-past-its-rounds",
+    ],
 )
 def test_a_run_on_a_server_tells_a_call_that_is_over_from_one_that_may_act_yet(
-    answer: Any, lost: str | None
+    answers: list[Any], lost: str | None
 ) -> None:
+    """A server that answered with its state alone may walk on, whatever becomes of a later round
+    but an answer."""
     program = read_program(
         "try:\n    c1 = walk(place=p)\nexcept ToolError:\n    stop(p)\nreturn c1.arrived\n"
     )
 
-    async def ran() -> Run:
-        async with Client(_server([answer], []), read_timeout_seconds=0.3) as client:
-            given = {"p": "a"}
-            return await run_on_server(program, WALKING, TASK, given, client, policies=[OWED])
-
-    assert asyncio.run(ran()).why == Refusal("policy", lost=lost)
+    client, _ = _session(answers, [], input_required_max_rounds=2)
+    asked = run_on_server(program, WALKING, TASK, {"p": "a"}, client, policies=[OWED])
+    unsent = answers[0] is UNKNOWN
+    assert asyncio.run(asked).why == (None if unsent else Refusal("policy", lost=lost))

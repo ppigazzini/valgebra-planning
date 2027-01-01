@@ -887,7 +887,9 @@ do after it. `run_on_server` raises `UnansweredError` with `over` true where the
 call and its outcome is not read, and such a call acts no more. A
 call a server answers with its state alone is sent again by the client that made it, a call of
 several rounds (MCP 2026-07-28, Multi Round-Trip Requests): the run and the proxy hold each later
-round to the policies, as they hold the first, and send none once a policy refuses it. A call
+round to the policies, as they hold the first, and send none once a policy refuses it. The state says
+that the server works on, so the call may act between two rounds, and one whose rounds run out, or
+whose caller leaves, is a call no answer came for. A call
 its caller does not send, as `run_on_server` sends none whose arguments hold a number the SDK
 writes as `null`, is raised as `UnsentCallError` and ends the run refusing its arguments, enforced
 or not, since no call was made. A run holds values, never the objects a tool or a caller keeps. Each
@@ -936,8 +938,9 @@ stop refused stops nothing. A policy that reads both holds every state some orde
 leaves, each call acting at a moment between its send and its answer, its result reached after it
 (`valgebra_planning/_orders.py`). It does so wherever calls are out at once: a call no answer came
 for, one that timed out, was canceled or whose connection closed, may act at any later time, until a
-call `"settles"` says ends it, sent since, is answered, and one whose server asks a person is out
-until the answer. A call sent in order is refused where one of
+call `"settles"` says ends it, sent since, is answered. One whose server asks a person is out until
+the answer, and acts no more before it; one answered with a state alone is out and may act, until its
+next round is answered or such a call is. A call sent in order is refused where one of
 those orders takes it to a bad state, or while one is held. A result is refused where the order the
 gate saw, each call acting as it was sent, reaches a bad state by it. A bad state another order alone
 reaches refuses no result: it is held until the calls are answered, and then dropped with a warning

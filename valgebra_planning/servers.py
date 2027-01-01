@@ -523,14 +523,13 @@ def answers(error: MCPError) -> bool:
 def answered_by_server(error: BaseException, tool: str) -> bool:
     """Return whether ``error`` is how a server's answer to a call reached its caller.
 
-    A protocol error may be one (`answers`); so is a result the client refused, and a state past the
-    rounds it allows. A call answered has ended, and one with no answer may act yet.
+    A protocol error may be one (`answers`); so is a result the client refused. A call answered has
+    ended, and one with no answer may act yet, as may one whose state alone came back as often as
+    the client sends it.
     """
     if isinstance(error, MCPError):
         return answers(error)
-    return isinstance(error, InputRequiredRoundsExceededError) or (
-        isinstance(error, RuntimeError) and refused_by_client(error, tool)
-    )
+    return isinstance(error, RuntimeError) and refused_by_client(error, tool)
 
 
 def _unauthorized() -> tuple[type[Exception], ...]:
@@ -582,9 +581,10 @@ async def _round(rounds: Rounds, contract: Contract) -> Any:
     except (MCPError, InputRequiredRoundsExceededError, *_unauthorized()) as error:
         # Fail the call, as an error block or a refusal reads it: a raise would end the
         # run with no record of which call broke and why. No result answered it, so it
-        # may have acted and returned anything, unless it was not sent.
+        # may have acted and returned anything, unless no round of it was sent.
         message, over = f"{name} did not answer: {error}", answered_by_server(error, name)
-        raise UnansweredError(message, over=over, sent=not never_sent(error)) from error
+        sent = rounds.waited > 0 or not never_sent(error)
+        raise UnansweredError(message, over=over, sent=sent) from error
     except RuntimeError as error:
         if not refused_by_client(error, name):
             raise

@@ -117,7 +117,8 @@ def _proxied(
 
     async def run() -> bool:
         robot: Server[Any] = Server("robot", on_list_tools=lists, on_call_tool=calls)
-        up = Client(robot, validate_tool_results=False, middleware=[declaring], **asked)
+        settings: dict[str, Any] = {"validate_tool_results": False, "input_required_max_rounds": 2}
+        up = Client(robot, middleware=[declaring], **settings, **asked)
         async with up as upstream:
             tools = {one["name"]: read_contract(one) for one in listing}
             front = proxy(upstream, (await upstream.list_tools()).tools, tools, **rules)
@@ -203,6 +204,36 @@ def _grasped_past_a_walk(*, asks: bool) -> bool:
     return _proxied(listing, called, session, person, flows=[flow], **asking)
 
 
+def _grasped_as_the_robot_walks(rounds: int) -> bool:
+    """Return whether a proxy lets the robot grasp after a walk its server works on, and a stop.
+
+    The server answers the walk with its state alone in each of ``rounds``, past those its client
+    makes where there are more than 2.
+    """
+    done = _record(done={"const": True})
+    steps = [
+        {"from": "still", "tool": "walk", "to": "walking"},
+        {"from": "walking", "tool": "stop", "to": "still"},
+        {"from": "walking", "tool": "grasp", "to": "fell"},
+    ]
+    spec = {"name": "no grasp as it walks", "initial": "still", "bad": ["fell"]}
+    left = iter(range(rounds))
+
+    async def called(params: types.CallToolRequestParams) -> Any:
+        if params.name == "walk" and next(left, None) is not None:
+            return types.InputRequiredResult(request_state="walking")
+        return _answered({"done": True})
+
+    async def session(client: Client) -> bool:
+        assert await _made(client, "walk") is (rounds <= 2)
+        assert await _made(client, "stop")
+        return await _made(client, "grasp")
+
+    policy = read_policy(spec | {"transitions": steps})
+    listing = [_listed(name, done) for name in ("walk", "stop", "grasp")]
+    return _proxied(listing, called, session, policies=[policy], preempts=["stop"])
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A yes given before a stop admits no act after it where the question takes more",
@@ -220,6 +251,15 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control=False,
+        alike=True,
+    ),
+    Probe(
+        entry="A call its server works on may act until it is answered",
+        question=_grasped_as_the_robot_walks,
+        case=9,
+        then=True,
+        now=False,
+        control=1,
         alike=True,
     ),
     Probe(

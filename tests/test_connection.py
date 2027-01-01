@@ -298,7 +298,9 @@ def test_a_call_is_sent_but_where_no_connection_or_no_token_took_it(
 
 @pytest.mark.parametrize("worked", [False, True], ids=["at-once", "between-rounds"])
 def test_a_token_the_server_stops_taking_loses_no_call(*, worked: bool) -> None:
-    """Each request carries the token; one refused reaches no tool, and no policy holds its call."""
+    """Each request carries the token; one refused reaches no tool, and no policy holds its call.
+
+    A walk whose first round was taken is held: its server may walk on."""
     made: list[str] = []
     taken = {"Bearer first"}
 
@@ -334,8 +336,8 @@ def test_a_token_the_server_stops_taking_loses_no_call(*, worked: bool) -> None:
     first, walked, stopped, grasped = asyncio.run(session())
     assert _said(walked).startswith(f"walk was not sent{' again' if worked else ''}: ")
     assert "first" not in _said(walked)
-    assert [first.is_error, stopped.is_error, grasped.is_error] == [False] * 3
-    assert made == ["stop", *(["walk"] if worked else []), "stop", "grasp"]
+    assert [first.is_error, stopped.is_error, grasped.is_error] == [False, False, worked]
+    assert made == ["stop", *(["walk", "stop"] if worked else ["stop", "grasp"])]
 
 
 def test_a_stop_is_sent_while_a_result_a_server_s_pattern_backtracks_over_is_read() -> None:

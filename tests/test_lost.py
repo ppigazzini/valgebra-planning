@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -607,6 +608,7 @@ def _proxied(
         session=SimpleNamespace(call_tool=call_tool),
         input_required_max_rounds=10,
         read_timeout_seconds=None,
+        protocol_version="2026-07-28",
     )
     params = types.CallToolRequestParams(name="walk_to", arguments={"place": "a"})
     ended = asyncio.run(_checked(gate, partial(_made_by, client), params, _Caller(frozenset())))
@@ -618,6 +620,7 @@ def _state(name: str) -> types.InputRequiredResult:
 
 
 ARRIVED = types.CallToolResult(content=[], structured_content=ANSWERS["walk_to"])
+STALE = MCPError(types.HEADER_MISMATCH, "stale")
 
 
 def test_a_proxy_makes_each_round_of_a_call_its_server_works_on() -> None:
@@ -628,16 +631,15 @@ def test_a_proxy_makes_each_round_of_a_call_its_server_works_on() -> None:
     assert not gate._asked
 
 
-@pytest.mark.parametrize(
-    ("at_work", "held"), [(True, {"moving", "still"}), (False, {"still"})], ids=["yes", "no"]
-)
+@pytest.mark.parametrize("settles", [{}, SETTLES], ids=["any-stop", "one-that-ends-it"])
+@pytest.mark.parametrize("at_work", [True, False], ids=["as-it-is-out", "between-rounds"])
 def test_a_proxy_sends_no_round_of_a_walk_past_a_stop(
-    monkeypatch: pytest.MonkeyPatch, held: set[str], *, at_work: bool
+    monkeypatch: pytest.MonkeyPatch, settles: dict[str, Any], *, at_work: bool
 ) -> None:
     """The server answers a walk with its state alone, and a stop is made before the next round:
-    the walk is sent no more. It may have acted past a stop made as the server worked on it, and
-    not past one made once its round was answered."""
-    gate = _gate()
+    the walk is sent no more. It may act past the stop, but where the library says the stop ends a
+    walk and it was sent once the walk's round was answered."""
+    gate = _gate(settles=settles)
 
     def stopping() -> None:
         _answered(gate, "stop", {})
@@ -654,22 +656,20 @@ def test_a_proxy_sends_no_round_of_a_walk_past_a_stop(
         "refused: walk_to was sent before stop, which was made while it waited: send it again if it"
         " is still wanted"
     )
-    assert gate.monitors[0].held() == held
+    ended = bool(settles) and not at_work
+    assert gate.monitors[0].held() == ({"still"} if ended else {"moving", "still"})
+    _answered(gate, "estimate_pose", POSE)
+    assert (gate.before("grasp", GRASP) is None) is ended
 
 
 @pytest.mark.parametrize(
-    ("while_out", "waiting", "says"),
-    [
-        (40, 0, "holds violated: no call is made after it"),
-        (0, 40, "walk_to reached violated"),
-    ],
-    ids=["at-work", "between-rounds"],
+    ("while_out", "waiting"), [(40, 0), (0, 40)], ids=["at-work", "between-rounds"]
 )
 def test_a_proxy_sends_no_round_of_a_walk_whose_yes_lapsed(
-    monkeypatch: pytest.MonkeyPatch, while_out: float, waiting: float, says: str
+    monkeypatch: pytest.MonkeyPatch, while_out: float, waiting: float
 ) -> None:
-    """The yes stands a minute. A walk out as it lapses may have acted past it, and one waiting to
-    be sent again did not."""
+    """The yes stands a minute. A walk its server works on may act past it, whether a round of it
+    is out or waits to be sent, and nothing is made till a stop ends it."""
     now = 0.0
 
     def passes(seconds: float) -> None:
@@ -680,12 +680,16 @@ def test_a_proxy_sends_no_round_of_a_walk_whose_yes_lapsed(
         passes(waiting)
 
     monkeypatch.setattr(Rounds, "pause", pause)
-    gate = Gate(TOOLS, [Monitor(ALLOWED, clock=lambda: now)], [], clock=lambda: now)
+    rules: dict[str, Any] = {"preempts": frozenset({"stop"}), "settles": SETTLES}
+    gate = Gate(TOOLS, [Monitor(ALLOWED, clock=lambda: now)], [], clock=lambda: now, **rules)
     answers = [_state("s1"), _state("s2"), ARRIVED]
     answer, sent = _proxied(gate, answers, lambda: passes(while_out))
     assert sent == [None, "s1"]
-    assert says in answer.content[0].text
-    assert gate.monitors[0].held() == {"lapsed"}
+    assert "holds violated: no call is made after it" in answer.content[0].text
+    assert gate.monitors[0].held() == {"lapsed", "violated"}
+    assert gate.before("grasp", GRASP) is not None
+    assert _answered(gate, "stop", {}) is None
+    assert gate.before("grasp", GRASP) is None
 
 
 @pytest.mark.parametrize("ends", ["never sent", "an error", "asked for more than an answer"])
@@ -714,15 +718,18 @@ def test_a_walk_that_ended_with_no_result_is_read_as_none(ends: str) -> None:
     assert gate.before("walk_to", {"place": "a"}) is None
 
 
-def test_a_call_not_done_in_the_rounds_its_client_makes_is_over() -> None:
-    gate = _gate()
+def test_a_call_not_done_in_the_rounds_its_client_makes_may_act_yet() -> None:
+    gate = _gate(settles=SETTLES)
     answer, sent = _proxied(gate, [_state("s")] * 20)
     assert len(sent) == 11
     assert answer.content[0].text == (
         "walk_to did not answer: it was not done in as many rounds as the client makes"
     )
     assert gate.monitors[0].held() == {"still", "moving"}
-    assert not gate._lost
+    assert LATE in (gate.before("grasp", GRASP) or "")
+    _answered(gate, "stop", {})
+    _answered(gate, "estimate_pose", POSE)
+    assert gate.before("grasp", GRASP) is None
 
 
 @pytest.mark.parametrize(
@@ -739,19 +746,81 @@ def test_a_later_round_is_lost_where_no_answer_came_for_it(last: Exception, *, l
     assert (LATE in (gate.before("grasp", GRASP) or "")) is lost
 
 
-def test_a_call_canceled_between_two_rounds_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No request of the walk is out as the proxy waits to send the next: it acts no more."""
+@pytest.mark.parametrize("settles", [{}, SETTLES], ids=["any-stop", "one-that-ends-it"])
+@pytest.mark.parametrize("walks", [True, False], ids=["its-state-alone", "a-stale-header"])
+def test_a_call_given_up_between_two_rounds_may_act_where_its_server_works(
+    monkeypatch: pytest.MonkeyPatch, settles: dict[str, Any], *, walks: bool
+) -> None:
+    """No request of the walk is out as its caller leaves, and the robot walks on: a grasp waits
+    for a stop that ends the walk, and for a distance read since. A server that refused the walk's
+    headers started none."""
 
     async def canceled(_: Any) -> None:
         raise asyncio.CancelledError
 
-    gate = _gate()
-    gate.flows = []
+    gate = _gate(settles=settles)
     monkeypatch.setattr(Rounds, "pause", canceled)
     with pytest.raises(asyncio.CancelledError):
-        _proxied(gate, [_state("s1"), ARRIVED])
+        _proxied(gate, [_state("s1") if walks else STALE, ARRIVED])
+    _answered(gate, "estimate_pose", POSE)
+    assert (LATE in (gate.before("grasp", GRASP) or "")) is walks
     _answered(gate, "stop", {})
-    assert gate.before("grasp", GRASP) is None
+    _answered(gate, "estimate_pose", POSE)
+    assert (gate.before("grasp", GRASP) is None) is (bool(settles) or not walks)
+
+
+@pytest.mark.parametrize(
+    ("since", "ends", "works"),
+    [
+        ([], "late", True),
+        (["stop"], "late", False),
+        (["again", "asks"], "late", False),
+        (["stop", "again", "state"], "late", True),
+        ([], "unsent", True),
+        (["stop"], "unsent", False),
+        (["again"], "error", False),
+        (["again"], "result", False),
+    ],
+    ids=lambda case: " ".join(case) if isinstance(case, list) else str(case),
+)
+def test_a_walk_handed_over_acts_till_it_is_answered_or_settled(
+    since: list[str], ends: str, *, works: bool
+) -> None:
+    """Its server answered a round with its state alone. It may walk until a round answers the
+    call, a stop that ends walks is answered, or a later round waits for a person."""
+    now = 0.0
+    gate = _gate(settles=SETTLES, clock=lambda: now)
+    gate.preempts, gate.monitors, given = frozenset(), [], {"place": "a"}
+    walk = _made(gate, "walk_to", given)
+    gate.forwarded(walk, _state("s1"), frozenset())
+    for step in since:
+        if step == "stop":
+            _answered(gate, "stop", {})
+        elif step == "again":
+            assert gate.before("walk_to", given, resumed=walk) is None
+            assert gate.made("walk_to") is walk
+        elif step == "state":
+            gate.forwarded(walk, _state("s2"), frozenset())
+        else:
+            gate.waits(walk)
+    if ends == "late":
+        now = SEALED_SECONDS
+        assert gate.question(walk.number) is None
+    elif ends == "unsent":
+
+        async def unsent(*_: Any) -> Any:
+            raise SessionNotFoundError(types.INVALID_REQUEST, "x")
+
+        state = json.dumps({"call": walk.number, "state": "s1", "asked": {}})
+        params = types.CallToolRequestParams(name="walk_to", arguments=given, request_state=state)
+        ended = asyncio.run(_checked(gate, unsent, params, _Caller(frozenset())))
+        assert ended.outcome == ("unanswered" if works else "unsent")
+    elif ends == "error":
+        gate.errored("walk_to", walk)
+    else:
+        gate.after("walk_to", ANSWERS["walk_to"], given, walk)
+    _answered(gate, "estimate_pose", POSE)
+    assert (gate.before("grasp", GRASP) is None) is not works
 
 
 def test_a_reading_a_call_was_admitted_with_stands_for_its_next_round() -> None:
@@ -769,6 +838,90 @@ def test_a_reading_a_call_was_admitted_with_stands_for_its_next_round() -> None:
         assert (refused is not None) is walked
         # Another grasp at the distance is refused: the first one may have moved the object.
         assert gate.before("grasp", GRASP) is not None
+
+
+@pytest.mark.parametrize("left", [False, True], ids=["waiting", "given-up"])
+def test_a_stop_sent_past_a_walk_handed_over_ends_it_as_it_is_answered(*, left: bool) -> None:
+    """The server had the walk when the stop was sent, so the stop answered ends it, whether its
+    caller gave it up as the stop was out or sends it again later."""
+    gate = _gate(settles=SETTLES)
+    gate.monitors = []
+    walk = _made(gate, "walk_to", {"place": "a"})
+    gate.waits(walk, handed=True)
+    _answered(gate, "estimate_pose", POSE)
+    assert gate.before("grasp", GRASP) is not None
+    stop = _made(gate, "stop", {})
+    if left:
+        assert gate.before("walk_to", {"place": "a"}, resumed=walk) is not None
+    assert gate.after("stop", ANSWERS["stop"], {}, stop) is None
+    _answered(gate, "estimate_pose", POSE)
+    assert gate.before("grasp", GRASP) is None
+
+
+def test_a_stop_settles_each_walk_lost_beside_one_that_waits_for_its_next_round() -> None:
+    """The one that waits stays out, as its next round may be sent, and acts no more until then."""
+    gate = _gate(settles=SETTLES)
+    gate.flows = []
+    walks = [_made(gate, "walk_to", {"place": place}) for place in ("a", "b")]
+    for walk in walks:
+        gate.waits(walk, handed=True)
+    stop = _made(gate, "stop", {})
+    race = gate.monitors[0].race
+    assert race is not None
+    assert race.lost == {*walks}
+    for waits in walks:
+        over = replace(race, paused=frozenset({waits})).settled(stop)
+        assert (over.calls, over.lost) == ((waits, stop), frozenset())
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["answered", "lost"])
+@pytest.mark.parametrize("stopped", [True, False], ids=["past-a-stop", "past-none"])
+def test_a_walk_sent_again_may_act_again(*, stopped: bool, answered: bool) -> None:
+    """A stop ends what the server had of the walk, and a later round may start it anew. Two
+    requests out at once may reach the server in either order, so a stop out beside that round ends
+    nothing of it."""
+    given = {"place": "a"}
+    gate = _gate(settles=SETTLES)
+    gate.preempts = frozenset()
+    walk = _made(gate, "walk_to", given)
+    gate.waits(walk, handed=True)
+    if stopped:
+        _answered(gate, "stop", {})
+    assert gate.before("walk_to", given, resumed=walk) is None
+    assert gate.made("walk_to") is walk
+    assert gate._reading == [walk]
+    if answered:
+        gate.after("walk_to", ANSWERS["walk_to"], given, walk)
+    else:
+        stop = _made(gate, "stop", {})
+        gate.lost(walk)
+        gate.after("stop", ANSWERS["stop"], {}, stop)
+    _answered(gate, "estimate_pose", POSE)
+    # A walk that is over leaves the distance fresh, and the robot where it walked to.
+    refused = "no grasp while moving" if answered else "flow measured"
+    assert refused in (gate.before("grasp", GRASP) or "")
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["between-rounds", "in-a-later-round"])
+def test_a_walk_handed_over_and_given_up_is_one_walk(*, again: bool) -> None:
+    once = {"name": "one walk", "initial": "still", "bad": ["twice"]}
+    steps = [
+        {"from": "still", "tool": "walk_to", "to": "walked"},
+        {"from": "walked", "tool": "walk_to", "to": "twice"},
+        {"from": "still", "tool": "stop", "to": "still"},
+    ]
+    gate = Gate(TOOLS, [Monitor(read_policy(once | {"transitions": steps}))], [])
+    given = {"place": "a"}
+    walk = _made(gate, "walk_to", given)
+    gate.waits(walk, handed=True)
+    if again:
+        assert gate.before("walk_to", given, resumed=walk) is None
+        gate.made("walk_to")
+        gate.lost(walk)
+    else:
+        gate.dropped(walk)
+    _answered(gate, "stop", {})
+    assert gate.monitors[0].held() == {"still", "walked"}
 
 
 def _measured_beside(walk: tuple[int, int], rounds: int) -> bool:
@@ -994,21 +1147,6 @@ def test_a_later_round_withdraws_what_its_first_one_did(monkeypatch: pytest.Monk
     monkeypatch.setattr(Rounds, "pause", pause)
     _proxied(gate, [_state("s1"), ARRIVED])
     assert "since the last call to walk_to" in (gate.before("grasp", GRASP) or "")
-
-
-def test_a_walk_canceled_between_two_rounds_outdates_no_later_reading(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def canceled(_: Any) -> None:
-        raise asyncio.CancelledError
-
-    gate = _gate()
-    monkeypatch.setattr(Rounds, "pause", canceled)
-    with pytest.raises(asyncio.CancelledError):
-        _proxied(gate, [_state("s1"), ARRIVED])
-    _answered(gate, "stop", {})
-    _answered(gate, "estimate_pose", POSE)
-    assert gate.before("grasp", GRASP) is None
 
 
 def test_a_result_the_client_refuses_for_its_tool_is_an_answer() -> None:

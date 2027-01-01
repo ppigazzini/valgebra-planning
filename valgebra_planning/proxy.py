@@ -454,6 +454,9 @@ class Call(_orders.Sent):
     #: is answerable no more.
     number: int = 0
     until: float = math.inf
+    #: Whether its server answered a round with its state alone, and may work on: nothing settled
+    #: the work since, and no later round asked a person.
+    handed: bool = False
     #: Who made it, as the rules that tell principals apart read it, and whom it asked for input.
     principal: object = None
     asked_of: object = None
@@ -702,7 +705,8 @@ class Gate:
 
         The round ends with the request, and the call may have acted in it. One forwarded is a
         call still out until its answer: acted or not, and acting no more before the round that
-        carries the answer. One not forwarded has ended, as with an error.
+        carries the answer, but where the server works on (`waits`). One not forwarded has ended, as
+        with an error.
         """
         tool = call.tool
         asked: dict[str, Any] = {}
@@ -735,24 +739,28 @@ class Gate:
             return types.CallToolResult(content=[types.TextContent(text=refused)], is_error=True)
         # Minted once and read back byte for byte, the state is parsed alone (`_answered_input`).
         # Its number names this call: a server's own state may be one text for two calls.
-        self.waits(call)
+        self.waits(call, handed=not sent)
         state = {"call": call.number, "state": result.request_state, "asked": asked}
         return types.InputRequiredResult(
             input_requests=sent or None, request_state=json.dumps(state)
         )
 
-    def waits(self, call: Call) -> None:
+    def waits(self, call: Call, *, handed: bool = False) -> None:
         """Hold ``call`` as out between two rounds, for as long as a request's state is sealed.
 
-        A round's answer ends its request (MCP 2026-07-28, the multi round-trip pattern), so the
-        call acted or not, its result may be reached already, and it acts no more before its next
-        round is sent.
+        A round's answer ends its request (MCP 2026-07-28, the multi round-trip pattern), and the
+        call acted or not, its result may be reached already. One that asks a person acts no more
+        before its next round is sent. One answered with a state alone is ``handed`` over: the
+        protocol says nothing of the work, so the call is as it was while its round was out, until
+        its next round is answered or a call that settles it is (`settled`).
         """
+        call.handed, call.gone = handed, self._sent if handed else math.inf
         if call.monitors:
             self.overlap()
             for monitor in call.monitors:
-                _orders.asked(monitor, call)
-        self.landed(call)
+                _orders.asked(monitor, call, handed=handed)
+        if not handed:
+            self.landed(call)
         call.number, call.until = next(self.numbers), self.clock() + SEALED_SECONDS
         call.asked_of = _principal()
         self._asked[call.number] = call
@@ -768,16 +776,22 @@ class Gate:
         return self._asked.get(number)
 
     def expire(self) -> None:
-        """End each call no person answered in time, as with an error: its state is read no more."""
+        """End each call whose next round did not come in time: its state is read no more."""
         # The first asked is the first to expire: each is held for the same time.
         while (call := next(iter(self._asked.values()), None)) and call.until <= self.clock():
             self.dropped(call)
 
     def dropped(self, call: Call) -> bool:
-        """End ``call`` where no round of it follows, as with an error; return whether it waited."""
+        """End ``call`` where no round of it follows; return whether it waited.
+
+        It ends as with an error, but one ``handed`` over, which may act yet.
+        """
         if self._asked.pop(call.number, None) is None:
             return False
-        self.ends(call, "error")
+        if call.handed:
+            self.lost(call)
+        else:
+            self.ends(call, "error")
         return True
 
     def returned_for(
@@ -1086,6 +1100,8 @@ class Gate:
             self._admitted = call
             if resumed is not None:
                 del self._asked[call.number]
+                self.landed(call)
+                call.gone = math.inf
         return refused
 
     def overruled(self, call: Call) -> Refusal | None:
@@ -1236,14 +1252,20 @@ class Gate:
         return _refusal(bad[0].violations[-1], f"policy {bad[0].policy.name}") if bad else None
 
     def settled(self, by: Call) -> None:
-        """End each lost call ``by`` settles, its answer a result.
+        """End each lost call ``by`` settles, its answer a result, and the work of each handed over.
 
         ``by`` ended it as it acted, so it acts no more, and a value read since is fresh again.
         """
-        if by.settles.isdisjoint(self._lost):
+        if not by.settles:
+            return
+        handed = [call for call in self._asked.values() if by.settling(call.tool, call.gone)]
+        if not handed and by.settles.isdisjoint(self._lost):
             return
         for monitor in self.everyone():
             _orders.settled(monitor, by)
+        for call in handed:
+            call.handed, call.gone = False, math.inf
+            self.landed(call)
         self._lost = {t: call for t, call in self._lost.items() if not by.settling(t, call.gone)}
         self._withdrawn = frozenset().union(*(call.withdraws for call in self._lost.values()))
         self._late = any(call.monitors for call in self._lost.values())
@@ -1265,10 +1287,11 @@ class Gate:
         """Hold the call as one that may act at any later time: no answer to it will come.
 
         A call that timed out, was canceled or whose connection closed may still be running, and
-        a server may leave a canceled one so (MCP 2026-07-28, cancellation). It ends where a
-        call to a tool of ``settles`` made since is answered (`settled`).
+        a server may leave a canceled one so (MCP 2026-07-28, cancellation), as may one its server
+        answered with a state alone and no round followed (`waits`). It ends where a call to a tool
+        of ``settles`` made since is answered (`settled`).
         """
-        call.gone, self._lost[call.tool] = self._sent, call
+        call.gone, self._lost[call.tool] = min(call.gone, self._sent), call
         if self._shown is not None:
             self._shown.ends(call)
         self._withdrawn |= call.withdraws
@@ -1600,7 +1623,7 @@ async def _made(
     )
     try:
         while (result := await rounds.send()) is None:
-            gate.waits(call)
+            gate.waits(call, handed=rounds.waited > 0)
             await rounds.pause()
             refused = gate.before(params.name, arguments, resumed=call)
             if refused is not None:
@@ -1709,7 +1732,7 @@ async def _checked(
         if answered or answered_by_server(error, params.name):
             gate.ends(call, "unread")
         elif not gate.dropped(call):
-            if never_sent(error):
+            if never_sent(error) and not call.handed:
                 gate.ends(call, "error")
             else:
                 gate.lost(call)
@@ -1719,21 +1742,25 @@ async def _checked(
         if lacked - caller.modes and lacked <= gate.asking(params.name).modes:
             answer = _undeclared(params.name, lacked - caller.modes)
             return _Ended(answer, "withheld", _refusal(params.name, _ASKED))
-        return _unanswered(params.name, error, again=bool(call.number))
+        return _unanswered(call, error)
 
 
-def _unanswered(tool: str, error: Exception, *, again: bool) -> _Ended:
-    """Return the answer to a call that ended with ``error`` instead of a result read.
+def _unanswered(call: Call, error: Exception) -> _Ended:
+    """Return the answer to ``call``, which ended with ``error`` instead of a result read.
 
     Its message is the server's, the client's or one a value is written in, text no contract
     bounds, so the answer names the tool and what kind of end it was: a protocol error by its
-    code, a call not done in the rounds the client makes, one not sent, or not ``again`` where a
+    code, a call not done in the rounds the client makes, one not sent, or not again where a
     round of it was, a result the client refused, or one not read.
     """
+    tool = call.tool
     if never_sent(error):
         why = "its server was not reached, took no token the proxy holds, or forgot the session"
-        text = types.TextContent(text=f"{tool} was not sent{' again' if again else ''}: {why}")
-        return _Ended(types.CallToolResult(content=[text], is_error=True), "unsent")
+        text = types.TextContent(
+            text=f"{tool} was not sent{' again' if call.number else ''}: {why}"
+        )
+        outcome = "unanswered" if call.handed else "unsent"
+        return _Ended(types.CallToolResult(content=[text], is_error=True), outcome)
     if isinstance(error, RuntimeError) and refused_by_client(error, tool):
         # The client's text holds the value, so the refusal names the tool alone.
         said = f"{tool} returned a value outside its contract, refused by the client"

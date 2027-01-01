@@ -291,7 +291,9 @@ its result, so a second one waits for the first's result before it is checked; a
 reads waits on none, and a call to a tool `tools.json` names under `"preempts"` or
 `"afterViolation"`, as a robot's stop, is sent at once, past that order, and no policy refuses it.
 Each policy holds every state some order of the calls out at once leaves, one no answer came for out
-until a call to a tool `"settles"` says ends it is answered, and a call that may act and
+until a call to a tool `"settles"` says ends it is answered. So is one a server answers with its
+state alone, as it does for work that goes on: where its client sends it no more, a robot's walk is
+over for the gate once a stop that `"settles"` walks is answered. A call that may act and
 waited in that order while a stop was made is refused: the stop is the later word on what was sent
 before it. A policy or a flow rule naming `"scope": "principal"` is held apart for each
 principal a token names, its client, issuer and subject, or that the server names

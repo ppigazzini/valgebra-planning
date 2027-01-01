@@ -20,6 +20,12 @@ All notable changes to valgebra-planning are recorded here. The format follows
   the value as read in the last round: a walk made between two leaves it fresh, so a rule with `fresh`
   lets a grasp take the distance measured before the walk. The grasp is refused until the distance is
   read again.
+- A call its server works on may act until it is answered. A server answers a long walk with its state
+  alone, and the client sends the call again for the result. In 0.0.22 and before, a walk whose rounds
+  run out, or whose client leaves between two, is over for the proxy and for a run, and a grasp that a
+  policy or a `fresh` rule keeps from a robot that walks is admitted after any stop. The walk is held as
+  a call no answer came for, until a stop that `"settles"` walks is answered: a library whose stop ends
+  a walk says so in `tools.json`, as `"settles": {"stop": ["walk_to"]}`.
 
 ### Fixed
 

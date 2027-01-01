@@ -81,7 +81,7 @@ class Unfinished(NoResult):
     """What a run's tool answers whose call goes on in another round, which ``again`` makes.
 
     The run holds each policy to the call anew before it makes the round, as a state may have
-    lapsed while the server worked. The call acts no more until then.
+    lapsed while the server worked. The wait before it is the round's own: the call may act in it.
     """
 
     again: Callable[[], Any]
@@ -268,8 +268,8 @@ class Race:
     #: The calls out told apart by position, and how the policy reads each.
     calls: tuple[Sent, ...] = ()
     readings: tuple[Reading, ...] = ()
-    #: Those of them between two rounds: their server holds no request, so they do not act, and
-    #: may reach their result. And those no answer will come for.
+    #: Those of them between two rounds, which do not act and may reach their result, and those no
+    #: answer will come for. One of both was handed over (`Race.asked`): it acts between the two.
     paused: frozenset[Sent] = frozenset()
     lost: frozenset[Sent] = frozenset()
     #: The calls held past `POSITIONS`, and those of them no answer will come for: the tool, when
@@ -504,6 +504,10 @@ class Race:
         """
         race = self
         for call in [call for call in self.lost if by.settling(call.tool, call.gone)]:
+            if call in race.paused:
+                # Its next round may be sent yet, and reads what it returns.
+                race = replace(race, lost=race.lost - {call})
+                continue
             which = race.calls.index(call)
             phases = range(race.readings[which].size)
             race = race.without(which, phases, _without(race.seen, which, _EARLY))
@@ -534,13 +538,15 @@ class Race:
             which = race.calls.index(call)
             reading = race.readings[which]
             imaged = _imaged(race.seen, reading, now, which)
-            if any(race.readings[race.calls.index(of)] == reading for of in race.lost):
+            gone = race.lost - race.paused
+            if any(race.readings[race.calls.index(of)] == reading for of in gone):
                 seen = _without(imaged, which, _EARLY)
                 race = race.without(which, range(reading.size), seen).beside(call, reading)
             else:
                 # In the order seen it acted or it did not, and no later step tells which.
                 seen = _joined((_at(where, which, _ACTED), held) for where, held in imaged.items())
-                race = replace(race, seen=seen, lost=race.lost | {call})
+                paused, lost = race.paused - {call}, race.lost | {call}
+                race = replace(race, seen=seen, paused=paused, lost=lost)
         return race
 
     def beside(self, call: Sent, reading: Reading) -> Race:
@@ -548,11 +554,13 @@ class Race:
         others = (held for held in self.late if held[0] != call.tool or held[2] != reading)
         return replace(self, late=(*others, (call.tool, call.gone, reading)))
 
-    def asked(self, call: Sent, now: float) -> Race:
+    def asked(self, call: Sent, now: float, *, handed: bool) -> Race:
         """Return the race once ``call`` ended a round with no result: acted, or not yet.
 
-        The answer ends its request (MCP 2026-07-28, the multi round-trip pattern), so the call acts
-        no more until its next round is sent. What the last round returns may rest on what an
+        The answer ends its request (MCP 2026-07-28, the multi round-trip pattern). Where it asks a
+        person, the server waits for the answer, and the call acts no more until its next round is
+        sent. Where it is a state alone the work is ``handed`` over and may go on, so the call acts
+        until that round, or a call that settles it. What the last round returns may rest on what an
         earlier one kept in the request's state, or on a person's answer given between two, so its
         result may be reached already, or at any moment until then: a yes given before a stop is
         read after it.
@@ -560,14 +568,16 @@ class Race:
         race = self.passed(now)
         if call not in race.calls:
             return race
-        return replace(race, paused=race.paused | {call})
+        lost = race.lost | {call} if handed else race.lost
+        return replace(race, paused=race.paused | {call}, lost=lost)
 
     def resumed(self, call: Sent, now: float) -> Race:
         """Return the race once the round answering ``call``'s request is sent: it may act again."""
         race = self.passed(now)
         if call not in race.calls:
             return race
-        return replace(race, paused=race.paused - {call}).sending(race.calls.index(call), now)
+        race = replace(race, paused=race.paused - {call}, lost=race.lost - {call})
+        return race.sending(race.calls.index(call), now)
 
     def closed(
         self, at: Mapping[_Where, _Held], until: float, *, acting: bool = False
@@ -625,9 +635,13 @@ class Race:
         """Return each move the call ``which`` may make from ``state``, as `moves` yields them."""
         phase, reading, call = where[which], self.readings[which], self.calls[which]
         moves = reading.moves.get((phase, state)) or reading.others[phase]
-        if not moves or (phase == _SENT and call in self.paused):
+        if not moves:
             return []
-        if self.settling and call in self.lost and self.overtaken(call.tool, call.gone, where):
+        over = waits = call in self.paused
+        if call in self.lost:
+            over = self.settling and self.overtaken(call.tool, call.gone, where)
+        # One that acts no more may have reached what its next round returns.
+        if over and (phase == _SENT or not waits):
             return []
         before, after = where[:which], where[which + 1 :]
         return [((*before, to, *after), target) for to, target in moves]
@@ -881,8 +895,8 @@ def reported(monitor: Monitor, event: str, now: float) -> None:
     monitor.stirred = True
 
 
-def asked(monitor: Monitor, call: Sent) -> bool:
-    """Hold ``call`` as waiting for a person's answer, past the round it asked in.
+def asked(monitor: Monitor, call: Sent, *, handed: bool = False) -> bool:
+    """Hold ``call`` as waiting for its next round, its work ``handed`` over or not.
 
     Return whether a state lapsed into a bad one in that round.
     """
@@ -890,7 +904,7 @@ def asked(monitor: Monitor, call: Sent) -> bool:
     lapsed = monitor.elapse(at)
     for each in _holding(monitor, call):
         if each.race is not None:
-            _hold(each, each.race.asked(call, at[0]))
+            _hold(each, each.race.asked(call, at[0], handed=handed))
     return lapsed
 
 

@@ -38,26 +38,35 @@ CONTRACTS = {
     )
     for name in TOOLS
 }
-#: How a call may end: with either result, an error, a result refused, or no answer at all.
+#: How a call may end: with either result, an error, a result refused, or no answer at all. A round
+#: of it may end too, its person ``asked`` or its work ``handed`` over.
 ENDS = ("yes", "no", "error", "unread", "lost")
 
 
 @dataclass(eq=False)
 class Sent:
-    """One call as the session made it: the rounds it was out in, and how the last ended."""
+    """One call as the session made it: the rounds it was out in, and how the last ended.
+
+    A round is its first second and its last, and how many calls were sent before it was lost or
+    handed over, past which a call that settles it ends what it does.
+    """
 
     tool: str
     order: str | None
-    rounds: list[list[int | None]]
+    rounds: list[list[Any]]
     end: str = "out"
     ticket: Any = None
-    #: Its place among the calls sent, and how many were sent before no answer came for it.
+    #: Its place among the calls sent.
     place: int = 0
-    gone: float = float("inf")
 
     @property
     def last(self) -> float:
-        return float("inf") if self.end in ("out", "lost", "asked") else self.rounds[-1][1] or 0
+        out = self.end in ("out", "lost", "asked", "handed")
+        return float("inf") if out else self.rounds[-1][1] or 0
+
+    @property
+    def gone(self) -> float:
+        return self.rounds[-1][2]
 
 
 @dataclass
@@ -87,7 +96,8 @@ class Session:
         if self.gate.before(tool, arguments) is not None:
             return False
         ticket = self.gate.made(tool)
-        self.calls.append(Sent(tool, order, [[self.now, None]], "out", ticket, len(self.calls)))
+        first = [self.now, None, float("inf")]
+        self.calls.append(Sent(tool, order, [first], "out", ticket, len(self.calls)))
         return True
 
     def report(self, event: str) -> None:
@@ -97,27 +107,40 @@ class Session:
 
     def ends(self, call: Sent, end: str) -> None:
         arguments = dict(call.ticket.arguments)
-        call.end, call.rounds[-1][1] = end, self.now
+        call.end, call.rounds[-1][1] = end, None if end == "handed" else self.now
         if end in ("yes", "no"):
             self.gate.after(call.tool, end, arguments, call.ticket)
         elif end == "error":
             self.gate.errored(call.tool, call.ticket)
+        elif end == "handed":
+            call.rounds[-1][2] = len(self.calls)
+            self.gate.waits(call.ticket, handed=True)
         elif end == "asked":
             self.gate.waits(call.ticket)
         elif end == "unread":
             self.gate.unread(call.tool, arguments, call.ticket)
         else:
-            call.gone = len(self.calls)
+            call.rounds[-1][2] = len(self.calls)
             self.gate.lost(call.ticket)
 
     def resume(self, call: Sent) -> bool:
         if self.gate.before(call.tool, dict(call.ticket.arguments), resumed=call.ticket):
             if self.gate.question(call.ticket.number) is None:
-                # A stop made since ended the call, acted or not.
-                call.end = "error"
+                # A stop made since is the later word on the call, sent no more: it is over, acted
+                # or not, but where its server works on.
+                settled = any(
+                    call.tool in self.settles.get(by.tool, ())
+                    for by in self.calls
+                    if by.end in ("yes", "no") and by.place >= call.gone
+                )
+                if call.end == "handed":
+                    call.rounds[-1][1] = self.now
+                call.end = "lost" if call.end == "handed" and not settled else "error"
             return False
         self.gate.made(call.tool)
-        call.rounds.append([self.now, None])
+        if call.end == "handed":
+            call.rounds[-1][1] = self.now
+        call.rounds.append([self.now, None, float("inf")])
         call.end = "out"
         return True
 
@@ -164,18 +187,22 @@ class Policy:
         events = {at: event for at, event in events.items() if event in self.reports}
         mine = [call for call in calls if self.reads(call, order)]
         calls = [call for call in calls if call in mine or call.tool in self.settles]
+        # The calls that end what each call does past each of its rounds.
         over = [
-            [n for n, by in enumerate(calls) if call.gone <= by.place and self.settled(by, call)]
+            [
+                [n for n, by in enumerate(calls) if gone <= by.place and self.settled(by, call)]
+                for _, _, gone in call.rounds
+            ]
             for call in calls
         ]
         # A call that is lost is out until one that ends it is answered.
         last = [
-            min([call.last, *(calls[n].last for n in by if calls[n].end in ("yes", "no"))])
+            min([call.last, *(calls[n].last for n in by[-1] if calls[n].end in ("yes", "no"))])
             for call, by in zip(calls, over, strict=True)
         ]
         spread = [
             call not in mine
-            or call.end in ("lost", "asked")
+            or call.end in ("lost", "asked", "handed")
             or len(call.rounds) > 1
             or any((call.rounds[0][0] or 0) <= at <= last[n] for at in events)
             or any(
@@ -215,7 +242,7 @@ class Policy:
         due: set[Any],
         calls: list[Sent],
         mine: list[Sent],
-        over: list[list[int]],
+        over: list[list[list[int]]],
         spread: list[bool],
         second: int,
     ) -> set[Any]:
@@ -224,9 +251,10 @@ class Policy:
         while left:
             at, state, entered = left.pop()
             for which, call in enumerate(calls):
-                if any(at[n] for n in over[which]):
+                ended = [any(at[n] for n in by) for by in over[which]]
+                if call.end == "lost" and ended[-1]:
                     continue
-                for phase, read in self.moves(call, at[which], second, spread=spread[which]):
+                for phase, read in self.moves(call, at[which], second, ended, spread=spread[which]):
                     to = self.steps.get((state, call.tool, read)) if call in mine else None
                     if state in self.bad:
                         to = None
@@ -245,18 +273,23 @@ class Policy:
         return state, entered
 
     @staticmethod
-    def moves(call: Sent, phase: int, second: int, *, spread: bool) -> list[tuple[int, Any]]:
+    def moves(
+        call: Sent, phase: int, second: int, ended: list[bool], *, spread: bool
+    ) -> list[tuple[int, Any]]:
         """Return the moves ``call`` may make at ``second``: the phase, and what the policy reads.
 
         The phase is 0 before it acts, 1 once it has, and 2 once it reached its result. A call no
         other overlaps acts as it is sent and reaches its result as it is answered.
 
-        One of several rounds acts while a round is out, since an answer ends its request. What its
-        last round returns may rest on what an earlier one kept in the request's state, or on what
-        a person answered between two, so its result is reached at any moment from its first send.
+        One of several rounds acts while a round is out, and one handed over acts past it, until
+        its next round or a call that settles it, which ``ended`` says of each round. What its last
+        round returns may rest on what an earlier one kept in the request's state, or on what a
+        person answered between two, so its result is reached at any moment from its first send.
         """
         out = [
-            r for r in call.rounds if (r[0] or 0) <= second <= (call.last if r[1] is None else r[1])
+            r
+            for r, past in zip(call.rounds, ended, strict=True)
+            if not past and r[0] <= second <= (call.last if r[1] is None else r[1])
         ]
         lost = call.end == "lost" and second >= (call.rounds[-1][0] or 0)
         if phase == 0 and not out and not lost:
@@ -372,7 +405,7 @@ def step(
     """Make one move of a session: a call sent, one resumed or one ended; return it, if made."""
     session.now += rng.randint(1, 3)
     out = [call for call in session.calls if call.end == "out"]
-    asked = [call for call in session.calls if call.end == "asked"]
+    asked = [call for call in session.calls if call.end in ("asked", "handed")]
     can = [tool for tool in TOOLS if tool != "walk" or all(call.tool != "walk" for call in out)]
     if asked and rng.random() < 0.4:
         call = rng.choice(asked)
@@ -406,8 +439,19 @@ SETTLES = {"stop": frozenset({"walk"}), "halt": frozenset({"stop", "halt"})}
         ((*ENDS, "asked"), {}),
         ((*ENDS, "lost"), SETTLES),
         ((*ENDS, "lost", "asked"), SETTLES),
+        ((*ENDS, "handed"), {}),
+        ((*ENDS, "asked", "handed", "handed"), SETTLES),
     ],
-    ids=["answers", "errors", "lost", "asked", "settled", "settled-asked"],
+    ids=[
+        "answers",
+        "errors",
+        "lost",
+        "asked",
+        "settled",
+        "settled-asked",
+        "handed",
+        "settled-handed",
+    ],
 )
 @pytest.mark.parametrize("lapses", [False, True], ids=["untimed", "timed"])
 @pytest.mark.parametrize("positions", [_orders.POSITIONS, 1])

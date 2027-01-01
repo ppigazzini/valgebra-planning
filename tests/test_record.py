@@ -381,7 +381,7 @@ FAILED: dict[str, tuple[Exception, str, str | None]] = {
     "cut": (_cut(httpx2.ReadError(VALUE)), "unanswered", None),
     "too late": (MCPError(types.REQUEST_TIMEOUT, VALUE), "unanswered", None),
     "a protocol error": (MCPError(types.INVALID_PARAMS, VALUE), "error", None),
-    "too many rounds": (InputRequiredRoundsExceededError(10), "error", None),
+    "too many rounds": (InputRequiredRoundsExceededError(10), "unanswered", None),
     "a result its client refuses": (
         RuntimeError(f"Invalid structured content returned by tool ask: {VALUE}"),
         "withheld",
