@@ -292,7 +292,7 @@ class Slot:
             items = [node["items"] for node in nodes if isinstance(node.get("items"), (dict, bool))]
             found: tuple[Slot, ...] = ()
             if items and not any("prefixItems" in node for node in nodes):
-                found = tuple(_result_slots(self.tool, compiler, _meet(items), (*self.path, "[]")))
+                found = tuple(_result_slots(self.tool, compiler, _meet(items), (*self.path, ITEM)))
             object.__setattr__(self, "_elements", (found,))
         return self._elements[0]
 
@@ -318,6 +318,9 @@ class Opening(NamedTuple):
         return self.record.path if self.members else self.opened[0].path
 
 
+#: The step of a path that stands for each item of an array.
+ITEM = "[]"
+_ARRAY = compile_schema({"type": "array"})
 #: Every JSON object: a key is met in a record alone.
 RECORDS: Validator[Any] = compile_schema({"type": "object"})
 
@@ -382,6 +385,7 @@ class Contract:
     idempotency_key: str = ""
     #: Each field of the result that repeats an argument of the call, its path and the argument, as
     #: a library names them under ``"echoes"`` (`echoing`): a run refuses a result about another.
+    #: A step `ITEM` of a path stands for each item of an array.
     echoes: tuple[tuple[tuple[str, ...], str], ...] = ()
     #: What `shown`, `optional` and `returned` found, each in a tuple of one, kept from its first
     #: call: a contract never changes.
@@ -484,19 +488,34 @@ class Contract:
         """Return where ``value`` repeats another value than the call's own argument, or None.
 
         The field's set is the argument's one value (Jhala and Vazou 2020, §3.3.2): the two are one
-        where they are one JSON value, 3 and 3.0 among them. An argument the call
-        leaves out is compared with nothing, nor is a field a result outside its set lacks. The text
-        names no value.
+        where they are one JSON value, 3 and 3.0 among them. A field of an array's items is the
+        argument in each of them, as an element's type may name the arguments (Jhala and Vazou 2020,
+        §7.1.1). Where the argument is an array, the items hold its members between them, one set
+        (Jhala and Vazou 2020, §7.1.3). An argument the call leaves out is compared with nothing,
+        nor is a field a result outside its set lacks. The text names no value.
         """
         for path, argument in self.echoes:
             held = _held(value, path)
-            if held is _UNKNOWN or argument not in arguments:
+            if argument not in arguments:
                 continue
-            if json_key(held) != json_key(arguments[argument]):
-                return (
-                    f"{self.name} answered about another {argument}: {place(self.name, path)} is "
-                    "not the one it was called with"
-                )
+            if held is not _UNKNOWN:
+                asked = arguments[argument]
+                # A string is no other JSON value, so its text is not written to compare it.
+                if type(held) is str:
+                    if held == asked:
+                        continue
+                elif json_key(held) == json_key(asked):
+                    continue
+                said = _ANOTHER
+            else:
+                said = _unrepeated(_each(value, path), arguments[argument])
+                if said is None:
+                    continue
+            other, which = said
+            return (
+                f"{self.name} answered about {other} {argument}: {alias(self.name)}"
+                f"{spelled_below(path)} {which} it was called with"
+            )
         return None
 
     def fitting(self, argument: Slot) -> tuple[tuple[str, ...], ...]:
@@ -734,6 +753,44 @@ def _held(value: Any, path: tuple[str, ...]) -> Any:
     return value
 
 
+#: How a message names a value that repeats no argument of the call, before it and after.
+_ANOTHER = ("another", "is not the one")
+
+
+def _each(value: Any, path: tuple[str, ...]) -> list[Any] | None:
+    """Return what each item of the arrays ``path`` opens holds there, None where one holds none.
+
+    A step `ITEM` opens an array.
+    """
+    held = [value]
+    for key in path:
+        if key == ITEM and all(isinstance(one, list) for one in held):
+            held = [item for one in held for item in one]
+        elif key != ITEM and all(isinstance(one, dict) and key in one for one in held):
+            held = [one[key] for one in held]
+        else:
+            return None
+    return held
+
+
+def _unrepeated(each: list[Any] | None, asked: object) -> tuple[str, str] | None:
+    """Return how a message names what items hold in place of ``asked``, or None where they do not.
+
+    The items hold the members of an array between them, and each holds any other argument.
+    """
+    if each is None:
+        return None
+    held = set(map(json_key, each))
+    if isinstance(asked, list):
+        return None if held == set(map(json_key, asked)) else ("other", "are not the ones")
+    return None if held <= {json_key(asked)} else _ANOTHER
+
+
+def spelled_below(path: tuple[str, ...]) -> str:
+    """Return how a library and a message write ``path`` below a result: `.trips[].van`."""
+    return "".join(key if key == ITEM else member(key) for key in path)
+
+
 def minting(contract: Contract, fields: Iterable[str]) -> tuple[tuple[str, ...], ...]:
     """Return the paths of the result fields ``fields`` names, each one the tool mints.
 
@@ -786,22 +843,59 @@ def echoing(
 
     A result's set may turn on the call's argument (Jhala and Vazou 2020, §3.3.2), as the days of
     the van asked for do, and a schema of the result alone cannot say so. A field is named as a
-    program reads it off a result. Raises `ValueError` for a field the output schema does not
-    guarantee, for an argument the tool does not take, and where no value is both.
+    program reads it off a result, and one of an array's items past `ITEM`: `trips[].van`. Raises
+    `ValueError` for a field the output schema does not guarantee, for an argument the tool does not
+    take, and where no value is both.
     """
-    paths = named_fields(contract)
     taken = {slot.path[0]: slot for slot in contract.arguments}
+    found = []
     for name, argument in fields.items():
-        if name not in paths:
+        field = repeating(contract, name)
+        if field is None:
             msg = f"no result of {contract.name} is shown to hold {name!r}"
             raise ValueError(msg)
         if argument not in taken:
             msg = f"{contract.name} takes no argument {argument!r}"
             raise ValueError(msg)
-        if apart(contract.result(*paths[name]).values, taken[argument].values):
+        if not _repeats(field, taken[argument]):
             msg = f"no value is both {name!r} of a result of {contract.name} and its {argument!r}"
             raise ValueError(msg)
-    return tuple((paths[name], argument) for name, argument in fields.items())
+        found.append((field.path, argument))
+    return tuple(found)
+
+
+def _repeats(field: Slot, asked: Slot) -> bool:
+    """Return whether ``field`` may hold what a call asks at ``asked``, as `about_another` reads it.
+
+    A field of an array's items holds a member of an argument that is an array, and any other
+    argument whole.
+    """
+    if ITEM not in field.path:
+        return not apart(field.values, asked.values)
+    if inside(intersection(field.values, asked.values), _ARRAY) != "subset":
+        return True
+    items = () if apart(asked.values, _ARRAY) else (item_slots(asked) or (None,))
+    return any(item is None or not apart(field.values, item.values) for item in items[:1])
+
+
+def repeating(contract: Contract, name: str) -> Slot | None:
+    """Return the slot of the field ``name`` writes off a result, as `echoing` reads it, or None.
+
+    The field is one each result carries, or, past an `ITEM`, one each item of an array does.
+    """
+    name = name if name.startswith("[") else f".{name}"
+    slots: Sequence[Slot] = contract.results
+    while slots:
+        top, opened = len(slots[0].path), ()
+        for slot in slots:
+            written = "".join(map(member, slot.path[top:]))
+            if written == name:
+                return slot
+            if name.startswith(written + ITEM):
+                opened, name = item_slots(slot), name[len(written) + len(ITEM) :]
+                break
+        slots = opened
+    return None
 
 
 def named_fields(contract: Contract) -> dict[str, tuple[str, ...]]:
@@ -2653,7 +2747,7 @@ class Postcondition:
             self.read, (), shown, self.shows, required=True, root=shown, asserted=self.asserted
         )
         for key in path:
-            if key == "[]":
+            if key == ITEM:
                 return anything
             slot = field_slot(slot, key)
         return slot.values

@@ -258,6 +258,12 @@ ECHO = (
         ({"object_id": OBJECT}, [TRUSTED], {}, [f"{ECHO} (undecided)"]),
         ({"object_id": OBJECT}, [TRUSTED], {"object_id": "object_id"}, [ECHO]),
         ({"of": OBJECT}, [TRUSTED], {"of": "object_id"}, [ECHO]),
+        (
+            {"seen": {"type": "array", "items": _schema({"of": OBJECT})}},
+            [TRUSTED],
+            {"seen[].of": "object_id"},
+            [ECHO],
+        ),
         # A field of a record the result holds, and a rule read past one that names no `only`.
         ({"seen": _schema({"object_id": OBJECT})}, [TRUSTED], {}, [f"{ECHO} (undecided)"]),
         (
@@ -301,6 +307,12 @@ def test_a_source_held_to_a_rule_on_one_argument_may_repeat_another(tmp_path: Pa
 def test_a_source_repeating_what_the_sink_never_takes_is_no_note(tmp_path: Path) -> None:
     numbered = _schema({"object_id": {"type": "integer"}})
     pose = _tool("estimate_pose", numbered, numbered, reads=True)
+    assert _notes(_library(tmp_path, [pose, TAKE], flows=[TRUSTED]), "it takes") == []
+
+
+def test_a_field_that_never_holds_the_argument_of_its_name_is_no_note(tmp_path: Path) -> None:
+    numbered, seen = _schema({"object_id": {"type": "integer"}}), _schema({"object_id": OBJECT})
+    pose = _tool("estimate_pose", numbered, seen, reads=True)
     assert _notes(_library(tmp_path, [pose, TAKE], flows=[TRUSTED]), "it takes") == []
 
 

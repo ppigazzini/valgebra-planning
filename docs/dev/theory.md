@@ -877,16 +877,17 @@ IMPLEMENTED-BY: _instances.py::Mint, _instances.py::Instances.dropped, verify.py
 HELD-BY: test_two_calls_of_a_minting_tool_return_two_values, test_a_value_the_sets_or_the_text_tell_apart_rests_on_no_claim, test_two_policies_name_each_the_claim_its_own_values_are_told_apart_by, test_a_claim_two_values_were_told_apart_by_is_named_past_the_keys_a_policy_holds, test_past_an_iteration_a_mint_is_the_key_of_what_its_body_minted, test_two_paths_joined_rest_on_each_claim_either_rests_on, test_a_failure_and_a_step_kept_answer_as_a_search_keeping_none, test_a_plan_tells_a_minted_value_from_one_of_a_set_apart_from_it, test_a_minted_value_is_told_from_its_own_field_s_alone, test_a_link_names_each_claim_it_rests_on_and_no_other_tool_s, test_that_no_obligation_is_open_where_a_call_fails_rests_on_the_claim, test_runs_whose_every_request_is_new_keep_what_is_proven_and_break_what_is_refuted, test_a_plan_asks_a_new_value_where_a_policy_spends_each_and_names_the_claim, test_a_plan_asks_every_new_value_before_it_uses_one, test_a_plan_no_policy_tells_values_apart_in_reads_no_claim, test_a_library_is_refused_a_claim_no_call_can_keep, test_a_run_refuses_a_value_returned_again_and_lays_it_on_the_claim, test_a_value_is_returned_again_at_its_own_field_alone_and_read_as_json_is, test_a_proxy_refuses_a_value_returned_again_to_anyone
 
 **A field that repeats an argument is held to the call's.** The refinement of an output may depend upon
-the inputs, as a function type binds its parameter in its result (Jhala and Vazou 2020, §3.3.2). An
-output schema is written apart from any call, so it cannot, and the smallest such type is the library's
-to declare: this field is that argument. It is asked of the values, one JSON value or not, where the
-result arrives, and no link reads it, so a claim that does not hold refuses a result and makes no proof
-wrong. A result refused for it is an outcome not read, whose whole image a policy holds.
+the inputs, as a function type binds its parameter in its result (Jhala and Vazou 2020, §3.3.2), as the
+type of a list's elements may (Jhala and Vazou 2020, §7.1.1) and the set of them (Jhala and Vazou 2020,
+§7.1.3). An output schema is written apart from any call, so it cannot, and the smallest such type is
+the library's to declare: this field is that argument. It is asked of the values, one JSON value or not,
+where the result arrives, and no link reads it, so a claim that does not hold refuses a result and makes
+no proof wrong. A result refused for it is an outcome not read, whose whole image a policy holds.
 **[LOAD-BEARING: echoed-arguments]**
 
 IMPLEMENTED-BY: contracts.py::echoing, contracts.py::Contract.about_another
 
-HELD-BY: test_a_reply_passes_where_its_field_is_the_argument_as_one_json_value, test_a_gate_refuses_a_reply_about_another_van_and_names_neither, test_a_reply_refused_for_its_van_is_an_outcome_no_policy_read, test_a_run_refuses_a_result_about_another_van_and_lays_it_on_the_tool_or_the_claim, test_a_field_no_value_of_which_is_the_argument_is_refused
+HELD-BY: test_a_reply_passes_where_its_field_is_the_argument_as_one_json_value, test_a_list_repeats_the_members_of_a_list_asked_as_one_set_and_any_other_argument_in_each_item, test_a_gate_refuses_a_reply_about_another_van_and_names_neither, test_a_reply_refused_for_its_van_is_an_outcome_no_policy_read, test_a_run_refuses_a_result_about_another_van_and_lays_it_on_the_tool_or_the_claim, test_a_field_no_value_of_which_is_the_argument_is_refused
 
 ## Vacuity
 

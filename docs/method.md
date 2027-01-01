@@ -573,7 +573,10 @@ verifier, which adds a link for it.
   repeat an argument, `"echoes": {"days": {"van": "van"}}` in `tools.json`, a field first and the argument
   it repeats after it, or `read_contract(..., echoes=...)` and `read_server(..., echoes=...)` do. A run and
   a proxy then refuse a result whose field is another JSON value than the call's argument, and the text
-  names the field and neither value. An argument the call leaves out is compared with nothing. A field some
+  names the field and neither value. A field of a list's items is named past `[]`, `"trips[].van"`: each
+  item holds the argument, and where the argument is a list the items hold its members between them, one
+  set, so a reply that leaves a van out is refused as one about another van is. A result is read to three
+  levels, an item one of them. An argument the call leaves out is compared with nothing. A field some
   result may lack is refused when the library is read, and so is one no value of which the argument may
   hold. No proof rests on the claim: a goal that needs the van asked for names it with `"reads"`.
 - **Flows** (`valgebra_planning/flows.py`). A value from an untrusted source reaches a sink

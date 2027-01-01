@@ -106,7 +106,9 @@ from valgebra_planning.contracts import (
     inside,
     meet,
     placed,
+    repeating,
     sides,
+    spelled_below,
 )
 from valgebra_planning.library import Library, Written
 from valgebra_planning.policy import Lapse, Policy, Report, Transition
@@ -1889,20 +1891,22 @@ def _echoed(library: Library) -> list[Finding]:
         wanted = sink.argument(flow.argument).values
         for source in sorted(flow.sources & library.tools.keys()):
             contract = library.tools[source]
-            repeated = {argument: path for path, argument in contract.echoes}
+            repeated = [
+                (argument, field)
+                for path, argument in contract.echoes
+                if (field := repeating(contract, spelled_below(path).removeprefix(".")))
+            ]
             for slot in contract.arguments:
                 key = slot.path[0]
                 if (source, key) in held:
                     continue
-                certain = key in repeated
-                fields = [
+                certain = [field for argument, field in repeated if argument == key]
+                fields = certain or [
                     one
                     for one in contract.returned()
-                    if (one.path == repeated[key] if certain else one.path[-1:] == (key,))
-                    and _meets(one.values, wanted)
-                    and _meets(one.values, slot.values)
+                    if one.path[-1:] == (key,) and _meets(one.values, slot.values)
                 ]
-                if fields:
+                if any(_meets(one.values, wanted) for one in fields):
                     said = (
                         f"{source} returns the {key} it takes, and the rule trusts what it "
                         f"returns: whatever it is asked about reaches {flow.sink}. A rule with "

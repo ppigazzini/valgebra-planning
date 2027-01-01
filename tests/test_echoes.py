@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -259,3 +260,159 @@ def test_a_reply_passes_where_its_field_is_the_argument_as_one_json_value(
         echoes={"at": "at"},
     )
     assert (held.about_another({"at": told}, {"at": asked}) is None) is _same(asked, told)
+
+
+#: The trips of the vans a call lists, or of one van, and the vans it read.
+TRIPS = {
+    "name": "trips",
+    "inputSchema": _record(
+        "month", vans={"type": "array", "items": TEXT}, van={"enum": ["v1", None]}, month=COUNT
+    ),
+    "outputSchema": _record(
+        trips={"type": "array", "items": _record("van", van=TEXT, note=TEXT)},
+        read={"type": "array", "items": TEXT},
+    ),
+}
+
+
+def _trips(*vans: object) -> dict[str, Any]:
+    return {"trips": [{"van": van} for van in vans], "read": list(vans)}
+
+
+def test_a_gate_refuses_a_list_about_other_vans_and_one_that_leaves_a_van_out() -> None:
+    held = read_contract(TRIPS, echoes={"trips[].van": "vans"})
+    other = "trips answered about other vans: trips.trips[].van are not the ones it was called with"
+    asked = {"vans": ["v1", "v2"], "month": 1}
+
+    def said(asked: dict[str, Any], value: Any) -> str | None:
+        gate = _gate({"trips": held})
+        assert gate.before("trips", asked) is None
+        return gate.after("trips", value, asked, gate.made("trips"))
+
+    assert said(asked, _trips("v2", "v1", "v1")) is None
+    assert said(asked, _trips("v1", "v2", "v9")) == other
+    assert said(asked, _trips("v1")) == other
+    assert said(asked, _trips()) == other
+    assert said({"vans": [], "month": 1}, _trips()) is None
+    # A list the call leaves out is the server's to choose.
+    assert said({"month": 1}, _trips("v9")) is None
+
+
+def test_each_item_repeats_an_argument_that_is_no_list() -> None:
+    held = read_contract(TRIPS, echoes={"trips[].van": "van", "read[]": "van"})
+    assert held.echoes == ((("trips", "[]", "van"), "van"), (("read", "[]"), "van"))
+    asked = {"van": "v1", "month": 1}
+    assert held.about_another(_trips("v1", "v1"), asked) is None
+    assert held.about_another(_trips(), asked) is None
+    said = "trips answered about another van: trips.{} is not the one it was called with"
+    assert held.about_another(_trips("v1", "v2"), asked) == said.format("trips[].van")
+    assert held.about_another({**_trips("v1"), "read": ["v2"]}, asked) == said.format("read[]")
+
+
+def test_a_field_is_compared_past_a_number_that_is_repeated() -> None:
+    days = {"name": "days", "inputSchema": _record(at=COUNT, van=TEXT)}
+    held = read_contract(
+        days | {"outputSchema": _record(at=COUNT, van=TEXT)}, echoes={"at": "at", "van": "van"}
+    )
+    said = "days answered about another van: days.van is not the one it was called with"
+    assert held.about_another({"at": 1, "van": "v2"}, {"at": 1, "van": "v1"}) == said
+
+
+def test_a_result_that_is_a_list_repeats_an_argument_in_its_items() -> None:
+    rows = TRIPS | {"outputSchema": {"type": "array", "items": _record(**{"van-id": TEXT})}}
+    held = read_contract(rows, echoes={'[]["van-id"]': "vans"})
+    assert held.about_another([{"van-id": "v1"}], {"vans": ["v1"]}) is None
+    assert held.about_another([{"van-id": "v2"}], {"vans": ["v1"]}) == (
+        'trips answered about other vans: trips[]["van-id"] are not the ones it was called with'
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{}, {"trips": 3}, {"trips": [3]}, {"trips": [{"van": "v9"}, {}]}],
+    ids=["no-list", "no-array", "no-object", "an-item-that-lacks-it"],
+)
+def test_a_list_outside_its_contract_is_compared_with_nothing(value: Any) -> None:
+    held = read_contract(TRIPS, echoes={"trips[].van": "vans", "read[]": "vans"})
+    assert held.about_another(value, {"vans": ["v1"]}) is None
+    other = "trips answered about other vans: trips.read[] are not the ones it was called with"
+    assert held.about_another(value | {"read": ["v2"]}, {"vans": ["v1"]}) == other
+
+
+@pytest.mark.parametrize(
+    ("echoes", "says"),
+    [
+        ({"trips.van": "vans"}, "no result of trips is shown to hold 'trips.van'"),
+        ({"trips[]van": "vans"}, "no result of trips is shown to hold 'trips[]van'"),
+        ({"trips[].note": "vans"}, "no result of trips is shown to hold 'trips[].note'"),
+        ({"trips[][]": "vans"}, "no result of trips is shown to hold 'trips[][]'"),
+        ({"[].van": "vans"}, "no result of trips is shown to hold '[].van'"),
+        ({"trips[].van": "day"}, "trips takes no argument 'day'"),
+        ({"trips[]": "vans"}, "no value is both 'trips[]' of a result of trips and its 'vans'"),
+        ({"read[]": "month"}, "no value is both 'read[]' of a result of trips and its 'month'"),
+    ],
+    ids=["no-item", "no-dot", "some-lack-it", "no-array", "no-list", "no-argument", "item", "set"],
+)
+def test_a_claim_no_list_can_be_held_to_is_refused(echoes: dict[str, str], says: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(says)}$"):
+        read_contract(TRIPS, echoes=echoes)
+
+
+@pytest.mark.parametrize(
+    ("asked", "field", "read"),
+    [
+        ({"type": "array", "items": TEXT}, {"type": "array", "items": TEXT}, False),
+        ({"type": "array"}, COUNT, True),
+        ({"type": ["string", "array"], "items": COUNT}, TEXT, True),
+        ({"type": ["string", "array"], "items": COUNT}, COUNT, True),
+        ({"type": ["string", "array"], "items": COUNT}, {"type": "null"}, False),
+        ({"type": "array", "items": _record("id", id=TEXT)}, TEXT, False),
+    ],
+    ids=["a-list-in-each", "items-unsaid", "the-text", "a-member", "neither", "a-member-s-field"],
+)
+def test_a_field_of_an_item_is_the_argument_or_a_member_of_it(
+    asked: Any, field: Any, *, read: bool
+) -> None:
+    """An item holds a member of a list asked, so one that holds a list itself repeats none."""
+    shown = {
+        "name": "rows",
+        "inputSchema": _record(of=asked),
+        "outputSchema": _record(rows={"type": "array", "items": field}),
+    }
+    if read:
+        assert read_contract(shown, echoes={"rows[]": "of"}).echoes == ((("rows", "[]"), "of"),)
+    else:
+        with pytest.raises(ValueError, match="no value is both"):
+            read_contract(shown, echoes={"rows[]": "of"})
+
+
+def test_a_key_written_as_an_item_is_a_field() -> None:
+    odd = {"name": "odd", "inputSchema": _record(at=TEXT), "outputSchema": _record(**{"[]": TEXT})}
+    held = read_contract(odd, echoes={'["[]"]': "at"})
+    assert held.about_another({"[]": "a"}, {"at": "a"}) is None
+    assert held.about_another({"[]": "b"}, {"at": "a"}) is not None
+
+
+@example(asked=[1, 1], told=[1.0])
+@example(asked=[True], told=[1])
+@example(asked=[[1]], told=[1])
+@given(asked=_JSON, told=st.lists(_JSON, max_size=3))
+def test_a_list_repeats_the_members_of_a_list_asked_as_one_set_and_any_other_argument_in_each_item(
+    asked: Any, told: list[Any]
+) -> None:
+    held = read_contract(
+        {
+            "name": "rows",
+            "inputSchema": _record(at={}),
+            "outputSchema": _record(rows={"type": "array", "items": _record(at={})}),
+        },
+        echoes={"rows[].at": "at"},
+    )
+    if isinstance(asked, list):
+        passes = all(any(_same(one, other) for other in told) for one in asked) and all(
+            any(_same(one, other) for other in asked) for one in told
+        )
+    else:
+        passes = all(_same(asked, one) for one in told)
+    rows = {"rows": [{"at": one} for one in told]}
+    assert (held.about_another(rows, {"at": asked}) is None) is passes

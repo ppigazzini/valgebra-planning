@@ -56,6 +56,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   of 1.2 pass.
 - `check` notes a source trusted by a flow rule with `only` that returns an argument it takes: whatever
   the source is asked about reaches the sink as its own.
+- `"echoes"` names a field of a list's items, as `{"days": {"trips[].van": "vans"}}`: a run and a proxy
+  refuse a reply whose trips are of other vans than the call's list names, or leave one of them out.
 - A critique names the field a program likely meant before the key test: `c1 lists no "distance": read
   c1.distance_m for it`. Where no value of the result holds the key, it offers no test.
 - `plan` and `run` take `--expand STATES`, which ends the search toward each goal once it expanded that

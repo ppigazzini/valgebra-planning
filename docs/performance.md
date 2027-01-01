@@ -1009,6 +1009,12 @@ unasked, and is named with the code that owns it.
   session of 2,000 objects answered yes takes 0.35% more instructions than with no such check
   (`FINITE` in `valgebra_planning/contracts.py`,
   `test_the_finite_values_are_those_holding_no_number_that_is_not_finite`).
+- **A text that repeats an argument is compared as it is.** Two JSON values are one where their JSON
+  texts are, which tells 1 from `true` and joins it to 1.0, and a string equals no value of another
+  kind. So a field holding a string is compared with the argument and neither is written: a call
+  through a gate that holds two such fields to their arguments takes 0.96 of the instructions of one
+  that writes the four texts (`Contract.about_another` in `valgebra_planning/contracts.py`,
+  `test_a_reply_passes_where_its_field_is_the_argument_as_one_json_value`).
 
 ### Importing the package
 
