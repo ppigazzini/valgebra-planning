@@ -4,7 +4,7 @@ import itertools
 import json
 import random
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
@@ -58,6 +58,7 @@ from valgebra_planning._tidying import (
     _reads,
     _sinkable,
     _sunk,
+    _test_first,
     _testing,
     _unpadded,
     _unread,
@@ -7036,8 +7037,8 @@ def _on_x(then: Block, otherwise: Block, key: str = "") -> Branch:
 
 
 def test_a_call_before_a_test_may_move_into_the_branch_alone_reading_it() -> None:
-    """A call a later call reads stays, as one both branches read does; one only a branch reads
-    may move into it, and one nothing reads into either."""
+    """A call a later call reads stays, as one every path of both branches reads does; one only a
+    branch reads may move into it, and one nothing reads into either."""
     then = Block((_reads_of("d1", "c1", "c3", "c4"),), Return(Ref("x")))
     block = Block(
         (_reads_of("c1"), _reads_of("c2", "c1"), _reads_of("c3"), _reads_of("c4")),
@@ -7048,6 +7049,109 @@ def test_a_call_before_a_test_may_move_into_the_branch_alone_reading_it() -> Non
         ((("call", 1),), "else"),
         ((("call", 3),), "then"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("side", "moves"),
+    [
+        (Block((), Return(Ref("c1"))), False),
+        (Block((), Return(Ref("x"))), True),
+        (Block((_reads_of("d1", "c1"),), _on_x(Block((), Next()), Block((), Next()))), False),
+        (Block((), _on_x(Block((), Return(Ref("c1"))), Block((), Return(Ref("x"))))), True),
+        (Block((), _on_x(Block((), Return(Ref("x"))), Block((), Return(Ref("c1"))))), True),
+        (Block((), _on_x(Block((), Return(Ref("c1"))), Block((), Return(Ref("c1"))))), False),
+        (
+            Block(
+                (), Branch(Ref("c1"), "", "", Block((), Next()), Block((), Next()), values=("v",))
+            ),
+            False,
+        ),
+        (Block((), For(Ref("xs"), "y", Block((), Return(Ref("c1"))), Block((), Next()))), False),
+    ],
+    ids=["reads", "spares", "calls", "then", "else", "each", "tests", "loops"],
+)
+def test_a_call_both_branches_read_moves_into_both_where_a_path_spares_it(
+    side: Block, *, moves: bool
+) -> None:
+    """Each side is taken beside one that reads the call on a path, and each way round."""
+    reads = Block((), _on_x(Block((), Return(Ref("c1"))), Block((), Return(Ref("c1")))))
+    read = "c1" in _reads(side)
+    for then, otherwise in ((side, reads), (reads, side)):
+        block = Block((_reads_of("c1"),), _on_x(then, otherwise))
+        here = [which for at, which in _sinkable(block) if at == (("call", 0),)]
+        assert here == (
+            (["both"] if moves else []) if read else ["else" if then is side else "then"]
+        )
+        if here == ["both"]:
+            made = Block((_reads_of("c1"), *then.calls), then.end)
+            also = Block((_reads_of("c1"), *otherwise.calls), otherwise.end)
+            assert _changed(block, (("call", 0),), _sunk("both")) == Block((), _on_x(made, also))
+
+
+def _ways(block: Block, made: tuple[Call, ...] = ()) -> Iterator[tuple[tuple[Call, ...], str]]:
+    """Yield each path: the calls it makes, and the variable it returns."""
+    made += block.calls
+    if isinstance(block.end, Branch):
+        yield from _ways(block.end.then, made)
+        yield from _ways(block.end.otherwise, made)
+    elif isinstance(block.end, Return):
+        yield made, block.end.ref.variable
+
+
+def test_a_path_makes_no_call_it_does_not_read_past_the_tests_that_decide_it() -> None:
+    """Three calls are made at once before tests of another value, each path returning one of them
+    or none: once each is moved as far as it goes, a path makes the one call it returns."""
+    rng = random.Random(0)
+
+    def below(depth: int) -> Block:
+        if depth and rng.random() < 0.8:
+            return Block((), _on_x(below(depth - 1), below(depth - 1)))
+        return Block((), Return(Ref(rng.choice(("c1", "c2", "c3", "x")))))
+
+    for _ in range(200):
+        end = _on_x(below(3), below(3))
+        returned = [variable for _, variable in _ways(Block((), end))]
+        calls = tuple(_reads_of(c) for c in ("c1", "c2", "c3") if c in returned)
+        moved = _test_first(Block(calls, end), lambda _: None)
+        assert [variable for _, variable in _ways(moved)] == returned
+        for made, variable in _ways(moved):
+            assert {call.result for call in made} == {variable} - {"x"}
+
+
+@pytest.mark.parametrize("depth", [5, 6, 7, 8])
+def test_a_robot_says_why_it_did_not_grasp_past_what_kept_it_from_it(depth: int) -> None:
+    """Asked to grasp or say why not, it speaks once the grasp missed or a person said no."""
+    cup = {"type": "string", "pattern": "^cup_[0-9]$"}
+    takes = {"object_id": cup}
+
+    def tool(name: str, given: dict[str, Any], field: str, *said: str) -> dict[str, Contract]:
+        record = {"type": "object", "properties": given, "required": [*given]}
+        gives = {"type": "object", "properties": {field: {"enum": [*said]}}, "required": [field]}
+        return {name: read_contract({"name": name, "inputSchema": record, "outputSchema": gives})}
+
+    tools = {
+        **tool("ask", takes, "answer", "yes", "no"),
+        **tool("grasp", takes, "status", "held", "missed"),
+        **tool("say", {"text": {"type": "string"}}, "spoken", "spoken"),
+    }
+    yes = {"properties": {"answer": {"const": "yes"}}, "required": ["answer"]}
+    asked = {
+        "name": "a grasp needs a yes",
+        "per": "object_id",
+        "initial": "unasked",
+        "bad": ["unallowed"],
+        "transitions": [
+            {"from": "unasked", "tool": "ask", "result": yes, "to": "allowed"},
+            {"from": "unasked", "tool": "grasp", "to": "unallowed"},
+        ],
+    }
+    inputs = {"obj": cup, "sorry": {"type": "string"}}
+    task = read_task("t", inputs, {"enum": ["held"]}, fallbacks=[{"enum": ["spoken"]}])
+    found = plan(tools, task, depth=depth, policies=[read_policy(asked)])
+    assert found.program is not None
+    assert found.strong
+    ways = {tuple(call.tool for call in made) for made, _ in _ways(found.program)}
+    assert ways == {("ask", "say"), ("ask", "grasp"), ("ask", "grasp", "say")}
 
 
 def test_a_call_may_move_into_a_branch_wherever_its_test_stands() -> None:

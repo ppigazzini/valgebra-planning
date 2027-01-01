@@ -165,11 +165,22 @@ def _without(block: Block, at: _Address) -> Block:
     return _changed(block, at, left_out)
 
 
+def _spares(block: Block, result: str) -> bool:
+    """Return whether some path through ``block`` reads nothing of ``result``."""
+    end = block.end
+    if result in _reads(Block(block.calls, Next())):
+        return False
+    if isinstance(end, Branch) and end.ref.variable != result:
+        return _spares(end.then, result) or _spares(end.otherwise, result)
+    return result not in _reads(Block((), end))
+
+
 def _sinkable(block: Block, at: _Address = ()) -> list[tuple[_Address, str]]:
-    """Return each call before a test that may move into one of its branches, and which.
+    """Return each call before a test that may move into its branches, and which, or ``both``.
 
     A call may move where neither the test nor a call after it reads its result, into the one
-    branch reading it, or, where neither does, as a call a policy keeps, into either.
+    branch reading it, or, where neither does, as a call a policy keeps, into either. Where both
+    branches read it and some path below reads none of it, it may move into both, and on from there.
     """
     found: list[tuple[_Address, str]] = []
     end = block.end
@@ -183,9 +194,10 @@ def _sinkable(block: Block, at: _Address = ()) -> list[tuple[_Address, str]]:
                 side: call.result in _reads(branch)
                 for side, branch in (("then", end.then), ("else", end.otherwise))
             }
-            if all(read.values()):
-                continue
             sides = [side for side, reads in read.items() if reads] or list(read)
+            if all(read.values()):
+                spares = _spares(end.then, call.result) or _spares(end.otherwise, call.result)
+                sides = ["both"] if spares else []
             found += [((*at, ("call", index)), side) for side in sides]
     for index, call in enumerate(block.calls):
         if call.on_error is not None:
@@ -199,16 +211,16 @@ def _sinkable(block: Block, at: _Address = ()) -> list[tuple[_Address, str]]:
 
 
 def _sunk(side: str) -> Callable[[Block, int], Block]:
-    """Return the change moving a block's call into the ``side`` branch of its test."""
+    """Return the change moving a block's call into the ``side`` branch of its test, or ``both``."""
 
     def sink(holder: Block, index: int) -> Block:
         call, end = holder.calls[index], holder.end
         if not isinstance(end, Branch):
             return holder
         then, otherwise = end.then, end.otherwise
-        if side == "then":
+        if side != "else":
             then = Block((call, *then.calls), then.end)
-        else:
+        if side != "then":
             otherwise = Block((call, *otherwise.calls), otherwise.end)
         branch = sided(end, then, otherwise)
         return Block(holder.calls[:index] + holder.calls[index + 1 :], branch)
@@ -217,11 +229,13 @@ def _sunk(side: str) -> Callable[[Block, int], Block]:
 
 
 def _test_first(program: Block, reading: Callable[[Block], object]) -> Block:
-    """Move each call the next test does not read into the branch reading it, if nothing else moves.
+    """Move each call past the tests that stand before every path reading it, if nothing else moves.
 
-    The search makes a call where it first may, so a call whose result one branch alone reads
-    stands before the test, made on the path that never reads it: a confirmation asked before
-    the distance test that decides whether the grasp it confirms is made at all. Observing first
+    The search makes a call where it first may, so a call whose result some paths alone read
+    stands before the test, made on a path that never reads it: a confirmation asked before
+    the distance test that decides whether the grasp it confirms is made at all, or a robot's "I
+    could not pick it up", which the missed grasp and the person's no return, said before either. A
+    call a path below both branches never reads is made in each (`_sinkable`). Observing first
     is the order to prefer, since an action can always be postponed to observing, while
     information may be lost after acting (Bertoli et al. 2006, §6.2). Moving a call may move an
     implicit flow, an obligation or an error block, so the program is verified again and the move

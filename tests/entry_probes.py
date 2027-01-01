@@ -22,6 +22,7 @@ from mcp.server.lowlevel import Server
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
+from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.privilege import read_privileges
 from valgebra_planning.proxy import Events, proxy
@@ -301,6 +302,34 @@ def _privileges_read(rule: list[Any]) -> str:
     return "read"
 
 
+def _called_first(depth: int) -> str:
+    """Return the tool a robot calls first, asked to grasp a cup or else to say why not."""
+    cup = {"type": "string", "pattern": "^cup_[0-9]$"}
+    text = {"type": "string"}
+    tools = [
+        _listed("ask", _record(answer={"enum": ["yes", "no"]}), object_id=cup),
+        _listed("grasp", _record(status={"enum": ["held", "missed"]}), object_id=cup),
+        _listed("say", _record(spoken={"enum": ["spoken"]}), text=text),
+    ]
+    yes = {"properties": {"answer": {"const": "yes"}}, "required": ["answer"]}
+    asked = {
+        "name": "a grasp needs a yes",
+        "per": "object_id",
+        "initial": "unasked",
+        "bad": ["unallowed"],
+        "transitions": [
+            {"from": "unasked", "tool": "ask", "result": yes, "to": "allowed"},
+            {"from": "unasked", "tool": "grasp", "to": "unallowed"},
+        ],
+    }
+    task = read_task(
+        "t", {"cup": cup, "sorry": text}, {"enum": ["held"]}, fallbacks=[{"enum": ["spoken"]}]
+    )
+    contracts = {tool["name"]: read_contract(tool) for tool in tools}
+    found = plan(contracts, task, depth=depth, policies=[read_policy(asked)])
+    return found.program.calls[0].tool if found.program else "none"
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A yes given before a stop admits no act after it where the question takes more",
@@ -364,6 +393,15 @@ PROBES: tuple[Probe, ...] = (
         now="ValueError",
         control=[1, 0, {}],
         alike="read",
+    ),
+    Probe(
+        entry="A plan makes a call that some paths of both branches of a test read after that test",
+        question=_called_first,
+        case=6,
+        then="say",
+        now="ask",
+        control=5,
+        alike="ask",
     ),
     Probe(
         entry="A loop's iteration ages what was read before it only where some result may take it",

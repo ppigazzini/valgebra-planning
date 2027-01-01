@@ -388,8 +388,10 @@ more calls than a side that returns: a program good wherever the value lies need
 Where a task names `goals` in an order, no side that returns is left out. A test written for a call
 left out is named for another call it gives the value to, where the two arguments take the same set.
 A call before a test that only one of its branches needs, as a confirmation the grasp on one side
-requires, moves into that branch, so the test is made first and the call only where it is needed;
-the program is verified again and the move kept only where every link and every stop read as before.
+requires, moves into that branch, so the test is made first and the call only where it is needed. One
+that some paths of both branches need, and some do not, is made in each branch and moves on down: a
+robot asked to grasp a cup or else say why not says so once the grasp has missed or a person has said
+no, and never before it grasps. The program is verified again and the move kept only where every link and every stop read as before.
 
 ## Rules a program is held to
 

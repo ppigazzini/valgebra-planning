@@ -48,6 +48,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A malformed rule of a privilege policy is refused in one line that names its tool, and `privileges`
   exits 2. In 0.0.22 and before, an empty rule, a rule of two parts or one whose restrictions are a list
   ends the command in a traceback and the status 1, which says that the new policy allows more.
+- A plan makes a call that some paths of both branches of a test read after that test, in each branch,
+  and a path that reads nothing of it makes it no more. In 0.0.22 and before, a robot asked to grasp a
+  cup or else say why not says at the default depth that it could not, then asks a person, and grasps.
 
 ## [0.0.22] - 2026-12-30
 
