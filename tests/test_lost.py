@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
+from itertools import combinations_with_replacement
 from types import SimpleNamespace
 from typing import Any
 
@@ -768,6 +769,36 @@ def test_a_reading_a_call_was_admitted_with_stands_for_its_next_round() -> None:
         assert (refused is not None) is walked
         # Another grasp at the distance is refused: the first one may have moved the object.
         assert gate.before("grasp", GRASP) is not None
+
+
+def _measured_beside(walk: tuple[int, int], rounds: int) -> bool:
+    """Return whether a distance measured in ``rounds`` is fresh, a walk sent and answered at the
+    moments ``walk`` names: each from 0, before the first round, to ``rounds``, past the last."""
+    gate = _gate()
+    gate.monitors, sent = [], None
+    measure: Call | None = None
+    for moment in range(rounds + 1):
+        if moment == walk[0]:
+            sent = _made(gate, "walk_to", {"place": "a"})
+        if moment == walk[1]:
+            gate.after("walk_to", ANSWERS["walk_to"], {"place": "a"}, sent)
+        if moment == rounds:
+            break
+        assert gate.before("estimate_pose", POSE, resumed=measure) is None
+        measure = gate.made("estimate_pose")
+        if moment < rounds - 1:
+            gate.waits(measure)
+        else:
+            gate.after("estimate_pose", ANSWERS["estimate_pose"], POSE, measure)
+    return gate.before("grasp", GRASP) is None
+
+
+@pytest.mark.parametrize("rounds", [1, 2, 3])
+def test_a_reading_of_several_rounds_is_as_old_as_its_first(rounds: int) -> None:
+    """A server may read the distance in any round of its call and return it in the last, so a walk
+    answered before the first round alone leaves it fresh."""
+    for walk in combinations_with_replacement(range(rounds + 1), 2):
+        assert _measured_beside(walk, rounds) == (walk[1] == 0), walk
 
 
 def test_a_question_whose_time_passes_as_its_answer_is_read_is_sent_no_more() -> None:

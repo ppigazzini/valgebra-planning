@@ -951,7 +951,8 @@ sent before the stop, which is the later word on it, as a robot's action server 
 accepted at or before a cancel's stamp
 ([ROS 2, `action_msgs/srv/CancelGoal`](https://github.com/ros2/rcl_interfaces/blob/rolling/action_msgs/srv/CancelGoal.srv)),
 and the refusal says to send it again if it is still wanted; a read-only call is made. A fresh rule
-keeps no value whose reading was out beside a call that withdraws it, and none read after such a
+keeps no value whose reading was out beside a call that withdraws it, between two rounds of it or
+in one, since a server may have taken it in the first, and none read after such a
 call no answer came for until one that ends it is answered. A refused call steps no policy, a call the server answers with
 an error leaves each policy in the states before and after it, and one answered whose outcome the
 gate does not read, its result refused or a fault met as it is read, leaves each in every state the

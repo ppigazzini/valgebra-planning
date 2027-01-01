@@ -823,7 +823,8 @@ class Gate:
         and neither does one read while it is out: a rule is withdrawn by the calls it names, or
         by any that may act. Every principal's calls reach the one server, so each principal's
         values are withdrawn. A call no answer came for may act at any later time, and withdraws
-        each reading after it, until a call that settles it is answered (`settled`).
+        each reading after it, until a call that settles it is answered (`settled`). A value may
+        have been read in any round of its call, so a later round makes nothing fresh again.
         """
         contract = self.contracts.get(tool)
         hints = frozenset() if contract is None else contract.hints
@@ -847,8 +848,8 @@ class Gate:
             other.passed -= call.withdraws
         if call.fresh is None:
             call.passed = {flow.name for flow in self.flows if flow.fresh and flow.tool == tool}
-        withdrawn = self._withdrawn.union(*(other.withdraws for other in self._reading))
-        call.fresh = {flow.name for flow in self.flows if tool in flow.sources} - withdrawn
+            withdrawn = self._withdrawn.union(*(other.withdraws for other in self._reading))
+            call.fresh = {flow.name for flow in self.flows if tool in flow.sources} - withdrawn
         if call.fresh or call.withdraws or call.passed:
             self._reading.append(call)
         return call

@@ -10,17 +10,20 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from mcp import Client, types
+from mcp.client.session import ElicitationFnT
 from mcp.server.lowlevel import Server
 
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
+from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
 from valgebra_planning.proxy import Events, proxy
+from valgebra_planning.servers import declaring
 from valgebra_planning.verify import verify
 
 
@@ -93,52 +96,111 @@ def _answered(value: dict[str, Any]) -> types.CallToolResult:
     return types.CallToolResult(content=[text], structured_content=value)
 
 
+def _proxied(
+    listing: list[dict[str, Any]],
+    called: Callable[[types.CallToolRequestParams], Awaitable[Any]],
+    session: Callable[[Client], Awaitable[bool]],
+    person: ElicitationFnT | None = None,
+    **rules: Any,
+) -> bool:
+    """Return what ``session`` does of a client of a proxy, its server's calls made by ``called``.
+
+    A question goes to ``person``, and ``rules`` are the proxy's.
+    """
+    asked: dict[str, Any] = {} if person is None else {"elicitation_callback": person}
+
+    async def lists(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(one) for one in listing])
+
+    async def calls(_: Any, params: types.CallToolRequestParams) -> Any:
+        return await called(params)
+
+    async def run() -> bool:
+        robot: Server[Any] = Server("robot", on_list_tools=lists, on_call_tool=calls)
+        up = Client(robot, validate_tool_results=False, middleware=[declaring], **asked)
+        async with up as upstream:
+            tools = {one["name"]: read_contract(one) for one in listing}
+            front = proxy(upstream, (await upstream.list_tools()).tools, tools, **rules)
+            async with Client(front, **asked) as client:
+                return await session(client)
+
+    return asyncio.run(run())
+
+
+async def _made(client: Client, tool: str, **arguments: Any) -> bool:
+    return not (await client.call_tool(tool, arguments)).is_error
+
+
 def _walked_past_a_stop(rounds: int) -> bool:
     """Return whether a proxy makes a walk whose yes was asked in ``rounds`` before a stop."""
-    yes = _record(answer={"const": "yes"})
-    listing = [_listed("confirm", yes), _listed("walk", _record(done={"const": True}))]
+    yes, done = _record(answer={"const": "yes"}), _record(done={"const": True})
     spec = {"name": "a walk needs a yes", "initial": "unasked", "bad": ["refused"]}
     steps = [
         {"from": "unasked", "tool": "confirm", "result": yes, "to": "asked"},
         {"from": "unasked", "tool": "walk", "to": "refused"},
         {"from": "asked", "event": "stopped", "to": "unasked"},
     ]
+    events, flags = Events(), dict[str, asyncio.Event]()
 
-    async def session() -> bool:
-        events, heard, stopped = Events(), asyncio.Event(), asyncio.Event()
+    async def called(params: types.CallToolRequestParams) -> Any:
+        if params.name == "walk":
+            return _answered({"done": True})
+        flags["heard"].set()
+        if rounds > 1 and params.request_state is None:
+            return types.InputRequiredResult(request_state="a yes")
+        await flags["stopped"].wait()
+        return _answered({"answer": "yes"})
 
-        async def lists(_: Any, __: Any) -> types.ListToolsResult:
-            return types.ListToolsResult(tools=[types.Tool.model_validate(one) for one in listing])
+    async def session(client: Client) -> bool:
+        flags.update(heard=asyncio.Event(), stopped=asyncio.Event())
+        asking = asyncio.create_task(client.call_tool("confirm", {}))
+        await flags["heard"].wait()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        events.report("stopped")
+        flags["stopped"].set()
+        await asking
+        return await _made(client, "walk")
 
-        async def calls(_: Any, params: types.CallToolRequestParams) -> Any:
-            if params.name == "walk":
-                return _answered({"done": True})
-            heard.set()
-            if rounds > 1 and params.request_state is None:
-                return types.InputRequiredResult(request_state="a yes")
-            await stopped.wait()
-            return _answered({"answer": "yes"})
+    listing = [_listed("confirm", yes), _listed("walk", done)]
+    policy = read_policy(spec | {"transitions": steps})
+    return _proxied(listing, called, session, policies=[policy], events=events)
 
-        robot: Server[Any] = Server("robot", on_list_tools=lists, on_call_tool=calls)
-        async with Client(robot, validate_tool_results=False) as upstream:
-            front = proxy(
-                upstream,
-                (await upstream.list_tools()).tools,
-                {one["name"]: read_contract(one) for one in listing},
-                policies=[read_policy(spec | {"transitions": steps})],
-                events=events,
-            )
-            async with Client(front) as client:
-                asking = asyncio.create_task(client.call_tool("confirm", {}))
-                await heard.wait()
-                for _ in range(20):
-                    await asyncio.sleep(0)
-                events.report("stopped")
-                stopped.set()
-                await asking
-                return not (await client.call_tool("walk", {})).is_error
 
-    return asyncio.run(session())
+def _grasped_past_a_walk(*, asks: bool) -> bool:
+    """Return whether a proxy lets a grasp take a distance just measured.
+
+    Where the measure ``asks`` a person, the robot walks before the answer.
+    """
+    far, done = _record(distance={"type": "number"}), _record(done={"const": True})
+    form = _record(near={"const": "yes"})
+    measure = _listed("measure", far) | {"annotations": {"readOnlyHint": True}}
+    grasp = _listed("grasp", done, distance={"type": "number"})
+    rule = {"name": "since the last move", "sources": ["measure"], "only": True, "fresh": True}
+    flow = read_flow(rule | {"sink": {"tool": "grasp", "argument": "distance"}})
+    fronts: list[Client] = []
+
+    async def called(params: types.CallToolRequestParams) -> Any:
+        if params.name != "measure":
+            return _answered({"done": True})
+        if asks and params.request_state is None:
+            asked = types.ElicitRequestFormParams(message="Near?", requested_schema=form)
+            request = types.ElicitRequest(params=asked)
+            return types.InputRequiredResult(request_state="1.2", input_requests={"near": request})
+        return _answered({"distance": 1.2})
+
+    async def person(context: Any, params: Any) -> types.ElicitResult:  # noqa: ARG001
+        await fronts[0].call_tool("walk", {})
+        return types.ElicitResult(action="accept", content={"near": "yes"})
+
+    async def session(client: Client) -> bool:
+        fronts.append(client)
+        assert await _made(client, "measure")
+        return await _made(client, "grasp", distance=1.2)
+
+    listing = [measure, _listed("walk", done), grasp]
+    asking = {"forwards_elicitation": {"measure": {"form": form}}}
+    return _proxied(listing, called, session, person, flows=[flow], **asking)
 
 
 PROBES: tuple[Probe, ...] = (
@@ -150,6 +212,15 @@ PROBES: tuple[Probe, ...] = (
         now=False,
         control=1,
         alike=False,
+    ),
+    Probe(
+        entry="A value read in several rounds is as old as the first",
+        question=lambda asks: _grasped_past_a_walk(asks=asks),
+        case=True,
+        then=True,
+        now=False,
+        control=False,
+        alike=True,
     ),
     Probe(
         entry="A loop's iteration ages what was read before it only where some result may take it",

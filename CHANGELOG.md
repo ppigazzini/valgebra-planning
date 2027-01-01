@@ -15,6 +15,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   takes it back at a stop, a walk went on past the stop, where the yes was heard before it. They hold the
   call as one that may have heard it in any round, so the walk is refused until a yes is asked for after
   the stop. A confirmation with no read-only hint beside a stop that is a call was refused already.
+- A value read in several rounds is as old as the first. A server may take a distance as its tool is
+  called, ask a person, and return the distance with the answer. In 0.0.22 and before, the proxy counts
+  the value as read in the last round: a walk made between two leaves it fresh, so a rule with `fresh`
+  lets a grasp take the distance measured before the walk. The grasp is refused until the distance is
+  read again.
 
 ### Fixed
 
