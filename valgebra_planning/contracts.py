@@ -3004,7 +3004,7 @@ def _failed(
 
     A failure under a union or a condition is told by the branch whose every failure is reported,
     and by the side its value picks (JSON Schema 2020-12 Core, §10.2.2), so the whole report is
-    read. No other keyword needs more than the failure.
+    read. A tag no branch lists is told by the union. No other keyword needs more than the failure.
     """
     compiler, _, sided = locator
     try:

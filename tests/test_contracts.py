@@ -1351,11 +1351,18 @@ RUNS = {
 
 def _of(**properties: Any) -> dict[str, Any]:
     """Return a schema of arguments whose ``properties`` may point at a month's days."""
-    month = {"type": "integer", "maximum": 31}
-    return {"type": "object", "properties": properties, "$defs": {"month": month}}
+    return {"type": "object", "properties": properties, "$defs": {"month": MONTH}}
 
 
+MONTH = {"type": "integer", "maximum": 31}
 _SEVENS = "days: multipleOf 7"
+#: Two records told apart by a tag: one that neither lists is refused by both alike.
+_PLACED = {
+    "oneOf": [
+        {"type": "object", "properties": {"on": {"const": tag}}, "required": ["on"]}
+        for tag in ("shelf", "floor")
+    ]
+}
 
 
 @pytest.mark.parametrize(
@@ -1390,6 +1397,12 @@ _SEVENS = "days: multipleOf 7"
         (_of(to={"const": "caf\u00e9 \ud800"}), {"to": "b"}, r'to: const "caf\u00e9 \ud800"'),
         (_of(to={"type": "array", "minItems": 1}), {"to": []}, "to: minItems 1"),
         (_of(to={"const": None}), {"to": 0}, "to: const null"),
+        (_of(to=_PLACED), {"to": {"on": "void"}}, "to.on: oneOf"),
+        (
+            _of(to={"properties": {"day": MONTH}, "unevaluatedProperties": False}),
+            {"to": {"day": 40, "secret": 1}},
+            "to.day: maximum 31; to.*: unevaluatedProperties",
+        ),
     ],
 )
 def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
@@ -1402,6 +1415,27 @@ def test_a_refusal_names_the_keyword_a_failure_breaks_and_no_value(
     written = contract.refused(arguments)
     assert written == named
     assert not {"void", "s3cr3t", "secret"} & set(re.split(r"[^a-z0-9]+", written))
+
+
+@pytest.mark.parametrize("levels", [3, 100])
+def test_a_list_holding_one_part_too_many_is_refused_however_deep_its_parts(levels: int) -> None:
+    """valgebra's walk stops in a part of 100 levels, which is then counted neither in nor out."""
+    named = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+    part = {"allOf": [named], "properties": {"kid": {"$ref": "#/$defs/part"}}}
+    one = {
+        "type": "array",
+        "contains": {"$ref": "#/$defs/part"},
+        "minContains": 0,
+        "maxContains": 1,
+    }
+    schema = {"type": "object", "properties": {"kit": one}, "$defs": {"part": part}}
+    contract = read_contract({"name": "pack", "inputSchema": schema, "outputSchema": schema})
+    held: dict[str, Any] = {"name": "a"}
+    for _ in range(levels):
+        held = {"name": "a", "kid": held}
+    for values in (contract.accepts, contract.returns):
+        assert values is not None
+        assert [values.is_valid({"kit": [1, *[held] * many]}) for many in (1, 2)] == [True, False]
 
 
 #: A keyword of each kind a refusal names the value of, and a value outside every set it draws.

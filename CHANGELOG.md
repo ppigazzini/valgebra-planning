@@ -69,6 +69,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ### Changed
 
+- valgebra's floor is 0.0.47 and valgebra-jsonschema's 0.0.23, the releases the studies are read on, and
+  every study reads the counts it read on 0.0.46 and 0.0.22. valgebra-jsonschema 0.0.23 admits no value
+  for a part valgebra's walk stops on: with 0.0.22, a proxy and a run take an argument or a result that
+  holds two parts a recursive definition admits where `maxContains` allows one, each nested 95 to 125
+  levels. A tag no branch of a union lists is refused by the union, `x.on: oneOf`, where with 0.0.22 the
+  refusal asks for the first branch's alone, `x.on: const "shelf"`, and a key that an
+  `unevaluatedProperties` refuses names that keyword beside any other failure, `x.*:
+  unevaluatedProperties`.
 - `plan` reaches a goal written as a record by a test of the fields that tell it. A goal
   `{"properties": {"status": {"const": "arrived"}}, "required": ["status"]}` is planned as `if c1.status
   in ('arrived',): return c1`, one test for each field the goal narrows. In 0.0.22 and before, no program
