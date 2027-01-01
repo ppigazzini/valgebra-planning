@@ -694,21 +694,22 @@ def test_a_stop_is_sent_at_once_past_a_walk_and_a_walk_that_waited_is_not_made()
     assert [name for name, _ in made] == ["walk", "stop"]
 
 
+@pytest.mark.parametrize("debugged", [False, True], ids=["as-served", "debugged"])
 @pytest.mark.parametrize(
-    "fault",
+    ("fault", "named"),
     [
-        RuntimeError("SECRET"),
-        MCPError(types.REQUEST_TIMEOUT, "SECRET"),
-        SessionNotFoundError(types.INVALID_REQUEST, "SECRET"),
-        OAuthError("SECRET"),
+        (RuntimeError("SECRET"), "RuntimeError"),
+        (MCPError(types.REQUEST_TIMEOUT, "SECRET"), "mcp.shared.exceptions.MCPError"),
+        (SessionNotFoundError(types.INVALID_REQUEST, "SECRET"), "SessionNotFoundError"),
+        (OAuthError("SECRET"), "OAuthError"),
     ],
     ids=["a-fault", "a-timeout", "a-session", "a-token"],
 )
 def test_a_tool_that_raises_ran_and_has_ended_whatever_a_client_of_its_own_met(
-    fault: Exception, caplog: pytest.LogCaptureFixture
+    fault: Exception, named: str, *, debugged: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The gate holds it as a call that may have acted and acts no more, and its server's log has
-    the exception, as the SDK's own would."""
+    """The gate holds it as a call that may have acted and acts no more. Its server's log has the
+    exception's class, and its text, which may quote what the tool read, where `DEBUG` is asked."""
     made: list[Any] = []
 
     async def lost() -> dict[str, Any]:
@@ -716,20 +717,28 @@ def test_a_tool_that_raises_ran_and_has_ended_whatever_a_client_of_its_own_met(
 
     # From `after` a mail is refused; a look whose result is lost may have left it there.
     server = _gated(made, ANSWERS | {"look": lost}, policies=[NO_MAIL_AFTER_A_LOOK])
-    looked, mailed = _calls(server, ("look", {"floor": 1}), ("mail", {"body": "x"}))
+    with caplog.at_level(logging.DEBUG if debugged else logging.INFO):
+        looked, mailed = _calls(server, ("look", {"floor": 1}), ("mail", {"body": "x"}))
     assert _said(looked) == "look did not answer: error -32603"
     assert "SECRET" not in looked.model_dump_json()
     assert _said(mailed).startswith("refused: no mail after a look: mail reached broken")
     assert "may act yet" not in _said(mailed)
     assert [name for name, _ in made] == ["look"]
     told, *lines = [one for one in caplog.records if one.name == "valgebra_planning.proxy"]
-    assert told.getMessage() == "look raised"
+    assert (told.levelno, told.exc_info) == (logging.ERROR, None)
+    assert told.getMessage().startswith("look raised ")
+    assert told.getMessage().endswith(named)
+    whole = [lines.pop(0)] if debugged else []
     assert [line.getMessage() for line in lines] == [
         "look error",
         "mail refused: policy no mail after a look",
     ]
-    assert told.exc_info
-    assert told.exc_info[1] is fault
+    # No other log of the process holds the text either, the SDK's among them.
+    assert ("SECRET" in caplog.text) is debugged
+    for one in whole:
+        assert (one.levelno, one.getMessage()) == (logging.DEBUG, "look raised")
+        assert one.exc_info
+        assert one.exc_info[1] is fault
 
 
 # Over HTTP, behind the server's own authorization ---------------------------------------------

@@ -72,6 +72,9 @@ All notable changes to valgebra-planning are recorded here. The format follows
   in ('arrived',): return c1`, one test for each field the goal narrows. In 0.0.22 and before, no program
   is found at any depth and the reason says that none the search writes returns, where `critique` accepts
   this one. Where no such test puts a whole result in the goal, the reason names the result.
+- The log `valgebra_planning.proxy` has the class of an exception a tool or `record` raises, `look raised
+  RuntimeError`, and its text and traceback at the level `DEBUG`. In 0.0.22 and before, the traceback is
+  an error's, so a row or a token an exception quotes reaches the journal of a server that sets up no log.
 - `Plan.ties` of a weak program names each other tool a program ranking as it does calls first, and the
   `plan` command prints them for a weak program and a strong one: `another weak program calls first:
   walk_to, wave`, under `"openings"` with `--json`. Three motions that answer `done` or `blocked` tie for

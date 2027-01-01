@@ -1712,9 +1712,9 @@ async def _within(
 
     Its client's own declaration reaches the tool, and each round is the client's to send. A tool
     that raises ran here and has ended, whatever a client of its own met, and the SDK answers it by
-    `INTERNAL_ERROR` and logs it: so is it answered and logged here, its outcome unread. A result of
-    a kind an extension defines is none the gate reads either. The value an `MCPServer` encloses for
-    a client of an earlier revision is read as the tool returned it (`_disclosed`).
+    `INTERNAL_ERROR`: so is it answered here, its outcome unread, and logged (`_raised`). A result
+    of a kind an extension defines is none the gate reads either. The value an `MCPServer` encloses
+    for a client of an earlier revision is read as the tool returned it (`_disclosed`).
     """
     del call, caller
     if state != params.request_state:
@@ -1724,7 +1724,7 @@ async def _within(
     except Exception as error:
         if isinstance(error, MCPError) and answers(error):
             raise
-        _LOG.exception("%s raised", params.name)
+        _raised(params.name, error)
         raise MCPError(types.INTERNAL_ERROR, _UNREAD) from error
     if isinstance(result, types.InputRequiredResult):
         return result
@@ -1733,6 +1733,18 @@ async def _within(
     if context.protocol_version in MODERN_PROTOCOL_VERSIONS:
         return result
     return _disclosed(result, gate.contracts[params.name])
+
+
+def _raised(what: str, error: Exception) -> None:
+    """Log that ``what`` raised ``error``: its class as an error, its text and traceback at `DEBUG`.
+
+    An exception quotes what it met, as a database's does a row, and a server's journal is read by
+    others than the one who may read the row.
+    """
+    kind = type(error)
+    place = "" if kind.__module__ == "builtins" else f"{kind.__module__}."
+    _LOG.error("%s raised %s%s", what, place, kind.__qualname__)
+    _LOG.debug("%s raised", what, exc_info=error)
 
 
 #: Half of a surrogate pair, which no UTF-8 writes.
@@ -2089,8 +2101,8 @@ class _Callers:
             return
         try:
             self.record(told)
-        except Exception:  # noqa: BLE001 - logged whole: the call has acted or been refused
-            _LOG.exception("record raised")
+        except Exception as error:  # noqa: BLE001 - the call has acted or been refused
+            _raised("record", error)
 
     @staticmethod
     async def checked(

@@ -568,7 +568,8 @@ send_mail refused: nothing is sent after a read: send_mail reached sent
   library leaves out is refused, so none passes the policies by. Each difference between the two listings
   is written once to the log `valgebra_planning.proxy`.
 - A tool that raises is held as a call that may have acted. The client is told an error by its code, and
-  the log has the exception.
+  the log has the exception's class, `look raised RuntimeError`. An exception may quote a row or a token,
+  so its text and its traceback are logged at the level `DEBUG`.
 - The last middleware stands nearest the tools. One you add after the gate sees the admitted calls alone.
 - The gate reads tool calls. The server's resources and prompts, and a question a tool asks through its
   session in the middle of a call, pass it by. A tool that asks by its result is held, where
@@ -644,7 +645,7 @@ values leaves one record for each.
 | `unanswered` | may act yet | that no answer came |
 
 - `record` runs on the loop that answers, so hand the record to a queue or a log handler and return. One
-  that raises is logged, and the call is answered: it has acted by then.
+  that raises is logged as a tool that raises is, and the call is answered: it has acted by then.
 - With no `record`, each call that is neither `answered` nor `asked` is a warning in the log
   `valgebra_planning.proxy`, its `line`, which names no principal.
 - A request the SDK itself refuses, as one whose state no proxy sealed, reaches no gate and has no record.

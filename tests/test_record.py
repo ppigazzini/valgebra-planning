@@ -537,12 +537,15 @@ def test_a_record_that_raises_is_logged_and_the_call_answered(
         message = "the disk is full"
         raise OSError(message)
 
-    [looked] = _calls(_gated([], record=raising), LOOK)
+    with caplog.at_level(logging.DEBUG, LOG):
+        [looked] = _calls(_gated([], record=raising), LOOK)
     assert looked.structured_content == ANSWERS["look"]
-    [line] = [each for each in caplog.records if each.name == LOG]
-    assert (line.levelno, line.getMessage()) == (logging.ERROR, "record raised")
-    assert line.exc_info
-    assert isinstance(line.exc_info[1], OSError)
+    line, whole = (each for each in caplog.records if each.name == LOG)
+    assert (line.levelno, line.getMessage()) == (logging.ERROR, "record raised OSError")
+    assert line.exc_info is None
+    assert whole.levelno == logging.DEBUG
+    assert whole.exc_info
+    assert isinstance(whole.exc_info[1], OSError)
 
 
 async def _once(left: Iterator[Any]) -> Any:
