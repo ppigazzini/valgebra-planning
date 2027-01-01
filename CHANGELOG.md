@@ -6,6 +6,28 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.0.23] - 2027-01-01
+
+A release for calls that take more than one round, and for what an author meant. A yes, a reading or a
+walk that a server returns in a later round is held as one that may have come in any round before it:
+under `Security` stand the calls an earlier version let through there, and two programs that held or
+ended a critic. A stop may end the lost motion of one arm and leave the other's held, and a call a
+server works on is bounded by time. `plan` reaches a goal written as a record. A plan and a critique
+name two fields proven in place of each other and each argument left to its default, and `check` names
+a goal no result meets and a guard a default passes by. A proxy answers a client of each MCP revision,
+and names it no tool it is not offered. It is tested on valgebra 0.0.47 and valgebra-jsonschema 0.0.23.
+
+Counted by `tools/perf.py` against 0.0.22 beside the same dependencies, over repeated calls a
+verification takes 0.99 to 1.00 of the instructions, a program with mistakes 1.00, a run and a call
+through a gate 0.99 to 1.00, importing the command line 0.97, and the planner and the proxy 1.00. On a
+first call a verification takes 1.00 to 1.01, and one through a gate 0.99 to 1.00, the mean of twelve
+address layouts, any of which reads up to a sixth apart. Three cases take more, each for what 0.0.22
+does not say. A critique takes 1.03 to 1.05, and 1.03 to 1.06 on a first call: it reads which field of a
+result stands for another, as it reads the inputs, and which argument a call leaves to its default.
+`findings`, which `check` prints, takes 0.90 to 1.21, and 1.02 to 1.11 on a first call: it asks each
+goal and stop of every result, each guard of an argument's default, and each source of a flow rule of
+what it returns. A plan takes 1.00 to 1.01: it reads a goal written as a record by its fields.
+
 ### Security
 
 - A yes given before a stop admits no act after it where the question takes more than one round. A
@@ -31,6 +53,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   is answered meanwhile. In 0.0.22 and before, the proxy takes the answer that came last as the latest
   reading, so a notice goes to a contact the parcel may have no more. Either may have read last, so
   where the two differ the notice is refused until the parcel is looked up again.
+- A program of more calls that a policy reads than one walk holds is refused at its line, as a
+  `ProgramError` of `critique` and a `WalkError` of `verify`. In 0.0.22, a path of 330 calls to a tool
+  whose answer a policy reads ends in Python's `RecursionError`, which a caller that handles a refused
+  program does not.
+- A program reads a value at most 24 fields below a variable, and a deeper read is refused at its line.
+  In 0.0.22 and before, `critique` reads any depth, and from 0.0.15 on a test of a field 60 levels
+  below a result declared as an object alone holds it for five seconds or more: a program an agent
+  writes could hold its caller.
 
 ### Added
 
@@ -83,8 +113,8 @@ All notable changes to valgebra-planning are recorded here. The format follows
   is found at any depth and the reason says that none the search writes returns, where `critique` accepts
   this one. Where no such test puts a whole result in the goal, the reason names the result.
 - The log `valgebra_planning.proxy` has the class of an exception a tool or `record` raises, `look raised
-  RuntimeError`, and its text and traceback at the level `DEBUG`. In 0.0.22 and before, the traceback is
-  an error's, so a row or a token an exception quotes reaches the journal of a server that sets up no log.
+  RuntimeError`, and its text and traceback at the level `DEBUG`. In 0.0.22, the traceback is an error's,
+  so a row or a token an exception quotes reaches the journal of a server that sets up no log.
 - `Plan.ties` of a weak program names each other tool a program ranking as it does calls first, and the
   `plan` command prints them for a weak program and a strong one: `another weak program calls first:
   walk_to, wave`, under `"openings"` with `--json`. Three motions that answer `done` or `blocked` tie for
@@ -93,6 +123,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   argument it repeats, so a pose asked of `c1.object_id` is the pose held, and a read moved beside the
   one past a walk is left out. In 0.0.22 and before, each two steps of depth add a reading of an object
   out of reach, and whether they do follows the tool's name.
+- `Call.caller` of `valgebra_planning.proxy` names who made a call, in place of `Call.asked_of`, which
+  named who was asked for input. `settles` maps each tool the call ends to the values the two agree on,
+  and `settling` takes the call that is `lost` in place of its `tool` and the time it was `gone` at. The
+  fields `fresh`, `withdraws`, `passed`, `fallen`, `arrived`, `number`, `until` and `principal` stand at
+  other places and `asked_of` at none, so a caller that builds a `Call` gives each by its name.
 
 ### Fixed
 
@@ -113,12 +148,6 @@ All notable changes to valgebra-planning are recorded here. The format follows
   or `enum` beside the properties rules out, is met by no run, so an act under it makes nothing
   stale. A later read of a value held before the loop, under a fresh rule or a task's `fresh`, was
   refuted there, and proven with the same test outside a loop.
-- A program of more calls that a policy reads than one walk holds is refused at its line, as a
-  `ProgramError` of `critique` and a `WalkError` of `verify`. In 0.0.22 and before, a path of 330 calls
-  to a tool whose answer a policy reads ends in Python's `RecursionError`.
-- A program reads a value at most 24 fields below a variable, and a deeper read is refused at its line.
-  In 0.0.22 and before, `critique` reads any depth, and a field 60 levels below a result declared as an
-  object alone holds it for more than six seconds: a program an agent writes could hold its caller.
 - A malformed rule of a privilege policy is refused in one line that names its tool, and `privileges`
   exits 2. In 0.0.22 and before, an empty rule, a rule of two parts or one whose restrictions are a list
   ends the command in a traceback and the status 1, which says that the new policy allows more.
@@ -130,14 +159,14 @@ All notable changes to valgebra-planning are recorded here. The format follows
   tool fails the whole listing, so the agent has none, a robot's stop among them. The schema and the
   value stand at a property `result` for such a client, as the mcp SDK's own server writes them.
 - `GateMiddleware` in an `MCPServer` reads such a tool's result for a client of an earlier revision as
-  the tool returned it. In 0.0.22 and before, it reads the object the server encloses it in, and
-  withholds a good result as one outside its contract.
-- A null that a tool's output schema admits is answered as `null`. In 0.0.22 and before, the agent reads
-  that the call did not answer, and each policy holds it as one that may act yet.
+  the tool returned it. In 0.0.22, it reads the object the server encloses it in, and withholds a good
+  result as one outside its contract.
+- A null that a tool's output schema admits is answered as `null`. In 0.0.22, the agent reads that the
+  call did not answer, and each policy holds it as one that may act yet.
 - The text of a proxy's answer holds each letter as itself, `è` and not `\u00e8`.
 - A refusal names no tool its caller is not offered, in a policy's ways on, a flow rule's sources or a
-  call that may act yet. In 0.0.22 and before, a customer's agent is told to call a tool of the staff's,
-  and then that no such tool exists.
+  call that may act yet. In 0.0.22, a customer's agent is told to call a tool of the staff's, and then
+  that no such tool exists.
 
 ## [0.0.22] - 2026-12-30
 
@@ -3733,7 +3762,8 @@ decides more of it; the user guide is published.
   on synthetic libraries of 8 to 256 tools the cut holds 5 predicates and 12 cells at every
   size.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.22...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.23...HEAD
+[0.0.23]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/ppigazzini/valgebra-planning/compare/v0.0.19...v0.0.20
