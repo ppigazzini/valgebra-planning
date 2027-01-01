@@ -269,12 +269,14 @@ exchange is walked, where the sets or a test let the input in. A typed search ho
 every input of its query (Feng et al. 2017, §7), which this planner does under a task's `reads`
 alone, since a task may leave an input unread on one path. So an input no call takes is named in the
 plan and the critique with the arguments it would do for, one argument at a time first, since the
-program so written reads both.
+program so written reads both. The fields a program's calls return are read so too, each exchange
+walked, since the guards and the flow rules that read a result may tell two of its fields apart; types
+mined from calls seen settle which was meant, as a rule on the inputs does.
 **[LOAD-BEARING: inputs-alike-are-named]**
 
-IMPLEMENTED-BY: _alike.py, _alike.py::exchangeable, _alike.py::_Choices.throughout, contracts.py::Task.kinds
+IMPLEMENTED-BY: _alike.py, _alike.py::unsaid, _alike.py::_Choices.throughout, _alike.py::_Fields, contracts.py::Task.kinds
 
-HELD-BY: test_the_choices_named_are_those_a_walk_of_each_other_program_proves, test_two_dates_are_named_until_a_rule_for_each_settles_them, test_a_rule_for_one_date_leaves_the_other_named, test_a_symmetry_is_asked_of_no_walk, test_a_program_is_walked_again_only_where_the_sets_let_an_input_in, test_an_input_the_task_tolerates_no_stop_on_is_proven_in_place_of_none, test_a_program_that_would_stop_with_another_input_does_not_name_it, test_an_input_no_value_of_which_meets_the_test_is_in_place_of_none, test_an_input_whose_name_is_bound_anew_is_exchanged_with_none, test_a_plan_names_the_choice_it_made
+HELD-BY: test_the_choices_named_are_those_a_walk_of_each_other_program_proves, test_two_dates_are_named_until_a_rule_for_each_settles_them, test_a_rule_for_one_date_leaves_the_other_named, test_a_symmetry_is_asked_of_no_walk, test_a_program_is_walked_again_only_where_the_sets_let_an_input_in, test_an_input_the_task_tolerates_no_stop_on_is_proven_in_place_of_none, test_a_program_that_would_stop_with_another_input_does_not_name_it, test_an_input_no_value_of_which_meets_the_test_is_in_place_of_none, test_an_input_whose_name_is_bound_anew_is_exchanged_with_none, test_a_plan_names_the_choice_it_made, test_a_field_sent_to_every_axis_is_named_with_those_it_stands_for, test_two_fields_crossed_are_named_where_the_exchange_is_proven, test_two_results_of_one_set_are_named_as_two_inputs_are, test_a_field_no_argument_takes_or_a_rule_bars_is_proven_in_place_of_none
 
 **A path that does not return stops on a value the program holds, or at an error nothing handles.**
 A weak plan need only reach the goal on some execution from each initial state, and a plan's

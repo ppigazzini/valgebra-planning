@@ -27,7 +27,7 @@ from valgebra_planning.library import Library, read_library
 from valgebra_planning.meaning import findings
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import Policy, read_policy
-from valgebra_planning.program import Call, render
+from valgebra_planning.program import render
 from valgebra_planning.verify import Verification, WalkError, verify
 
 #: Two inputs, and where a program gives one for the other.
@@ -524,11 +524,10 @@ def test_a_program_is_rewritten_as_its_text_is() -> None:
     assert _alike._at(program, "ask.x", "p", "q") == read_program(given, held)
     given = NESTED.replace("pair(x=p", "pair(x=q")
     assert _alike._at(program, "pair.x", "p", "q") == read_program(given, held)
-    calls, tested, bound = list[Call](), set[str](), set[str]()
-    _alike._gathered(program, calls, tested, bound)
+    calls, tested, bound = _alike._gathered(program)
     named = {call.result: call for call in calls}
     assert sorted(named) == [f"c{at}" for at in range(1, 9)]
-    assert (tested, bound) == ({"p", "q"}, {*named, "each", "item"})
+    assert (tested, sorted(bound)) == ({"p", "q"}, sorted([*named, "each", "item"]))
     alone = NESTED.replace("pair(x=q, y=p)", "pair(x=p, y=q)")
     assert _alike._exchanged(program, "p", "q", only=named["c4"]) == read_program(alone, held)
 
@@ -763,6 +762,6 @@ def test_a_rule_bars_the_inputs_it_holds_from_its_sink(
 
 def test_a_task_of_one_input_is_asked_for_no_exchange() -> None:
     task = read_task("a day", {"since": DAY}, KWH)
-    with mock.patch.object(critic, "exchangeable", side_effect=AssertionError):
+    with mock.patch.object(_alike, "_Choices", side_effect=AssertionError):
         checked = critique("c1 = totals(since=since, until=since)\nreturn c1", TOTALS, task)
     assert checked.accepted

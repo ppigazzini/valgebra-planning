@@ -23,7 +23,7 @@ from valgebra_planning._search import (
     _State,
     _telling,
 )
-from valgebra_planning._valgebra import Validator
+from valgebra_planning._valgebra import Validator, compile_schema, complement, intersection
 from valgebra_planning.contracts import (
     RESULT_DEPTH,
     Contract,
@@ -37,6 +37,7 @@ from valgebra_planning.contracts import (
     record_of,
 )
 from valgebra_planning.flows import Flow
+from valgebra_planning.mining import SlotKey, Types
 from valgebra_planning.policy import Policy, _taken
 from valgebra_planning.program import (
     Block,
@@ -114,7 +115,9 @@ def _reason(
     (`_needed`), callable or not, that only a tested input fills. Then it names those of a tool
     only a policy names, callable or not where the policy goes on by its call (`_awaited`), and
     how the task may give one it holds no value for, and each flow rule that holds every value an
-    argument may take (`_held_back`). Then it names each result field that meets the
+    argument may take (`_held_back`). Then it names each
+    optional argument a policy's guard waits for that nothing gives (`_unnamed_options`), and each
+    result field that meets the
     goal and lies outside it and lists no members, which the search tests into the goal on none
     (`_Search.observed`). A field that meets the goal past the levels of a result the search reads,
     or in a value that may be no object, is one a program may read and the search does not
@@ -173,6 +176,7 @@ def _reason(
             f"; the task may fix {missing[0]} among its `constants`, or take an input that fills it"
         )
     reason += _held_back(listed, task, flows, mattering, sets)
+    reason += _unnamed_options(listed, task, policies, needed)
     return reason + _past_the_search(contracts, task, mattering, listed, policies, sets or {})
 
 
@@ -229,6 +233,89 @@ def _held_back(
             )
         names = ", ".join(sorted({place(slot.tool, slot.path) for slot in given}))
         said += f"; flow {flow.name} refuses {flow.sink} all it may take, {names}{why}"
+    return said
+
+
+def _typed_apart(listed: Mapping[str, Contract], task: Task, types: Types | None) -> str:
+    """Return the clauses naming each argument mined types part from all whose set fits it.
+
+    Two slots no call showed one value in are of two types, so a log whose agent rounded what it
+    read before it passed it on parts a distance measured from a distance reached for.
+    """
+    if types is None:
+        return ""
+    said = ""
+    fixed = {(tool, argument) for tool, argument, _ in task.constants}
+    sources: list[tuple[SlotKey, str, Validator[Any]]] = [
+        (("input", name, one.path), str(Ref(name, one.path)), one.values)
+        for name, slots in task.held.items()
+        for one in slots
+    ]
+    sources += [
+        (("result", name, one.path), place(name, one.path), one.values)
+        for name, contract in listed.items()
+        for one in contract.returned()
+    ]
+    for name in sorted(_needed(listed, task)):
+        for argument in listed[name].arguments:
+            target: SlotKey = ("argument", name, argument.path)
+            if not argument.required or (name, argument.path[0]) in fixed:
+                continue
+            fitting = [one for one in sources if _meets(one[2], argument.values)]
+            if fitting and not any(types.agree(one[0], target) for one in fitting):
+                names = ", ".join(sorted(one[1] for one in fitting))
+                said += (
+                    f"; the calls seen show no value of {names} passed to "
+                    f"{place(name, argument.path)}, so the `types` mined from them part the two: a "
+                    "call passing one on as it was read joins them"
+                )
+    return said
+
+
+def _unnamed_options(
+    listed: Mapping[str, Contract],
+    task: Task,
+    policies: Sequence[Policy],
+    needed: frozenset[str],
+) -> str:
+    """Return the clauses naming each optional argument a guard waits for that nothing gives.
+
+    The search leaves an optional argument out where the task fixes it nowhere and no input the
+    task reads fills it, so a guard requiring one, as a yes asked about the pick, is met by no call
+    it writes.
+    """
+    said = ""
+    fixed = {(tool, argument) for tool, argument, _ in task.constants}
+    read = [slot.values for name in sorted(task.reads) for slot in task.held[name]]
+    named = set()
+    for policy in policies:
+        for step in policy.transitions:
+            contract = listed.get(step.tool)
+            if contract is None:
+                continue
+            if not any(
+                _refused(policy, step.source, listed[name])
+                and not _refused(policy, step.target, listed[name])
+                for name in needed
+            ):
+                continue
+            for slot in contract.arguments:
+                key = slot.path[0]
+                lacking = complement(compile_schema({"required": [key]}))
+                if (
+                    slot.required
+                    or (step.tool, key) in fixed
+                    or (policy.name, step.tool, key) in named
+                    or any(one.relation_to(slot.values) == "subset" for one in read)
+                    or not apart(intersection(contract.accepts, lacking), step.guard)
+                ):
+                    continue
+                named.add((policy.name, step.tool, key))
+                said += (
+                    f"; policy {policy.name} waits for a call to {step.tool} that names {key}, an "
+                    "optional argument the search leaves out: the task may fix it among its "
+                    "`constants`, or read an input that fills it"
+                )
     return said
 
 

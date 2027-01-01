@@ -1,4 +1,4 @@
-"""Name each choice among a task's inputs that no set, rule or constant makes for a program.
+"""Name each choice among the values a program holds that no set, rule or constant makes for it.
 
 Two dates have one set, so a program taking one for the other is proven as the first is, and a
 person who asked for a month is answered with a day. A symmetry of a task exchanges what it holds
@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import combinations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from valgebra_planning.program import (
     Block,
@@ -29,31 +29,52 @@ from valgebra_planning.program import (
 from valgebra_planning.verify import Verification, WalkError
 
 if TYPE_CHECKING:
-    from valgebra_planning.contracts import Contract, Task
+    from valgebra_planning.contracts import Contract, Slot, Task
     from valgebra_planning.flows import Flow
+    from valgebra_planning.mining import Types
+    from valgebra_planning.policy import Policy
 
+
+class _Read(NamedTuple):
+    """What a program holds on any path: each call, each variable a test reads, each name bound."""
+
+    calls: list[Call]
+    tested: set[str]
+    bound: list[str]
+
+
+#: An argument of a call: the tool's name, and its own.
+_Place = tuple[str, str]
 
 #: The inputs an argument takes where a call gives it a field of one.
 _NONE: frozenset[str] = frozenset()
 
 
-def exchangeable(
+def unsaid(
     program: Block,
     contracts: Mapping[str, Contract],
     task: Task,
     flows: Sequence[Flow],
+    policies: Sequence[Policy],
     holds: Callable[[Block], bool],
+    types: Types | None = None,
 ) -> list[str]:
-    """Return a line for each choice among the inputs of ``task`` that ``program`` leaves unsaid.
+    """Return a line for each choice ``program`` makes that nothing else does.
+
+    Each is among the inputs of ``task`` (`_Choices`), among the fields its calls return where no
+    mined type parts them (`_Fields`), or left to a default (`_defaulted`).
 
     ``holds`` answers whether another program is proven as ``program`` is. An input passed to no
     call is named with the one it fits in place of, as a program is to read each input at least
     once (Feng et al. 2017, §7). Two that calls take are named where the program exchanging
     them is proven too, throughout or, where a rule parts them elsewhere, in one call.
     """
-    if len(task.held) < 2:  # noqa: PLR2004 - one input is exchanged with none
-        return []
-    return _Choices(program, contracts, task, flows, holds).said()
+    read = _gathered(program)
+    found = []
+    if len(task.held) > 1:  # One input is exchanged with none.
+        found = _Choices(program, read, contracts, task, flows, holds).said()
+    found += _Fields(program, read, contracts, task, holds, types).said()
+    return found + _defaulted(read.calls, contracts, policies)
 
 
 def proven_as(checked: Verification, walked: Callable[[Block], Verification], other: Block) -> bool:
@@ -80,17 +101,14 @@ class _Choices:
     def __init__(
         self,
         program: Block,
+        read: _Read,
         contracts: Mapping[str, Contract],
         task: Task,
         flows: Sequence[Flow],
         holds: Callable[[Block], bool],
     ) -> None:
         self.program, self.task, self.flows, self.holds = program, task, flows, holds
-        self.calls: list[Call] = []
-        #: The variables a test narrows.
-        self.tested: set[str] = set()
-        bound: set[str] = set()
-        _gathered(program, self.calls, self.tested, bound)
+        self.calls, self.tested, bound = read
         #: For each input a call takes, the places taking it, each with the inputs its argument
         #: takes by their sets, none where it takes a field.
         self.passed: dict[str, dict[str, frozenset[str]]] = {}
@@ -221,29 +239,188 @@ class _Choices:
         return self.holds(_exchanged(self.program, one, other))
 
 
+class _Fields:
+    """What a program passes of its calls' results, and which other fields are proven there.
+
+    Three coordinates of one result have one set, so a program sending the first to each axis is
+    proven as one sending each to its own, and no flow rule tells them apart: a rule names a tool.
+    An exchange is the image of a program under a symmetry (Messa and Pereira 2026, §5.1) only where
+    no guard and no rule reads the two apart, so each is walked.
+    """
+
+    def __init__(
+        self,
+        program: Block,
+        read: _Read,
+        contracts: Mapping[str, Contract],
+        task: Task,
+        holds: Callable[[Block], bool],
+        types: Types | None,
+    ) -> None:
+        self.program, self.contracts, self.holds, self.types = program, contracts, holds, types
+        bound = [*read.bound, *task.held]
+        #: The tool each name holds a result of, where nothing else is bound to it.
+        self.made = made = {
+            call.result: call.tool for call in read.calls if bound.count(call.result) == 1
+        }
+        #: The places each field is passed to, each with the slot of its argument.
+        self.passed: dict[Ref, dict[_Place, Slot]] = {}
+        #: The arguments of one call given one field.
+        self.twice: list[tuple[Ref, list[_Place]]] = []
+        for call in read.calls:
+            tool, fields = call.tool, 0
+            for name, ref in call.bindings:
+                if isinstance(ref, Ref) and ref.path and ref.variable in made:
+                    self.passed.setdefault(ref, {})[tool, name] = contracts[tool].argument(name)
+                    fields += 1
+            if fields > 1 and len({ref for _, ref in call.bindings}) < len(call.bindings):
+                given: dict[Ref, list[_Place]] = {}
+                for name, ref in call.bindings:
+                    if isinstance(ref, Ref) and ref in self.passed:
+                        given.setdefault(ref, []).append((tool, name))
+                self.twice += [(one, here) for one, here in given.items() if len(here) > 1]
+
+    def said(self) -> list[str]:
+        """Return a line for each field another is proven in place of, and for one given twice."""
+        found, told, fixed = [], set(), set()
+        for one, places in self.passed.items():
+            fits: dict[tuple[str, ...], list[_Place]] = {}
+            for place, argument in places.items():
+                taken = self.fitting(one, argument)
+                if taken == (one.path,):
+                    # An argument taking no other field of the result parts it from the rest.
+                    fixed.add(one)
+                    continue
+                for path in taken:
+                    if path != one.path and Ref(one.variable, path) not in self.passed:
+                        fits.setdefault(path, []).append(place)
+            if fits and (lines := self.replaced(one, fits)):
+                found += lines
+                told.add(one)
+        for one, other in combinations(self.passed, 2):
+            if one.variable != other.variable or (one not in fixed and other not in fixed):
+                found += self.exchanged(one, other)
+        found += [
+            f"{_listed([slot(*place) for place in places])} are given one value, {one}"
+            for one, places in self.twice
+            if one not in told
+        ]
+        return found
+
+    def replaced(self, one: Ref, fits: Mapping[tuple[str, ...], Sequence[_Place]]) -> list[str]:
+        """Return a line for the fields proven in place of ``one`` at each place they fit."""
+        proven: dict[str, list[str]] = {}
+        # Two places may take different fields, which stand in the order of the result.
+        for field in self.contracts[self.made[one.variable]].results:
+            other = Ref(one.variable, field.path)
+            here = [
+                slot(*place)
+                for place in fits.get(field.path, ())
+                if self.holds(_put(self.program, {one: other}, place))
+            ]
+            if here:
+                proven.setdefault(" or ".join(here), []).append(str(other))
+        return [
+            f"{_listed(others)}, passed to no call, {'are' if others[1:] else 'is'} proven in "
+            f"place of {one} at {where}"
+            for where, others in proven.items()
+        ]
+
+    def exchanged(self, one: Ref, other: Ref) -> list[str]:
+        """Return a line where the program exchanging two fields its calls take is proven."""
+        mine, theirs = self.passed[one], self.passed[other]
+        if (
+            self.fits(other, mine)
+            and self.fits(one, theirs)
+            and self.holds(_put(self.program, {one: other, other: one}))
+        ):
+            places = _listed([slot(*place) for place in mine | theirs])
+            return [f"{one} and {other} are proven exchanged, at {places}"]
+        return []
+
+    def fits(self, ref: Ref, places: Mapping[_Place, Slot]) -> bool:
+        """Return whether a field lies in every argument of ``places``."""
+        return all(ref.path in self.fitting(ref, argument) for argument in places.values())
+
+    def fitting(self, ref: Ref, argument: Slot) -> Sequence[tuple[str, ...]]:
+        """Return the fields of the result ``ref`` is of that lie in an argument, of its type."""
+        tool = self.made[ref.variable]
+        fields = self.contracts[tool].fitting(argument)
+        types = self.types
+        if types is None:
+            return fields
+        target = "argument", argument.tool, argument.path
+        return [path for path in fields if types.agree(("result", tool, path), target)]
+
+
+def _defaulted(
+    calls: Sequence[Call], contracts: Mapping[str, Contract], policies: Sequence[Policy]
+) -> list[str]:
+    """Return a line for each of ``calls`` leaving arguments to a default it does not name.
+
+    A tool takes the ``default`` its schema gives an argument a call leaves out (JSON Schema
+    2020-12 Validation, §9.2), a choice no set makes. A call that may act, or that a policy reads,
+    is named: a person asked about a walk by default has said no yes to a grasp.
+    """
+    calls = [call for call in calls if contracts[call.tool].defaults()]
+    if not calls:
+        return []
+    read = frozenset().union(*(policy.tools() for policy in policies))
+    found = []
+    for call in calls:
+        contract = contracts[call.tool]
+        if "readOnlyHint" in contract.hints and call.tool not in read:
+            continue
+        given = {name for name, _ in call.bindings}
+        left = [
+            f"{name} to its default, {default}"
+            for name, default in contract.defaults().items()
+            if name not in given
+        ]
+        if left:
+            found.append(f"{alias(call.tool)} leaves {_listed(left)}")
+    return list(dict.fromkeys(found))
+
+
+def _put(block: Block, names: Mapping[Ref, Ref], only: _Place | None = None) -> Block:
+    """Return ``block`` passing each field of ``names`` for another, at ``only`` if it is given."""
+
+    def moved(call: Call, name: str, ref: Ref) -> Ref:
+        return names.get(ref, ref) if only is None or only == (call.tool, name) else ref
+
+    return _rewritten(block, moved, {})
+
+
 def _names(ref: Ref | Const, name: str) -> bool:
     """Return whether a call passes the input ``name`` there, or a field of it."""
     return isinstance(ref, Ref) and ref.variable == name
 
 
-def _gathered(block: Block, calls: list[Call], tested: set[str], bound: set[str]) -> None:
-    """Add each call of ``block``, on any path, each variable a test reads, and each name bound."""
+def _gathered(program: Block) -> _Read:
+    """Return what ``program`` holds."""
+    read = _Read([], set(), [])
+    _gather(program, read)
+    return read
+
+
+def _gather(block: Block, read: _Read) -> None:
+    """Add to ``read`` what ``block`` and each block inside it hold."""
     end = block.end
     for call in block.calls:
-        calls.append(call)
-        bound.add(call.result)
+        read.calls.append(call)
+        read.bound.append(call.result)
         if call.on_error is not None:
-            _gathered(call.on_error, calls, tested, bound)
+            _gather(call.on_error, read)
     if isinstance(end, Branch):
-        tested.add(end.ref.variable)
+        read.tested.add(end.ref.variable)
         inner = end.then, end.otherwise
     elif isinstance(end, For):
-        bound.add(end.item)
+        read.bound.append(end.item)
         inner = end.body, end.after
     else:
         return
     for each in inner:
-        _gathered(each, calls, tested, bound)
+        _gather(each, read)
 
 
 def _exchanged(block: Block, one: str, other: str, *, only: Call | None = None) -> Block:

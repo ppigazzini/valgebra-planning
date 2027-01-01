@@ -31,7 +31,7 @@ from functools import partial
 from typing import Any
 
 from valgebra_planning import _instances as instances
-from valgebra_planning._alike import exchangeable, proven_as
+from valgebra_planning._alike import proven_as, unsaid
 from valgebra_planning._ranking import _cheapest, _fits, _left, _ranked, _returning, _ties
 from valgebra_planning._reach import _meets, _reachable
 from valgebra_planning._reasons import (
@@ -40,6 +40,7 @@ from valgebra_planning._reasons import (
     _never,
     _reason,
     _spent,
+    _typed_apart,
     _unsettled,
 )
 from valgebra_planning._search import (
@@ -878,7 +879,7 @@ def plan(
             timing=_timing(program, calls, policies, checked),
             alike=(
                 *_alike(program, one.alike),
-                *exchangeable(program, contracts, task, flows, partial(alike, program)),
+                *unsaid(program, contracts, task, flows, policies, partial(alike, program), types),
             ),
         )
 
@@ -919,6 +920,7 @@ def plan(
             sets=sets,
             flows=flows,
         )
+        + _typed_apart(listed, task, types)
         + _unsettled(search.settlers)
         + _given(searches, start),
         cut=search.cut,

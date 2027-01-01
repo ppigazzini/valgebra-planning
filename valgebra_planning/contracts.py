@@ -386,6 +386,18 @@ class Contract:
     _empty: tuple[bool, ...] = field(default=(), init=False, repr=False, compare=False)
     #: What `names` found, in a tuple of one, kept from its first call.
     _names: tuple[frozenset[str], ...] = field(default=(), init=False, repr=False, compare=False)
+    #: The argument slots by name, in a tuple of one, kept from the first `argument` asks for.
+    _arguments: tuple[Mapping[str, Slot], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
+    #: The fields of the result that lie in each set `fitting` was asked of.
+    _fitting: dict[Validator[Any], tuple[tuple[str, ...], ...]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    #: What `defaults` found, in a tuple of one, kept from its first call.
+    _defaults: tuple[Mapping[str, str], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
     #: What `formats` found, in a tuple of one, kept from its first call.
     _formats: tuple[Mapping[str, Validator[Any]], ...] = field(
         default=(), init=False, repr=False, compare=False
@@ -425,10 +437,10 @@ class Contract:
 
     def argument(self, name: str) -> Slot:
         """Return the argument slot called ``name``, or raise `KeyError`."""
-        for slot in self.arguments:
-            if slot.path == (name,):
-                return slot
-        raise KeyError(name)
+        if not self._arguments:
+            named = {slot.path[0]: slot for slot in self.arguments}
+            object.__setattr__(self, "_arguments", (named,))
+        return self._arguments[0][name]
 
     def result(self, *path: str) -> Slot:
         """Return the result slot at ``path``, or raise `KeyError`."""
@@ -478,6 +490,42 @@ class Contract:
                     "not the one it was called with"
                 )
         return None
+
+    def fitting(self, argument: Slot) -> tuple[tuple[str, ...], ...]:
+        """Return the path of each field of the result that ``argument`` takes, asked once of each.
+
+        A library's arguments are few sets, and a critique asks the same of them at each program.
+        A field of one JSON type lies in an argument of another only where it holds no value, and
+        is then none to pass. A member of a field that the argument refuses tells that it does not
+        lie there either, and a verification drew the members of most already (`Slot.members`):
+        valgebra, which builds the automata of two patterns to refute one in the other, is asked of
+        the rest.
+        """
+        found = self._fitting.get(argument.values)
+        if found is None:
+            wanted, kind = argument.values, _kind(argument)
+            found = self._fitting[wanted] = tuple(
+                [
+                    slot.path
+                    for slot in self.results
+                    if slot.path
+                    and (kind is None or _kind(slot) in (None, kind))
+                    and all(map(wanted.is_valid, slot.members()))
+                    and inside(slot.values, wanted) == "subset"
+                ]
+            )
+        return found
+
+    def defaults(self) -> Mapping[str, str]:
+        """Return the ``default`` the schema of each argument that has one gives, as JSON text."""
+        if not self._defaults:
+            kept = {
+                slot.path[0]: json.dumps(slot.schema["default"])
+                for slot in self.arguments
+                if isinstance(slot.schema, dict) and "default" in slot.schema
+            }
+            object.__setattr__(self, "_defaults", (kept,))
+        return self._defaults[0]
 
     def names(self) -> frozenset[str]:
         """Return the property names the input and output schemas declare."""
@@ -1765,6 +1813,20 @@ def field_slot(slot: Slot, key: str) -> Slot:
     JSON value. Whether the field is present is not the slot's to say.
     """
     return slot.below(key)
+
+
+def _kind(slot: Slot) -> str | None:
+    """Return the one JSON type a slot's schema names, or None: an integer is a number.
+
+    A list of strings alone names theirs.
+    """
+    schema = slot.schema
+    if not isinstance(schema, dict):
+        return None
+    kind, listed = schema.get("type"), schema.get("enum")
+    if kind is None and isinstance(listed, list):
+        return "string" if {*map(type, listed)} == {str} else None
+    return "number" if kind == "integer" else kind if isinstance(kind, str) else None
 
 
 def declared_slot(slot: Slot, key: str) -> Slot | None:

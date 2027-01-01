@@ -42,6 +42,14 @@ which `check` reports beside the vacuous specifications:
 - a task's input outside its goal that a test of it for an argument leaves inside: a goal names
   a set and not where a value came from, so a program answering with the text it was given is
   proven past the test, as one answering with what a tool returned is;
+- a goal, one of a task's `goals` or a set under `stops` that no result meets, most likely for a
+  member misspelled, as `hold` for `held`;
+- a guard into a bad state requiring an argument its tool does not, whose `default` meets it: a call
+  that leaves the argument out runs at the default and passes;
+- a source an ``only`` rule trusts that returns an argument it takes: whatever it is asked about
+  reaches the sink as its own;
+- two or more arguments of one tool that take the same fields of a result, where no type mined from
+  calls seen parts them, as the three coordinates of a point;
 - a guard on an argument record or a result read as declared that decides only through keys
   the schema does not declare: `properties` holds of a key only where the record carries it
   (JSON Schema 2020-12 Core, §10.3.2.1), so a guard on a key the schema names nowhere, as
@@ -60,7 +68,7 @@ from __future__ import annotations
 import itertools
 import json
 import random
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from difflib import get_close_matches
@@ -89,6 +97,7 @@ from valgebra_planning._valgebra import (
 )
 from valgebra_planning.contracts import (
     READ_KEYWORDS,
+    RECORDS,
     Contract,
     Slot,
     compiled,
@@ -102,7 +111,13 @@ from valgebra_planning.contracts import (
 from valgebra_planning.library import Library, Written
 from valgebra_planning.policy import Lapse, Policy, Report, Transition
 from valgebra_planning.program import Ref, member, place, quoted
-from valgebra_planning.vacuity import Certainty, Finding, likened, unnamed
+from valgebra_planning.vacuity import (
+    Certainty,
+    Finding,
+    _places_of,
+    likened,
+    unnamed,
+)
 
 __all__ = ["findings"]
 
@@ -119,7 +134,6 @@ _NAMES = frozenset({"$id", "$anchor", "$dynamicAnchor"})
 _SLIP = 0.75
 
 _STRINGS: Validator[Any] = compile_schema({"type": "string"})
-_RECORDS: Validator[Any] = compile_schema({"type": "object"})
 
 
 def _certainty(answer: str) -> Certainty | None:
@@ -1128,6 +1142,13 @@ def _untyped_consts(schema: object, path: str = "") -> Iterator[str]:
             yield from _untyped_consts(value, f"{path}/{keyword}")
 
 
+def _ungated(
+    arguments: Sequence[Slot], goals: Sequence[Validator[Any]]
+) -> frozenset[Validator[Any]]:
+    """Return the sets of ``goals``, and of each argument that is no gate."""
+    return frozenset([*goals, *[slot.values for slot in arguments if not _gate(slot)]])
+
+
 def _gate(slot: Slot) -> bool:
     """Return whether ``slot`` takes one JSON value, or booleans alone."""
     listed = slot.listed()
@@ -1139,18 +1160,20 @@ def _gate(slot: Slot) -> bool:
 
 
 def _gate_only(
-    contract: Contract, tools: dict[str, Contract], goals: list[Validator[Any]]
+    contract: Contract,
+    arguments: Sequence[Slot],
+    wide: Collection[Validator[Any]],
+    goals: list[Validator[Any]],
 ) -> Certainty | None:
     """Return whether every argument a destructive tool's results meet is a gate, and no goal.
 
+    ``arguments`` holds the library's, and ``wide`` the sets that are no gate (`_ungated`).
     Most tools return a value of a goal's own set, or of an argument's that is no gate: a set that
     holds a value meets itself, so each is asked that alone, before any pair of two sets.
     """
     if "destructiveHint" not in contract.hints or not contract.results:
         return None
     results = [result.values for result in contract.results]
-    arguments = [slot for tool in tools.values() for slot in tool.arguments]
-    wide = {*goals, *[slot.values for slot in arguments if not _gate(slot)]}
     if any(values in wide and emptiness(values) == "not_subset" for values in results):
         return None
     ended = [meet(values, goal) for values in results for goal in goals]
@@ -1204,8 +1227,11 @@ def findings(library: Library) -> list[Finding]:
         for slot in tool.arguments
     ] + [(f"the goal of {p.task.name}", p.task.goal) for p in library.problems]
     # A key is met in a record alone, so a target proven to hold none is asked of no result.
-    targets = [one for one in every if meet(one[1], _RECORDS) != "subset"]
+    targets = [one for one in every if meet(one[1], RECORDS) != "subset"]
     found: list[Finding] = []
+    arguments = [slot for tool in tools.values() for slot in tool.arguments]
+    ends = any("destructiveHint" in tool.hints for tool in tools.values())
+    wide = _ungated(arguments, goals) if ends else frozenset()
     for name, contract in sorted(tools.items()):
         where = f"tool {name}"
         said = _said(contract)
@@ -1219,7 +1245,7 @@ def findings(library: Library) -> list[Finding]:
             for target, certainty in _undeclared_only(contract, targets)
         ]
         found += said.unbounded
-        gate = _gate_only(contract, tools, goals)
+        gate = _gate_only(contract, arguments, wide, goals)
         if gate is not None:
             found.append(
                 Finding(
@@ -1238,12 +1264,15 @@ def findings(library: Library) -> list[Finding]:
         found
         + _unnamed_texts(tools)
         + _misread(library, written)
+        + _unmet(library, written)
         + _unlisted(library)
         + _discharged(library)
         + _unsliced(library)
         + _unpaired(library)
         + _unkeyed(library)
         + _untold(library)
+        + _unparted(library)
+        + _echoed(library)
         + _left(library)
         + _guards(library)
         + _given_back(library)
@@ -1318,6 +1347,92 @@ def _misread(
     return found
 
 
+def _unmet(library: Library, written: Sequence[tuple[Written, object, object]]) -> list[Finding]:
+    """Return each goal, and each set under ``stops``, that no result a tool may return meets.
+
+    A program answers with what a tool returned, or with an input inside the goal already, and
+    stops on a whole value. A set none of them meets is most likely one misspelled, so each member
+    it lists that none of theirs is stands beside the nearest. Where what the tools return is not
+    all known (`valgebra_planning.vacuity._places_of`) nothing is said of a goal, and a goal no
+    value meets at all is a vacuous one (`valgebra_planning.vacuity.vacuities`).
+    """
+    tools = library.tools.values() if library.problems else ()
+    known = all(contract.returns is not None for contract in tools)
+    results = {slot.values for contract in tools for slot in contract.results} if known else set()
+    everywhere: list[Slot] | None = None
+    found = []
+    for problem in library.problems:
+        task = problem.task
+        where = f"task {task.name}"
+        goals = task.preferred or ((task.goal, task.goal_schema),)
+        for at, (wanted, schema) in enumerate(goals if known else (), 1):
+            # Most goals are a field's own set, or are met by one: no place below is read for it.
+            if wanted in results or any(meet(values, wanted) != "subset" for values in results):
+                continue
+            if everywhere is None:
+                everywhere = _places_of([contract.result() for contract in tools])
+            named = f"goal {at} of its `goals`" if task.preferred else "the goal"
+            if (
+                everywhere
+                and _meets_none(everywhere, wanted)
+                and not any(
+                    inside(slot.values, wanted) == "subset"
+                    for slots in task.held.values()
+                    for slot in slots
+                )
+            ):
+                said = f"no result of a tool, and no field one declares, meets {named}"
+                found.append(Finding(where, said + _misspelled(schema, everywhere), "proven"))
+        for origin, wanted in task.stops:
+            given = origin in task.held
+            if not given and library.tools[origin].returns is None:
+                continue
+            whole = task.held[origin][0] if given else library.tools[origin].result()
+            if _meets_none([whole], wanted):
+                said = f"no {'value' if given else 'result'} of {origin} meets its set in `stops`"
+                texts = {(held.where, held.path): held.schema for held, _, _ in written}
+                schema = texts.get((where, ("stops", origin)))
+                found.append(
+                    Finding(where, said + _misspelled(schema, _places_of([whole])), "proven")
+                )
+    return found
+
+
+def _meets_none(places: Sequence[Slot], wanted: Validator[Any]) -> bool:
+    """Return whether valgebra proves some value is in ``wanted``, and none of any of ``places``."""
+    return meet(wanted, wanted) != "subset" and all(
+        meet(slot.values, wanted) == "subset" for slot in places
+    )
+
+
+def _misspelled(schema: object, places: Sequence[Slot]) -> str:
+    """Return a clause naming each text ``schema`` lists that no place does, or nothing."""
+    known = {one for slot in places for one in slot.listed() or () if isinstance(one, str)}
+    written = sorted(_listed_texts(schema) - known)
+    return f": {likened(written, known)}" if known and written else ""
+
+
+def _listed_texts(schema: object) -> set[str]:
+    """Return each text a schema lists as a ``const`` or in an ``enum``, at any depth."""
+    found: set[str] = set()
+    waiting = [schema]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, dict):
+            for key, held in node.items():
+                if key == "const" or (key == "enum" and isinstance(held, list)):
+                    found.update(
+                        one
+                        for one in chain((), held if key == "enum" else [held])
+                        if isinstance(one, str)
+                    )
+                else:
+                    waiting.append(held)
+        elif isinstance(node, list):
+            waiting += node
+    return found
+
+
 def _closed_guard(
     values: Validator[Any], schema: object, guard: Validator[Any], *, asserted: bool
 ) -> tuple[str, Certainty] | None:
@@ -1359,6 +1474,8 @@ def _guards(library: Library) -> list[Finding]:
             found += _guard_notes(where, transition, contract)
             if _opens(policy, transition):
                 found += _unasked(where, transition, contract)
+            if transition.target in policy.bad:
+                found += _by_default(where, transition, contract)
     return found
 
 
@@ -1437,6 +1554,34 @@ def _unasked(where: str, transition: Transition, contract: Contract) -> Iterator
                     f'`"required": [{quoted(key)}]` in the guard asks for it'
                 )
                 yield Finding(where, said, "proven")
+
+
+def _by_default(where: str, transition: Transition, contract: Contract) -> Iterator[Finding]:
+    """Yield each argument a guard into a bad state requires, whose default that guard refuses.
+
+    A tool called without an argument takes the ``default`` its schema gives (JSON Schema 2020-12
+    Validation, §9.2), and a guard requiring the key reads no record that lacks it: a walk at the
+    default speed passes where one that names that speed does not.
+    """
+    tool, guard = transition.tool, transition.guard
+    for slot in contract.arguments:
+        if not isinstance(slot.schema, dict) or "default" not in slot.schema:
+            continue
+        key, default = slot.path[0], slot.schema["default"]
+        lacking = complement(compile_schema({"required": [key]}))
+        named = compile_schema({"required": [key], "properties": {key: {"const": default}}})
+        bare = intersection(contract.accepts, lacking)
+        if (
+            meet(intersection(contract.accepts, named), guard) == "not_subset"
+            and meet(bare, JSON) == "not_subset"
+            and meet(bare, guard) == "subset"
+        ):
+            said = (
+                f"a call to {tool} may leave out {key}, and meets the guard only if it names it, "
+                f"though the default, {json.dumps(default)}, does: with no {key} in its `required` "
+                "the guard refuses both"
+            )
+            yield Finding(where, said, "proven")
 
 
 #: The keywords a schema's references are resolved by, which one of its keys read alone keeps.
@@ -1634,7 +1779,7 @@ def _untold(library: Library) -> list[Finding]:
     """Return the arguments of one tool that take the same inputs of a task, no rule saying which.
 
     Two dates have one set, so a program giving a period backwards is proven, and one giving its
-    first date twice (`valgebra_planning._alike.exchangeable`). A flow rule with ``only`` on each
+    first date twice (`valgebra_planning._alike.unsaid`). A flow rule with ``only`` on each
     argument, naming the input it takes, settles them, as a constant does.
     """
     found = []
@@ -1676,6 +1821,96 @@ def _untold(library: Library) -> list[Finding]:
                 )
                 for ones, places in left.items()
             ]
+    return found
+
+
+def _unparted(library: Library) -> list[Finding]:
+    """Return the arguments of one tool that take the same fields of a result, no type parting them.
+
+    Three coordinates have one set, so a program sending the first to every axis is proven
+    (`valgebra_planning._alike.unsaid`). A flow rule names a tool and no field of its result,
+    so what tells two fields apart is a task's ``types``, mined from calls seen.
+    """
+    found = []
+    mined = [problem.types for problem in library.problems]
+    known = [types for types in mined if types is not None]
+    tasks = [problem.task for problem in library.problems]
+    fixed = {(tool, argument) for task in tasks for tool, argument, _ in task.constants}
+    sources = [
+        (name, contract)
+        for name, contract in sorted(library.tools.items())
+        # A result of one field, which stands beside the whole, parts nothing.
+        if len(contract.results) > 2  # noqa: PLR2004
+    ]
+    for tool, contract in sorted(library.tools.items()):
+        arguments = [one for one in contract.arguments if (tool, one.path[0]) not in fixed]
+        if len(arguments) < 2:  # noqa: PLR2004 - an argument alone takes one field, whichever it is
+            continue
+        for source, results in sources:
+            several: dict[tuple[str, ...], list[str]] = {}
+            for slot in arguments:
+                taken = results.fitting(slot)
+                if mined and len(known) == len(mined):
+                    target = "argument", tool, slot.path
+                    taken = [
+                        path
+                        for path in taken
+                        if any(types.agree(("result", source, path), target) for types in known)
+                    ]
+                if len(taken) > 1:
+                    ones = tuple([place(source, path) for path in taken])
+                    several.setdefault(ones, []).append(place(tool, slot.path))
+            found += [
+                Finding(
+                    f"tool {tool}",
+                    f"{_listed(places)} take {' or '.join(ones)} alike, and no type says which "
+                    "each is given: a task's `types`, mined from calls seen, does",
+                    "proven",
+                )
+                for ones, places in several.items()
+                if len(places) > 1
+            ]
+    return found
+
+
+def _echoed(library: Library) -> list[Finding]:
+    """Return each source an ``only`` rule trusts that returns an argument it takes to its sink.
+
+    A value counts as of the tool that returned it, so a value no source of the rule's gave passes
+    once such a tool has been asked about it. One the library names under ``echoes`` is proven to
+    repeat; a field of an argument's own name that its set meets may be another value.
+    """
+    found = []
+    held = {(rule.tool, rule.argument) for rule in library.flows.values() if rule.only}
+    for name, flow in sorted(library.flows.items()):
+        sink = library.tools.get(flow.tool)
+        if not flow.only or sink is None:
+            continue
+        wanted = sink.argument(flow.argument).values
+        for source in sorted(flow.sources & library.tools.keys()):
+            contract = library.tools[source]
+            repeated = {argument: path for path, argument in contract.echoes}
+            for slot in contract.arguments:
+                key = slot.path[0]
+                if (source, key) in held:
+                    continue
+                certain = key in repeated
+                fields = [
+                    one
+                    for one in contract.returned()
+                    if (one.path == repeated[key] if certain else one.path[-1:] == (key,))
+                    and _meets(one.values, wanted)
+                    and _meets(one.values, slot.values)
+                ]
+                if fields:
+                    said = (
+                        f"{source} returns the {key} it takes, and the rule trusts what it "
+                        f"returns: whatever it is asked about reaches {flow.sink}. A rule with "
+                        f"`only` on {place(source, (key,))} says what it may be asked about"
+                    )
+                    found.append(
+                        Finding(f"flow {name}", said, "proven" if certain else "undecided")
+                    )
     return found
 
 

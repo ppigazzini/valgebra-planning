@@ -513,9 +513,15 @@ def _declared(library: Library) -> list[Slot]:
         return []
     found = [contract.result() for contract in contracts]
     tasks = [problem.task for problem in library.problems]
-    found += [
-        slot for task in tasks for held in task.held.values() for slot in held if not slot.path
-    ]
+    return _places_of(
+        found
+        + [slot for task in tasks for held in task.held.values() for slot in held if not slot.path]
+    )
+
+
+def _places_of(slots: Sequence[Slot]) -> list[Slot]:
+    """Return ``slots`` and each place one of them declares below it, none where not all known."""
+    found = [*slots]
     for slot in found:
         below = [declared_slot(slot, key) for key in slot.declared()]
         if None in below or len(found) > _PLACES:

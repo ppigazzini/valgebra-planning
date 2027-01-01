@@ -372,7 +372,21 @@ two apart, and is named only where every link of it is proven, it returns where 
 stops nowhere this one does not. An input whose name the program binds anew is not read. A flow rule
 with `only` for each argument, naming its input, settles the choice, as [a
 recipe](recipes.md#two-dates-of-one-period) shows, and `check` notes the arguments of one tool that
-no such rule tells apart. Two fields of one result are not compared, nor an input with a result.
+no such rule tells apart.
+
+The fields a program's calls return are read as the inputs are. A plan may send the first of three
+coordinates to each axis of an arm, and its `alike` names the other two, proven in its place; two
+fields passed are named where the program with them exchanged is proven, and one field given to two
+arguments of a call is named where no other takes its place. A flow rule names a tool and no field of
+its result, so types mined from a few calls of both tools settle this choice, in the task's `types`
+([mined types](#rules-a-program-is-held-to)): the plan then gives each axis its own field and names
+none. `check` notes the arguments of one tool that take the same fields of a result where a task
+names no `types`. An input is not compared with a result.
+
+An argument a call leaves out is a choice as well. The tool takes the `default` its schema gives (JSON
+Schema 2020-12 Validation, §9.2), so a call that may act, or that a policy of the task reads, is named
+with each default it leaves, `walk_to leaves speed to its default, 1.2`: a person asked about a walk by
+default has said no yes to a grasp. A task's `constants` name another value.
 
 A return is the first value held inside the goal, by the order the values were read, so `verify(...,
 ties=True)` names in `Verification.tied` each other value held there that valgebra proves inside the
@@ -479,7 +493,9 @@ verifier, which adds a link for it.
   (JSON Schema 2020-12 Core, §10.3.2.1), so a record lacking the key meets the guard, and an answer `{"note": "nobody spoke"}` is read as a yes; a guard into
   a state that allows a call fails closed with the key in `required` too, as the robot example's
   `{"properties": {"confirmed": {"const": true}}, "required": ["confirmed"]}`, and one into a bad
-  state fails closed without it. A loop's body may
+  state fails closed without it. A guard that refuses a speed over 0.5 and requires `speed` lets a walk
+  that names none pass, at the tool's default of 1.2, and `check` notes one that an argument's `default`
+  meets. A loop's body may
   run any number of times, so the states a policy may be in when it starts are taken to a
   fixpoint, the states being finite. A state may lapse: a transition of `from`, `after_s` and `to`
   alone is taken where the state has been held that many seconds with no call leaving it, the time
@@ -510,9 +526,12 @@ verifier, which adds a link for it.
   items are read one at a time. A transition may read an annotation hint, `destructiveHint` or
   another, on any tool giving it, MCP's default read where a tool sets none: a tool setting no
   annotation is destructive and open-world, and read-only only where it says so; the policy's link
-  then lists the hints it reads as an assumption. A transition may read the call's result instead,
-  a set it must lie in: the runner and the proxy step it when the result arrives, a call answering
-  with an error taking none. The verifier splits the path at such a call, one case for each cell
+  then lists the hints it reads as an assumption. A transition may read the call's result, a set it
+  must lie in, instead of its arguments or with them: the runner and the proxy step it when the result
+  arrives, a call answering with an error taking none. One that reads both, `"arguments":
+  {"properties": {"action": {"const": "pick"}}, "required": ["action"]}` beside `"result":
+  {"properties": {"yes": {"const": true}}, "required": ["yes"]}`, takes a yes to a pick and none to a
+  walk. The verifier splits the path at such a call, one case for each cell
   of the guards and their complements that valgebra leaves inhabited, the result held in that
   cell and the policy stepped on it, and a branch no value of a case reaches is no path: a program
   walking only under a yes is proven, and one walking after a no is refuted on that case. The
@@ -650,7 +669,10 @@ verifier, which adds a link for it.
   a tool's result was seen in. A mined type is an assumption: the verifier reads none, and a
   plan names each binding that rests on one, and each into or out of a slot no observation
   typed, `resting on no observation`: such a slot agrees with every argument, so the binding
-  rests on the absence of one.
+  rests on the absence of one. An agent that rounds what it read before it passes it on, 0.3117 to
+  0.31, leaves a log with no value in both slots, so the two are of two types and a plan binding them
+  is lost: its reason names the two. One call that passes a value on as it was read joins them, as do
+  results rounded alike before the mining.
 - **Inferred outputs** (`valgebra_planning/mining.py`). A tool listed without an `outputSchema`
   gets one shaped from its results in the observed calls: each kind seen, an object's keys every
   observed one holds required, nothing narrower guessed. It is an assumption as a mined type is:
@@ -712,7 +734,12 @@ the array may hold no item and where it holds some, and only where the two diffe
 `error:tool` is the block taking a call's error. Each read of a field a record may lack is a link
 of its own, and one key test holds every read of it at one place, so those reads take one note,
 naming the key test, each read and the line of each statement reading them: `refuted: r.tag is a
-value the program holds (at for:r, lines 3, 4 and 5)`. Each link carries the line of the
+value the program holds (at for:r, lines 3, 4 and 5)`. Where the record's schema lists no such
+field and lists one near it, the note names that one first, `c1 lists no "distance": read
+`c1.distance_m` for it`, and the key test only where a value of the record may hold the key after
+all; where none does and no name is near, it lists the fields there are. Python reads an attribute's
+name in the normal form NFKC (The Python Language Reference, 3.15, §2.3.4), so a field written with the micro
+sign, `force_µN`, is one only a subscript names, and the note writes it. Each link carries the line of the
 statement the walk read when it made it (`Link.line`), and each statement of a program read from
 text its own (`line`), neither a part of what the link or the program says.
 
@@ -828,7 +855,8 @@ which the policy refuses nothing, as a walk that leads back to `unaskd`; and a g
 that lacks its key, where the tool's schema leaves the key optional and the guard leads nearer to a
 state that takes a refused call, or out of a pending one; and a task's input that
 lies outside the goal and that a test of it for an argument leaves inside, which a program may
-return where no tool returned it. A tool's places are read up to 8,192, past which `check` says so
+return where no tool returned it; and a goal, one of a task's `goals` or a set under `stops` that no
+result meets, each member it lists beside the nearest the tools list, `hold (held?)`. A tool's places are read up to 8,192, past which `check` says so
 of the tool and notes none of them. A note decides nothing: the plan, the proof and the run read the
 contracts as written.
 
@@ -1062,6 +1090,9 @@ m/s lie in one set, so no set tells of a unit the server changed.
   the first's: name the reader among the rule's sources. An error a tool answers with is no value,
   so a branch taken on one tests nothing. Under `only`, a source that returns what it was handed
   makes that value its own: name as a source a tool that looks a value up, not one that repeats it.
+  `check` notes a source that returns an argument it takes, proven where `"echoes"` names the field and
+  undecided where the two have one name, unless a second `only` rule says what the source may be asked
+  about.
 - **A privilege update holding `\d`, `\w`, `\s` or `\b` is undecided.** Progent's runtime reads a
   string restriction and a schema's `pattern` in Python's dialect, which parts from ECMA-262's at
   `$`, `.`, `\d`, `\w`, `\s` and `\b` without a refusal. An update is a narrowing only where it
@@ -1103,7 +1134,7 @@ m/s lie in one set, so no set tells of a unit the server changed.
   result toward a goal and none toward an argument, and holds one only where every value lacking the
   keys tested carries it, writes no loop, over an array or a count, and
   writes an optional argument only where its task fixes it or an input the task requires read fills
-  it, and keeps the first program each opening of its search reaches only where valgebra proves a
+  it, its reason naming one a policy's guard waits for, and keeps the first program each opening of its search reaches only where valgebra proves a
   return of it reached, so an opening whose program valgebra leaves open past its tests has none.
   A program written elsewhere may do
   each, and each is checked like any value. Where the search finds no program and a field past those

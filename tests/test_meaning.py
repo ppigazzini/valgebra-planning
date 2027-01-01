@@ -1738,7 +1738,9 @@ def test_a_destructive_result_meeting_gates_alone_is_named_as_surely_as_valgebra
     acting: Contract, tools: dict[str, Contract], goals: list[dict[str, Any]], found: str | None
 ) -> None:
     compiled = [compile_schema(goal) for goal in goals]
-    assert meaning._gate_only(acting, {"d": acting, **tools}, compiled) == found
+    arguments = [slot for tool in (acting, *tools.values()) for slot in tool.arguments]
+    wide = meaning._ungated(arguments, compiled)
+    assert meaning._gate_only(acting, arguments, wide, compiled) == found
 
 
 @pytest.mark.parametrize(
@@ -1753,7 +1755,9 @@ def test_a_result_of_another_s_own_set_meets_it_and_is_asked_of_no_other(
     asked = mock.Mock(side_effect=meet)
     monkeypatch.setattr(meaning, "meet", asked)
     compiled = [compile_schema(goal) for goal in goals]
-    assert meaning._gate_only(acting, {"g": _GO, "h": _gated("h", taken, {})}, compiled) is None
+    arguments = [*_GO.arguments, *_gated("h", taken, {}).arguments]
+    wide = meaning._ungated(arguments, compiled)
+    assert meaning._gate_only(acting, arguments, wide, compiled) is None
     assert not asked.called
 
 
@@ -1963,7 +1967,7 @@ def test_a_field_no_slot_holds_is_read_with_its_result_s_formats() -> None:
         },
         assert_format=True,
     )
-    library = replace(read_library(EXAMPLES / "parcels"), tools={"u": u}, flows={}, policies={})
+    library = Library({"u": u}, ())
     assert [f for f in findings(library) if f.where != "tools.json"] == []
 
 

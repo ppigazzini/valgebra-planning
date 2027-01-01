@@ -42,6 +42,25 @@ All notable changes to valgebra-planning are recorded here. The format follows
   ["arm"]}}`: a stop of the right arm then ends no lost motion of the left, for a proxy and for a run. A
   list maps a tool to those it ends whatever either is called with. `settles` and `settled_tools` of
   `valgebra_planning.library` return each tool it ends with those arguments, none for a list.
+- `Plan.alike` and a critique's notes name two fields of a result as they name two inputs. A plan that
+  sends `c1.x_m` to each axis of an arm says that `c1.y_m and c1.z_m, passed to no call, are proven in
+  place of c1.x_m`, and a program that crosses two is told that the exchange is proven. Types mined
+  from a few calls settle the choice, and `check` notes the arguments of one tool that take the same
+  fields where a task names no `types`.
+- They name each argument a call leaves to its tool, with the `default` its schema gives: `walk_to
+  leaves speed to its default, 1.2`, for a call that may act or that a policy of the task reads.
+- `check` notes a goal, one of a task's `goals` or a set under `stops` that no result meets, with the
+  nearest member the tools list: `hold (held?)`.
+- `check` notes a guard into a bad state that an argument's default meets and a call leaving the argument
+  out does not. A policy that refuses a walk over 0.5 m/s and requires `speed` lets a walk at the default
+  of 1.2 pass.
+- `check` notes a source trusted by a flow rule with `only` that returns an argument it takes: whatever
+  the source is asked about reaches the sink as its own.
+- A critique names the field a program likely meant before the key test: `c1 lists no "distance": read
+  c1.distance_m for it`. Where no value of the result holds the key, it offers no test.
+- A plan that finds no program names each argument that mined `types` part from every value whose set
+  fits it, and each optional argument a policy's guard waits for that neither a constant nor an input
+  the task reads gives.
 
 ### Changed
 

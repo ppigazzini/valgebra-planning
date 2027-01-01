@@ -902,6 +902,22 @@ unasked, and is named with the code that owns it.
   walked (`Task.kinds` and `Task.inside` in `valgebra_planning/contracts.py`, `_Choices` in
   `valgebra_planning/_alike.py`, `test_a_symmetry_is_asked_of_no_walk`,
   `test_a_program_is_walked_again_only_where_the_sets_let_an_input_in`).
+- **The fields an argument takes are found once, and most by a member it refuses.** A field stands
+  for another only where its set lies in the argument's, and a library's arguments are few sets, so
+  each result keeps the fields that lie in each. A field of one JSON type is not asked of an
+  argument of another, and a member the argument refuses refutes the inclusion: a verification
+  drew one of most fields, where valgebra builds the automata of two patterns to tell them apart.
+  A critique counts 0.89 to 0.99 of the instructions of one asking valgebra of each field and place,
+  and the first of a process 0.60 to 1.00 (`Contract.fitting` in `valgebra_planning/contracts.py`,
+  `_Fields` in `valgebra_planning/_alike.py`,
+  `test_a_field_lies_in_an_argument_by_its_type_and_its_members_before_valgebra_is_asked`,
+  `test_no_member_is_drawn_of_a_field_of_another_type_than_the_argument_s`).
+- **What `check` asks of a library is gathered once.** The sets no gate takes are found for all its
+  destructive tools together, a goal is asked of the fields its tools return before the places below
+  them are read, and the arguments of a tool read the fields they take where a critique reads them.
+  Its findings count 0.52 to 0.75 of the instructions of each gathering its own (`findings`,
+  `_ungated` and `_unmet` in `valgebra_planning/meaning.py`,
+  `test_a_goal_or_a_stop_no_result_meets_is_named_with_the_nearest_member`).
 - **A state under a lapse is read as it is until the first lapse is due.** A state leaves by its lapse
   no sooner than its seconds past its earliest entry, so holding one works out that time, and each
   reader before it asks no lapse. The robot's gate under a yes that lasts takes 0.43 of the

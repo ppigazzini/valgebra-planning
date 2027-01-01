@@ -46,12 +46,22 @@ from collections.abc import (
 )
 from contextvars import ContextVar
 from dataclasses import dataclass
+from difflib import get_close_matches
 from functools import partial
 from typing import Any, Literal, NoReturn, overload
 
-from valgebra_planning._alike import exchangeable, proven_as
+from valgebra_planning._alike import proven_as, unsaid
 from valgebra_planning._instances import KEYS
-from valgebra_planning.contracts import Contract, Postcondition, Slot, Task
+from valgebra_planning._valgebra import compile_schema
+from valgebra_planning.contracts import (
+    Contract,
+    Postcondition,
+    Slot,
+    Task,
+    declared_slot,
+    item_slots,
+    meet,
+)
 from valgebra_planning.flows import Flow
 from valgebra_planning.mining import SlotKey, Types
 from valgebra_planning.policy import Policy
@@ -104,18 +114,27 @@ MAX_FIELDS = 24
 
 
 def _ref(node: ast.expr) -> Ref:
-    if isinstance(node, ast.Name):
-        return Ref(node.id)
+    """Read a variable and the fields below it."""
     path: list[str] = []
-    whole = node
-    while True:
-        if len(path) == MAX_FIELDS and not isinstance(node, ast.Name):
+    inner = node
+    while isinstance(inner, ast.Attribute):
+        path.append(inner.attr)
+        inner = inner.value
+    if isinstance(inner, ast.Name) and len(path) <= MAX_FIELDS:
+        path.reverse()
+        return Ref(inner.id, tuple(path))
+    return _stepped(node)
+
+
+def _stepped(whole: ast.expr) -> Ref:
+    """Read a reference naming a field in brackets, or refuse at its step what is none."""
+    path: list[str] = []
+    node = whole
+    while not isinstance(node, ast.Name):
+        if len(path) == MAX_FIELDS:
             raise _fail(whole, f"a value is read at most {MAX_FIELDS} fields below a variable")
         if isinstance(node, ast.Attribute):
             path.append(node.attr)
-            node = node.value
-            if isinstance(node, ast.Name):
-                return Ref(node.id, tuple(reversed(path)))
         elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
             if not isinstance(node.slice.value, str):
                 raise _fail(
@@ -124,11 +143,10 @@ def _ref(node: ast.expr) -> Ref:
                     "`for item in c1.items:`",
                 )
             path.append(_text(node, node.slice.value))
-            node = node.value
-        elif isinstance(node, ast.Name):
-            return Ref(node.id, tuple(reversed(path)))
         else:
             raise _fail(node, "a value is a variable and the fields below it")
+        node = node.value
+    return Ref(node.id, tuple(reversed(path)))
 
 
 def _argument(node: ast.expr) -> Ref | Const:
@@ -1536,12 +1554,12 @@ def _keyed(link: Link, lacking: tuple[str, ...] | None = None) -> str | None:
     found = _key_test(link, lacking)
     if found is None:
         return None
-    test, read = found
+    test, read, _ = found
     return f"test `{test}` and read `{read}` in that branch"
 
 
-def _key_test(link: Link, lacking: tuple[str, ...] | None = None) -> tuple[str, str] | None:
-    """Return the key test that holds a field a link reads untested, and the read, if it is one.
+def _key_test(link: Link, lacking: tuple[str, ...] | None = None) -> tuple[str, str, Ref] | None:
+    """Return the key test that holds a field a link reads untested, the read and the key's place.
 
     A record found lacking the key, or one whose key valgebra leaves undecided, holds the field
     under a test showing the key; an unbound variable or an absent record above it does not.
@@ -1562,11 +1580,79 @@ def _key_test(link: Link, lacking: tuple[str, ...] | None = None) -> tuple[str, 
     if not ref.path or str(ref) != subject:
         return None
     # The key the record may lack is the first the read could not show present, not the last.
-    lacking = lacking or ref.path
-    if not lacking[-1]:
+    path = lacking or ref.path
+    if not path[-1]:
         return None
-    record = Ref(ref.variable, lacking[:-1])
-    return f"if {quoted(lacking[-1])} in {record}:", str(ref)
+    record = Ref(ref.variable, path[:-1])
+    return f"if {quoted(path[-1])} in {record}:", str(ref), Ref(ref.variable, path)
+
+
+#: What a program's author meant by a key no schema of its record lists, and whether the record
+#: may hold that key all the same.
+_Meant = tuple[str, bool]
+
+
+def _meant(missing: Ref, holders: Mapping[str, Slot | None]) -> _Meant | None:
+    """Return what to read for a key its record's schema does not list, or None where it does.
+
+    The nearest listed name is the one a misspelling likely meant. Python reads an attribute in
+    the normal form NFKC (The Python Language Reference, 3.15, §2.3.4), so `force_µN` written with
+    the micro sign is read with the Greek letter, and only a subscript names that field.
+    """
+    *above, key = missing.path
+    held = Ref(missing.variable, tuple(above))
+    record = _slot_at(held, holders)
+    if record is None or key in (listed := record.declared()) or not listed:
+        return None
+    holding = compile_schema({"required": [key]})
+    may_hold = meet(record.values, holding) != "subset"
+    alike = [name for name in listed if unicodedata.normalize("NFKC", name) == key]
+    near = alike or get_close_matches(key, listed, 1)
+    if not near:
+        if may_hold:
+            return None
+        return f"{held} holds no {quoted(key)}, and lists {_and([*map(quoted, listed)])}", False
+    read = f"`{Ref(held.variable, (*above, near[0]))}`"
+    why = ", since Python reads an attribute's name in its normal form" if alike else ""
+    return f"{held} lists no {quoted(key)}: read {read} for it{why}", may_hold
+
+
+def _holders(block: Block, contracts: Mapping[str, Contract], task: Task) -> dict[str, Slot | None]:
+    """Return the slot of the value each name holds, none for one that holds two at two places."""
+    found: dict[str, Slot | None] = {name: slots[0] for name, slots in task.held.items()}
+
+    def bind(name: str, value: Slot | None) -> None:
+        found[name] = value if found.get(name, value) is value else None
+
+    def walk(block: Block) -> None:
+        for call in block.calls:
+            if call.on_error is not None:
+                walk(call.on_error)
+            contract = contracts.get(call.tool)
+            returns = contract is not None and contract.returns is not None
+            bind(call.result, contract.result() if contract is not None and returns else None)
+        end = block.end
+        if isinstance(end, Branch):
+            walk(end.then)
+            walk(end.otherwise)
+        elif isinstance(end, For):
+            array = _slot_at(end.ref, found)
+            bind(end.item, next(iter(() if array is None else item_slots(array)), None))
+            walk(end.body)
+            walk(end.after)
+
+    walk(block)
+    return found
+
+
+def _slot_at(ref: Ref, holders: Mapping[str, Slot | None]) -> Slot | None:
+    """Return the slot of ``ref``, or None where a step to it is one no schema lists."""
+    slot = holders.get(ref.variable)
+    for key in ref.path:
+        if slot is None or key not in slot.declared():
+            return None
+        slot = declared_slot(slot, key)
+    return slot
 
 
 def _and(items: Sequence[str]) -> str:
@@ -1574,7 +1660,9 @@ def _and(items: Sequence[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else items[0]
 
 
-def _key_note(link: Link, test: str, reads: list[str], lines: list[int]) -> str:
+def _key_note(
+    link: Link, test: str, reads: list[str], lines: list[int], meant: _Meant | None = None
+) -> str:
     """Return the one note for a key test that holds each read of ``reads`` at one place.
 
     ``link`` is the first such read's, whose value lacking the key the note shows; ``lines``
@@ -1587,7 +1675,11 @@ def _key_note(link: Link, test: str, reads: list[str], lines: list[int]) -> str:
     placed = _placed(link.where, lines)
     shown = f"; {_witnessed(link)}" if link.counterexample else ""
     reading = _and([f"`{read}`" for read in reads])
-    return f"{link.verdict}: {held}{placed}{shown}; test `{test}` and read {reading} in that branch"
+    remedy = f"test `{test}` and read {reading} in that branch"
+    if meant is not None:
+        named, may_hold = meant
+        remedy = f"{named}, or {remedy}" if may_hold else named
+    return f"{link.verdict}: {held}{placed}{shown}; {remedy}"
 
 
 #: A fresh rule's claim on a source's value, and a keyed rule's: the source, the calls, the sink.
@@ -1853,9 +1945,13 @@ def _compared_alike(checked: Verification) -> None:
 
 
 def _linked(
-    checked: Verification, contracts: Mapping[str, Contract], flows: Sequence[Flow]
+    program: Block,
+    checked: Verification,
+    contracts: Mapping[str, Contract],
+    task: Task,
+    flows: Sequence[Flow],
 ) -> list[str]:
-    """Return a note for each link not proven, one for those a single edit proves."""
+    """Return a note for each link of ``program`` not proven, one for those a single edit proves."""
     unproven = [
         (place, link) for place, link in enumerate(checked.links) if link.verdict != "proven"
     ]
@@ -1872,6 +1968,7 @@ def _linked(
     # written once the last read or end of it is known, where the first stands.
     notes: dict[object, Callable[[], str]] = {}
     keyed: dict[tuple[str, str, str], tuple[Link, list[str], list[int]]] = {}
+    holders = _holders(program, contracts, task)
     broken: dict[tuple[str, Breach], list[str]] = {}
     for place, link in unproven:
         lacking = checked.lacking.get(place)
@@ -1880,12 +1977,12 @@ def _linked(
             ends.append(link.where)
             notes[link.verdict, breach] = partial(_breach, link.verdict, breach, ends)
         elif (found := _key_test(link, lacking)) is not None:
-            test, read = found
+            test, read, missing = found
             at = link.verdict, link.where, test
             first, reads, lines = keyed.setdefault(at, (link, [], []))
             reads += [read] * (read not in reads)
             lines += [link.line] * (link.line not in lines)
-            notes[at] = partial(_key_note, first, test, reads, lines)
+            notes[at] = partial(_key_note, first, test, reads, lines, _meant(missing, holders))
         else:
             note = f"{link.verdict}: {link.claim}{_placed(link.where, [link.line])}"
             shown = [_witnessed(link)] if link.counterexample else []
@@ -1924,7 +2021,7 @@ def critique(
     (`valgebra_planning.program.alias`).
     """
     program = read_program(source, task.held)
-    if any(alias(name) != name for name in contracts):
+    if [*map(alias, contracts)] != [*contracts]:
         program = named(program, aliases(contracts))
     walked = partial(
         verify,
@@ -1942,7 +2039,7 @@ def critique(
     except WalkError as long:
         raise ProgramError(str(long)) from None
     _compared_alike(checked)
-    notes = _linked(checked, contracts, flows)
+    notes = _linked(program, checked, contracts, task, flows)
     notes += [
         f"{_gap(gap, contracts)} (at {gap.where or 'top'})"
         + ("; the task tolerates it" * gap.tolerated)
@@ -1969,8 +2066,8 @@ def critique(
     ]
     notes += [f"assumed: {a}" for a in sorted({a for link in checked.links for a in link.assumed})]
     notes += [] if types is None else _crossed(program, {}, types, frozenset(task.held))
-    # One input is exchanged with none.
-    if len(task.held) > 1 and checked.verified:
+    if checked.verified:
         same = partial(proven_as, checked, walked)
-        notes += [f"alike: {each}" for each in exchangeable(program, contracts, task, flows, same)]
+        alike = unsaid(program, contracts, task, flows, policies, same, types)
+        notes += [f"alike: {each}" for each in alike]
     return Critique(program, checked, tuple(notes))
