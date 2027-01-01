@@ -233,7 +233,10 @@ timeout bounds how long it keeps the next such call waiting. With `--max-timeout
 progress the server makes begins the `--timeout` again, up to that many seconds in all: `--timeout 10
 --max-timeout 600` waits ten minutes for a walk that reports, and ten seconds for a server gone
 silent (MCP 2026-07-28, cancellation, Timeouts). A report counts where its number is greater than the
-last. A call whose server was not reached, or that took no token the command holds, was not sent, so
+last. A server may also answer a long walk at once, with its state alone, and have the call sent again
+until the walk is done (MCP 2026-07-28, the multi round-trip pattern). `--max-timeout` bounds such rounds
+by time, counted from the first, and a person's time to answer a question is not counted. Without it
+they end after the ten the mcp client makes, about two seconds of a server that answers at once. A call whose server was not reached, or that took no token the command holds, was not sent, so
 it is held as one that answered with an error, and one whose connection closed after it was sent as
 one no answer came for. No call is sent again, and the next one opens another connection. `--depth` sets the calls and tests a path of the planned program may take, as for
 `plan`. A canceled run sends no call after the cancel, and `--json` holds what it left pending under

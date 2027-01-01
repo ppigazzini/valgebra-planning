@@ -32,6 +32,13 @@ All notable changes to valgebra-planning are recorded here. The format follows
   reading, so a notice goes to a contact the parcel may have no more. Either may have read last, so
   where the two differ the notice is refused until the parcel is looked up again.
 
+### Added
+
+- `--max-timeout`, and `max_timeout_seconds` of `run_on_server`, `proxy`, `read_proxy` and `serve`,
+  bounds by time a call its server answers with its state alone. Such a call is sent again until the
+  server has done the work, so a walk of a minute needs no change of the mcp client's bound, ten rounds,
+  which holds where no time is given.
+
 ### Fixed
 
 - A loop's iteration ages what was read before it only where some result may take it there. A test

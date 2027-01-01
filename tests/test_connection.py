@@ -568,15 +568,47 @@ def test_a_report_as_a_call_s_time_ends_begins_none_again() -> None:
 
 def test_a_call_is_given_the_longest_its_caller_waits() -> None:
     given: list[Any] = []
+    reports: list[bool] = []
 
-    async def call_tool(*_: Any, read_timeout_seconds: Any, **__: Any) -> types.CallToolResult:
+    async def call_tool(
+        *_: Any, read_timeout_seconds: Any, progress_callback: Any, **__: Any
+    ) -> types.CallToolResult:
         given.append(read_timeout_seconds)
+        reports.append(progress_callback is not None)
         return types.CallToolResult(content=[])
 
     for silence, longest in ((None, None), (None, 5.0), (1.0, None), (1.0, 5.0)):
         asyncio.run(_rounds(call_tool, read_timeout_seconds=silence, longest=longest).send())
     # With none of its own, a call waits as long as its client does.
     assert given == [None, 5.0, None, 5.0]
+    # Its progress is asked for where a report begins its time again, as nobody listens here.
+    assert reports == [False, False, False, True]
+
+
+def test_a_later_round_that_reports_ends_with_the_time_in_all() -> None:
+    """Each report begins the silence again, and none the time counted from the first round."""
+    made: list[str] = []
+
+    async def call_tool(*_: Any, progress_callback: Any, **__: Any) -> types.InputRequiredResult:
+        made.append("round")
+        if len(made) == 1:
+            await asyncio.sleep(0.3)
+            return types.InputRequiredResult(request_state="walking")
+        for done in range(1, 200):
+            await asyncio.sleep(0.02)
+            await progress_callback(float(done), None, None)
+        raise AssertionError
+
+    async def session() -> float:
+        rounds = _rounds(call_tool, read_timeout_seconds=10.0, longest=0.5)
+        begun = asyncio.get_running_loop().time()
+        assert await rounds.send() is None
+        with pytest.raises(MCPError, match=r"^walk was not done in 0\.5 seconds$"):
+            await rounds.send()
+        return asyncio.get_running_loop().time() - begun
+
+    # A time begun again by the second round would end it past 0.8 seconds.
+    assert 0.45 < asyncio.run(session()) < 0.75
 
 
 ENVIRONED = """

@@ -669,7 +669,7 @@ def _add_timeouts(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--max-timeout",
         type=_seconds,
-        help="the same, begun again by each report of progress, in all",
+        help="seconds in all for a call whose reports of progress, or rounds, begin it again",
     )
 
 

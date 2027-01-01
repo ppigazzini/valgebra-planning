@@ -1270,7 +1270,10 @@ HELP: dict[tuple[str, ...], list[str]] = {
             "--timeout TIMEOUT seconds a call waits for its answer; no limit by default, and 60 for"
             " the server's opening"
         ),
-        "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
+        (
+            "--max-timeout MAX_TIMEOUT seconds in all for a call whose reports of progress, or"
+            " rounds, begin it again"
+        ),
     ],
     ("check",): [
         "--server SERVER a URL or a command",
@@ -1287,7 +1290,10 @@ HELP: dict[tuple[str, ...], list[str]] = {
             "--timeout TIMEOUT seconds a call waits for its answer; no limit by default, and 60 for"
             " the server's opening"
         ),
-        "--max-timeout MAX_TIMEOUT the same, begun again by each report of progress, in all",
+        (
+            "--max-timeout MAX_TIMEOUT seconds in all for a call whose reports of progress, or"
+            " rounds, begin it again"
+        ),
     ],
 }
 

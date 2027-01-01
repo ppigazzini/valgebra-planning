@@ -353,6 +353,11 @@ def _carried(arguments: Mapping[str, Any], contract: Contract) -> None:
         raise UnsentCallError(unsent(arguments, contract.names()))
 
 
+def _now() -> float:
+    """Return the time of the running loop, which its timeouts are read by."""
+    return asyncio.get_running_loop().time()
+
+
 class Rounds:
     """The rounds of one call through ``client``, the first carrying ``responses`` and ``state``.
 
@@ -375,8 +380,12 @@ class Rounds:
     ) -> None:
         self.client, self.name, self.arguments = client, name, arguments
         self.responses, self.state = responses, state
-        #: The seconds a round may take that reports progress, and who is told of each report.
-        self.longest, self.heard, self.told = longest, heard, -math.inf
+        #: The seconds the rounds may take in all, None for no limit, and when they are over: the
+        #: first begins them.
+        self.longest = longest
+        self.end: float | None = None
+        #: Who is told of each report of progress, and the last number told.
+        self.heard, self.told = heard, -math.inf
         #: How many rounds were answered with a state alone, and the wait before the next.
         self.waited, self.wait = 0, _FIRST_WAIT
         #: The server's refusal of the last round for its headers, stale with the listing.
@@ -386,9 +395,13 @@ class Rounds:
         """Make the next round; return the call's result, a request for input, or None.
 
         None says that the round ended and another may follow, past `pause`: the server answered
-        with its state alone, or refused the headers. It is made as often as the client allows for
-        the one, and once for the other, as the SDK's client makes them.
+        with its state alone, or refused the headers. For the one it is made until ``longest``
+        seconds have passed since the first, and with no such limit as often as the client allows;
+        for the other once, as the SDK's client makes them. A person's answer begins other rounds,
+        so no time a person takes is counted.
         """
+        if self.end is None and self.longest is not None:
+            self.end = _now() + self.longest
         try:
             result = await self.answer()
         except MCPError as error:
@@ -405,7 +418,10 @@ class Rounds:
         if result.input_requests:
             return result
         self.waited += 1
-        if self.waited > self.client.input_required_max_rounds:
+        if self.end is not None:
+            if _now() + self.wait >= self.end:
+                raise self.unfinished()
+        elif self.waited > self.client.input_required_max_rounds:
             raise InputRequiredRoundsExceededError(self.client.input_required_max_rounds)
         self.responses, self.state = None, result.request_state
         return None
@@ -417,22 +433,28 @@ class Rounds:
         server that misbehaves (MCP 2026-07-28, cancellation, Timeouts): the request fails where
         it is silent for as long as the client waits, or, reporting, past ``longest``.
         """
-        silence, longest = self.client.read_timeout_seconds, self.longest
-        if silence is None or longest is None:
+        end, silence = self.end, self.client.read_timeout_seconds
+        if end is None:
             return await self.request(None)
-        loop = asyncio.get_running_loop()
-        end = loop.time() + longest
+        quiet = math.inf if silence is None else silence
 
         def renew() -> None:
             if not clock.expired():
-                clock.reschedule(min(loop.time() + silence, end))
+                clock.reschedule(min(_now() + quiet, end))
 
         try:
-            async with asyncio.timeout(silence) as clock:
-                return await self.request(renew)
+            async with asyncio.timeout_at(min(_now() + quiet, end)) as clock:
+                return await self.request(None if silence is None else renew)
         except TimeoutError:
+            if clock.when() == end:
+                raise self.unfinished() from None
             message = f"{self.name} neither answered nor reported progress for {silence} seconds"
             raise RequestTimeoutError(types.REQUEST_TIMEOUT, message) from None
+
+    def unfinished(self) -> RequestTimeoutError:
+        """Return the error of a call whose time in all is over: it may act yet."""
+        message = f"{self.name} was not done in {self.longest:g} seconds"
+        return RequestTimeoutError(types.REQUEST_TIMEOUT, message)
 
     async def request(self, renew: Callable[[], None] | None) -> types.Result:
         """Send the call, ``renew`` called and ``heard`` told at each report before its answer.
@@ -621,9 +643,10 @@ async def run_on_server(
     call again (MCP 2026-07-28, the multi round-trip pattern), each round once each policy admits
     it as it admitted the first. With ``max_timeout_seconds``, each report of progress begins the
     client's ``read_timeout_seconds`` again, up to that many seconds in all, so a long walk that
-    reports is waited for and a silent server is not. Canceling the task that awaits it cancels the
-    call in flight and sends no call after it, and the cancel raised is `arun`'s, naming what the
-    run leaves.
+    reports is waited for and a silent server is not, and so many seconds bound the rounds of a
+    call in place of the client's ``input_required_max_rounds``. Canceling the task that awaits it
+    cancels the call in flight and sends no call after it, and the cancel raised is `arun`'s,
+    naming what the run leaves.
     """
     tools = {
         name: _tool(client, name, contract, max_timeout_seconds)

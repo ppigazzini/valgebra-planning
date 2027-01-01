@@ -22,7 +22,9 @@ from mcp.shared.exceptions import ConnectionClosedError
 from valgebra_planning import servers
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import read_program
+from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import read_policy
+from valgebra_planning.proxy import proxy
 from valgebra_planning.run import Refusal, RefusedResultError, Run, ToolError, UnansweredError
 from valgebra_planning.servers import MAX_PAGES, Rounds, answered_by_server, run_on_server
 
@@ -87,7 +89,9 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     async def sleep(seconds: float) -> None:
         waited.append(seconds)
 
-    monkeypatch.setattr(servers, "asyncio", SimpleNamespace(sleep=sleep, timeout=asyncio.timeout))
+    timing = {"timeout": asyncio.timeout, "timeout_at": asyncio.timeout_at}
+    monkeypatch.setattr(servers, "asyncio", SimpleNamespace(sleep=sleep, **timing))
+    monkeypatch.setattr(servers, "_now", lambda: asyncio.get_running_loop().time() + sum(waited))
     return waited
 
 
@@ -146,6 +150,113 @@ def test_a_call_is_sent_again_as_often_as_its_client_allows(most: int) -> None:
     ours, theirs = asyncio.run(ended(driven=True)), asyncio.run(ended(driven=False))
     assert ours == theirs
     assert ours[1] == most + 1
+
+
+@pytest.mark.parametrize(("longest", "rounds"), [(0.05, 1), (0.06, 2), (2.0, 10), (10.0, 42)])
+def test_a_call_given_a_time_is_sent_again_until_it_is_over(
+    waits: list[float], longest: float, rounds: int
+) -> None:
+    """The time counts from the first round, and the client's own number of rounds no more."""
+    client, did = _session([_state("s")] * 99, [])
+    with pytest.raises(MCPError) as raised:
+        asyncio.run(_driven(Rounds(client, "walk", {"place": "a"}, longest=longest)))
+    assert raised.value.error.code == types.REQUEST_TIMEOUT
+    assert raised.value.error.message == f"walk was not done in {longest:g} seconds"
+    assert not answered_by_server(raised.value, "walk")
+    assert did == ["call"] * rounds
+    assert sum(waits) < longest
+
+
+def test_a_wait_as_long_as_the_time_left_is_not_begun(
+    waits: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next round would have no time. The clock moves by the waits alone."""
+    monkeypatch.setattr(servers, "_now", lambda: 2.0**40 + sum(waits))
+    client, did = _session([_state("s")] * 9, [])
+    with pytest.raises(MCPError, match=r"^walk was not done in 0\.05 seconds$"):
+        asyncio.run(_driven(Rounds(client, "walk", {"place": "a"}, longest=0.05)))
+    assert (did, waits) == (["call"], [])
+
+
+@pytest.mark.usefixtures("waits")
+@pytest.mark.parametrize("through", ["rounds", "a run", "a proxy"])
+def test_a_walk_of_more_rounds_than_the_client_makes_arrives_in_its_time(through: str) -> None:
+    states: list[Any] = []
+    server = _server([*[_state("s")] * 11, _result({"arrived": True})], states)
+
+    async def made() -> Any:
+        async with Client(server, validate_tool_results=False) as client:
+            if through == "rounds":
+                rounds = Rounds(client, "walk", {"place": "a"}, longest=60)
+                return (await _driven(rounds)).structured_content
+            if through == "a run":
+                ran = await run_on_server(
+                    PROGRAM, WALKING, TASK, {"p": "a"}, client, max_timeout_seconds=60
+                )
+                return {"arrived": ran.value}
+            listing = (await client.list_tools()).tools
+            front = proxy(client, listing, WALKING, max_timeout_seconds=60)
+            async with Client(front) as agent:
+                return (await agent.call_tool("walk", {"place": "a"})).structured_content
+
+    assert asyncio.run(made()) == {"arrived": True}
+    assert len(states) == 12
+
+
+@pytest.mark.parametrize("silence", [None, 30.0])
+def test_a_round_still_out_as_the_time_ends_is_given_up(silence: float | None) -> None:
+    """A second round is silent: the time in all ends it, whatever a round alone may take."""
+    answers: list[Any] = [_state("s"), 30.0]
+
+    async def ended() -> tuple[str, float]:
+        loop = asyncio.get_running_loop()
+        async with Client(_server(answers, []), read_timeout_seconds=silence) as client:
+            begun = loop.time()
+            with pytest.raises(MCPError) as raised:
+                await _driven(Rounds(client, "walk", {"place": "a"}, longest=0.3))
+            return raised.value.error.message, loop.time() - begun
+
+    said, took = asyncio.run(ended())
+    assert said == "walk was not done in 0.3 seconds"
+    assert 0.25 < took < 5
+
+
+@pytest.mark.usefixtures("waits")
+def test_a_call_that_only_reads_leaves_a_reading_fresh_past_each_of_its_rounds() -> None:
+    far = {"type": "object", "properties": {"far": {"type": "number"}}, "required": ["far"]}
+    listing: list[dict[str, Any]] = [
+        {"name": name, "inputSchema": takes, "outputSchema": far}
+        | {"annotations": {"readOnlyHint": name != "grasp"}}
+        for name, takes in {"measure": {"type": "object"}, "look": far, "grasp": far}.items()
+    ]
+    rule = read_flow(
+        {
+            "name": "measured",
+            "sources": ["measure"],
+            "sink": {"tool": "grasp", "argument": "far"},
+            "only": True,
+            "fresh": True,
+        }
+    )
+    states = [_state("s1"), _state("s2")]
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in listing])
+
+    async def called(_: Any, params: types.CallToolRequestParams) -> Any:
+        return states.pop() if params.name == "look" and states else _result({"far": 0.4})
+
+    async def session() -> list[Any]:
+        robot = Server("robot", on_list_tools=listed, on_call_tool=called)
+        contracts = {tool["name"]: read_contract(tool) for tool in listing}
+        async with Client(robot) as client:
+            front = proxy(client, (await client.list_tools()).tools, contracts, flows=[rule])
+            async with Client(front) as agent:
+                calls = [("measure", {}), ("look", {"far": 1}), ("grasp", {"far": 0.4})]
+                return [await agent.call_tool(*call) for call in calls]
+
+    assert [answer.is_error for answer in asyncio.run(session())] == [False] * 3
+    assert states == []
 
 
 def _session(answers: list[Any], pages: list[Any], **client: Any) -> tuple[Any, list[str]]:

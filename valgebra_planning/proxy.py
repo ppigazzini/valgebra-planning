@@ -1629,7 +1629,7 @@ class _WithdrawnError(Exception):
 class _Caller(NamedTuple):
     """The agent's side of one call: the modes of elicitation its client declares, and its patience.
 
-    ``heard`` is told the call's progress, and a round reporting it may take ``longest`` seconds.
+    ``heard`` is told the call's progress, and its rounds may take ``longest`` seconds in all.
     """
 
     modes: frozenset[str]
@@ -1815,8 +1815,8 @@ def _unanswered(call: Call, error: Exception) -> _Ended:
 
     Its message is the server's, the client's or one a value is written in, text no contract
     bounds, so the answer names the tool and what kind of end it was: a protocol error by its
-    code, a call not done in the rounds the client makes, one not sent, or not again where a
-    round of it was, a result the client refused, or one not read.
+    code, its time over among them, a call not done in the rounds the client makes, one not sent,
+    or not again where a round of it was, a result the client refused, or one not read.
     """
     tool = call.tool
     if never_sent(error):
@@ -2151,7 +2151,9 @@ def proxy(
     reads such calls in the order they act. A call no policy reads waits on none. A call holds
     the gate while the upstream holds it, so ``upstream`` is a client with a read timeout, as
     `valgebra_planning.servers.connect` takes one. With ``max_timeout_seconds``, each report of
-    progress the server makes begins that time again, up to so many seconds in all; a client that
+    progress the server makes begins that time again, up to so many seconds in all, which bound
+    the rounds of a call answered with its state alone in place of the upstream's
+    ``input_required_max_rounds``, and a person's time to answer is not counted; a client that
     asks for a call's progress is told its numbers. A call that timed out may act yet, so each
     policy holds it as one that acts at any later time (`Gate.lost`).
 
