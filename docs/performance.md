@@ -630,7 +630,11 @@ unasked, and is named with the code that owns it.
   an array, which Python does not hash. A program no change moved is not tidied again either
   (`test_a_program_is_tidied_again_only_after_a_change`). Verifying and tidying at each change takes
   1.28 times the instructions of `plan:bookings:0`, and 1.09 to 1.12 times those of the parcels'
-  plans.
+  plans. A read made again is left out both before and after a test moves, and the second pass is
+  spared where the first left the program alone (`_improved`,
+  `test_a_change_listed_twice_is_made_again_only_of_another_program`), as a call it changes nothing
+  of is kept as it is (`_read_once`): the plans of the bookings and of `plan:parcels:0` take 0.93
+  and 0.96 of the instructions of two passes.
 - **A change the cells refuse is not verified.** A test goes where one side of it does for both, and
   most sides rest on their test: they give the value to a tool that takes part of it, or read the
   key tested. The search holds the cells of every value, so `_fits` in

@@ -18,6 +18,7 @@ from valgebra_planning._search import (
     _Ending,
     _endorsing,
     _guard_tests,
+    _recorded,
     _Search,
     _State,
     _telling,
@@ -300,11 +301,17 @@ def _past_the_search(
     """
     beyond, untold = _beyond(listed, task)
     found: list[str] = []
-    if near := _near_the_goal(contracts, task, mattering):
-        meets = near[0] if len(near) == 1 else f"each of {', '.join(near)}"
+    near = _near_the_goal(contracts, task, mattering)
+    if fields := [name for name in near if name not in contracts]:
+        meets = fields[0] if len(fields) == 1 else f"each of {', '.join(fields)}"
         found.append(
             f"; {meets} meets the goal and lies outside it, and lists no members a test into "
             "the goal could name"
+        )
+    if wholes := [name for name in near if name in contracts]:
+        found.append(
+            f"; the whole result of {' or '.join(wholes)} meets the goal and lies outside it, and "
+            "no test of the members its fields list puts it there"
         )
     if beyond:
         meets = beyond[0] if len(beyond) == 1 else f"each of {', '.join(beyond)}"
@@ -556,16 +563,20 @@ def _feeding_them(
 def _near_the_goal(
     contracts: Mapping[str, Contract], task: Task, mattering: frozenset[str]
 ) -> list[str]:
-    """Return each result field listing no members that meets the goal and lies outside it."""
+    """Return each value of a result that meets the goal, lies outside it and no test puts there.
+
+    A field lists no members a test names, and a record none in its fields that put it there.
+    """
     return sorted(
         place(slot.tool, slot.path)
         for name, contract in contracts.items()
         if name in mattering
         for slot in contract.results
-        if slot.path
+        if (slot.path or is_record(slot))
         and _meets(slot.values, task.goal)
         and slot.values.relation_to(task.goal) != "subset"
         and _telling(slot, task.goal) is None
+        and slot.path not in _recorded(contract, task.goal)
     )
 
 

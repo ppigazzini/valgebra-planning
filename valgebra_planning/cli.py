@@ -157,8 +157,8 @@ def _planned(
         "assumed": list(found.assumed),
     } | ({"preferred": list(found.preferred)} if problem.task.preferred else {}) | (
         {"timing": list(found.timing)} if found.timing else {}
-    ) | ({"alike": list(found.alike)} if found.alike else {}) | (
-        {"ties": tied} if tied else {}
+    ) | ({"alike": list(found.alike)} if found.alike else {}) | ({"ties": tied} if tied else {}) | (
+        {"openings": list(found.ties)} if found.ties else {}
     ), found
 
 
@@ -183,6 +183,8 @@ def _text(row: dict[str, Any]) -> str:
     lines += [f"assumed from the observed calls: {binding}" for binding in row["assumed"]]
     lines += [f"assumed of the run's timing: {reached}" for reached in row.get("timing", ())]
     lines += [f"alike: {choice}" for choice in row.get("alike", ())]
+    if others := row.get("openings"):
+        lines.append(f"another {kind} program calls first: {', '.join(others)}")
     lines += [
         f"tied at {tie['where'] or 'top'}: return {tie['returned']}, and "
         + ", ".join(tie["others"])

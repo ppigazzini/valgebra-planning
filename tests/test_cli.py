@@ -876,6 +876,34 @@ def test_a_plan_names_the_values_its_return_ties_with(
     assert row["ties"] == [{"where": "", "returned": "c1.approved", "others": ["c1.finished"]}]
 
 
+@pytest.mark.parametrize(("ends", "kind"), [(["done"], "strong"), (["done", "lost"], "weak")])
+def test_a_plan_names_the_tools_another_program_calls_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ends: list[str], kind: str
+) -> None:
+    takes, status = {"type": "object", "properties": {}}, {"status": {"enum": ends}}
+    tools = [
+        {
+            "name": name,
+            "inputSchema": takes,
+            "outputSchema": {"type": "object", "properties": status, "required": ["status"]},
+        }
+        for name in ("sit", "walk_to", "wave")
+    ]
+    task = {"name": "go", "inputs": {}, "goal": {"const": "done"}}
+    for count, others in ((3, ["walk_to", "wave"]), (1, None)):
+        listed = json.dumps({"tools": tools[:count]})
+        (tmp_path / "tools.json").write_text(listed, encoding="utf-8")
+        (tmp_path / "tasks.json").write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+        assert main(["plan", str(tmp_path)]) == 0
+        said = capsys.readouterr().out.splitlines()
+        assert (f"another {kind} program calls first: walk_to, wave" in said) is (
+            others is not None
+        )
+        assert any("calls first" in line for line in said) is (others is not None)
+        main(["plan", str(tmp_path), "--json"])
+        assert json.loads(capsys.readouterr().out)[0].get("openings") == others
+
+
 def test_critique_prints_its_links_and_its_notes_as_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

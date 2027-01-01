@@ -440,10 +440,23 @@ class _Known(NamedTuple):
     told: Mapping[tuple[object, ...], bool]
     #: The result that stands for each read left out.
     same: Mapping[str, str]
+    #: What each field that repeats an argument of its call was called with (`Contract.echoes`).
+    echoed: Mapping[Ref, Ref | Const]
 
     def ref(self, given: Ref) -> Ref:
         """Return a reference to a read left out as one to the read it repeats."""
         return Ref(self.same.get(given.variable, given.variable), given.path)
+
+    def asked(
+        self, call: Call, bindings: Sequence[tuple[str, Ref | Const]]
+    ) -> tuple[str, tuple[tuple[str, Ref | Const], ...]]:
+        """Return the question ``call`` asks, a field that repeats an argument read as that one."""
+        if not self.echoed:
+            return call.tool, tuple(bindings)
+        return call.tool, tuple(
+            (name, self.echoed.get(given, given) if isinstance(given, Ref) else given)
+            for name, given in bindings
+        )
 
 
 def _unrepeated(
@@ -455,9 +468,11 @@ def _unrepeated(
     et al. 2026, §4.1), and where the program then needs no such call (`_unpadded`) the second read
     is the first one's: its result stands for both, and a test the path decided already has one
     side. So a program that looks an order up, finds none and looks it up again stops where it
-    found none. The change is kept where each link not proven is as it was.
+    found none. A field the library says repeats an argument holds that argument's value, which
+    each run checks (`Contract.echoes`), so a read asked with either asks one question. The change
+    is kept where each link not proven is as it was.
     """
-    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}), search)
+    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}, {}), search)
     if once == program or reading(once)[0] != reading(program)[0]:
         return program
     return once
@@ -471,17 +486,24 @@ def _read_once(block: Block, known: _Known, search: _Search) -> Block:
             (name, given if isinstance(given, Const) else known.ref(given))
             for name, given in call.bindings
         )
-        asked, contract = (call.tool, bindings), search.contracts[call.tool]
+        asked, contract = known.asked(call, bindings), search.contracts[call.tool]
         if asked in known.read:
             known = known._replace(same={**known.same, call.result: known.read[asked]})
             continue
         acts = "readOnlyHint" not in contract.hints
         known = known._replace(read={}) if acts else known
         failed = call.on_error and _read_once(call.on_error, known, search)
-        calls.append(replace(call, bindings=bindings, on_error=failed))
+        same = bindings == call.bindings and failed is call.on_error
+        calls.append(call if same else replace(call, bindings=bindings, on_error=failed))
         fields = {Ref(call.result, path): cells for path, cells in search.given(contract)}
         read = known.read if acts else {**known.read, asked: call.result}
         known = known._replace(held={**known.held, **fields}, read=read)
+        if contract.echoes:
+            given = dict(asked[1])
+            echoed = {
+                Ref(call.result, at): given[one] for at, one in contract.echoes if one in given
+            }
+            known = known._replace(echoed={**known.echoed, **echoed})
     end = block.end
     if not isinstance(end, Branch):
         ended = end if isinstance(end, For | Next) else type(end)(known.ref(end.ref))
@@ -549,9 +571,15 @@ def _improved(
     tidy: Callable[[Block], Block],
 ) -> Block:
     """Make each change in turn, tidying the program again after one that changed it."""
+    left: dict[object, Block] = {}
     for change in changes:
+        # A change that left this very program as it is leaves it so again.
+        if left.get(change) is program:
+            continue
         changed = change(program, reading)
-        if changed is not program:
+        if changed is program:
+            left[change] = program
+        else:
             program = tidy(changed)
     return program
 

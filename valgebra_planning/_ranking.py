@@ -86,7 +86,8 @@ def _left(search: _Search, start: _State, program: Block) -> _Shares:
 
     A return lies in the first goal, in the task's order, that holds it, as the search writes it
     (`_Search.returnable`): a value past a test of its members in the goal holding each member
-    (`_Search.observed`), any other in the goal its cells lie inside. A value tested for a key, or
+    (`_Search.observed`), a record past the tests that put it in a goal in that one
+    (`_Search.records`), any other in the goal its cells lie inside. A value tested for a key, or
     against members, whose sides no cells of it tell apart, is read as lying in the first, as
     `_fits` reads it fitting.
     """
@@ -101,32 +102,35 @@ def _left(search: _Search, start: _State, program: Block) -> _Shares:
         block: Block,
         held: dict[Ref, frozenset[int]],
         told: dict[Ref, tuple[Any, ...]],
+        made: dict[str, str],
         share: Fraction,
         errors: int,
     ) -> None:
         for call in block.calls:
             if call.on_error is not None:
-                count(call.on_error, held, told, share, errors + 1)
+                count(call.on_error, held, told, made, share, errors + 1)
             elif search.ending(call):
                 left.extend([Fraction(0)] * (errors + 2 - len(left)))
                 left[errors + 1] += share
             given = search.given(search.contracts[call.tool])
             held = held | {Ref(call.result, path): cells for path, cells in given}
+            made = made | {call.result: call.tool}
         end = block.end
         if isinstance(end, Stop):
             left.extend([Fraction(0)] * (errors + 1 - len(left)))
             left[errors] += share
         elif isinstance(end, Return) and len(goals) > 1:
             past.extend([Fraction(0)] * (len(goals) - 1) for _ in range(errors + 1 - len(past)))
-            for at in range(_lying(goals, end.ref, held, told)):
+            for at in range(_lying(goals, end.ref, held, told, made.get(end.ref.variable))):
                 past[errors][at] += share
         elif isinstance(end, Branch):
             cells, (inside, part) = held.get(end.ref, frozenset()), _parted(search, end, held)
             members = told | {end.ref: end.values} if end.values else told
-            count(end.then, held | {end.ref: inside}, members, share * part, errors)
-            count(end.otherwise, held | {end.ref: cells - inside}, told, share * (1 - part), errors)
+            inner, outer = held | {end.ref: inside}, held | {end.ref: cells - inside}
+            count(end.then, inner, members, made, share * part, errors)
+            count(end.otherwise, outer, told, made, share * (1 - part), errors)
 
-    count(program, dict(search.held(start)), {}, Fraction(1), 0)
+    count(program, dict(search.held(start)), {}, {}, Fraction(1), 0)
     return _Shares(tuple(left), tuple(map(tuple, past)))
 
 
@@ -150,16 +154,19 @@ def _lying(
     ref: Ref,
     held: Mapping[Ref, frozenset[int]],
     told: Mapping[Ref, tuple[Any, ...]],
+    tool: str | None,
 ) -> int:
     """Return the first of ``goals`` a return of ``ref`` lies in, as `_left` reads it.
 
-    It is the last where no goal before it holds the return, as a stop filled toward it returns
-    there.
+    ``tool`` is the one whose result ``ref`` reads, None for an input. It is the last where no goal
+    before it holds the return, as a stop filled toward it returns there.
     """
     listed = told.get(ref)
     for at, goal in enumerate(goals[:-1]):
         if listed is None:
-            if held.get(ref, frozenset()) <= goal.goal:
+            tests = goal.records(goal.contracts[tool]).get(ref.path, ()) if tool else ()
+            past = [told.get(Ref(ref.variable, path)) == values for path, values in tests]
+            if held.get(ref, frozenset()) <= goal.goal or (past and all(past)):
                 return at
         elif all(goal.goal_values.is_valid(value) for value in listed):
             return at
@@ -271,8 +278,10 @@ def _ranked(
     depth: int,
     tidied: Callable[[Block], Block],
     checked: Callable[[Block], Verification],
-) -> Block | None:
+) -> tuple[Block, tuple[str, ...]] | None:
     """Return the weak program stopping on the smallest share of outcomes among the openings tried.
+
+    Beside it is each other tool one ranking as it does calls first, by name (`Plan.ties`).
 
     The search returns the first weak program it finds, which the tools' order decides, so each tool
     the start may call first is tried for its own, then each test of a value it holds
@@ -326,8 +335,30 @@ def _ranked(
         if budget is None:
             budget = search.expanded + RANKING
     # Verify in the ranking's order, so a plan whose first program counts verifies one.
-    kept = (ranked[key] for key in sorted(ranked) if _returning(search, ranked[key], checked))
-    return next(kept, None)
+    keys = iter(sorted(ranked))
+    best = next((key for key in keys if _returning(search, ranked[key], checked)), None)
+    if best is None:
+        return None
+    alike = [ranked[key] for key in itertools.takewhile(lambda key: key[:-1] == best[:-1], keys)]
+    chosen = _opening(ranked[best])
+    tied = [
+        tool
+        for program in alike
+        if (tool := _opening(program)) not in {None, chosen}
+        and _returning(search, program, checked)
+    ]
+    return ranked[best], tuple(dict.fromkeys(filter(None, tied)))
+
+
+def _opening(program: Block) -> str | None:
+    """Return the tool a program calls first, or None where it calls none.
+
+    It is read below the tests the program opens with, on the side each holds, where a guarded
+    call makes it.
+    """
+    while not program.calls and isinstance(program.end, Branch):
+        program = program.end.then
+    return program.calls[0].tool if program.calls else None
 
 
 def _shortest(
@@ -378,16 +409,12 @@ def _ties(search: _Search, start: _State, bound: int, program: Block) -> dict[st
     each other tool the start may call first is tried for its own at the bound the program was
     found within (Cimatti et al. 2003, Def. 2.10), until `RANKING` expansions are spent. The
     search's own leads them, and the others follow in their tools' order. The
-    program is the search's own, before it is tidied, and the tool it calls first is read below
-    its opening tests, on the side each holds, where a guarded call makes it. A program calling
-    nothing there, a return of what the task holds, has no tie.
+    program is the search's own, before it is tidied. One calling nothing (`_opening`), a return of
+    what the task holds, has no tie.
     """
-    opening = program
-    while not opening.calls and isinstance(opening.end, Branch):
-        opening = opening.end.then
-    if not opening.calls:
+    chosen = _opening(program)
+    if chosen is None:
         return {}
-    chosen = opening.calls[0].tool
     budget = search.expanded + RANKING
     tied = {chosen: program}
     for name, contract in search.contracts.items():

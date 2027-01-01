@@ -43,6 +43,22 @@ All notable changes to valgebra-planning are recorded here. The format follows
   list maps a tool to those it ends whatever either is called with. `settles` and `settled_tools` of
   `valgebra_planning.library` return each tool it ends with those arguments, none for a list.
 
+### Changed
+
+- `plan` reaches a goal written as a record by a test of the fields that tell it. A goal
+  `{"properties": {"status": {"const": "arrived"}}, "required": ["status"]}` is planned as `if c1.status
+  in ('arrived',): return c1`, one test for each field the goal narrows. In 0.0.22 and before, no program
+  is found at any depth and the reason says that none the search writes returns, where `critique` accepts
+  this one. Where no such test puts a whole result in the goal, the reason names the result.
+- `Plan.ties` of a weak program names each other tool a program ranking as it does calls first, and the
+  `plan` command prints them for a weak program and a strong one: `another weak program calls first:
+  walk_to, wave`, under `"openings"` with `--json`. Three motions that answer `done` or `blocked` tie for
+  a task whose goal is `done`, and the earliest by name is planned.
+- A plan asks a tool once for one value. A field the library names under `"echoes"` is read as the
+  argument it repeats, so a pose asked of `c1.object_id` is the pose held, and a read moved beside the
+  one past a walk is left out. In 0.0.22 and before, each two steps of depth add a reading of an object
+  out of reach, and whether they do follows the tool's name.
+
 ### Fixed
 
 - A loop's iteration ages what was read before it only where some result may take it there. A test

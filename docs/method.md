@@ -257,7 +257,13 @@ or a `const`, or by a type of `null` or `boolean`, and through a `$ref`. Where t
 all, the test names those the goal holds, `if c1.status in ('spoken',):`. Where it lists some beside
 a set the goal holds whole, as an identifier a tool returns or a `null`, the test names those the
 goal does not hold, `if c1.order not in (None,):`. The branch the goal holds returns the field, and
-the other takes a strong program from there or stops. A weak search writes that test before
+the other takes a strong program from there or stops. A goal written as a record, as `{"properties":
+{"status": {"const": "arrived"}}, "required": ["status"]}`, is met by part of a result: each field of
+the result that lists members is tested on those the goal holds it with, and the program
+returns the whole, `return c1`, past the tests. It does where valgebra proves that every result past
+them lies in the goal, so a goal asking two fields to agree, one reading a field of free text or one
+with `additionalProperties: false` beside an open result is reached by no such test, and the reason
+names the whole result. A weak search writes that test before
 searching past the call. It reads a field a record may lack under a test of its key, on the result
 or on any record inside it: past `if "parcel" in c1:` the program holds `c1.parcel` and each field
 every parcel carries, and reads another a parcel may lack under a second test. The other side takes
@@ -350,7 +356,10 @@ below the start is weighed against a program from each tool it may call first th
 steps it had, and one takes its place where the plan, tidied, then costs less: fewer calls that may
 act on its worst path, or as many there and fewer on its next dearest, and so on. The plan names in
 `ties` the tool each other one calls first, read below the tests it opens with, so a caller sees the
-choice made. A plan reaches a value, not an effect: where the effect is the task, a policy with a
+choice made. Of a weak program they are the tools the others call first that stop on as small a share
+in as few calls: three motions that answer `done` or `blocked` tie for a task whose goal is `done`, and
+the names' order picks. The command line's `plan` prints them, `another weak program calls first:
+walk_to, wave`, under `"openings"` with `--json`. A plan reaches a value, not an effect: where the effect is the task, a policy with a
 `pending` state holds the program to the call that makes it.
 
 An input is a choice of the same kind. Two dates have one set, so a plan giving a period backwards,
@@ -1335,7 +1344,7 @@ minutes its state is sealed for, after which the call ends as one that answered 
   input fills, so an argument of a tool that could only fill what an input already fills is not
   named. It names apart those of a tool only a policy names, whose results lead to no goal, and each
   result field that meets the goal and lies outside it, and lists no members a test into the goal
-  could name. It names each flow rule that refuses all a required argument may take, with those values,
+  could name, and each whole result that does and that no test of its fields puts inside. It names each flow rule that refuses all a required argument may take, with those values,
   and why no test puts one in the rule's endorsed set. Where a policy waits for a call to one of its tools, as a yes before a grasp, it names
   that call's arguments no value fills too, and that the task may fix one among its `constants` or
   take an input that fills it. It names each form a program written elsewhere may take and the search does not

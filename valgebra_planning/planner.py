@@ -51,6 +51,7 @@ from valgebra_planning._search import (
     _input_key,
     _Name,
     _named_tests,
+    _recorded,
     _result_key,
     _result_name,
     _Search,
@@ -168,7 +169,8 @@ class Plan:
     timing: tuple[str, ...] = ()
     #: For a strong program, each other tool a strong program within the same bound calls
     #: first, in their names' order: the program returned makes the fewest calls that may act of
-    #: them all, and is the earliest by name of those that make as few.
+    #: them all, and is the earliest by name of those that make as few. For a weak one, each other
+    #: tool a program ranking as it does calls first, of as small a share of stops in as few calls.
     ties: tuple[str, ...] = ()
     #: Where no program was found, the paths the depth bound cut short of the goal, none where no
     #: path reached it. The count follows the calls the search tries and what its memo keys on, so
@@ -194,6 +196,7 @@ def _united(search: _Search, goals: Iterable[frozenset[int]], task: Task) -> _Se
         failed={},
         insides={},
         tellings={},
+        recorded={},
         distances={},
     )
 
@@ -262,11 +265,13 @@ def _sought(
         return strong(search, found)
     if not (weak or task.preferred):
         return None
-    program = _weakly(search, start, bounds[-1], tidied, checked)
-    if program is not None:
+    ranked = _weakly(search, start, bounds[-1], tidied, checked)
+    if ranked is not None:
+        program, ties = ranked
         gaps = tuple(_uncovered(program, search))
         if weak or not gaps:
-            return planned(search, program, strong=bool(task.preferred) and not gaps, gaps=gaps)
+            covered = bool(task.preferred) and not gaps
+            return replace(planned(search, program, strong=covered, gaps=gaps), ties=ties)
     return None if sure is None else sure()
 
 
@@ -276,8 +281,10 @@ def _weakly(
     depth: int,
     tidied: Callable[[Block], Block],
     checked: Callable[[Block], Verification],
-) -> Block | None:
+) -> tuple[Block, tuple[str, ...]] | None:
     """Return the weak program toward the search's goal, each stop filled toward a later goal.
+
+    Beside it are the tools the others ranking as it does call first (`_ranked`).
 
     One search at the full bound: a branch stops only where no continuation exists within the
     depth its path has left, not where a shallower bound ran out. Where it finds none, a
@@ -289,14 +296,14 @@ def _weakly(
     passes = search.passes()
     for asks in passes:
         search.asks, search.final = asks, asks == passes[-1]
-        program = _ranked(search, start, depth, tidied, checked)
-        if program is not None:
-            return program
+        ranked = _ranked(search, start, depth, tidied, checked)
+        if ranked is not None:
+            return ranked
     found = None if search.fallback is None else search.fallback.toward(start, depth)
     if found is None:
         return None
     program = tidied(found)
-    return program if _returning(search, program, checked) else None
+    return (program, ()) if _returning(search, program, checked) else None
 
 
 def _timing(
@@ -475,6 +482,16 @@ def predicates(
         (("guard", tool, str(index)), values)
         for tool, held in sorted(_guards(policies).items())
         for index, (_, values) in enumerate(test for guard in held for test in guard.tests)
+    ]
+    listings += [
+        (("telling", tool, str(index)), values)
+        for tool, contract in contracts.items()
+        for index, (_, values) in enumerate(
+            test
+            for goal in (task.goal, *(values for values, _ in task.preferred))
+            for tests in _recorded(contract, goal).values()
+            for test in tests
+        )
     ]
     arguments = [slot for contract in contracts.values() for slot in contract.arguments]
     consumers = [slot.values for slot in arguments] + [task.goal]
@@ -821,9 +838,10 @@ def plan(
 
     tidy = partial(_tidy, stops=search.stops, kept=kept, first=first)
     left = partial(_left, search, start)
+    unrepeated = partial(_unrepeated, search=search, start=start)
     changes = (
         _unpadded,
-        partial(_unrepeated, search=search, start=start),
+        unrepeated,
         partial(
             _untested,
             left=left,
@@ -831,6 +849,7 @@ def plan(
             preferring=bool(task.preferred),
         ),
         _test_first,
+        unrepeated,
     )
 
     def tidied(program: Block) -> Block:

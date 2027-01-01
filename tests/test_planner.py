@@ -333,6 +333,11 @@ def _asking(answer: dict[str, Any]) -> dict[str, Contract]:
     )
 
 
+def _holding(fields: dict[str, Any]) -> dict[str, Any]:
+    """Return the schema of a record requiring each of ``fields``."""
+    return {"type": "object", "properties": fields, "required": [*fields]}
+
+
 def _record_of(key: str, schema: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "properties": {key: schema}, "required": [key]}
 
@@ -3378,6 +3383,90 @@ def test_a_plan_reads_again_only_past_a_call_that_may_act(*, errors: bool) -> No
         assert [(gap.examples, gap.undecided) for gap in found.uncovered] == [((None,), 0)]
 
 
+POSED = {"object_id": {"type": "string", "pattern": "^obj_"}}
+REACH = {"type": "number", "minimum": 0, "maximum": 0.5}
+
+
+def _posing(name: str) -> dict[str, Contract]:
+    """Return a pose tool of ``name`` answering with the object it was asked of, and a grasp."""
+    pose = {
+        "name": name,
+        "inputSchema": _holding(POSED),
+        "outputSchema": _holding({**POSED, "distance": {"type": "number", "minimum": 0}}),
+        "annotations": {"readOnlyHint": True},
+    }
+    return {
+        name: read_contract(pose, echoes={"object_id": "object_id"}),
+        "grasp": _closed("grasp", {**POSED, "distance": REACH}, {"status": {"const": "held"}}),
+    }
+
+
+@pytest.mark.parametrize("name", ["estimate_pose", "measure_pose"])
+@pytest.mark.parametrize("depth", [5, 6, 7, 8])
+@pytest.mark.parametrize("fixed", [False, True], ids=["an-input", "a-constant"])
+def test_a_read_asked_of_what_a_result_echoes_is_the_one_before(
+    name: str, depth: int, *, fixed: bool
+) -> None:
+    """`c1.object_id` repeats the argument the pose was asked with, which each run checks, so a
+    pose asked of it is the pose held, whatever the tool is called."""
+    tools = _posing(name)
+    held = {} if fixed else {"obj": POSED["object_id"]}
+    fixes = {tool: {"object_id": "obj_1"} for tool in tools} if fixed else None
+    found = plan(tools, read_task("pick", held, {"const": "held"}, constants=fixes), depth=depth)
+    assert found.program is not None
+    asked = "'obj_1'" if fixed else "obj"
+    assert render(found.program) == (
+        f"c1 = {name}(object_id={asked})\nif c1.distance in grasp.distance:\n"
+        f"    c2 = grasp(object_id={asked}, distance=c1.distance)\n    return c2.status\nelse:\n"
+        "    stop(c1.distance)"
+    )
+
+
+def test_a_read_of_another_value_than_a_result_echoes_is_made() -> None:
+    """Past `c1`, which repeats the first object, a pose of the second and one of the third ask
+    two questions, and one of the third again asks the third's."""
+    tools = _posing("estimate_pose")
+    held = dict.fromkeys(("a", "b", "c"), POSED["object_id"])
+    search, start = _searched(tools, read_task("pick", held, {"const": "held"}))
+    lines = [f"c{at} = estimate_pose(object_id={one})" for at, one in enumerate("abcc", 1)]
+    program = read_program("\n".join([*lines, "return c4"]), frozenset(held))
+    kept = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}, {}), search)
+    assert render(kept) == "\n".join([*lines[:3], "return c3"])
+
+
+def test_a_read_moved_beside_the_one_past_a_walk_is_left_out() -> None:
+    """The search measures before the walk and after it, and the first is then made in the branch
+    past the walk, where the second asks what it did."""
+    walk = _closed("walk_to", POSED, {"status": {"enum": ["arrived", "blocked"]}})
+    rule = read_policy(
+        {
+            "name": "a grasp follows a walk that arrived",
+            "initial": "far",
+            "bad": ["bad"],
+            "transitions": [
+                {
+                    "from": "far",
+                    "tool": "walk_to",
+                    "result": {
+                        "properties": {"status": {"const": "arrived"}},
+                        "required": ["status"],
+                    },
+                    "to": "near",
+                },
+                {"from": "far", "tool": "grasp", "to": "bad"},
+            ],
+        }
+    )
+    pose = _closed("estimate_pose", POSED, {"distance": {"type": "number", "minimum": 0}})
+    grasp = _closed(
+        "grasp", {**POSED, "distance": REACH}, {"status": {"enum": ["held", "slipped"]}}
+    )
+    tools = {"estimate_pose": _looking(pose), "grasp": grasp, "walk_to": walk}
+    task = read_task("pick", {"obj": POSED["object_id"]}, {"const": "held"})
+    plans = [plan(tools, task, policies=[rule], depth=depth).program for depth in (6, 7, 8, 9)]
+    assert [render(one).count("estimate_pose(") for one in plans if one] == [1, 1, 1, 1]
+
+
 @pytest.mark.parametrize(
     ("body", "once"),
     [
@@ -3489,7 +3578,7 @@ def test_a_read_made_again_is_the_first_where_nothing_acted_between(
     ends = [end for end in _endings(program) if isinstance(end, Stop)]
     cells = {id(end): frozenset({at}) for at, end in enumerate(ends)}
     search.stops |= cells
-    kept = _read_once(program, _Known({Ref("label"): label}, {}, {}, {}), search)
+    kept = _read_once(program, _Known({Ref("label"): label}, {}, {}, {}, {}), search)
     assert render(renumber(kept)) == (body if once is None else once)
     # Each stop left keeps the cells it was found with, and no other ending holds one.
     for end in _endings(kept):
@@ -5394,9 +5483,65 @@ def test_an_error_block_keeps_the_call_an_obligation_needs_though_nothing_reads_
     assert [(gap.where, gap.ref) for gap in found.uncovered] == [("error:book.else.else", "c3")]
 
 
+def test_a_return_of_a_record_counts_in_the_goal_its_tests_put_it_in() -> None:
+    """A record past a test of each field that tells a goal lies there, and past fewer in none."""
+    tools = {"g": _closed("g", {}, {"s": {"enum": ["x", "y"]}, "t": {"enum": ["x", "y"]}})}
+    both = _holding({"s": {"const": "x"}, "t": {"const": "x"}})
+    search, start = _searched(tools, read_task("t", {}, both, fallbacks=[{"type": "object"}]))
+    whole, one, two = Ref("c1"), Ref("c1", ("s",)), Ref("c1", ("t",))
+    asked, returned = Call("g", (), "c1"), Block((), Return(whole))
+    for values, past in ((("x",), Fraction(3, 4)), (("y",), Fraction(1))):
+        inner = Block((), Branch(two, "", "", returned, returned, values=values))
+        tested = Block((asked,), Branch(one, "", "", inner, returned, values=("x",)))
+        assert _left(search, start, tested).past == ((past,),)
+    outer = Block((asked,), Branch(one, "", "", returned, returned, values=("x",)))
+    assert _left(search, start, outer).past == ((Fraction(1),),)
+    # Past a test of a field the record is read as fitting its use, as the verifier is to say, and
+    # on the other side as the cells have it: the search toward the first goal alone.
+    search, start = _searched(tools, read_task("t", {}, both))
+    stop = Block((), Stop(one))
+    past, beside = (
+        Block((asked,), Branch(one, "", "", *sides, values=("x",)))
+        for sides in ((returned, stop), (stop, returned))
+    )
+    assert (_fits(search, start, past), _fits(search, start, beside)) == (True, False)
+
+
 def _looking(tool: Contract) -> Contract:
     """Return the tool with the hint that it changes nothing."""
     return replace(tool, hints=frozenset({"readOnlyHint"}))
+
+
+def test_a_test_against_members_leaves_no_cells_to_each_record_around_its_field() -> None:
+    """Where it holds, either record may lie in the goal. A test for a key puts neither there."""
+    tools = {"g": _closed("g", {}, {"walk": _holding({"s": {"enum": ["x", "y"]}})})}
+    search, _ = _searched(tools, read_task("t", {}, _holding({"s": {"const": "x"}})))
+    whole, walk, field = Ref("c1"), Ref("c1", ("walk",)), Ref("c1", ("walk", "s"))
+    returned, none = Block((), Return(whole)), frozenset[int]()
+    told = Branch(field, "", "", returned, returned, values=("x",))
+    assert search.narrowed_by(told, {}) == ({whole: none, walk: none, field: none}, {field: none})
+    key = Branch(field, "", "", returned, returned)
+    assert search.narrowed_by(key, {}) == ({field: none}, {field: none})
+
+
+def test_a_weak_plan_names_each_tool_a_program_as_good_calls_first() -> None:
+    """Three motions that may be blocked tie. One that stops on more is not named, nor one whose
+    return valgebra proves no value reaches, nor the tool the plan itself calls first."""
+    ends = {"enum": ["blocked", "done"]}
+    tools = {name: _closed(name, {}, {"status": ends}) for name in ("sit", "walk", "wave")}
+    task = read_task("t", {}, {"const": "done"})
+    assert plan(tools, task).ties == ("walk", "wave")
+    barred = {**_holding({"status": ends}), "not": _holding({"status": {"const": "done"}})}
+    never = read_contract({"name": "turn", "inputSchema": _holding({}), "outputSchema": barred})
+    assert plan({**tools, "turn": never}, task).ties == ("walk", "wave")
+    # `find` needs `act` after it, a call more.
+    key, acted = {"k": _starting("^k")}, {"status": ends}
+    longer = {"find": _closed("find", {}, key), "act": _closed("act", key, acted)}
+    assert plan({**tools, **longer}, task).ties == ("walk", "wave")
+    # Of two openings that call `carry` first, a call under a test and a test before the call.
+    carry = _closed("carry", {"v": _starting("^a")}, {"status": ends})
+    asked = read_task("t", {"x": _starting("^[ab]")}, {"const": "done"})
+    assert plan({"carry": carry}, asked).ties == ()
 
 
 def test_a_strong_program_reads_where_another_acts() -> None:
@@ -5735,6 +5880,32 @@ def test_a_program_is_tidied_again_only_after_a_change() -> None:
         called.calls, Return(Ref("y"))
     )
     assert tidied == [called]
+
+
+def test_a_change_listed_twice_is_made_again_only_of_another_program() -> None:
+    bare, called = Block((), Return(Ref("x"))), Block((_bare("c1"),), Return(Ref("x")))
+    made: list[Block] = []
+
+    def same(program: Block, _: object) -> Block:
+        made.append(program)
+        return program
+
+    def calling(_program: Block, _: object) -> Block:
+        return called
+
+    def reading(_: Block) -> Any:
+        return None
+
+    def tidy(program: Block) -> Block:
+        return program
+
+    assert _improved(bare, reading, [same, same], tidy) is bare
+    assert made == [bare]
+    made.clear()
+    assert _improved(bare, reading, [same, calling, same], tidy) is called
+    assert made == [bare, called]
+    # The change after one spared is made.
+    assert _improved(bare, reading, [same, same, calling], tidy) is called
 
 
 def _read_at(variable: str, key: str) -> Block:
@@ -6930,7 +7101,7 @@ def test_a_test_of_members_written_negated_tells_the_same_test_written_plain() -
     returned = Block((), Return(field))
     plain = Block((), Branch(held, "", "", Block((), Stop(held)), returned, (None,)))
     program = Block((Call("f", (), "c1"),), _branch(test, held, returned, plain))
-    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}), search)
+    once = _read_once(program, _Known(dict(search.held(start)), {}, {}, {}, {}), search)
     assert render(once) == (
         "c1 = f()\nif c1.o not in (None,):\n    return c1.o.a\nelse:\n    stop(c1.o)"
     )
@@ -8755,10 +8926,10 @@ def test_the_programs_a_test_opens_leave_no_plan_covering_less(
     left: list[Fraction | None] = []
     ranked, splits = _ranked, _Search.splits
 
-    def read(search: Any, start: Any, depth: int, tidied: Any, checked: Any) -> Block | None:
-        program = ranked(search, start, depth, tidied, checked)
-        left.append(None if program is None else _left(search, start, program).left[0])
-        return program
+    def read(search: Any, start: Any, depth: int, tidied: Any, checked: Any) -> Any:
+        found = ranked(search, start, depth, tidied, checked)
+        left.append(None if found is None else _left(search, start, found[0]).left[0])
+        return found
 
     rebind(monkeypatch, "_ranked", read)
     moved = Counter[str]()

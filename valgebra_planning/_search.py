@@ -38,6 +38,7 @@ from valgebra_planning._valgebra import (
 from valgebra_planning.cells import Abstraction
 from valgebra_planning.contracts import (
     ATTEMPTS,
+    RECORDS,
     Contract,
     Opening,
     Postcondition,
@@ -322,6 +323,44 @@ def _carrying(path: tuple[str, ...], values: Validator[Any]) -> Validator[Any]:
     for key in reversed(path):
         values = record_of({key: values}, closed=False)
     return values
+
+
+def _recorded(
+    contract: Contract, goal: Validator[Any]
+) -> dict[tuple[str, ...], tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]]:
+    """Return the tests that put each record a result holds inside ``goal``, by the record's path.
+
+    A goal written as a record, as ``{"properties": {"status": {"const": "arrived"}}}``, is met by
+    part of a result, and no test reads a record against members. The fields below it that list
+    some tell that part, as `listings` reads a guard's: each is tested on the members a value of the
+    record in the goal carries there, one that may carry them all by no test, an observation
+    splitting the belief (Bertoli et al. 2006, Def. 3.6). The record lies inside past them all where
+    valgebra proves that every value carrying them does, and none is named where it does not, as
+    where the goal asks two fields to agree.
+    """
+    found: dict[tuple[str, ...], Any] = {}
+    if apart(goal, RECORDS):
+        return found
+    for slots in (contract.results, *(opening.opened for opening in contract.optional())):
+        for record in slots:
+            depth = len(record.path)
+            below = [
+                slot
+                for slot in slots
+                if slot.path[:depth] == record.path != slot.path and slot.alternatives()[0]
+            ]
+            if not below or apart(record.values, goal):
+                continue
+            past, met, tests = record.values, intersection(record.values, goal), []
+            for slot in below:
+                members, path = slot.alternatives()[0], slot.path[depth:]
+                kept = [one for one in members if not apart(met, _carrying(path, listed([one])))]
+                if len(kept) < len(members):
+                    tests.append((slot.path, written(kept)))
+                    past = intersection(past, _carrying(path, listed(kept)))
+            if all(values for _, values in tests) and inside(past, goal) == "subset":
+                found[record.path] = tuple(tests)
+    return found
 
 
 #: A guard on a result a search tests: the results inside it and outside it, and its tests.
@@ -760,6 +799,8 @@ class _Search:
     tellings: dict[tuple[str, tuple[str, ...]], tuple[tuple[Any, ...], bool] | None] = field(
         default_factory=dict
     )
+    #: The tests that put each record of a tool's result in the goal, by the tool (`records`).
+    recorded: dict[str, dict[tuple[str, ...], Any]] = field(default_factory=dict)
     #: The optional arguments an input was written into among others its set lies in alike, by
     #: the tool and the input: the one written first, then the others (`reading`).
     alike: dict[tuple[str, str], tuple[str, ...]] = field(default_factory=dict)
@@ -1815,10 +1856,14 @@ class _Search:
         """Return the cells each side of a test leaves the values it narrows.
 
         A test for a key or against members leaves its value none, as no cells tell its sides
-        apart.
+        apart, and one against members leaves each record holding the value none where it holds, as
+        it may put that record in the goal (`_recorded`).
         """
         if not end.tool:
-            return {end.ref: frozenset()}, {end.ref: frozenset()}
+            none: frozenset[int] = frozenset()
+            path = end.ref.path if end.values else ()
+            around = [Ref(end.ref.variable, path[:steps]) for steps in range(len(path))]
+            return dict.fromkeys([*around, end.ref], none), {end.ref: none}
         cells, taken = held.get(end.ref, frozenset()), self.taken_by(end)
         then = {end.ref: cells & taken}
         if end.tool not in self.contracts:
@@ -1874,6 +1919,9 @@ class _Search:
                 continue
             told = self.telling(contract, slot)
             if told is None:
+                found = self.carried_in(after, contract, result, depth, slot, weak=weak)
+                if found is not None:
+                    return found
                 continue
             values, negated = told
             named = self.inside_of((contract.name, slot.path), cells, values)
@@ -1884,21 +1932,77 @@ class _Search:
             then = self.solve(after.narrowed(ref, tested), depth - 2, weak=weak)
             if then is None:
                 continue
-            outside = after.narrowed(ref, cells - tested)
-            otherwise = self.solve(outside, depth - 2, weak=False)
-            if otherwise is None and weak:
-                if not self.settled(outside):
-                    otherwise = self.solve(outside, depth - 2, weak=True)
-                otherwise = otherwise or self.stopping(outside, ref, depth - 2)
+            otherwise = self.missing(after.narrowed(ref, cells - tested), ref, depth - 2, weak=weak)
             if otherwise is not None:
                 sides = (otherwise, then) if negated else (then, otherwise)
                 return Block((), Branch(ref, "", "", *sides, values, negated=negated))
         return None
 
+    def missing(self, state: _State, ref: Ref, depth: int, *, weak: bool) -> Block | None:
+        """Return the program where a test of ``ref`` into the goal fails, as `observed` has it."""
+        otherwise = self.solve(state, depth, weak=False)
+        if otherwise is None and weak:
+            if not self.settled(state):
+                otherwise = self.solve(state, depth, weak=True)
+            otherwise = otherwise or self.stopping(state, ref, depth)
+        return otherwise
+
+    def carried_in(
+        self,
+        after: _State,
+        contract: Contract,
+        result: str,
+        depth: int,
+        record: Slot,
+        *,
+        weak: bool,
+    ) -> Block | None:
+        """Return the tests that put a record of the call's result in the goal (`_recorded`).
+
+        The side every test holds on returns the record, and each other, a case the observation
+        parts (Bertoli et al. 2006, Def. 3.6), is as `observed` has the one a field's test fails on.
+        A test takes a step, as one of a guard does (`sides`).
+        """
+        tests = self.records(contract).get(record.path)
+        if tests is None:
+            return None
+        if depth < _GUARD + len(tests) - 1:
+            self.cut += 1
+            return None
+        told = []
+        for path, values in tests:
+            ref = self.ref(result, path)
+            cells = after.cells(ref)
+            told.append(
+                _Told(ref, cells, self.inside_of((contract.name, path), cells, values), values)
+            )
+        if any(self.parts(test.cells, test.values) for test in told):
+            return None
+        whole = self.ref(result, record.path)
+        met = after.narrowed(whole, after.cells(whole) & self.goal)
+        (state, left), *missed = _past(met, after, told, depth)
+        program = self.solve(state, left, weak=weak)
+        for test, (state, left) in zip(reversed(told), missed, strict=True):
+            if program is None:
+                return None
+            otherwise = self.missing(state, test.ref, left, weak=weak)
+            program = None if otherwise is None else Block((), test.branch(program, otherwise))
+        return program
+
     def narrows(self, contract: Contract, slot: Slot, cells: frozenset[int]) -> bool:
-        """Return whether a test of a field's members may part what meets the goal from the rest."""
+        """Return whether a test of members may part what meets the goal from the rest."""
         meets = bool(cells & self.goal) and not cells <= self.goal
-        return meets and self.telling(contract, slot) is not None
+        return meets and (
+            self.telling(contract, slot) is not None or slot.path in self.records(contract)
+        )
+
+    def records(
+        self, contract: Contract
+    ) -> dict[tuple[str, ...], tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]]:
+        """Return the tests that put each record of a tool's result in the goal, read once."""
+        if contract.name not in self.recorded:
+            self.recorded[contract.name] = _recorded(contract, self.goal_values)
+        return self.recorded[contract.name]
 
     def telling(self, contract: Contract, slot: Slot) -> tuple[tuple[Any, ...], bool] | None:
         """Return the members a test of a result field into the goal names, as `_telling` does."""

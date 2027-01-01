@@ -310,6 +310,9 @@ class Opening(NamedTuple):
         return self.record.path if self.members else self.opened[0].path
 
 
+#: Every JSON object: a key is met in a record alone.
+RECORDS: Validator[Any] = compile_schema({"type": "object"})
+
 #: Every value a result may be where its contract declares no output set.
 ANY_JSON = Validator(JSON)
 
