@@ -268,8 +268,8 @@ class Race:
     #: The calls out told apart by position, and how the policy reads each.
     calls: tuple[Sent, ...] = ()
     readings: tuple[Reading, ...] = ()
-    #: Those of them waiting for a person's answer: their server holds no request, so they do not
-    #: act. And those no answer will come for.
+    #: Those of them between two rounds: their server holds no request, so they do not act, and
+    #: may reach their result. And those no answer will come for.
     paused: frozenset[Sent] = frozenset()
     lost: frozenset[Sent] = frozenset()
     #: The calls held past `POSITIONS`, and those of them no answer will come for: the tool, when
@@ -549,19 +549,18 @@ class Race:
         return replace(self, late=(*others, (call.tool, call.gone, reading)))
 
     def asked(self, call: Sent, now: float) -> Race:
-        """Return the race once ``call`` ended a round by asking a person: acted, or not yet.
+        """Return the race once ``call`` ended a round with no result: acted, or not yet.
 
-        It holds no result, and acts no more until the round that answers it is sent.
+        The answer ends its request (MCP 2026-07-28, the multi round-trip pattern), so the call acts
+        no more until its next round is sent. What the last round returns may rest on what an
+        earlier one kept in the request's state, or on a person's answer given between two, so its
+        result may be reached already, or at any moment until then: a yes given before a stop is
+        read after it.
         """
         race = self.passed(now)
         if call not in race.calls:
             return race
-        which = race.calls.index(call)
-        return replace(
-            race,
-            at={where: held for where, held in race.at.items() if where[which] in _EARLY},
-            paused=race.paused | {call},
-        )
+        return replace(race, paused=race.paused | {call})
 
     def resumed(self, call: Sent, now: float) -> Race:
         """Return the race once the round answering ``call``'s request is sent: it may act again."""
@@ -626,7 +625,7 @@ class Race:
         """Return each move the call ``which`` may make from ``state``, as `moves` yields them."""
         phase, reading, call = where[which], self.readings[which], self.calls[which]
         moves = reading.moves.get((phase, state)) or reading.others[phase]
-        if not moves or call in self.paused:
+        if not moves or (phase == _SENT and call in self.paused):
             return []
         if self.settling and call in self.lost and self.overtaken(call.tool, call.gone, where):
             return []

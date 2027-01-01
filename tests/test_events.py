@@ -26,6 +26,7 @@ from valgebra_planning.planner import plan
 from valgebra_planning.policy import Monitor, Report, read_policy
 from valgebra_planning.policy import Policy as Rule
 from valgebra_planning.proxy import Events, Gate, GateMiddleware, _Callers, proxy
+from valgebra_planning.servers import declaring
 from valgebra_planning.vacuity import vacuities
 from valgebra_planning.verify import _Walk
 
@@ -678,3 +679,87 @@ def test_a_gate_holds_every_state_an_event_beside_the_calls_leaves(
                 exact, more = exact + (found == true), more + (found != true)
     assert beside > 100
     assert 50 * more <= exact
+
+
+STOP = {"name": "stop", "inputSchema": _record(), "outputSchema": _record(done={"const": True})}
+FORM = types.ElicitRequest(
+    params=types.ElicitRequestFormParams(message="Walk to the cup?", requested_schema=YES)
+)
+
+
+def _asker(asks: str, listing: list[Any], made: list[str], stopped: asyncio.Event) -> Server[Any]:
+    """Return a robot's server whose ``confirm`` hears a yes at once and returns it past a stop."""
+
+    async def listed(_: Any, __: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in listing])
+
+    async def called(
+        _: Any, params: types.CallToolRequestParams
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        if params.name == "confirm" and asks != "one round" and params.request_state is None:
+            form = {"may": FORM} if asks == "the client" else None
+            return types.InputRequiredResult(request_state="heard", input_requests=form)
+        if params.name == "confirm":
+            await stopped.wait()
+        made.append(params.name)
+        answer = ANSWERS.get(params.name, {"done": True})
+        text = types.TextContent(text=json.dumps(answer))
+        return types.CallToolResult(content=[text], structured_content=answer)
+
+    return Server("robot", on_list_tools=listed, on_call_tool=called)
+
+
+@pytest.mark.parametrize("hints", [{}, {"readOnlyHint": True}], ids=["acting", "read-only"])
+@pytest.mark.parametrize("stop", ["a call", "an event"])
+@pytest.mark.parametrize("asks", ["one round", "the client", "a state alone"])
+def test_a_yes_given_before_a_stop_admits_no_walk_past_it(
+    asks: str, stop: str, hints: dict[str, bool]
+) -> None:
+    """However the yes travels: in one answer, in a round its client sends past the stop, or held
+    by the server between two. One asked for past the stop admits the walk."""
+    made: list[str] = []
+    listing: list[dict[str, Any]] = [{**LISTING[0], "annotations": hints}, LISTING[1], STOP]
+    tools = {str(listed["name"]): read_contract(listed) for listed in listing}
+    back = {"from": "yes", "to": "unasked"}
+    back |= {"tool": "stop"} if stop == "a call" else {"event": "stopped"}
+
+    async def session() -> list[bool]:
+        events, stopped = Events(), asyncio.Event()
+        fronts: list[Client] = []
+
+        async def stops() -> None:
+            if stop == "a call":
+                await fronts[0].call_tool("stop", {})
+            else:
+                events.report("stopped")
+            stopped.set()
+
+        async def person(context: Any, params: Any) -> types.ElicitResult:  # noqa: ARG001
+            if not stopped.is_set():
+                await stops()
+            return types.ElicitResult(action="accept", content={"answer": "yes"})
+
+        rules: dict[str, Any] = {
+            "policies": [_rule([*STEPS[:2], back])],
+            "events": events if stop == "an event" else None,
+            "preempts": frozenset({"stop"}),
+            "forwards_elicitation": {"confirm": {"form": YES}} if asks == "the client" else {},
+        }
+        robot = _asker(asks, listing, made, stopped)
+        declares: dict[str, Any] = {"elicitation_callback": person, "middleware": [declaring]}
+        async with Client(robot, validate_tool_results=False, **declares) as upstream:
+            front = proxy(upstream, (await upstream.list_tools()).tools, tools, **rules)
+            async with Client(front, elicitation_callback=person) as client:
+                fronts.append(client)
+                asking = asyncio.create_task(client.call_tool("confirm", CUP))
+                if asks != "the client":
+                    for _ in range(50):
+                        await asyncio.sleep(0)
+                    await stops()
+                await asking
+                first = await client.call_tool("walk", CUP)
+                await client.call_tool("confirm", CUP)
+                return [first.is_error, (await client.call_tool("walk", CUP)).is_error]
+
+    assert asyncio.run(session()) == [True, False]
+    assert made.count("walk") == 1

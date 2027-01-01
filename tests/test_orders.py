@@ -250,18 +250,22 @@ class Policy:
 
         The phase is 0 before it acts, 1 once it has, and 2 once it reached its result. A call no
         other overlaps acts as it is sent and reaches its result as it is answered.
+
+        One of several rounds acts while a round is out, since an answer ends its request. What its
+        last round returns may rest on what an earlier one kept in the request's state, or on what
+        a person answered between two, so its result is reached at any moment from its first send.
         """
         out = [
             r for r in call.rounds if (r[0] or 0) <= second <= (call.last if r[1] is None else r[1])
         ]
         lost = call.end == "lost" and second >= (call.rounds[-1][0] or 0)
-        if not out and not lost:
+        if phase == 0 and not out and not lost:
             return []
         if phase == 0:
             return [(1, None)] if spread or second == call.rounds[0][0] else []
-        if phase != 1 or call.end in ("error", "asked"):
+        if phase != 1 or call.end == "error":
             return []
-        if len(call.rounds) > 1 and not lost and second < (call.rounds[-1][0] or 0):
+        if not (call.rounds[0][0] or 0) <= second <= call.last:
             return []
         if not spread and second != call.rounds[-1][1]:
             return []
@@ -912,6 +916,24 @@ def test_a_walk_a_person_answered_late_moves_the_policy_from_then_on() -> None:
     for second, over in ((14, False), (15, True)):
         session.now = second
         assert ("over" in monitor.held()) == over
+
+
+def test_a_call_acts_until_its_round_ends_and_no_later_whatever_else_asks() -> None:
+    """A walk sent at 0 s asks at 2 s, and a halt at 3 s: the walk acted by 2 s if at all, so it is
+    over by 7 s at the latest."""
+    spec = _told(("still", "walk", "moving"), ("over", "halt", "ready"))
+    spec["transitions"] += [{"from": "moving", "after_s": 5, "to": "over"}]
+    session = Session(spec)
+    session.gate.preempts = frozenset()
+    for tool in ("walk", "halt"):
+        assert session.send(tool, None)
+    for second, call in ((2, 0), (3, 1)):
+        session.now = second
+        session.ends(session.calls[call], "asked")
+    monitor = session.gate.monitors[0]
+    for second, moving in ((6, True), (8, False)):
+        session.now = second
+        assert ("moving" in monitor.held()) == moving
 
 
 def test_one_that_settles_a_lost_call_and_is_read_by_its_answer_acts_past_its_send() -> None:

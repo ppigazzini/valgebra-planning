@@ -745,7 +745,8 @@ class Gate:
         """Hold ``call`` as out between two rounds, for as long as a request's state is sealed.
 
         A round's answer ends its request (MCP 2026-07-28, the multi round-trip pattern), so the
-        call acted or not, and acts no more before its next round is sent.
+        call acted or not, its result may be reached already, and it acts no more before its next
+        round is sent.
         """
         if call.monitors:
             self.overlap()

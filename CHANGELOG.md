@@ -6,6 +6,16 @@ All notable changes to valgebra-planning are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A yes given before a stop admits no act after it where the question takes more than one round. A
+  server answers a call with its own state, or with a request for a person's answer, and returns the yes
+  in a later round (MCP 2026-07-28, the multi round-trip pattern). In 0.0.22 and before, the proxy and a
+  run read that yes as given in the last round: with a policy that asks a confirmation for a walk and
+  takes it back at a stop, a walk went on past the stop, where the yes was heard before it. They hold the
+  call as one that may have heard it in any round, so the walk is refused until a yes is asked for after
+  the stop. A confirmation with no read-only hint beside a stop that is a call was refused already.
+
 ### Fixed
 
 - A loop's iteration ages what was read before it only where some result may take it there. A test

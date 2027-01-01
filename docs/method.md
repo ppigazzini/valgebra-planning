@@ -1231,14 +1231,17 @@ m/s lie in one set, so no set tells of a unit the server changed.
   server learns before it acts that no person can be asked, and a request of a mode that client
   leaves out is answered with error -32021 naming it, never forwarded. A server of an older
   protocol asks by a request of its own, which names no call the proxy holds: it is told that no
-  one can be asked. The round may have acted, so each policy holds the states before it; the server's state travels unread inside the proxy's,
+  one can be asked. The round may have acted and heard what the call returns, so each policy holds the states before
+  and after it; the server's state travels unread inside the proxy's,
   which the mcp SDK's request-state boundary seals under a key the process alone holds and binds
   to the call, the principal the token names, its client, issuer and subject, and an expiry; and
   the answers that resume it reach the server only inside the schema each form asked under, read
   closed, its `format` asserted, and a decline or a cancel only with no content. The round that resumes it retries the request its first round made (MCP 2026-07-28), so the
-rounds are one call to every policy, out from the first to its result. Asking, it held no result, and
-it acts no more until the round that answers is sent, so each policy holds every order it may take
-beside the calls made since. That round is held to the contract, the flow rules and those orders, and
+rounds are one call to every policy, out from the first to its result. Asking, it acts no more until
+the round that answers is sent, and what it returns past a stop may be a yes it heard before one, in a
+round its state carries or from the person asked: each policy holds every order the call and its result
+may take beside the calls made since, so such a yes admits no act after the stop, and one asked for
+after it does. That round is held to the contract, the flow rules and those orders, and
 it is refused past a stop made since, which ends the call. A request is answered once, within the ten
 minutes its state is sealed for, after which the call ends as one that answered with an error. Any other request is answered with a tool
   error. A form's answer is the client's to give, and no text of MCP keeps a client's model from
