@@ -26,6 +26,11 @@ All notable changes to valgebra-planning are recorded here. The format follows
   policy or a `fresh` rule keeps from a robot that walks is admitted after any stop. The walk is held as
   a call no answer came for, until a stop that `"settles"` walks is answered: a library whose stop ends
   a walk says so in `tools.json`, as `"settles": {"stop": ["walk_to"]}`.
+- A flow rule with `key` admits what both of two readings out at once returned. A tool looks a parcel's
+  contact up, asks a person, and returns the contact with the answer, and a second lookup of the parcel
+  is answered meanwhile. In 0.0.22 and before, the proxy takes the answer that came last as the latest
+  reading, so a notice goes to a contact the parcel may have no more. Either may have read last, so
+  where the two differ the notice is refused until the parcel is looked up again.
 
 ### Fixed
 

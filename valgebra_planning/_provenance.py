@@ -11,7 +11,7 @@ One store is held for each rule and, where its ``scope`` is the principal's, for
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from hashlib import blake2b
 from itertools import filterfalse, islice
 from typing import Any
@@ -199,6 +199,7 @@ class Provenance:
     def __init__(self, flows: Sequence[Flow], contracts: Mapping[str, Contract]) -> None:
         self.contracts = contracts
         self.rules = [_Rule(flow, contracts[flow.tool]) for flow in flows]
+        self.keyed = [flow for flow in flows if flow.key]
         #: By the rule's name, then by the principal, None for a rule every one shares.
         self.stores: dict[str, dict[object, _Store]] = {}
 
@@ -263,17 +264,27 @@ class Provenance:
         given: Mapping[str, Any],
         principal: object,
         current: Callable[[Flow], bool],
+        beside: Container[str] = (),
     ) -> None:
         """Hold what ``tool`` returned to a call that took ``given``, for each rule that reads it.
 
         ``read`` returns what the agent reads of the result, and ``current`` says whether a rule
-        with ``fresh`` may keep it.
+        with ``fresh`` may keep it. ``beside`` names each rule with a ``key`` another answer came
+        for as the call was out.
         """
         for rule in self.rules:
             flow = rule.flow
             if tool in flow.sources:
                 if current(flow):
-                    self.keep(rule, tool, read(), given, principal, frozenset({tool}))
+                    self.keep(
+                        rule,
+                        tool,
+                        read(),
+                        given,
+                        principal,
+                        frozenset({tool}),
+                        beside=flow.name in beside,
+                    )
             elif tool in flow.cleaned_by:
                 self.clean(rule, tool, read(), principal)
             elif not flow.only and (sources := self.handed(flow, tool, given, principal)):
@@ -287,11 +298,15 @@ class Provenance:
         given: Mapping[str, Any],
         principal: object,
         sources: frozenset[str],
+        *,
+        beside: bool = False,
     ) -> None:
         """Hold each part of ``values``, which ``tool`` returned, that a rule may be asked of.
 
         A rule with a ``key`` holds the latest answer for each value of it, and none to a call that
-        left the key out: which object that answer is of is the server's to choose. A yes, a no or
+        left the key out: which object that answer is of is the server's to choose. Of two calls out
+        at once either may have read last, so of an answer that came ``beside`` another the rule
+        holds what both returned. A yes, a no or
         a null a tool other than a source answers with passes (`valgebra_planning._carried.lets`).
         A store holding nothing is dropped, as the rule reads none and that one alike: one that
         marked a value holds half of `KEPT` beside it.
@@ -309,10 +324,25 @@ class Provenance:
             store = stores[whose] = _Store(_NONE if flow.only else flow.sources)
         key = _key(given[flow.key]) if flow.key else None
         if flow.key:
-            store.drop(key)
+            before = store.drop(key)
+            if beside:
+                kept = (value for value in kept if _key(value) in before)
         store.add(key, kept, sources)
         if not store.held:
             del stores[whose]
+
+    def rereads(
+        self, tool: str, given: Mapping[str, Any], other: str, taken: Mapping[str, Any]
+    ) -> Iterator[Flow]:
+        """Yield each rule whose value for a call to ``other`` taking ``taken`` an answer replaces.
+
+        The answer is ``tool``'s, to a call that took ``given``.
+        """
+        for flow in self.keyed:
+            reads = tool in flow.sources and (other in flow.sources or other == flow.tool)
+            named = reads and flow.key in given and flow.key in taken
+            if named and _key(given[flow.key]) == _key(taken[flow.key]):
+                yield flow
 
     def clean(self, rule: _Rule, tool: str, values: Iterable[object], principal: object) -> None:
         """Hold each value a source returned, and ``tool`` cleaned, as none's.

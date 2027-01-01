@@ -442,9 +442,12 @@ class Call(_orders.Sent):
     #: The rules a value it returns is fresh for, None where the gate was told of no send.
     fresh: set[str] | None = None
     #: The rules whose readings it withdraws, and those an argument of it passed that no call made
-    #: since withdrew: a later round of it sends the value the first did.
+    #: since withdrew and no later answer replaced: a later round of it sends the value the first
+    #: did.
     withdraws: frozenset[str] = frozenset()
     passed: set[str] = field(default_factory=set)
+    #: The rules with a ``key`` another call was answered for since its first round.
+    beside: set[str] = field(default_factory=set)
     #: How often each policy's states had lapsed into a bad one as it was sent, by the policy's
     #: name. A preempting call alone keeps it: no other is sent past such a lapse (`Gate.stopped`).
     fallen: Mapping[str, int] = field(default_factory=dict)
@@ -457,9 +460,10 @@ class Call(_orders.Sent):
     #: Whether its server answered a round with its state alone, and may work on: nothing settled
     #: the work since, and no later round asked a person.
     handed: bool = False
-    #: Who made it, as the rules that tell principals apart read it, and whom it asked for input.
+    #: Who made it, as the policies that tell principals apart read it, and as the flow rules and
+    #: the answer to its request do.
     principal: object = None
-    asked_of: object = None
+    caller: object = None
 
 
 @dataclass(slots=True)
@@ -762,7 +766,7 @@ class Gate:
         if not handed:
             self.landed(call)
         call.number, call.until = next(self.numbers), self.clock() + SEALED_SECONDS
-        call.asked_of = _principal()
+        call.caller = _principal()
         self._asked[call.number] = call
 
     def question(self, number: int) -> Call | None:
@@ -802,13 +806,10 @@ class Gate:
         The value, or each item of the array it is, is one a source returned since the last call
         that may act, where the rule is ``fresh``, and in the latest answer of a source call that
         took the sink's call's value at the rule's ``key``, where it has one. One that ``passed`` in
-        the call's first round and that no other call withdrew passes too, where the rule has no
-        later answer for the key.
+        the call's first round, that no other call withdrew and no later answer replaced, passes too
+        (`Call.passed`).
         """
-        principal = _principal()
-        if self._provenance.admits(flow, value, arguments, principal):
-            return None
-        if passed and not (flow.key and self._provenance.answer(flow, arguments, principal)):
+        if passed or self._provenance.admits(flow, value, arguments, _principal()):
             return None
         named = ", ".join(sorted(flow.sources))
         when = [
@@ -853,6 +854,7 @@ class Gate:
             self._shown.sends(call, settled=settled)
         if not self.flows:
             return call
+        call.caller = _principal()
         # A rule naming the calls that withdraw it is withdrawn by those alone.
         call.withdraws = frozenset(flow.name for flow in self.flows if flow.withdraws(tool, hints))
         if call.withdraws:
@@ -1360,14 +1362,30 @@ class Gate:
         if refused is not None:
             return refused
         if self.flows:
+            principal = _principal()
             self._provenance.hold(
                 tool,
                 lambda: (value, *read_out(content)),
                 arguments or {},
-                _principal(),
+                principal,
                 lambda flow: not flow.fresh or call.fresh is None or flow.name in call.fresh,
+                call.beside,
             )
+            if self._provenance.keyed:
+                self.reread(tool, arguments or {}, principal)
         return None
+
+    def reread(self, tool: str, arguments: Mapping[str, Any], principal: object) -> None:
+        """Tell each call out of an answer to ``tool``, for the rules with a ``key`` it is read by.
+
+        A reading still out may be older than the answer or newer, and a value a call sent in its
+        first round is the latest no more.
+        """
+        for other in (*self._reading, *self._asked.values()):
+            for flow in self._provenance.rereads(tool, arguments, other.tool, other.arguments):
+                if flow.scope != "principal" or other.caller == principal:
+                    other.beside.add(flow.name)
+                    other.passed.discard(flow.name)
 
 
 def _kind(value: Any) -> str:
@@ -1562,7 +1580,7 @@ def _answered_input(
         return _refusal(f"{params.name} answers no request the proxy forwarded", _ASKED)
     minted = json.loads(params.request_state)
     call = gate.question(minted["call"])
-    if call is None or call.asked_of != _principal():
+    if call is None or call.caller != _principal():
         return _refusal(ANSWERED.format(tool=params.name), _ASKED)
     refused = gate.answers(params.name, params.input_responses, minted["asked"])
     return _refusal(refused, _ASKED) if refused is not None else (minted["state"], call)

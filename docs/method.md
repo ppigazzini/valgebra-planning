@@ -967,7 +967,9 @@ source from equality with what a source tool returned, an assumption. With `only
 grounding gate of Sah et al. 2026: an argument equal to no value its sources returned is refused,
 and a value from a task input with it, since a proxy sees no task. An `only` rule with `fresh`
 admits only a value its sources returned since the last call that may act, and one with `key` only
-the latest value a source returned for a call taking the sink's call's value at the key. Its listing is the server's, read once for the tools it lists and the
+the latest value a source returned for a call taking the sink's call's value at the key. Of two such
+calls out at once, as where one asks a person between its rounds, either may have read last, so the
+rule admits a value both returned, and no other until the key is read again. Its listing is the server's, read once for the tools it lists and the
 contracts its gate holds, a cursor the server names twice and a listing past `MAX_PAGES` pages
 refused,
 or, with `spell_out`, each input schema written with `type` and a one-value `enum` for each

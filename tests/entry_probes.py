@@ -12,6 +12,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from itertools import count
 from typing import Any
 
 from mcp import Client, types
@@ -87,8 +88,11 @@ def _record(**fields: Any) -> dict[str, Any]:
     return {"type": "object", "properties": fields, "required": [*fields]}
 
 
-def _listed(name: str, gives: dict[str, Any], **takes: Any) -> dict[str, Any]:
-    return {"name": name, "inputSchema": _record(**takes), "outputSchema": gives}
+def _listed(
+    name: str, gives: dict[str, Any], hints: dict[str, bool] | None = None, **takes: Any
+) -> dict[str, Any]:
+    listed = {"name": name, "inputSchema": _record(**takes), "outputSchema": gives}
+    return listed | {"annotations": hints or {}}
 
 
 def _answered(value: dict[str, Any]) -> types.CallToolResult:
@@ -168,40 +172,68 @@ def _walked_past_a_stop(rounds: int) -> bool:
     return _proxied(listing, called, session, policies=[policy], events=events)
 
 
-def _grasped_past_a_walk(*, asks: bool) -> bool:
-    """Return whether a proxy lets a grasp take a distance just measured.
+def _read_past_a_question(
+    tools: dict[str, dict[str, Any]], read: dict[str, Any], rule: dict[str, Any], *, asks: bool
+) -> bool:
+    """Return whether a proxy lets a call to the last of ``tools`` take what the first returned.
 
-    Where the measure ``asks`` a person, the robot walks before the answer.
+    The first reads 1, then 2, and so on. Where it ``asks`` a person it does so in its first call,
+    and returns what it read with the answer. A call to the next of ``tools``, or to the first again
+    where there is none, is answered before the person is. Each call takes ``read``.
     """
-    far, done = _record(distance={"type": "number"}), _record(done={"const": True})
+    (source, *between), sink = list(tools)[:-1], list(tools)[-1]
     form = _record(near={"const": "yes"})
-    measure = _listed("measure", far) | {"annotations": {"readOnlyHint": True}}
-    grasp = _listed("grasp", done, distance={"type": "number"})
-    rule = {"name": "since the last move", "sources": ["measure"], "only": True, "fresh": True}
-    flow = read_flow(rule | {"sink": {"tool": "grasp", "argument": "distance"}})
-    fronts: list[Client] = []
+    fronts, reads = list[Client](), count(1)
 
     async def called(params: types.CallToolRequestParams) -> Any:
-        if params.name != "measure":
+        if params.name != source:
             return _answered({"done": True})
-        if asks and params.request_state is None:
+        if params.request_state is not None:
+            return _answered({"at": int(params.request_state)})
+        at = next(reads)
+        if asks and at == 1:
             asked = types.ElicitRequestFormParams(message="Near?", requested_schema=form)
             request = types.ElicitRequest(params=asked)
-            return types.InputRequiredResult(request_state="1.2", input_requests={"near": request})
-        return _answered({"distance": 1.2})
+            return types.InputRequiredResult(request_state="1", input_requests={"near": request})
+        return _answered({"at": at})
 
     async def person(context: Any, params: Any) -> types.ElicitResult:  # noqa: ARG001
-        await fronts[0].call_tool("walk", {})
+        await fronts[0].call_tool((between or [source])[0], read)
         return types.ElicitResult(action="accept", content={"near": "yes"})
 
     async def session(client: Client) -> bool:
         fronts.append(client)
-        assert await _made(client, "measure")
-        return await _made(client, "grasp", distance=1.2)
+        assert await _made(client, source, **read)
+        return await _made(client, sink, at=1, **read)
 
-    listing = [measure, _listed("walk", done), grasp]
-    asking = {"forwards_elicitation": {"measure": {"form": form}}}
+    sunk = {"sink": {"tool": sink, "argument": "at"}, "sources": [source], "only": True}
+    asking = {"forwards_elicitation": {source: {"form": form}}}
+    flow = read_flow({"name": "the latest reading"} | sunk | rule)
+    listing = [_listed(name, **each) for name, each in tools.items()]
     return _proxied(listing, called, session, person, flows=[flow], **asking)
+
+
+NUMBER, DONE = {"type": "number"}, _record(done={"const": True})
+
+
+def _grasped_past_a_walk(*, asks: bool) -> bool:
+    """Return whether a grasp takes a distance measured, the robot having walked as it ``asks``."""
+    tools = {
+        "measure": {"gives": _record(at=NUMBER), "hints": {"readOnlyHint": True}},
+        "walk": {"gives": DONE},
+        "grasp": {"gives": DONE, "at": NUMBER},
+    }
+    return _read_past_a_question(tools, {}, {"fresh": True}, asks=asks)
+
+
+def _sent_past_a_second_reading(*, asks: bool) -> bool:
+    """Return whether a notice takes a contact read, and read again and changed as it ``asks``."""
+    parcel = {"parcel": {"type": "string"}}
+    tools = {
+        "look": {"gives": _record(at=NUMBER), "hints": {"readOnlyHint": True}, **parcel},
+        "notify": {"gives": DONE, "at": NUMBER, **parcel},
+    }
+    return _read_past_a_question(tools, {"parcel": "p1"}, {"key": "parcel"}, asks=asks)
 
 
 def _grasped_as_the_robot_walks(rounds: int) -> bool:
@@ -260,6 +292,15 @@ PROBES: tuple[Probe, ...] = (
         then=True,
         now=False,
         control=1,
+        alike=True,
+    ),
+    Probe(
+        entry="A flow rule with `key` admits what both of two readings out at once returned",
+        question=lambda asks: _sent_past_a_second_reading(asks=asks),
+        case=True,
+        then=True,
+        now=False,
+        control=False,
         alike=True,
     ),
     Probe(

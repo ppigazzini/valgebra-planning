@@ -7,6 +7,7 @@ refused, and what is dropped must be refused too.
 from __future__ import annotations
 
 import asyncio
+import itertools
 from typing import Any
 
 import pytest
@@ -21,7 +22,7 @@ from valgebra_planning._provenance import MARKS, SET, read_out
 from valgebra_planning.contracts import Contract, read_contract
 from valgebra_planning.flows import read_flow
 from valgebra_planning.mining import LARGE
-from valgebra_planning.proxy import Gate, proxy
+from valgebra_planning.proxy import Call, Gate, proxy
 
 TEXT = {"type": "string"}
 HOLDING = {"type": "object", "properties": {"at": TEXT}, "required": ["at"]}
@@ -223,6 +224,90 @@ def test_a_value_sent_in_the_first_round_passes_the_next_but_past_a_later_answer
     if read:
         assert gate.after("read_page", {"said": "bob"}, read) is None
     assert (gate.before("send", letter, resumed=call) is None) is passes
+
+
+def _orders(calls: int) -> set[tuple[int, ...]]:
+    """Return each order of the sends and answers of ``calls``, the first time of each its send."""
+    return set(itertools.permutations([call for call in range(calls) for _ in range(2)]))
+
+
+def _read(gate: Gate, order: tuple[int, ...], said: tuple[str, ...], page: Any = 1) -> None:
+    """Send and answer a read of ``page`` for each of ``said``, in ``order``."""
+    out: dict[int, Call] = {}
+    for call in order:
+        if call in out:
+            given, answer = out[call].arguments, {"said": said[call]}
+            assert gate.after("read_page", answer, given, out[call]) is None
+        else:
+            assert gate.before("read_page", {"page": page}) is None
+            out[call] = gate.made("read_page")
+
+
+@pytest.mark.parametrize("fresh", [{}, {"fresh": True}], ids=["keyed", "keyed-and-fresh"])
+@pytest.mark.parametrize("calls", [1, 2, 3])
+def test_a_keyed_rule_holds_what_each_answer_that_may_be_the_latest_returned(
+    calls: int, fresh: dict[str, Any]
+) -> None:
+    """A page is read at a moment between a call's send and its answer, so a call may have read it
+    last where each other was sent before its answer. A name all of those returned passes."""
+    for order, said in itertools.product(_orders(calls), itertools.product("ab", repeat=calls)):
+        gate = _gate(TEXT, only=True, key="page", **fresh)
+        _read(gate, order, said)
+        ends = [len(order) - 1 - order[::-1].index(call) for call in range(calls)]
+        last = max(order.index(call) for call in range(calls))
+        latest = {said[call] for call in range(calls) if ends[call] > last}
+        for name in "ab":
+            passes = gate.before("send", {"to": name, "page": 1}) is None
+            assert passes <= (latest == {name}), (order, said, name)
+            # Of three the rule may hold less: an answer a later reading replaced still counts.
+            assert passes == (latest == {name}) or calls == 3, (order, said, name)
+
+
+@pytest.mark.parametrize(
+    ("page", "caller", "apart"),
+    [(1, "ann", False), (1.0, "ann", False), (2, "ann", True), (1, "bob", True)],
+    ids=["the-page", "as-json-writes-it", "another-page", "another-principal"],
+)
+def test_two_answers_read_at_once_are_held_apart_by_page_and_principal(
+    monkeypatch: pytest.MonkeyPatch, page: float, caller: str, *, apart: bool
+) -> None:
+    who = "ann"
+    monkeypatch.setattr("valgebra_planning.proxy._principal", lambda: who)
+    gate = _gate(TEXT, only=True, key="page", scope="principal")
+    assert gate.before("read_page", {"page": 1}) is None
+    first = gate.made("read_page")
+    who = caller
+    _read(gate, (0, 0), ("bob",), page)
+    who = "ann"
+    assert gate.after("read_page", {"said": "ann"}, {"page": 1}, first) is None
+    assert (gate.before("send", {"to": "ann", "page": 1}) is None) is apart
+
+
+def test_an_answer_of_no_source_reads_nothing_of_the_page() -> None:
+    """A letter answered as the page is read again is no reading beside it."""
+    gate = _gate(TEXT, only=True, key="page")
+    _read(gate, (0, 0), ("eve",))
+    letter = {"to": "eve", "page": 1}
+    assert gate.before("read_page", {"page": 1}) is None
+    reading = gate.made("read_page")
+    assert gate.before("send", letter) is None
+    assert gate.after("send", {"sent": True}, letter, gate.made("send")) is None
+    assert gate.after("read_page", {"said": "ann"}, {"page": 1}, reading) is None
+    assert gate.before("send", letter | {"to": "ann"}) is None
+
+
+@pytest.mark.parametrize("names", [("bob",), ("bob", "eva")], ids=["one", "two-at-once"])
+def test_a_value_sent_in_the_first_round_is_replaced_by_answers_that_do_not_hold_it(
+    names: tuple[str, ...],
+) -> None:
+    gate = _gate(TEXT, only=True, key="page")
+    _read(gate, (0, 0), ("eve",))
+    letter = {"to": "eve", "page": 1}
+    assert gate.before("send", letter) is None
+    call = gate.made("send")
+    gate.waits(call)
+    _read(gate, (0, 1, 1, 0) if len(names) > 1 else (0, 0), names)
+    assert gate.before("send", letter, resumed=call) is not None
 
 
 @pytest.mark.parametrize(
