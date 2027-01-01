@@ -486,8 +486,9 @@ policies=policies)` then answers each customer as a proxy of their own would:
 A value a tool mints is still held to be one for all of them. A rule without `"scope": "principal"` reads
 every caller's calls, so `apart` refuses it by its name when the proxy is made.
 
-`offers` needs no `apart`. A tool it leaves out is answered as one the proxy lacks, a caller nothing names
-over HTTP is listed none, and a listing is marked private to its caller, so no shared cache keeps it.
+`offers` needs no `apart`. A tool it leaves out is answered as one the proxy lacks, and no refusal tells
+the caller its name: where a customer's call waits for a tool of the staff's alone, it reads that `a call
+to a tool you are not offered leads on`. A caller nothing names over HTTP is listed none, and a listing is marked private to its caller, so no shared cache keeps it.
 
 ## The gate inside a server
 

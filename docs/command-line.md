@@ -310,7 +310,8 @@ the test of the result a program writes: `from seated, set_posture(posture='stan
 'done' leads to standing`. Where none admits it at once, it names those the fewest steps short of
 one that does, and where no call ever does, as for a shipment of an order once canceled, it names
 none: an agent may take a call named in a denial as another route to what was denied (Lian et al.
-2026). So the refused tool is named only by other arguments than the refused ones, as
+2026). For the same reason a proxy that offers each caller tools of its own (`offers`) writes `a tool
+you are not offered` for any other a refusal would name. The refused tool is named only by other arguments than the refused ones, as
 `arm(action='release') leads to free` where a gesture is refused while the arm holds a pose, and
 only where they lead to a state that admits the refused call. Write in a `reason` why the rule
 holds, and no other tool that reaches what it refuses: the calls that lead on are named from the
@@ -367,7 +368,10 @@ under, read closed, its `format` asserted, a decline or a cancel carrying no con
 library names and the agent's client declares, and a request of a mode that client leaves out is
 answered with error `-32021`, naming it. No one is asked through a client or a server of an older
 protocol, whose results hold no request. An agent connects to the proxy as to any stdio server, and
-no agent changes.
+no agent changes. One whose client speaks a revision before 2026-07-28 reads each tool's result as an
+object, as that revision has it: a tool whose output schema does not say `"type": "object"` at its root,
+one that returns a list among them, is listed with that schema at a property `result`, and its value is
+answered there, as the mcp SDK's own server does. The text it is answered with is the value alone.
 
 The command serves over stdio alone. The proxy `read_proxy` returns is a server of the mcp SDK, whose
 own app serves it over HTTP to clients holding a token ([the proxy over

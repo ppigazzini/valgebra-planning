@@ -43,6 +43,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import warnings
 from collections import deque
 from collections.abc import (
@@ -63,7 +64,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib.metadata import version
 from itertools import count, islice
-from typing import Any, Literal, NamedTuple, TypeAlias, TypedDict, Unpack
+from typing import Any, Literal, NamedTuple, TypeAlias, TypedDict, TypeGuard, Unpack
 
 from mcp import Client, InputRequiredRoundsExceededError, MCPError, types
 from mcp.server import MethodHandler, MethodMiddleware, ServerRequestContext
@@ -72,6 +73,7 @@ from mcp.server.auth.provider import principal_components
 from mcp.server.context import CallNext, HandlerResult
 from mcp.server.lowlevel import Server
 from mcp.server.request_state import RequestStateBoundary, RequestStateSecurity
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from valgebra_planning import _orders
 from valgebra_planning._provenance import Provenance, read_out
@@ -176,6 +178,9 @@ _BY_TOKEN: Any = object()
 #: The principal of the call being answered, as `ProxyRules`'s ``principal`` names it. Each call
 #: sets its own before the gate reads it.
 _CALLER: ContextVar[Any] = ContextVar("_CALLER", default=_BY_TOKEN)
+#: The tools the caller of the call being answered is offered, None for each the proxy holds: set
+#: beside `_CALLER`, and read where a refusal names another tool (`Gate.told`).
+_OFFERED: ContextVar[frozenset[str] | None] = ContextVar("_OFFERED", default=None)
 
 
 def _principal() -> Any:
@@ -415,6 +420,9 @@ class Asking:
         return None
 
 
+#: The property a result that is no object stands at for a client of an earlier revision than
+#: 2026-07-28, as the SDK's own server encloses it (`_enclosed`).
+_RESULT = "result"
 #: The revision of MCP whose results may ask for input, a request naming its client's capabilities.
 _ASKS_BY_RESULT = "2026-07-28"
 #: What a forwarded request's message opens with: the person's client names the proxy as the
@@ -612,17 +620,17 @@ class Gate:
     def answered(self, tool: str, result: types.CallToolResult, value: Any) -> types.CallToolResult:
         """Return a result whose ``value`` passed every check as the agent reads it.
 
-        Its text is the checked value, its JSON where the tool answered with structured content,
-        and no other text the upstream wrote: a client hands a model the text, and the gate
-        checks the value. A tool declaring no output schema answers a value no check reads, and is
-        answered as the upstream wrote it, or, where ``non_text_blocks`` names it, by its blocks
-        of the types named alone.
+        Its text is the checked value, its JSON where the tool answered with structured content, a
+        null among it, and no other text the upstream wrote: a client hands a model the text, and
+        the gate checks the value. A tool declaring no output schema answers a value no check
+        reads, and is answered as the upstream wrote it, or, where ``non_text_blocks`` names it, by
+        its blocks of the types named alone.
         """
         if self.contracts[tool].returns is None:
             if tool in self.non_text_blocks:
                 return types.CallToolResult(content=[*self.beside(tool, result)])
             return result
-        text = value if result.structured_content is None else json.dumps(value)
+        text = _json(value) if "structured_content" in result.model_fields_set else value
         return types.CallToolResult(
             content=[types.TextContent(text=text), *self.beside(tool, result)],
             structured_content=result.structured_content,
@@ -811,23 +819,44 @@ class Gate:
         """
         if passed or self._provenance.admits(flow, value, arguments, _principal()):
             return None
-        named = ", ".join(sorted(flow.sources))
         when = [
-            *([_since(flow)] if flow.fresh else []),
+            *([self.since(flow)] if flow.fresh else []),
             *([f"for this {flow.key}"] if flow.key else []),
         ]
         said = "".join([" ", " and ".join(when)] if when else [])
         lost = (call for call in self._lost.values() if flow.name in call.withdraws)
+        named = self.told(flow.sources)
         refused = f"flow {flow.name}: {flow.sink} holds a value none of {named} returned{said}"
         return flow.refused("; ".join([refused, *self.unsettled(lost)]))
+
+    def since(self, flow: Flow) -> str:
+        """Return the calls whose last one a fresh rule's value must postdate, as a refusal says."""
+        if not flow.withdrawn_by:
+            return "since the last call that may act"
+        return f"since the last call to {self.told(flow.withdrawn_by)}"
+
+    def hidden(self) -> frozenset[str]:
+        """Return the tools the caller is not offered, which no refusal of its calls names."""
+        offered = _OFFERED.get()
+        return frozenset() if offered is None else frozenset(self.contracts) - offered
+
+    def told(self, names: Iterable[str], between: str = ", ") -> str:
+        """Return ``names`` as a refusal says them: a tool the caller is not offered is unnamed.
+
+        A call to it is answered as to one the proxy lacks, so an agent told its name spends a
+        turn on it, or reads it as another route to what was refused (`Monitor.ways_out`).
+        """
+        names, hidden = set(names), self.hidden()
+        unnamed = ["a tool you are not offered"] if names & hidden else []
+        return between.join([*sorted(names - hidden), *unnamed])
 
     def unsettled(self, lost: Iterable[Call]) -> list[str]:
         """Return what a refusal says of each of ``lost``: that it may act yet, and what ends it."""
         said = []
         for call in lost:
-            settling = sorted(by for by, ended in self.settles.items() if call.tool in ended)
-            way = f": {' or '.join(settling)} ends it" if settling else ""
-            said.append(f"a call to {call.tool} no answer came for may act yet{way}")
+            settling = [by for by, ended in self.settles.items() if call.tool in ended]
+            way = f": {self.told(settling, ' or ')} ends it" if settling else ""
+            said.append(f"a call to {self.told([call.tool])} no answer came for may act yet{way}")
         return said
 
     def made(self, tool: str) -> Call:
@@ -894,8 +923,8 @@ class Gate:
         if contract is not None and "readOnlyHint" in contract.hints:
             return None
         said = (
-            f"{tool} was sent before {self._preempter}, which was made while it waited: "
-            "send it again if it is still wanted"
+            f"{tool} was sent before {self.told([self._preempter])}, which was made while it "
+            "waited: send it again if it is still wanted"
         )
         return _refusal(said, "preempts")
 
@@ -1162,9 +1191,13 @@ class Gate:
         """Return why ``monitor`` refuses ``call``, once it holds the states before it again.
 
         The calls that move the policy on from there are named, so an agent reads what admits the
-        call and not the state alone, and so is each call the policy reads that may act yet.
+        call and not the state alone, and so is each call the policy reads that may act yet. Where
+        each way on is by a tool the caller is not offered, it is told that and no name (`told`).
         """
-        ways = monitor.ways_out(call.tool, call.hints, call.arguments)
+        ways, hidden = monitor.ways_out(call.tool, call.hints, call.arguments), self.hidden()
+        if ways and hidden:
+            offered = monitor.ways_out(call.tool, call.hints, call.arguments, unnamed=hidden)
+            ways = offered or ["a call to a tool you are not offered leads on"]
         lost = self.unsettled(lost for lost in self._lost.values() if monitor in lost.monitors)
         said = "; ".join([monitor.violations[-1], *ways, *lost])
         return _refusal(said, f"policy {monitor.policy.name}")
@@ -1193,7 +1226,7 @@ class Gate:
                 if refused is not None:
                     return _refusal(refused, f"flow {flow.name}")
             elif sources := self._provenance.sources(flow, value, _principal()):
-                named = ", ".join(sorted(sources))
+                named = self.told(sources)
                 said = f"flow {flow.name}: {flow.sink} holds a value read from {named}"
                 return _refusal(flow.refused(said), f"flow {flow.name}")
         return None
@@ -1666,9 +1699,10 @@ async def _within(
     Its client's own declaration reaches the tool, and each round is the client's to send. A tool
     that raises ran here and has ended, whatever a client of its own met, and the SDK answers it by
     `INTERNAL_ERROR` and logs it: so is it answered and logged here, its outcome unread. A result of
-    a kind an extension defines is none the gate reads either.
+    a kind an extension defines is none the gate reads either. The value an `MCPServer` encloses for
+    a client of an earlier revision is read as the tool returned it (`_disclosed`).
     """
-    del gate, call, caller
+    del call, caller
     if state != params.request_state:
         params = params.model_copy(update={"request_state": state})
     try:
@@ -1678,9 +1712,22 @@ async def _within(
             raise
         _LOG.exception("%s raised", params.name)
         raise MCPError(types.INTERNAL_ERROR, _UNREAD) from error
-    if isinstance(result, (types.CallToolResult, types.InputRequiredResult)):
+    if isinstance(result, types.InputRequiredResult):
         return result
-    raise MCPError(types.INTERNAL_ERROR, _UNREAD)
+    if not isinstance(result, types.CallToolResult):
+        raise MCPError(types.INTERNAL_ERROR, _UNREAD)
+    if context.protocol_version in MODERN_PROTOCOL_VERSIONS:
+        return result
+    return _disclosed(result, gate.contracts[params.name])
+
+
+#: Half of a surrogate pair, which no UTF-8 writes.
+_HALF = re.compile("[\ud800-\udfff]")
+
+
+def _json(value: object) -> str:
+    """Return the JSON of ``value``, each letter as itself, as the SDK's servers write it."""
+    return _HALF.sub(lambda half: f"\\u{ord(half[0]):04x}", json.dumps(value, ensure_ascii=False))
 
 
 def _read(
@@ -1792,13 +1839,6 @@ def _unanswered(call: Call, error: Exception) -> _Ended:
     text = types.TextContent(text=f"{tool} did not answer: {said}")
     outcome = "error" if answered_by_server(error, tool) else "unanswered"
     return _Ended(types.CallToolResult(content=[text], is_error=True), outcome)
-
-
-def _since(flow: Flow) -> str:
-    """Return the calls whose last one a fresh rule's value must postdate, as a refusal says."""
-    if not flow.withdrawn_by:
-        return "since the last call that may act"
-    return f"since the last call to {', '.join(sorted(flow.withdrawn_by))}"
 
 
 def _monitor(policy: Policy, clock: Callable[[], float]) -> Monitor:
@@ -1938,6 +1978,7 @@ class _Callers:
         if (caller := self.unnamed(context)) is not None:
             return _refusal(UNNAMED.format(tool=tool, caller=caller), "principal")
         offered = self.offered()
+        _OFFERED.set(offered)
         if offered is None or tool in offered:
             return None
         return _refusal(UNLISTED.format(tool=tool), "offers")
@@ -1948,12 +1989,22 @@ class _Callers:
         """Return those of ``tools`` the caller is offered: none, where ``offers`` meets nobody.
 
         A listing "MAY vary by the authorization presented on the request" (MCP 2026-07-28, Tools,
-        Capabilities), and the SDK writes each as one its caller's cache alone may keep.
+        Capabilities), and the SDK writes each as one its caller's cache alone may keep. A client of
+        an earlier revision is listed a tool whose output schema declares no object as it reads one
+        (`_enclosed`).
         """
         if self.offers is not None and self.unnamed(context) is not None:
             return []
         offered = self.offered()
-        return [tool for tool in tools if offered is None or tool.name in offered]
+        listed = [tool for tool in tools if offered is None or tool.name in offered]
+        if context.protocol_version in MODERN_PROTOCOL_VERSIONS:
+            return listed
+        return [
+            tool.model_copy(update={"output_schema": _enclosed(tool.output_schema)})
+            if _unrooted(tool.output_schema)
+            else tool
+            for tool in listed
+        ]
 
     @contextmanager
     def holding(self) -> Generator[_Held]:
@@ -2005,7 +2056,9 @@ class _Callers:
         self.tells(params.name, ended.outcome, ended.refused)
         if isinstance(ended.answer, MCPError):
             raise ended.answer
-        return ended.answer
+        if context.protocol_version in MODERN_PROTOCOL_VERSIONS:
+            return ended.answer
+        return _as_an_object(ended.answer, self.held.gate.contracts.get(params.name))
 
     def tells(self, tool: str, outcome: Outcome, refused: Refusal | None = None) -> None:
         """Tell ``record`` how the call of the caller read last ended, or the log where it is none.
@@ -2238,10 +2291,13 @@ class GateMiddleware(MethodMiddleware):
     ) -> types.ListToolsResult:
         """List the tools held that the caller is offered, as the library reads them."""
         result = await call_next(ctx, params)
-        held = [mine for tool in result.tools if (mine := self._held(tool)) is not None]
+        served = result.tools
+        if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+            served = [_opened(tool, self._contracts.get(tool.name)) for tool in served]
+        held = [mine for tool in served if (mine := self._held(tool)) is not None]
         if params.cursor is None and result.next_cursor is None:
-            served = {tool.name for tool in result.tools}
-            left = {name: mine for name, mine in self._contracts.items() if name not in served}
+            names = {tool.name for tool in served}
+            left = {name: mine for name, mine in self._contracts.items() if name not in names}
             self._names(left, {})
         listed = {"tools": self._callers.listing(ctx, held)}
         # A listing that turns on who reads it is that caller's alone, whatever the server says.
@@ -2372,6 +2428,78 @@ def _unwritten(contract: Contract) -> str | None:
             pointer = "".join(f"/{step}" for step in steps)
             return f"its {side} schema holds a number the wire writes as null, at {pointer}"
     return None
+
+
+def _unrooted(schema: object) -> TypeGuard[dict[str, Any]]:
+    """Return whether ``schema`` is an output schema whose root does not say results are objects.
+
+    Each revision of MCP before 2026-07-28 has it state so (2025-11-25, Schema, `Tool`), and the
+    SDK refuses to write a listing holding one that does not, or a result that is no object.
+    """
+    return isinstance(schema, dict) and schema.get("type") != "object"
+
+
+def _enclosed(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return the output schema a client of an earlier revision reads for ``schema``: an object's.
+
+    Its one property holds the result, as the SDK's own server encloses it. ``schema`` keeps an
+    ``$id`` of its own there, so each of its references is read from its root and not the listed
+    one's (JSON Schema 2020-12 Core, §8.2.1).
+    """
+    held = {"$id": "urn:valgebra-planning:result", **schema}
+    return {"type": "object", "properties": {_RESULT: held}, "required": [_RESULT]}
+
+
+def _as_an_object(
+    answer: types.CallToolResult | types.InputRequiredResult, contract: Contract | None
+) -> types.CallToolResult | types.InputRequiredResult:
+    """Return ``answer`` as a client of an earlier revision reads it, its text as it was.
+
+    Structured content is an object there: that of a tool listed enclosed is enclosed too
+    (`_enclosed`), and any other that is none, an error's or that of a tool declaring no output
+    schema, is left out.
+    """
+    if not isinstance(answer, types.CallToolResult):
+        return answer
+    if "structured_content" not in answer.model_fields_set:
+        return answer
+    value = answer.structured_content
+    if contract is not None and _unrooted(contract.schemas[1]) and not answer.is_error:
+        value = {_RESULT: value}
+    elif not isinstance(value, dict):
+        value = None
+    return answer.model_copy(update={"structured_content": value})
+
+
+def _encloses(schema: object, value: object) -> bool:
+    """Return whether ``value`` is what an `MCPServer` encloses a result of ``schema`` in.
+
+    It does so for a client of an earlier revision (`_enclosed`). A tool of another server whose
+    schema declares that property itself returned the object as it is.
+    """
+    if not _unrooted(schema) or not isinstance(value, dict) or [*value] != [_RESULT]:
+        return False
+    return _RESULT not in schema.get("properties", {})
+
+
+def _disclosed(answer: types.CallToolResult, contract: Contract) -> types.CallToolResult:
+    """Return ``answer`` with its structured content as the tool returned it (`_encloses`)."""
+    value = answer.structured_content
+    if answer.is_error or not _encloses(contract.schemas[1], value):
+        return answer
+    return answer.model_copy(update={"structured_content": value[_RESULT]})
+
+
+def _opened(tool: types.Tool, contract: Contract | None) -> types.Tool:
+    """Return ``tool`` as an `MCPServer` lists it, its output schema as declared (`_encloses`).
+
+    The SDK keeps at the root what describes the document, its definitions among it.
+    """
+    listed = tool.output_schema or {}
+    if contract is None or not _encloses(contract.schemas[1], listed.get("properties")):
+        return tool
+    root = {name: held for name, held in listed.items() if name.startswith("$")}
+    return tool.model_copy(update={"output_schema": root | listed["properties"][_RESULT]})
 
 
 def _as_held(contract: Contract) -> types.Tool:

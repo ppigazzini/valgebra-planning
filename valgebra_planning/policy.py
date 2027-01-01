@@ -53,7 +53,7 @@ import math
 import operator
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping, MutableSequence, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, MutableSequence, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -1640,6 +1640,8 @@ class Monitor:
         tool: str,
         hints: frozenset[str] = frozenset(),
         arguments: Mapping[str, Any] | None = None,
+        *,
+        unnamed: Container[str] = (),
     ) -> list[str]:
         """Return each call that may lead the run on to where a refused call to ``tool`` is made.
 
@@ -1659,7 +1661,8 @@ class Monitor:
         earlier transitions of its state take each of its calls (`leads`). A call carrying the
         ``per`` argument in ``arguments`` is an event of its value's instance alone (Roşu and Chen
         2012, Def. 11), so the states read are that instance's, or, for a value no call has carried,
-        the states a new instance starts in; no instance is made.
+        the states a new instance starts in; no instance is made. A call to a tool of ``unnamed``,
+        one the caller is not offered, is left out.
         """
         policy, held = self.policy, self.instance_held(arguments)
         if held & policy.bad:
@@ -1667,6 +1670,8 @@ class Monitor:
         leading = {at for at in policy.entered() if not self.refuses(at, tool, hints, arguments)}
 
         def named(transition: Transition) -> bool:
+            if transition.tool in unnamed:
+                return False
             if not transition.reads(tool, hints):
                 return policy.leads(transition, None, arguments)
             if arguments is None or transition.target not in leading:

@@ -916,7 +916,7 @@ it leaves the run, and the paths of the value's first three failures, at most, e
 breaks and what the contract asks for there, but never
 the value or a key the schemas do not declare, so a refused result reaches the agent through no
 error. A result that passes is answered with the checked value as its text, its JSON where the
-server answered with structured content, and with a block other than text only for a tool
+server answered with structured content, each letter as itself, and with a block other than text only for a tool
 `tools.json` names under `"nonTextBlocks"`, since a client hands a model the text and the gate
 checks the value. A tool named there that declares no output schema, as the mcp SDK writes one that
 returns an `Image`, answers the blocks named for it and nothing else. An error

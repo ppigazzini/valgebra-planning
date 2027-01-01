@@ -15,9 +15,12 @@ from dataclasses import dataclass
 from itertools import count
 from typing import Any
 
-from mcp import Client, types
+from mcp import Client, MCPError, types
+from mcp.client import MCPMessage, SendNext
 from mcp.client.session import ElicitationFnT
+from mcp.server import MCPServer
 from mcp.server.lowlevel import Server
+from pydantic import RootModel
 
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
@@ -25,7 +28,7 @@ from valgebra_planning.flows import read_flow
 from valgebra_planning.planner import plan
 from valgebra_planning.policy import read_policy
 from valgebra_planning.privilege import read_privileges
-from valgebra_planning.proxy import Events, proxy
+from valgebra_planning.proxy import Events, GateMiddleware, proxy
 from valgebra_planning.servers import declaring
 from valgebra_planning.verify import verify
 
@@ -330,6 +333,119 @@ def _called_first(depth: int) -> str:
     return found.program.calls[0].tool if found.program else "none"
 
 
+def _hand_seen(text: str) -> bool:
+    """Return whether a proxy answers a hand its server writes as the JSON ``text``, or as a null.
+
+    A server of no SDK writes a null, which the mcp SDK's own leaves out of what it writes.
+    """
+    listing = [_listed("held", {"type": ["object", "null"]})]
+    told: list[str] = []
+
+    async def writes(message: MCPMessage[Any], call_next: SendNext) -> dict[str, Any]:
+        if message.method != "tools/call":
+            return await call_next(message)
+        return {"resultType": "complete", "content": [], "structuredContent": json.loads(text)}
+
+    async def asked() -> bool:
+        contracts = {one["name"]: read_contract(one) for one in listing}
+        served = [types.Tool.model_validate(one) for one in listing]
+        robot = Client(Server("robot"), middleware=[writes], validate_tool_results=False)
+        async with robot as upstream:
+            front = proxy(upstream, served, contracts, record=lambda one: told.append(one.outcome))
+            async with Client(front, validate_tool_results=False) as client:
+                await client.call_tool("held", {})
+        return told == ["answered"]
+
+    return asyncio.run(asked())
+
+
+def _older_reads(gives: dict[str, Any]) -> bool:
+    """Return whether a client of MCP 2025-11-25 lists a proxy's tools, one giving ``gives``."""
+    listing = [_listed("look", gives), _listed("stop", _record())]
+    contracts = {one["name"]: read_contract(one) for one in listing}
+    served = [types.Tool.model_validate(one) for one in listing]
+
+    async def asked() -> bool:
+        async with Client(Server("robot")) as upstream:
+            older = Client(proxy(upstream, served, contracts), mode="legacy")
+            async with older as client:
+                try:
+                    return len((await client.list_tools()).tools) == len(listing)
+                except MCPError:
+                    return False
+
+    return asyncio.run(asked())
+
+
+class _Seen(RootModel[dict[str, str] | None]):
+    """What a robot sees: each thing by its name, or nothing."""
+
+
+def _gated(ends: str, *, mode: Any = "legacy") -> bool:
+    """Return whether a gate in an SDK server passes a result that leads a policy to a bad state."""
+    spec: dict[str, Any] = {"name": "no mug", "initial": "start", "bad": ["seen"]}
+    seen = {"properties": {"cup": {"const": "mug"}}, "required": ["cup"]}
+    step = {"from": "start", "tool": "look", "result": seen, "to": "seen"}
+
+    def look() -> _Seen:
+        return _Seen({"cup": ends})
+
+    def server(*middleware: Any) -> MCPServer:
+        held = MCPServer("robot", middleware=middleware)
+        held.add_tool(look)
+        return held
+
+    async def asked() -> bool:
+        async with Client(server(), mode="2026-07-28") as client:
+            entry = (await client.list_tools()).tools[0]
+        contracts = {"look": read_contract(entry.model_dump(by_alias=True, exclude_none=True))}
+        rules = [read_policy({**spec, "transitions": [step]})]
+        async with Client(server(GateMiddleware(contracts, policies=rules)), mode=mode) as client:
+            return await _made(client, "look")
+
+    return asyncio.run(asked())
+
+
+def _text_of(value: object) -> str:
+    """Return the text a proxy answers a result of ``value`` with."""
+    listing = [_listed("look", {"type": ["object", "string", "null"]})]
+    texts: list[str] = []
+
+    async def called(_: types.CallToolRequestParams) -> Any:
+        return types.CallToolResult(content=[], structured_content=value)
+
+    async def session(client: Client) -> bool:
+        answer = await client.call_tool("look", {})
+        texts.extend(block.text for block in answer.content if isinstance(block, types.TextContent))
+        return True
+
+    _proxied(listing, called, session)
+    return texts[0]
+
+
+def _refused_to(offers: set[str]) -> bool:
+    """Return whether a refusal tells a caller offered ``offers`` to call ``approve``."""
+    listing = [_listed("approve", _record()), _listed("open", _record())]
+    spec = {"name": "a door waits for a yes", "initial": "start", "bad": ["forced"]}
+    steps = [
+        {"from": "start", "tool": "approve", "to": "approved"},
+        {"from": "start", "tool": "open", "to": "forced"},
+    ]
+    said: list[str] = []
+
+    async def called(_: types.CallToolRequestParams) -> Any:
+        return _answered({})
+
+    async def session(client: Client) -> bool:
+        answer = await client.call_tool("open", {})
+        said.extend(block.text for block in answer.content if isinstance(block, types.TextContent))
+        return "approve leads to" in said[0]
+
+    policy = read_policy({**spec, "transitions": steps})
+    rules: dict[str, Any] = {"policies": [policy], "offers": lambda _: offers}
+    return _proxied(listing, called, session, **rules)
+
+
 PROBES: tuple[Probe, ...] = (
     Probe(
         entry="A yes given before a stop admits no act after it where the question takes more",
@@ -402,6 +518,51 @@ PROBES: tuple[Probe, ...] = (
         now="ask",
         control=5,
         alike="ask",
+    ),
+    Probe(
+        entry="A client of an MCP revision before 2026-07-28 reads the tools of a proxy",
+        question=_older_reads,
+        case={"type": "array"},
+        then=False,
+        now=True,
+        control={"type": "object"},
+        alike=True,
+    ),
+    Probe(
+        entry="`GateMiddleware` in an `MCPServer` reads such a tool's result for a client of an",
+        question=_gated,
+        case="glass",
+        then=False,
+        now=True,
+        control="mug",
+        alike=False,
+    ),
+    Probe(
+        entry="A null that a tool's output schema admits is answered as `null`",
+        question=_hand_seen,
+        case="null",
+        then=False,
+        now=True,
+        control="{}",
+        alike=True,
+    ),
+    Probe(
+        entry="The text of a proxy's answer holds each letter as itself, `è` and not",
+        question=_text_of,
+        case={"said": "è"},
+        then='{"said": "\\u00e8"}',
+        now='{"said": "è"}',
+        control={"said": "e"},
+        alike='{"said": "e"}',
+    ),
+    Probe(
+        entry="A refusal names no tool its caller is not offered, in a policy's ways on",
+        question=_refused_to,
+        case={"open"},
+        then=True,
+        now=False,
+        control={"open", "approve"},
+        alike=True,
     ),
     Probe(
         entry="A loop's iteration ages what was read before it only where some result may take it",

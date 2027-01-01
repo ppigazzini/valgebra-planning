@@ -51,6 +51,19 @@ All notable changes to valgebra-planning are recorded here. The format follows
 - A plan makes a call that some paths of both branches of a test read after that test, in each branch,
   and a path that reads nothing of it makes it no more. In 0.0.22 and before, a robot asked to grasp a
   cup or else say why not says at the default depth that it could not, then asks a person, and grasps.
+- A client of an MCP revision before 2026-07-28 reads the tools of a proxy whose library holds one that
+  returns a list, or whose output schema leaves `"type": "object"` out. In 0.0.22 and before, one such
+  tool fails the whole listing, so the agent has none, a robot's stop among them. The schema and the
+  value stand at a property `result` for such a client, as the mcp SDK's own server writes them.
+- `GateMiddleware` in an `MCPServer` reads such a tool's result for a client of an earlier revision as
+  the tool returned it. In 0.0.22 and before, it reads the object the server encloses it in, and
+  withholds a good result as one outside its contract.
+- A null that a tool's output schema admits is answered as `null`. In 0.0.22 and before, the agent reads
+  that the call did not answer, and each policy holds it as one that may act yet.
+- The text of a proxy's answer holds each letter as itself, `è` and not `\u00e8`.
+- A refusal names no tool its caller is not offered, in a policy's ways on, a flow rule's sources or a
+  call that may act yet. In 0.0.22 and before, a customer's agent is told to call a tool of the staff's,
+  and then that no such tool exists.
 
 ## [0.0.22] - 2026-12-30
 
