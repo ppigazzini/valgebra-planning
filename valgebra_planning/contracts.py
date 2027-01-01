@@ -1175,11 +1175,13 @@ def _document(schema: object, *, asserted: bool) -> tuple[Validator[Any], object
     return values, root
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Node:
     """A schema told from another by its identity, which it is kept under."""
 
-    schema: object
+    __slots__ = ("schema",)
+
+    def __init__(self, schema: object) -> None:
+        self.schema = schema
 
     def __eq__(self, other: object) -> bool:
         return hash(self) == hash(other)

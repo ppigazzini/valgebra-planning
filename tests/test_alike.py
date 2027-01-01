@@ -524,10 +524,10 @@ def test_a_program_is_rewritten_as_its_text_is() -> None:
     assert _alike._at(program, "ask.x", "p", "q") == read_program(given, held)
     given = NESTED.replace("pair(x=p", "pair(x=q")
     assert _alike._at(program, "pair.x", "p", "q") == read_program(given, held)
-    calls, tested, bound = _alike._gathered(program)
-    named = {call.result: call for call in calls}
+    read = _alike._gathered(program)
+    named = {call.result: call for call in read.calls}
     assert sorted(named) == [f"c{at}" for at in range(1, 9)]
-    assert (tested, sorted(bound)) == ({"p", "q"}, sorted([*named, "each", "item"]))
+    assert (read.tested, sorted(read.bound)) == ({"p", "q"}, sorted([*named, "each", "item"]))
     alone = NESTED.replace("pair(x=q, y=p)", "pair(x=p, y=q)")
     assert _alike._exchanged(program, "p", "q", only=named["c4"]) == read_program(alone, held)
 

@@ -17,7 +17,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from valgebra_planning._valgebra import json_key
 from valgebra_planning.contracts import JSON
@@ -58,14 +58,17 @@ def _carried(arguments: Mapping[str, Any], names: Iterable[str]) -> _Carried:
     return frozenset([(name, json_key(arguments[name])) for name in names if name in arguments])
 
 
-class Lost(NamedTuple):
-    """Calls no answer will come for, as one that settles them reads them."""
+class Lost:
+    """Calls no answer will come for, as one that settles them reads them.
 
-    tool: str
-    #: What tells them from the other calls to their tool, and how many calls were made before no
-    #: answer was known to come for the last.
-    carried: _Carried = frozenset()
-    gone: float = math.inf
+    ``carried`` is what tells them from the other calls to their ``tool``, and ``gone`` how many
+    calls were made before no answer was known to come for the last.
+    """
+
+    __slots__ = ("carried", "gone", "tool")
+
+    def __init__(self, tool: str, carried: _Carried = frozenset(), gone: float = math.inf) -> None:
+        self.tool, self.carried, self.gone = tool, carried, gone
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -124,7 +127,6 @@ class NoResult:
     __slots__ = ()
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class Unfinished(NoResult):
     """What a run's tool answers whose call goes on in another round, which ``again`` makes.
 
@@ -132,7 +134,10 @@ class Unfinished(NoResult):
     lapsed while the server worked. The wait before it is the round's own: the call may act in it.
     """
 
-    again: Callable[[], Any]
+    __slots__ = ("again",)
+
+    def __init__(self, again: Callable[[], Any]) -> None:
+        self.again = again
 
 
 @dataclass(slots=True, repr=False)
@@ -599,9 +604,13 @@ class Race:
 
     def beside(self, call: Sent, reading: Reading) -> Race:
         """Return the race with ``call``, read as ``reading``, held to act at any later time."""
-        lost = call.left()
-        others = (one for one in self.late if one[0][:2] != lost[:2] or one[1] != reading)
-        return replace(self, late=(*others, (lost, reading)))
+        alike = call.tool, call.carried
+        others = (
+            (lost, read)
+            for lost, read in self.late
+            if (lost.tool, lost.carried) != alike or read != reading
+        )
+        return replace(self, late=(*others, (call.left(), reading)))
 
     def asked(self, call: Sent, now: float, *, handed: bool) -> Race:
         """Return the race once ``call`` ended a round with no result: acted, or not yet.

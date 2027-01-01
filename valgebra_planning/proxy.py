@@ -43,7 +43,6 @@ import asyncio
 import json
 import logging
 import math
-import re
 import warnings
 from collections import deque
 from collections.abc import (
@@ -1340,7 +1339,7 @@ class Gate:
         of ``settles`` made since is answered (`settled`).
         """
         call.gone = min(call.gone, self._sent)
-        self._lost[call.left()[:2]] = call
+        self._lost[call.tool, call.carried] = call
         if self._shown is not None:
             self._shown.ends(call)
         self._withdrawn |= call.withdraws
@@ -1747,13 +1746,12 @@ def _raised(what: str, error: Exception) -> None:
     _LOG.debug("%s raised", what, exc_info=error)
 
 
-#: Half of a surrogate pair, which no UTF-8 writes.
-_HALF = re.compile("[\ud800-\udfff]")
-
-
 def _json(value: object) -> str:
-    """Return the JSON of ``value``, each letter as itself, as the SDK's servers write it."""
-    return _HALF.sub(lambda half: f"\\u{ord(half[0]):04x}", json.dumps(value, ensure_ascii=False))
+    """Return the JSON of ``value``, each letter as itself, as the SDK's servers write it.
+
+    Half of a surrogate pair, which no UTF-8 writes, is written as its escape.
+    """
+    return json.dumps(value, ensure_ascii=False).encode(errors="backslashreplace").decode()
 
 
 def _read(
@@ -1924,13 +1922,13 @@ def _gate(
 _PASSED = frozenset({"answered", "asked"})
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Held:
     """A gate, the order its calls are held in, and how many calls it is answering."""
 
-    gate: Gate
-    order: asyncio.Lock = field(default_factory=asyncio.Lock)
-    calls: int = 0
+    __slots__ = ("calls", "gate", "order")
+
+    def __init__(self, gate: Gate) -> None:
+        self.gate, self.order, self.calls = gate, asyncio.Lock(), 0
 
 
 class _Callers:

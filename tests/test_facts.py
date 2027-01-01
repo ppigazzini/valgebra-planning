@@ -504,7 +504,9 @@ CHANGED: dict[str, Callable[[_facts.Arrival], _facts.Arrival]] = {
     "the loop it is an item of": lambda a: _as(
         a,
         env={
-            ref: held._replace(loop=replace(held.loop, item="o")) if held.loop else held
+            ref: held._replace(loop=walks._Loop(held.loop.array, "o", held.loop.env))
+            if held.loop
+            else held
             for ref, held in a.env.items()
         },
     ),

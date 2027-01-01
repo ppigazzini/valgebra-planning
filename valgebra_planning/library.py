@@ -40,7 +40,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 from valgebra_planning._valgebra import (
     Unsupported,
@@ -69,7 +69,6 @@ from valgebra_planning.contracts import (
     unshadowed,
 )
 from valgebra_planning.flows import Flow, check_flow, read_flow
-from valgebra_planning.mining import Types, infer_outputs, mine
 from valgebra_planning.policy import (
     Policy,
     check_after_violation,
@@ -78,6 +77,9 @@ from valgebra_planning.policy import (
     read_policy,
 )
 from valgebra_planning.program import SETS, aliases
+
+if TYPE_CHECKING:
+    from valgebra_planning.mining import Types
 
 __all__ = [
     "BLOCK_TYPES",
@@ -802,7 +804,11 @@ def _own_tools(
         message = f"tools.json lists two tools named {', '.join(map(repr, twice))}"
         raise ValueError(message)
     observed = [call for log in _logs(specs) for call in _listed(directory / log, "calls")]
-    shaped = infer_outputs(observed, listing)
+    shaped: dict[str, dict[str, Any]] = {}
+    if observed:
+        from valgebra_planning.mining import infer_outputs  # noqa: PLC0415 - calls were observed
+
+        shaped = infer_outputs(observed, listing)
     asserted = flag(document, "assertFormat", "tools.json")
     closing = flag(document, "closedResults", "tools.json")
     return {
@@ -816,6 +822,13 @@ def _own_tools(
         )
         for spec in listing
     }
+
+
+def _mined(observed: Iterable[Mapping[str, Any]], tools: Mapping[str, Contract]) -> Types:
+    """Return the types ``observed`` shows, read by the module a library of no calls never loads."""
+    from valgebra_planning.mining import mine  # noqa: PLC0415 - calls were observed
+
+    return mine(observed, tools)
 
 
 def read_library(
@@ -928,7 +941,7 @@ def read_library(
                 errors=flag(spec, "errors", f"task {spec['name']!r}"),
                 policies=_named_by(task, "policies", policies, spec.get("policies", [])),
                 flows=_named_by(task, "flows", flows, spec.get("flows", [])),
-                types=None if log is None else mine(_listed(directory / log, "calls"), tools),
+                types=None if log is None else _mined(_listed(directory / log, "calls"), tools),
                 depth=spec.get("depth"),
                 postconditions=postconditions,
             )

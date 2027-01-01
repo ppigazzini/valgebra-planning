@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import combinations
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 from valgebra_planning.program import (
     Block,
@@ -35,12 +35,15 @@ if TYPE_CHECKING:
     from valgebra_planning.policy import Policy
 
 
-class _Read(NamedTuple):
+class _Read:
     """What a program holds on any path: each call, each variable a test reads, each name bound."""
 
-    calls: list[Call]
-    tested: set[str]
-    bound: list[str]
+    __slots__ = ("bound", "calls", "tested")
+
+    def __init__(self) -> None:
+        self.calls: list[Call] = []
+        self.tested: set[str] = set()
+        self.bound: list[str] = []
 
 
 #: An argument of a call: the tool's name, and its own.
@@ -108,7 +111,7 @@ class _Choices:
         holds: Callable[[Block], bool],
     ) -> None:
         self.program, self.task, self.flows, self.holds = program, task, flows, holds
-        self.calls, self.tested, bound = read
+        self.calls, self.tested, bound = read.calls, read.tested, read.bound
         #: For each input a call takes, the places taking it, each with the inputs its argument
         #: takes by their sets, none where it takes a field.
         self.passed: dict[str, dict[str, frozenset[str]]] = {}
@@ -398,7 +401,7 @@ def _names(ref: Ref | Const, name: str) -> bool:
 
 def _gathered(program: Block) -> _Read:
     """Return what ``program`` holds."""
-    read = _Read([], set(), [])
+    read = _Read()
     _gather(program, read)
     return read
 

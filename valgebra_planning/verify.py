@@ -444,7 +444,6 @@ class _Attempt:
     across: _Across | None = None
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Across:
     """A loop an attempt outlived an iteration of: its array, and its item.
 
@@ -452,18 +451,19 @@ class _Across:
     for the array, and ``item`` the item's value.
     """
 
-    loop: _Loop
-    array: Validator[Any]
-    item: _Held
+    __slots__ = ("array", "item", "loop")
+
+    def __init__(self, loop: _Loop, array: Validator[Any], item: _Held) -> None:
+        self.loop, self.array, self.item = loop, array, item
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Loop:
     """The array a loop reads its item from, the item's name, and what the program held then."""
 
-    array: Ref
-    item: str
-    env: Mapping[Ref, _Held]
+    __slots__ = ("array", "env", "item")
+
+    def __init__(self, array: Ref, item: str, env: Mapping[Ref, _Held]) -> None:
+        self.array, self.item, self.env = array, item, env
 
 
 @dataclass(slots=True, eq=False, repr=False)

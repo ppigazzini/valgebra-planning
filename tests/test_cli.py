@@ -33,6 +33,7 @@ from valgebra_planning.library import (
 from valgebra_planning.servers import connect
 from valgebra_planning.vacuity import Finding
 
+BOOKINGS = str(Path(__file__).parent.parent / "examples" / "bookings")
 PARCELS = str(Path(__file__).parent.parent / "examples" / "parcels")
 NAIVE = """\
 c1 = find_parcel(tracking=tracking)
@@ -352,8 +353,9 @@ print(status, [name for name in ("asyncio", "mcp") if name in sys.modules], file
         (["check", PARCELS], ["cells", "critic", "planner", "privilege", "run", "verify"]),
         (["plan", PARCELS], ["critic", "meaning", "privilege", "run", "vacuity"]),
         (["--help"], ["critic", "meaning", "planner", "privilege", "run", "vacuity", "verify"]),
+        (["check", BOOKINGS], ["mining"]),
     ],
-    ids=["check", "plan", "help"],
+    ids=["check", "plan", "help", "check, no call observed"],
 )
 def test_a_command_imports_no_module_another_alone_reads(
     argv: list[str], unread: list[str]
@@ -1753,7 +1755,6 @@ def test_run_and_plan_read_a_live_server_s_tools_in_place_of_the_listing(
     assert json.loads(capsys.readouterr().out)[0]["strong"] is True
 
 
-BOOKINGS = str(Path(__file__).parent.parent / "examples" / "bookings")
 #: The link a booking's planned program rests on its library's postcondition for.
 MADE_AGAIN = {
     "where": "error:book.else",

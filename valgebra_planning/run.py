@@ -194,11 +194,13 @@ _Asked = tuple[str, dict[str, Any]]
 _T = TypeVar("_T")
 
 
-@dataclass(slots=True, eq=False, repr=False)
 class _Raised(NoResult):
     """What a driver hands back for a call that raised: the exception `_Runner.attempts` reads."""
 
-    error: Exception
+    __slots__ = ("error",)
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
 
 
 #: A walk of the interpreter: it yields each call it asks, is sent the call's result or what it
@@ -1021,7 +1023,7 @@ class _Runner:
                 return self.policed(lambda monitor: _orders.ended(monitor, out, how), tool)
             out.gone = self.made
             refused = self.policed(lambda monitor: _orders.lost(monitor, out), tool)
-            late.lost[out.left()[:2]] = out
+            late.lost[out.tool, out.carried] = out
             return refused
         if how == "unread":
             return self.policed(

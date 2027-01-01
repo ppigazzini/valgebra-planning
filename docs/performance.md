@@ -1021,8 +1021,9 @@ unasked, and is named with the code that owns it.
 - **A command loads what it reads.** `check` plans nothing, `plan` reads no meaning, and neither
   compares privileges, so `valgebra_planning/cli.py` imports the planner, the critic, the notes, the
   stubs and the privileges in the command that calls each. `import:cli` takes 0.41 of the
-  instructions of one that imports them all at its top
-  (`test_a_command_imports_no_module_another_alone_reads`).
+  instructions of one that imports them all at its top. `valgebra_planning/library.py` imports the
+  module that reads types and results off seen calls where a library holds some, which takes 0.97 of
+  those of one that imports it at its top (`test_a_command_imports_no_module_another_alone_reads`).
 - **A run loads no verifier.** A run walks its program only under an implicit flow rule, for the
   tests what follows each loop runs under, so `_runner` in `valgebra_planning/run.py` imports
   `exit_tests` there. `import:run` takes 0.68 of the instructions of one that imports it at its top,
