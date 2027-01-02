@@ -16,7 +16,7 @@ import pytest
 from mcp import Client, MCPError, StdioServerParameters, types
 from mcp.server.lowlevel import Server
 
-from valgebra_planning import cli, meaning, proxy, servers, vacuity
+from valgebra_planning import _sessions, cli, meaning, proxy, servers, vacuity
 from valgebra_planning import run as run_module
 from valgebra_planning.cli import _text, main
 from valgebra_planning.library import (
@@ -2423,9 +2423,11 @@ def test_a_command_that_asks_a_server_names_the_extra_it_lacks(
 ) -> None:
     """A command that asks none runs without it."""
     package = sys.modules["valgebra_planning"]
-    for name in ("_sessions", "servers", "proxy"):
-        monkeypatch.delitem(sys.modules, f"valgebra_planning.{name}", raising=False)
-        monkeypatch.delattr(package, name, raising=False)
+    # Each is loaded by now, so the test puts it back: one it alone loaded would stay, and hold
+    # another copy of `servers` than the tests past it patch.
+    for module in (_sessions, servers, proxy):
+        monkeypatch.delitem(sys.modules, module.__name__)
+        monkeypatch.delattr(package, module.__name__.rpartition(".")[2])
     monkeypatch.setitem(sys.modules, absent, None)
     assert main([*asked, "--server", "robot"]) == 2
     assert capsys.readouterr().err == (
