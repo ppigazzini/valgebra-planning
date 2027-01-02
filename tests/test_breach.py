@@ -11,12 +11,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from valgebra import Validator
 
+from valgebra_planning._instances import Instances
 from valgebra_planning.contracts import read_contract, read_task
 from valgebra_planning.critic import critique, read_program
 from valgebra_planning.flows import read_flow
 from valgebra_planning.policy import Policy, read_policy
 from valgebra_planning.run import ATTEMPTS
-from valgebra_planning.verify import Breach, verify
+from valgebra_planning.verify import Breach, _Walk, verify
 
 TEXT = {"type": "string"}
 
@@ -70,6 +71,14 @@ HOME = _policy(
     _step("out", "home", "in"),
     bad=[],
     pending=["out"],
+)
+HOME_EACH = _policy(
+    "home for each",
+    _step("in", "walk", "out"),
+    _step("out", "confirm", "in"),
+    bad=[],
+    pending=["out"],
+    per="object",
 )
 ONCE = _policy(
     "one walk a visit",
@@ -358,19 +367,29 @@ def test_a_path_that_ends_pending_names_what_it_owes() -> None:
     [(_, verdict, breach)] = _breaches(HOME, "c1 = walk(object=obj)\nc2 = look()\nreturn c2.seen\n")
     owed = Breach("home after a walk", ("out",), "", 3, "", ("from out, home leads to in",), "")
     assert (verdict, breach) == ("refuted", owed)
-    each = _policy(
-        "home for each",
-        _step("in", "walk", "out"),
-        _step("out", "confirm", "in"),
-        bad=[],
-        pending=["out"],
-        per="object",
-    )
-    [(_, _, breach)] = _breaches(each, "c1 = walk(object=obj)\nreturn c1.at\n")
+    [(_, _, breach)] = _breaches(HOME_EACH, "c1 = walk(object=obj)\nreturn c1.at\n")
     assert (breach.states, breach.of) == (("out",), "object obj")
-    # Of the values passed, the one whose instance is pending is named.
-    source = "c1 = walk(object='b')\nc2 = walk(object='a')\nc3 = confirm(object='a')\n"
-    [(_, _, breach)] = _breaches(each, f"{source}return c3.status\n")
+
+
+def test_of_the_values_passed_the_first_one_still_owed_is_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The instances are a set, read in an order the hash seed decides: a value settled before the
+    ones owed, or between them, ends no reading, and each order names one value."""
+    real = _Walk.owing
+
+    def in_each_order(walk: _Walk, policy: Policy, ones: Instances) -> str:
+        orders: list[Any] = [*itertools.permutations(ones.held)]
+        assert len(orders) == 6
+        [named] = {real(walk, policy, ones._replace(held=order)) for order in orders}
+        return named
+
+    monkeypatch.setattr(_Walk, "owing", in_each_order)
+    source = (
+        "c1 = walk(object='c')\nc2 = walk(object='a')\nc3 = walk(object='b')\n"
+        "c4 = confirm(object='a')\nreturn c4.status\n"
+    )
+    [(_, _, breach)] = _breaches(HOME_EACH, source)
     assert breach.of == "object 'b'"
 
 
