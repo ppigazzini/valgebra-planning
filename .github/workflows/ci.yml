@@ -383,7 +383,9 @@ jobs:
     needs: test
     if: inputs.nightly || github.event_name == 'schedule'
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # The slowest shard takes twice as long as the fastest, past two hours on a slow runner. The
+    # limit is there to stop a hang, so it stands well past that.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:

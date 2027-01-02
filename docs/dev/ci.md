@@ -94,6 +94,8 @@ a shard asked only such functions would stop on mutmut's filter matching nothing
 **The night sweeps every function.** Eight `nightly mutation sweep K` shards each sweep an eighth
 of the package with the same selection, and `nightly mutation report` merges the eight reports
 and gates them whole, both directions. A dispatch runs the night with `nightly` set, its default.
+A shard may take past two hours, and its limit of four stops a hang: a shard stopped by it writes
+no report, and the merge then gates nothing.
 
 **The sweep runs on GitHub, never while a change is made**: the survivors to write tests for are
 read in its report. `tools/mutation.py` exits 2 wherever `GITHUB_ACTIONS` is not set, and
